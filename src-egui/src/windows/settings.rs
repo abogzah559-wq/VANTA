@@ -1158,19 +1158,24 @@ fn overlay_page(
         "Overlay",
         "Where the game overlay sits and how it looks, for every profile.",
     );
-    ui_kit::group(ui, dc, Some("Presets"), None, |g| {
-        g.row(
-            "Start from a look",
-            Some("Sets the shape, colour and place; your metrics stay"),
-            |ui| {
-                for (name, preset) in OVERLAY_PRESETS.iter().rev() {
-                    if crate::theme::dialog_btn_secondary(ui, name, dc).clicked() {
-                        preset(draft);
+    ui_kit::group(
+        ui,
+        dc,
+        Some("Presets"),
+        Some("Sets the shape, colour and place; your metrics stay"),
+        |g| {
+            g.block(|ui| {
+                ui_kit::row(ui, |ui| {
+                    ui.add_space(12.0);
+                    for (name, preset) in OVERLAY_PRESETS.iter() {
+                        if crate::theme::dialog_btn_secondary(ui, name, dc).clicked() {
+                            preset(draft);
+                        }
                     }
-                }
-            },
-        );
-    });
+                });
+            });
+        },
+    );
     ui_kit::group(ui, dc, Some("Position"), None, |g| {
         g.row("Place", None, |ui| {
             ui_kit::dropdown(

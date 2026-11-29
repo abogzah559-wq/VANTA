@@ -75,6 +75,14 @@ pub fn row_layout() -> Layout {
     }
 }
 
+/// A row of widgets starting on the reading side, as tall as its content —
+/// what `ui.horizontal` is in a left-to-right UI. (`with_layout` would give
+/// the row all the height left and centre its content in it.)
+pub fn row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, row_layout(), add).inner
+}
+
 /// The opposite side of a row: for controls after the text.
 pub fn end_layout() -> Layout {
     if rtl() {
@@ -128,7 +136,7 @@ pub fn hero(ui: &mut Ui, dc: &DialogColors, id: &str, title: &str, right: impl F
         }))
         .show_separator_line(true)
         .show(ui, |ui| {
-            ui.with_layout(row_layout(), |ui| {
+            row(ui, |ui| {
                 ui.label(RichText::new(title).size(20.0).strong().color(dc.title));
                 ui.with_layout(end_layout(), right);
             });
@@ -164,7 +172,7 @@ pub fn group(
 ) {
     if let Some(header) = header {
         ui.add_space(2.0);
-        ui.with_layout(row_layout(), |ui| {
+        row(ui, |ui| {
             ui.add_space(4.0);
             ui.label(RichText::new(header).size(12.0).strong().color(dc.label));
         });
@@ -178,7 +186,7 @@ pub fn group(
     });
     if let Some(footer) = footer {
         ui.add_space(4.0);
-        ui.with_layout(row_layout(), |ui| {
+        row(ui, |ui| {
             ui.add_space(4.0);
             footnote(ui, dc, footer);
         });
@@ -900,7 +908,7 @@ pub fn swatches(
 /// A small heading between groups of sidebar items.
 pub fn nav_header(ui: &mut Ui, dc: &DialogColors, text: &str) {
     ui.add_space(10.0);
-    ui.with_layout(row_layout(), |ui| {
+    row(ui, |ui| {
         ui.add_space(10.0);
         ui.label(RichText::new(text).size(11.0).strong().color(dc.muted));
     });
