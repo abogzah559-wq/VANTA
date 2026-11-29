@@ -137,6 +137,12 @@ pub struct PollStats {
     // microphone, `Some(muted)` — the header's glyph and the tray's row,
     // polled here so the wallpaper host shows it too
     pub microphone: Option<bool>,
+    // The program in the foreground's frame rate, from the 3zt-rig-fps
+    // service (`None` while nothing in front is drawing, or no service):
+    // frames per second, average frame time (ms) and the 1 % low.
+    pub fps: Option<f32>,
+    pub frame_ms: Option<f32>,
+    pub fps_low: Option<f32>,
     // What is playing (NOW PLAYING panel, #718): read only while that panel
     // shows, never in Light mode, never logged or recorded
     pub media: Option<tzt_core::media::NowPlaying>,
@@ -440,6 +446,8 @@ pub async fn poll_loop(
     let mut last_ping_wan: Option<(Instant, Option<f64>)> = None;
     let mut battery_poll = BatteryPoll::default();
     let mut battery_here_logged: Option<bool> = None;
+    #[cfg(windows)]
+    let mut fps_reader = tzt_fps::Reader::new();
     let mut last_prune_day: Option<u64> = None;
     let mut active_session_index = logging::ActiveSession::default();
     // Whether the last tick recorded — the CSV has a ping column.
@@ -754,7 +762,15 @@ pub async fn poll_loop(
             None
         };
 
+        #[cfg(windows)]
+        let frames = fps_reader.foreground();
+        #[cfg(not(windows))]
+        let frames: Option<tzt_fps::AppFrames> = None;
+
         let stats = PollStats {
+            fps: frames.map(|f| f.fps),
+            frame_ms: frames.map(|f| f.frame_ms).filter(|m| *m > 0.0),
+            fps_low: frames.map(|f| f.low_1pct).filter(|l| *l > 0.0),
             cpu_load,
             cpu_temp: lhm_data.as_ref().and_then(|l| l.cpu_temp),
             cpu_freq_mhz,

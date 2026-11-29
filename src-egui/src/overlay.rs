@@ -117,6 +117,27 @@ fn battery_color(s: &PollStats, t: &PanelThresholds) -> Color32 {
 /// offered there. `key` values are what's persisted in `Settings.overlay_metrics`.
 pub const ALL_OVERLAY_METRICS: &[OverlayMetric] = &[
     OverlayMetric {
+        key: "fps",
+        label: "FPS",
+        unit: "",
+        extract: |s| s.fps.map(f64::from),
+        color: None,
+    },
+    OverlayMetric {
+        key: "fps_low",
+        label: "1% LOW",
+        unit: "",
+        extract: |s| s.fps_low.map(f64::from),
+        color: None,
+    },
+    OverlayMetric {
+        key: "frame_time",
+        label: "FT",
+        unit: " ms",
+        extract: |s| s.frame_ms.map(f64::from),
+        color: None,
+    },
+    OverlayMetric {
         key: "cpu_load",
         label: "CPU",
         unit: "%",
@@ -281,13 +302,22 @@ fn find_metric(key: &str) -> Option<&'static OverlayMetric> {
 /// (a fixed probe value), so the two can never disagree about what text is
 /// actually being sized/rendered.
 fn chip_label(m: &OverlayMetric) -> String {
-    format!("{}:", m.label)
+    m.label.to_string()
+}
+
+/// Whether a metric reads as a whole number: frame rates, percentages,
+/// temperatures, watts and clocks. Decimals there only flicker.
+fn whole_number(m: &OverlayMetric) -> bool {
+    m.key.starts_with("fps") || matches!(m.unit, "%" | "°C" | " W" | " MHz")
 }
 
 fn chip_value(m: &OverlayMetric, value: Option<f64>) -> String {
     match value {
+        Some(v) if whole_number(m) => format!("{v:.0}{}", m.unit),
         Some(v) => format!("{v:.1}{}", m.unit),
-        None => "--".to_string(),
+        // The unit tells two metrics with the same label apart (CPU % and
+        // CPU °C) even before they have a value.
+        None => format!("--{}", m.unit),
     }
 }
 
@@ -355,19 +385,16 @@ fn draw_chip_row(
     row_h: f32,
 ) {
     let color = metric_color(th, latest, thresholds, m);
-    let text = |s: String| {
-        RichText::new(s)
-            .size(CHIP_FONT_SIZE * sc)
-            .strong()
-            .color(color)
-    };
+    // The label a step quieter than its value, whatever the background.
+    let label_color = color.gamma_multiply(0.62);
+    let text = |s: String, c: Color32| RichText::new(s).size(CHIP_FONT_SIZE * sc).strong().color(c);
     ui.allocate_ui_with_layout(
         egui::vec2(width, row_h),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            ui.label(text(chip_label(m)));
+            ui.label(text(chip_label(m), label_color));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(text(chip_value(m, (m.extract)(latest))));
+                ui.label(text(chip_value(m, (m.extract)(latest)), color));
             });
         },
     );
@@ -383,12 +410,171 @@ fn draw_chip_row(
 /// this shared source of truth, toggling Background visibly shifted the
 /// text inward by the card's padding instead of just adding a card behind
 /// it in place.
-pub fn content_inset(scale: f32, background: bool) -> egui::Vec2 {
-    if background {
-        let sc = scale.max(0.1);
-        egui::vec2((FRAME_MARGIN_X * sc).round(), (FRAME_MARGIN_Y * sc).round())
+pub fn content_inset(look: &OverlayLook) -> egui::Vec2 {
+    if look.background {
+        let sc = look.scale.max(0.1);
+        let x = match look.shape {
+            // Room for the rounded ends and the flare into the screen edge.
+            Shape::Notch => FRAME_MARGIN_X * 1.4 * sc + look.radius * sc * 0.5 + look.flare * sc,
+            Shape::Pill => FRAME_MARGIN_X * 1.6 * sc,
+            Shape::Rounded | Shape::Square => FRAME_MARGIN_X * sc,
+        };
+        egui::vec2(x.round(), (FRAME_MARGIN_Y * sc).round())
     } else {
         egui::Vec2::ZERO
+    }
+}
+
+/// The background's shape (`Settings::overlay_shape`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// Flat against the screen edge, rounded on the other side, and flaring
+    /// into the edge at both ends — like a phone's notch.
+    Notch,
+    /// Fully rounded ends.
+    Pill,
+    Rounded,
+    Square,
+}
+
+impl Shape {
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "pill" => Self::Pill,
+            "rounded" => Self::Rounded,
+            "square" => Self::Square,
+            _ => Self::Notch,
+        }
+    }
+}
+
+/// How the overlay's background looks, from the settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlayLook {
+    pub background: bool,
+    pub shape: Shape,
+    /// Background colour; `opacity` is its alpha.
+    pub color: Color32,
+    pub opacity: f32,
+    pub radius: f32,
+    pub flare: f32,
+    /// Outline in this colour, if any.
+    pub outline: Option<Color32>,
+    pub scale: f32,
+    /// The notch hangs from the bottom edge instead of the top.
+    pub from_bottom: bool,
+}
+
+impl OverlayLook {
+    pub fn from_settings(s: &tzt_core::settings::Settings, accent: Color32) -> Self {
+        let [r, g, b] = s.overlay_color;
+        Self {
+            background: s.overlay_background,
+            shape: Shape::from_key(&s.overlay_shape),
+            color: Color32::from_rgb(r, g, b),
+            opacity: s.overlay_opacity.clamp(0.05, 1.0) as f32,
+            radius: s.overlay_radius.clamp(0.0, 40.0),
+            flare: s.overlay_flare.clamp(0.0, 30.0),
+            outline: s.overlay_outline.then_some(accent),
+            scale: s.overlay_scale.clamp(0.5, 2.0) as f32,
+            from_bottom: s.overlay_anchor.starts_with("bottom"),
+        }
+    }
+
+    /// The flare is only drawn on a notch with a background.
+    fn flare_px(&self) -> f32 {
+        if self.background && self.shape == Shape::Notch {
+            (self.flare * self.scale.max(0.1)).round()
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Paints the background into `rect` (the whole overlay window).
+fn paint_background(painter: &egui::Painter, rect: egui::Rect, look: &OverlayLook, alert: bool) {
+    use egui::epaint::{Mesh, PathShape, PathStroke};
+    let fill = theme::premul(look.color, look.opacity);
+    let sc = look.scale.max(0.1);
+    let flare = look.flare_px();
+    let body = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + flare, rect.top()),
+        egui::pos2(rect.right() - flare, rect.bottom()),
+    );
+    let r = (look.radius * sc)
+        .min(body.height() / 2.0)
+        .min(body.width() / 2.0);
+    let radius = match look.shape {
+        Shape::Notch if look.from_bottom => CornerRadius {
+            nw: r as u8,
+            ne: r as u8,
+            sw: 0,
+            se: 0,
+        },
+        Shape::Notch => CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: r as u8,
+            se: r as u8,
+        },
+        Shape::Pill => CornerRadius::same((body.height() / 2.0).round() as u8),
+        Shape::Rounded => CornerRadius::same(r as u8),
+        Shape::Square => CornerRadius::ZERO,
+    };
+    painter.rect_filled(body, radius, fill);
+
+    // The flare: a concave quarter circle on each side joining the notch to
+    // the screen edge, drawn as a triangle fan from the corner it fills.
+    if flare >= 1.0 {
+        const STEPS: usize = 12;
+        let edge_y = if look.from_bottom {
+            rect.bottom()
+        } else {
+            rect.top()
+        };
+        let dir = if look.from_bottom { -1.0 } else { 1.0 };
+        for side in [-1.0_f32, 1.0] {
+            // The body's corner against the screen edge, on this side.
+            let corner_x = if side < 0.0 {
+                body.left()
+            } else {
+                body.right()
+            };
+            let center = egui::pos2(corner_x + side * flare, edge_y + dir * flare);
+            let mut mesh = Mesh::default();
+            mesh.colored_vertex(egui::pos2(corner_x, edge_y), fill);
+            let mut arc = Vec::with_capacity(STEPS + 1);
+            for i in 0..=STEPS {
+                let t = i as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2;
+                // From the screen edge (away from the body) to the body's side.
+                let p = egui::pos2(
+                    center.x - side * flare * t.sin(),
+                    center.y - dir * flare * t.cos(),
+                );
+                arc.push(p);
+                mesh.colored_vertex(p, fill);
+            }
+            for i in 1..=STEPS as u32 {
+                mesh.add_triangle(0, i, i + 1);
+            }
+            painter.add(mesh);
+            // Anti-aliased curve over the fan's hard edge.
+            painter.add(PathShape::line(arc, PathStroke::new(1.0, fill)));
+        }
+    }
+
+    let outline = if alert {
+        Some(crate::tempcolor::color_hot())
+    } else {
+        look.outline
+    };
+    if let Some(color) = outline {
+        painter.rect_stroke(
+            body.shrink(0.5),
+            radius,
+            Stroke::new(1.0, color.gamma_multiply(0.9)),
+            egui::StrokeKind::Inside,
+        );
     }
 }
 
@@ -407,10 +593,9 @@ pub fn estimate_window_size(
     ctx: &egui::Context,
     metrics: &[String],
     columns: usize,
-    scale: f32,
-    background: bool,
+    look: &OverlayLook,
 ) -> egui::Vec2 {
-    let sc = scale.max(0.1);
+    let sc = look.scale.max(0.1);
     let selected: Vec<&OverlayMetric> = metrics.iter().filter_map(|k| find_metric(k)).collect();
     let content = if selected.is_empty() {
         egui::vec2(60.0 * sc, CHIP_FONT_SIZE * sc * 1.3)
@@ -425,7 +610,7 @@ pub fn estimate_window_size(
         let h = line_h * rows + gap_y * (rows - 1.0);
         egui::vec2(w, h)
     };
-    let inset = content_inset(scale, background);
+    let inset = content_inset(look);
     content + 2.0 * inset
 }
 
@@ -457,39 +642,27 @@ pub fn draw_overlay(
     metrics: &[String],
     columns: usize,
     anchor: &str,
-    scale: f32,
-    opacity: f32,
-    background: bool,
+    look: &OverlayLook,
 ) -> OverlayResponse {
-    let sc = scale.max(0.1);
+    let sc = look.scale.max(0.1);
+    let background = look.background;
     let selected: Vec<&OverlayMetric> = metrics.iter().filter_map(|k| find_metric(k)).collect();
     let avail = ui.available_size();
 
-    let margin_x = (FRAME_MARGIN_X * sc).round();
-    let margin_y = (FRAME_MARGIN_Y * sc).round();
+    let inset = content_inset(look);
+    let (margin_x, margin_y) = (inset.x, inset.y);
     if background {
-        // The rounded frame below doesn't paint its own four corners (that's
-        // the point of a corner radius) — on a window backed by a per-pixel
-        // transparent (DComp) surface, whatever's *behind* those corner
-        // notches is the OS's own default swap-chain content, not the
-        // desktop/game the window sits over, which showed up as a small but
-        // persistent white triangle in each corner regardless of overlay
-        // size. A plain, sharp-cornered fill at the same color, painted
-        // first and covering the exact same rect the frame will occupy,
-        // sits seamlessly behind the rounded card and eliminates it.
-        ui.painter().rect_filled(
-            ui.available_rect_before_wrap(),
-            0.0,
-            theme::premul(theme::PANEL_FILL, opacity),
-        );
+        // A value past its critical level edges the background in red.
+        let alert = selected.iter().any(|m| {
+            m.color.is_some()
+                && metric_color(th, latest, thresholds, m) == crate::tempcolor::color_hot()
+        });
+        paint_background(ui.painter(), ui.available_rect_before_wrap(), look, alert);
     }
     let frame = if background {
         Frame {
-            inner_margin: Margin::symmetric(margin_x as i8, margin_y as i8),
+            inner_margin: Margin::symmetric(margin_x.min(120.0) as i8, margin_y.min(120.0) as i8),
             outer_margin: Margin::ZERO,
-            corner_radius: CornerRadius::same((6.0 * sc).round() as u8),
-            fill: theme::premul(theme::PANEL_FILL, opacity),
-            stroke: Stroke::new(0.5_f32, theme::premul(theme::PANEL_BORDER, opacity)),
             ..Default::default()
         }
     } else {
@@ -508,6 +681,8 @@ pub fn draw_overlay(
 
     let h_align = if anchor.contains("right") {
         egui::Align::Max
+    } else if anchor.contains("center") {
+        egui::Align::Center
     } else {
         egui::Align::Min
     };
@@ -652,11 +827,8 @@ mod tests {
                 format!("{} {}", chip_label(m), chip_value(m, v))
             );
         }
-        assert_eq!(
-            chip_text(m, Some(4.0)),
-            format!("{}: 4.0{}", m.label, m.unit)
-        );
-        assert_eq!(chip_text(m, None), format!("{}: --", m.label));
+        assert_eq!(chip_text(m, Some(4.0)), format!("{} 4{}", m.label, m.unit));
+        assert_eq!(chip_text(m, None), format!("{} --{}", m.label, m.unit));
     }
 
     #[test]
@@ -739,13 +911,58 @@ mod tests {
         // A user can save an empty metric list — the overlay must still be a
         // recoverable, visible (if empty) window, not a 0x0 one.
         let ctx = egui::Context::default();
-        let size = estimate_window_size(&ctx, &[], 0, 1.0, true);
+        let size = estimate_window_size(&ctx, &[], 0, &look(true));
         assert!(size.x > 0.0 && size.y > 0.0);
     }
 
     /// `Fonts` aren't loaded on a fresh `Context` until its first pass —
     /// `estimate_window_size` needs real font metrics, so tests that
     /// exercise the non-empty-metrics path must run one empty pass first.
+    fn look(background: bool) -> OverlayLook {
+        OverlayLook {
+            background,
+            shape: Shape::Rounded,
+            color: Color32::BLACK,
+            opacity: 0.85,
+            radius: 6.0,
+            flare: 0.0,
+            outline: None,
+            scale: 1.0,
+            from_bottom: false,
+        }
+    }
+
+    #[test]
+    fn a_notch_is_wider_by_its_flare() {
+        let ctx = ctx_with_fonts();
+        let m = vec!["cpu_load".to_string()];
+        let rounded = estimate_window_size(&ctx, &m, 0, &look(true));
+        let notch = estimate_window_size(
+            &ctx,
+            &m,
+            0,
+            &OverlayLook {
+                shape: Shape::Notch,
+                flare: 10.0,
+                ..look(true)
+            },
+        );
+        assert!(notch.x >= rounded.x + 20.0, "{notch:?} vs {rounded:?}");
+        assert_eq!(notch.y, rounded.y);
+    }
+
+    #[test]
+    fn frame_rates_show_as_whole_numbers() {
+        let fps = find_metric("fps").unwrap();
+        assert_eq!(chip_value(fps, Some(143.6)), "144");
+        assert_eq!(chip_value(fps, None), "--");
+        let temp = find_metric("cpu_temp").unwrap();
+        assert_eq!(chip_value(temp, Some(61.4)), "61°C");
+        assert_eq!(chip_value(temp, None), "--°C");
+        let ram = find_metric("ram_used").unwrap();
+        assert_eq!(chip_value(ram, Some(7.06)), "7.1 GB");
+    }
+
     fn ctx_with_fonts() -> egui::Context {
         let ctx = egui::Context::default();
         // egui 0.37 asserts (debug) that a pass's texture deltas are handled;
@@ -758,7 +975,7 @@ mod tests {
     #[test]
     fn estimate_window_size_one_row_widens_with_more_metrics() {
         let ctx = ctx_with_fonts();
-        let one = estimate_window_size(&ctx, &["cpu_load".to_string()], 0, 1.0, true);
+        let one = estimate_window_size(&ctx, &["cpu_load".to_string()], 0, &look(true));
         let four = estimate_window_size(
             &ctx,
             &[
@@ -768,8 +985,7 @@ mod tests {
                 "gpu_temp".to_string(),
             ],
             0,
-            1.0,
-            true,
+            &look(true),
         );
         assert_eq!(one.y, four.y, "one-row layout keeps a single row height");
         assert!(four.x > one.x, "more metrics must widen a one-row strip");
@@ -779,8 +995,8 @@ mod tests {
     fn estimate_window_size_background_adds_margin() {
         let ctx = ctx_with_fonts();
         let metrics = vec!["cpu_load".to_string()];
-        let with_bg = estimate_window_size(&ctx, &metrics, 0, 1.0, true);
-        let without_bg = estimate_window_size(&ctx, &metrics, 0, 1.0, false);
+        let with_bg = estimate_window_size(&ctx, &metrics, 0, &look(true));
+        let without_bg = estimate_window_size(&ctx, &metrics, 0, &look(false));
         assert!(with_bg.x > without_bg.x);
         assert!(with_bg.y > without_bg.y);
     }
@@ -806,8 +1022,8 @@ mod tests {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        let two = estimate_window_size(&ctx, &metrics, 2, 1.0, true);
-        let four = estimate_window_size(&ctx, &metrics, 4, 1.0, true);
+        let two = estimate_window_size(&ctx, &metrics, 2, &look(true));
+        let four = estimate_window_size(&ctx, &metrics, 4, &look(true));
         assert!(four.x > two.x);
         assert!(four.y < two.y);
     }

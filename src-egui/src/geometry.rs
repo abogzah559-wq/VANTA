@@ -455,6 +455,36 @@ pub fn monitor_rect_at(pos: [f32; 2]) -> Option<[f32; 4]> {
     }
 }
 
+/// How many screens are connected (at least 1).
+pub fn screen_count() -> usize {
+    #[cfg(windows)]
+    {
+        win_monitor::list().len().max(1)
+    }
+    #[cfg(not(windows))]
+    {
+        1
+    }
+}
+
+/// The rect `[x, y, w, h]` of the overlay's screen: `0` the main one (the
+/// one at 0,0), `n` the n-th from the left; the main one when there are
+/// fewer.
+pub fn monitor_rect_by_index(index: u8) -> Option<[f32; 4]> {
+    #[cfg(windows)]
+    {
+        if index > 0 {
+            let mut list = win_monitor::list();
+            list.sort_by_key(|m| (m.0, m.1));
+            if let Some(&(l, t, r, b)) = list.get(usize::from(index) - 1) {
+                return Some([l as f32, t as f32, (r - l) as f32, (b - t) as f32]);
+            }
+        }
+    }
+    let _ = index;
+    monitor_rect_at([0.0, 0.0])
+}
+
 /// Pure: the monitor in `monitors` whose bounds contain `pos`, if any. Strict
 /// containment (no overhang margin) so the window's own top-left corner resolves
 /// to exactly the screen it sits on. Split out for unit testing.
@@ -582,6 +612,8 @@ pub fn overlay_anchor_position(
     let [w, h] = size;
     let [ix, iy] = content_inset;
     match anchor {
+        "top-center" => [mx + ((mw - w) / 2.0).round(), my + margin - iy],
+        "bottom-center" => [mx + ((mw - w) / 2.0).round(), my + mh - h - margin + iy],
         "top-left" => [mx + margin - ix, my + margin - iy],
         "bottom-left" => [mx + margin - ix, my + mh - h - margin + iy],
         "bottom-right" => [mx + mw - w - margin + ix, my + mh - h - margin + iy],

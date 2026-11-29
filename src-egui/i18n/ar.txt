@@ -685,3 +685,37 @@ Hear your own voice in the headset while you talk, so you don't raise it. The he
 The one Windows uses for calls	الذي يستخدمه ويندوز للمكالمات
 Automatic	تلقائي
 Compact	مختصر
+Frame rate (FPS)	معدل الإطارات (FPS)
+1% low frame rate	أدنى 1% من الإطارات
+Frame time	زمن الإطار
+Ping	البنق
+Top centre	أعلى المنتصف
+Bottom centre	أسفل المنتصف
+Place	المكان
+Screen	الشاشة
+Main screen	الشاشة الرئيسية
+Presets	قوالب جاهزة
+Start from a look	ابدأ من شكل جاهز
+Sets the shape, colour and place; your metrics stay	يضبط الشكل واللون والمكان، ومقاييسك تبقى كما هي
+Notch	نوتش
+Corner card	بطاقة في الزاوية
+Pill	كبسولة
+Minimal	بسيط
+Rounded	دائري الزوايا
+Square	مربع
+A shape behind the numbers	شكل خلف الأرقام
+Shape	الشكل
+Roundness	استدارة الزوايا
+Flare	الانحناءة
+How softly the notch joins the screen edge	مدى نعومة اتصال النوتش بحافة الشاشة
+Outline	إطار
+A thin line in the accent colour; it turns red while a value is critical	خط رفيع بلون التمييز، ويصير أحمر إذا وصلت قيمة لحد الخطر
+Behaviour	السلوك
+FPS, 1% LOW and FT come from the 3zT Rig FPS service, installed with the app. They show for the program in front while it draws.	FPS و 1% LOW و FT تأتي من خدمة 3zT Rig FPS المثبتة مع البرنامج، وتظهر للبرنامج الذي في المقدمة أثناء رسمه.
+Show	الإظهار
+Always	دائماً
+In full screen	في ملء الشاشة
+Hide from captures	إخفاء من التصوير
+Not in screenshots, recordings or streams	لا يظهر في لقطات الشاشة ولا التسجيلات ولا البث
+Use Alt with a letter or digit, or two of Ctrl, Alt and Shift with the key, so the shortcut doesn't take a key other programs use.	استخدم Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع الزر، حتى لا يأخذ الاختصار زراً تستخدمه برامج أخرى.
+Choose New shortcut…, then press the keys: Alt with a letter or digit, or two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.	اختر اختصار جديد… ثم اضغط الأزرار: Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى 3zT Rig.

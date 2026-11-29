@@ -4,9 +4,9 @@
 use crate::TztRigApp;
 use eframe::egui;
 use tzt_core::{debug, settings};
-use tzt_rig::geometry::{guard_panel_position, monitor_rect_at, overlay_anchor_position};
+use tzt_rig::geometry::{guard_panel_position, monitor_rect_by_index, overlay_anchor_position};
 use tzt_rig::lock_ext::LockSafe;
-use tzt_rig::overlay::{content_inset, draw_overlay, estimate_window_size};
+use tzt_rig::overlay::{content_inset, draw_overlay, estimate_window_size, OverlayLook, Shape};
 #[cfg(windows)]
 use tzt_rig::win_opacity;
 
@@ -28,7 +28,14 @@ impl TztRigApp {
     /// panels' `panels_positioned` — re-sending it every frame would fight
     /// the OS and cause sub-pixel blur.
     pub(crate) fn render_overlay_viewport(&mut self, ctx: &egui::Context) {
-        let want = self.overlay.enabled;
+        // "Only in full screen": shown while a game (or anything full
+        // screen) is in front — checked each frame, a few Win32 reads.
+        let fullscreen_only = self.current_settings.lock_safe().overlay_show_when == "fullscreen";
+        #[cfg(windows)]
+        let in_front = !fullscreen_only || tzt_rig::game_window::foreground_is_fullscreen();
+        #[cfg(not(windows))]
+        let in_front = !fullscreen_only;
+        let want = self.overlay.enabled && in_front;
         if want && !self.overlay.active {
             self.overlay.active = true;
             self.overlay.positioned = false;
@@ -48,6 +55,7 @@ impl TztRigApp {
             // change" guard would otherwise skip resending it here — leaving
             // the new window stuck capturing mouse input.
             self.overlay.last_applied_click_through = None;
+            self.overlay.capture_excluded = None;
             debug::log_debug(&self.dir, "overlay: showing");
         } else if !want && self.overlay.active {
             self.overlay.active = false;
@@ -57,19 +65,26 @@ impl TztRigApp {
             return;
         }
 
-        let (metrics, columns, anchor, margin, scale, opacity, background) = {
+        let accent = self.runtime.app_theme.accent;
+        let (metrics, columns, anchor, margin, look, monitor_index, hide_from_capture) = {
             let s = self.current_settings.lock_safe();
             (
                 s.overlay_metrics.clone(),
                 s.overlay_columns.min(6) as usize,
                 s.overlay_anchor.clone(),
                 s.overlay_margin as f32,
-                s.overlay_scale.clamp(0.5, 2.0) as f32,
-                s.overlay_opacity.clamp(0.05, 1.0) as f32,
-                s.overlay_background,
+                OverlayLook::from_settings(&s, accent),
+                s.overlay_monitor,
+                s.overlay_hide_from_capture,
             )
         };
-        let measured = estimate_window_size(ctx, &metrics, columns, scale, background);
+        let opacity = look.opacity;
+        // A notch sits flush against the screen edge, whatever the margin.
+        let notch_flush = look.background
+            && look.shape == Shape::Notch
+            && (anchor == "top-center" || anchor == "bottom-center");
+        let margin = if notch_flush { 0.0 } else { margin };
+        let measured = estimate_window_size(ctx, &metrics, columns, &look);
         let size = [measured.x, measured.y];
         if self.overlay.last_size != Some(size) {
             // Only the very first size (right after activation,
@@ -95,9 +110,12 @@ impl TztRigApp {
         // Anchors to the primary monitor (origin at 0,0) — a game overlay's
         // whole purpose is sitting on the display the user is actually
         // looking at; `"free"` drag lets the user move it elsewhere.
-        let monitor = monitor_rect_at([0.0, 0.0]).unwrap_or([0.0, 0.0, 1920.0, 1080.0]);
-        let inset = content_inset(scale, background);
+        let monitor = monitor_rect_by_index(monitor_index).unwrap_or([0.0, 0.0, 1920.0, 1080.0]);
+        let inset = content_inset(&look);
         let inset = [inset.x, inset.y];
+        // The anchor maths keeps the *content* `margin` from the edge; a
+        // flush notch wants the window itself against it.
+        let anchor_inset = if notch_flush { [inset[0], 0.0] } else { inset };
         // A "free" position's content sits at window_origin + inset (top-left
         // aligned — see draw_overlay's h_align/content_layout for "free").
         // If the inset just changed (Background/Scale edited while already
@@ -117,7 +135,8 @@ impl TztRigApp {
         let needs_position = !self.overlay.positioned;
         let pos: Option<[f32; 2]> = if anchor == "free" {
             if needs_position {
-                let fallback = overlay_anchor_position("top-right", margin, size, monitor, inset);
+                let fallback =
+                    overlay_anchor_position("top-center", margin, size, monitor, anchor_inset);
                 Some(
                     self.overlay
                         .position
@@ -135,7 +154,11 @@ impl TztRigApp {
             // necessary, since a resize changes where the anchored corner
             // sits — to keep recomputing and applying this every frame.
             Some(overlay_anchor_position(
-                &anchor, margin, size, monitor, inset,
+                &anchor,
+                margin,
+                size,
+                monitor,
+                anchor_inset,
             ))
         };
         if needs_position {
@@ -184,6 +207,7 @@ impl TztRigApp {
         // next `ui()` call regardless of the overlay's own visibility state.
         let main_hwnd = self.hwnd;
         let mut applied_click_through = self.overlay.last_applied_click_through;
+        let mut capture_excluded = self.overlay.capture_excluded;
         let current_settings = self.current_settings.clone();
         let dir = self.dir.clone();
         let mut drag_pos: Option<[f32; 2]> = None;
@@ -249,6 +273,18 @@ impl TztRigApp {
                     }
                 }
 
+                // Out of screenshots, recordings and streams (applied once
+                // the window exists, and again when the setting changes).
+                #[cfg(windows)]
+                {
+                    if capture_excluded != Some(hide_from_capture) {
+                        let hwnd = win_opacity::find_hwnd("3zT Rig \u{2014} Overlay");
+                        if tzt_rig::game_window::exclude_from_capture(hwnd, hide_from_capture) {
+                            capture_excluded = Some(hide_from_capture);
+                        }
+                    }
+                }
+
                 // The one and only place MousePassthrough is sent for this
                 // viewport: guarded so it's only dispatched on an actual change.
                 if applied_click_through != Some(click_through) {
@@ -259,8 +295,7 @@ impl TztRigApp {
                 }
 
                 let resp = draw_overlay(
-                    child_ui, &th, latest, thresholds, &metrics, columns, &anchor, scale, opacity,
-                    background,
+                    child_ui, &th, latest, thresholds, &metrics, columns, &anchor, &look,
                 );
 
                 // Always draggable when unlocked, regardless of the configured
@@ -297,6 +332,7 @@ impl TztRigApp {
         );
 
         self.overlay.last_applied_click_through = applied_click_through;
+        self.overlay.capture_excluded = capture_excluded;
         if let Some(pos) = drag_pos {
             if self.overlay.position != Some(pos) {
                 self.overlay.position = Some(pos);

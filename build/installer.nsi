@@ -1,6 +1,7 @@
 ; 3zT Rig NSIS installer
 ; Produces a per-machine installer that:
-;   - Installs 3zt-rig.exe + 3zt-rig-wallpaper.exe + 3zt-rig-service.exe + PawnIO driver
+;   - Installs 3zt-rig.exe + 3zt-rig-wallpaper.exe + 3zt-rig-service.exe +
+;     3zt-rig-fps.exe (frame-rate service) + PawnIO driver
 ;   - Registers the sensor service (LocalSystem, auto-start)
 ;   - Creates Start Menu shortcut and uninstaller
 ;
@@ -60,6 +61,7 @@ Var /GLOBAL AutoUpdate
 ; them back when it re-creates the service); then wait until the process is
 ; really gone, and force it as a last resort.
 !macro StopSensorService
+  nsExec::ExecToLog 'cmd /C sc stop 3zt-rig-fps >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C sc failure 3zt-rig-service reset= 0 actions= "" >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C sc stop 3zt-rig-service >NUL 2>&1'
   StrCpy $R1 0
@@ -167,6 +169,7 @@ Section "3zT Rig" SecMain
   Delete "$INSTDIR\3zt-rig.exe"
   File "target\release\3zt-rig.exe"
   File "target\release\3zt-rig-wallpaper.exe"
+  File "target\release\3zt-rig-fps.exe"
   File "sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe"
   ; Native libs that may be emitted alongside the single-file exe depending on
   ; the .NET runtime pack. They are Unix P/Invoke helpers never loaded on
@@ -239,6 +242,14 @@ Section "3zT Rig" SecMain
   Pop $7
   DetailPrint "Service start: exit $6"
 
+  ; ── Frame-rate service (the overlay's FPS) ───────────────────────────────
+  nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-fps >NUL 2>&1'
+  Sleep 500
+  nsExec::ExecToLog 'cmd /C sc create 3zt-rig-fps binPath= "\"$INSTDIR\3zt-rig-fps.exe\"" start= auto obj= LocalSystem displayname= "3zT Rig FPS"'
+  nsExec::ExecToLog 'cmd /C sc description 3zt-rig-fps "Measures the frame rate of games for the 3zT Rig overlay." >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc failure 3zt-rig-fps reset= 60 actions= restart/5000/restart/10000/restart/30000 >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc start 3zt-rig-fps >NUL 2>&1'
+
   ; ── Remove old LHM tasks / dirs from pre-sidecar versions ─────────────────
   nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "3zT Rig\LibreHardwareMonitor" /F >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "TztRig\LibreHardwareMonitor" /F >NUL 2>&1'
@@ -310,6 +321,7 @@ SectionEnd
 Section "Uninstall"
   !insertmacro StopSensorService
   nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-service >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-fps >NUL 2>&1'
 
   ; Kill the main app if running.
   nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig.exe >NUL 2>&1'
@@ -318,6 +330,7 @@ Section "Uninstall"
   Delete "$INSTDIR\3zt-rig.exe"
   Delete "$INSTDIR\3zt-rig-wallpaper.exe"
   Delete "$INSTDIR\3zt-rig-service.exe"
+  Delete "$INSTDIR\3zt-rig-fps.exe"
   Delete "$INSTDIR\MonoPosixHelper.dll"
   Delete "$INSTDIR\libMonoPosixHelper.dll"
   Delete "$INSTDIR\CHANGELOG.md"

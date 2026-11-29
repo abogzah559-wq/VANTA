@@ -5,7 +5,7 @@
 //! The chords come from `Settings.shortcuts` (#569, `tzt_core::shortcut`);
 //! by default:
 //!
-//! - `Ctrl+Alt+O`: show/hide the overlay without leaving the game (#183) —
+//! - `Alt+E`: show/hide the overlay without leaving the game (#183) —
 //!   the conventional in-game-overlay toggle (Xbox Game Bar, Steam, MSI
 //!   Afterburner, …).
 //! - `Ctrl+Alt+P`: cycle the active Control Center profile (#187).

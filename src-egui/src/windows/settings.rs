@@ -865,8 +865,50 @@ fn display_page(
 
 // ── Overlay ───────────────────────────────────────────────────────────────────
 
+/// A preset look for the overlay: name and what it sets.
+type OverlayPreset = (&'static str, fn(&mut settings::Settings));
+
+/// The overlay's preset looks. Metrics are left as they are.
+const OVERLAY_PRESETS: &[OverlayPreset] = &[
+    ("Notch", |d| {
+        d.overlay_background = true;
+        d.overlay_shape = "notch".into();
+        d.overlay_color = [0, 0, 0];
+        d.overlay_opacity = 1.0;
+        d.overlay_radius = 14.0;
+        d.overlay_flare = 10.0;
+        d.overlay_anchor = "top-center".into();
+        d.overlay_columns = 0;
+    }),
+    ("Corner card", |d| {
+        d.overlay_background = true;
+        d.overlay_shape = "rounded".into();
+        d.overlay_color = [12, 14, 18];
+        d.overlay_opacity = 0.75;
+        d.overlay_radius = 8.0;
+        d.overlay_anchor = "top-left".into();
+        d.overlay_columns = 1;
+    }),
+    ("Pill", |d| {
+        d.overlay_background = true;
+        d.overlay_shape = "pill".into();
+        d.overlay_color = [0, 0, 0];
+        d.overlay_opacity = 0.6;
+        d.overlay_anchor = "top-center".into();
+        d.overlay_margin = 12;
+        d.overlay_columns = 0;
+    }),
+    ("Minimal", |d| {
+        d.overlay_background = false;
+        d.overlay_anchor = "top-right".into();
+        d.overlay_columns = 1;
+    }),
+];
+
 fn anchor_label(anchor: &str) -> &'static str {
     match anchor {
+        "top-center" => "Top centre",
+        "bottom-center" => "Bottom centre",
         "top-left" => "Top left",
         "bottom-left" => "Bottom left",
         "bottom-right" => "Bottom right",
@@ -895,14 +937,29 @@ fn overlay_page(
         "Overlay",
         "Where the game overlay sits and how it looks, for every profile.",
     );
+    ui_kit::group(ui, dc, Some("Presets"), None, |g| {
+        g.row(
+            "Start from a look",
+            Some("Sets the shape, colour and place; your metrics stay"),
+            |ui| {
+                for (name, preset) in OVERLAY_PRESETS.iter().rev() {
+                    if crate::theme::dialog_btn_secondary(ui, name, dc).clicked() {
+                        preset(draft);
+                    }
+                }
+            },
+        );
+    });
     ui_kit::group(ui, dc, Some("Position"), None, |g| {
-        g.row("Corner", None, |ui| {
+        g.row("Place", None, |ui| {
             ui_kit::dropdown(
                 ui,
                 "overlay_anchor",
                 anchor_label(&draft.overlay_anchor),
                 |ui| {
                     for a in [
+                        "top-center",
+                        "bottom-center",
                         "top-left",
                         "top-right",
                         "bottom-left",
@@ -918,7 +975,28 @@ fn overlay_page(
                 },
             );
         });
-        if draft.overlay_anchor != "free" {
+        let screens = crate::geometry::screen_count();
+        if screens > 1 {
+            g.row("Screen", None, |ui| {
+                let label = |i: u8| {
+                    if i == 0 {
+                        crate::i18n::tr("Main screen").to_owned()
+                    } else {
+                        crate::i18n::trf("Screen {}", &[&i])
+                    }
+                };
+                ui_kit::dropdown(ui, "overlay_monitor", label(draft.overlay_monitor), |ui| {
+                    for i in 0..=screens.min(8) as u8 {
+                        let text = label(i);
+                        ui.selectable_value(&mut draft.overlay_monitor, i, text);
+                    }
+                });
+            });
+        }
+        let flush = draft.overlay_background
+            && draft.overlay_shape == "notch"
+            && draft.overlay_anchor.ends_with("-center");
+        if draft.overlay_anchor != "free" && !flush {
             g.row("Distance from the edge", None, |ui| {
                 ui.add_sized(
                     [40.0, 20.0],
@@ -946,9 +1024,61 @@ fn overlay_page(
         g.row("Size", None, |ui| {
             ui_kit::slider_pct(ui, dc, &mut draft.overlay_scale, 0.5..=2.0);
         });
-        g.row("Background", Some("A frosted card behind the text"), |ui| {
+        g.row("Background", Some("A shape behind the numbers"), |ui| {
             ui_kit::toggle(ui, dc, &mut draft.overlay_background);
         });
+        if draft.overlay_background {
+            g.row("Shape", None, |ui| {
+                let mut shape = draft.overlay_shape.clone();
+                if ui_kit::segmented(
+                    ui,
+                    dc,
+                    &mut shape,
+                    &[
+                        ("notch".to_owned(), "Notch"),
+                        ("pill".to_owned(), "Pill"),
+                        ("rounded".to_owned(), "Rounded"),
+                        ("square".to_owned(), "Square"),
+                    ],
+                ) {
+                    draft.overlay_shape = shape;
+                }
+            });
+            g.row("Colour", None, |ui| {
+                egui::color_picker::color_edit_button_srgb(ui, &mut draft.overlay_color);
+            });
+            if draft.overlay_shape != "pill" && draft.overlay_shape != "square" {
+                g.row("Roundness", None, |ui| {
+                    ui.spacing_mut().slider_width = 150.0;
+                    ui.add(
+                        egui::Slider::new(&mut draft.overlay_radius, 0.0..=30.0)
+                            .show_value(false)
+                            .trailing_fill(true),
+                    );
+                });
+            }
+            if draft.overlay_shape == "notch" {
+                g.row(
+                    "Flare",
+                    Some("How softly the notch joins the screen edge"),
+                    |ui| {
+                        ui.spacing_mut().slider_width = 150.0;
+                        ui.add(
+                            egui::Slider::new(&mut draft.overlay_flare, 0.0..=24.0)
+                                .show_value(false)
+                                .trailing_fill(true),
+                        );
+                    },
+                );
+            }
+            g.row(
+                "Outline",
+                Some("A thin line in the accent colour; it turns red while a value is critical"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.overlay_outline);
+                },
+            );
+        }
         g.row(
             "Opacity",
             (!opacity_matters).then_some("Only with a background"),
@@ -959,6 +1089,35 @@ fn overlay_page(
             },
         );
     });
+    ui_kit::group(
+        ui,
+        dc,
+        Some("Behaviour"),
+        Some("FPS, 1% LOW and FT come from the 3zT Rig FPS service, installed with the app. They show for the program in front while it draws."),
+        |g| {
+            g.row("Show", None, |ui| {
+                let mut when = draft.overlay_show_when.clone();
+                if ui_kit::segmented(
+                    ui,
+                    dc,
+                    &mut when,
+                    &[
+                        ("always".to_owned(), "Always"),
+                        ("fullscreen".to_owned(), "In full screen"),
+                    ],
+                ) {
+                    draft.overlay_show_when = when;
+                }
+            });
+            g.row(
+                "Hide from captures",
+                Some("Not in screenshots, recordings or streams"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.overlay_hide_from_capture);
+                },
+            );
+        },
+    );
     ui_kit::group(ui, dc, None, None, |g| {
         let mut locked = saved.lock_safe().overlay_click_through;
         g.row(
@@ -1231,8 +1390,8 @@ fn shortcut_rejection(
     match shortcuts.check(action, chord) {
         Some(Rejected::TooFewModifiers) => {
             return Some(
-                "Hold two of Ctrl, Alt and Shift with the key, so the shortcut doesn't take a \
-                 key other programs use."
+                "Use Alt with a letter or digit, or two of Ctrl, Alt and Shift with the key, so \
+                 the shortcut doesn't take a key other programs use."
                     .to_owned(),
             )
         }
@@ -1446,7 +1605,7 @@ fn shortcuts_page(
     ui_kit::footnote(
         ui,
         dc,
-        "Choose New shortcut…, then press the keys: two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.",
+        "Choose New shortcut…, then press the keys: Alt with a letter or digit, or two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.",
     );
 }
 
@@ -1637,19 +1796,14 @@ mod tests {
             None
         );
         assert_eq!(
-            shortcut_rejection(
-                &shortcuts,
-                Action::Microphone,
-                chord("Ctrl+Alt+O"),
-                no_alt_gr
-            )
-            .as_deref(),
-            Some("Ctrl+Alt+O already shows or hides the overlay.")
+            shortcut_rejection(&shortcuts, Action::Microphone, chord("Alt+E"), no_alt_gr)
+                .as_deref(),
+            Some("Alt+E already shows or hides the overlay.")
         );
         assert!(
-            shortcut_rejection(&shortcuts, Action::Overlay, chord("Alt+O"), no_alt_gr)
+            shortcut_rejection(&shortcuts, Action::Overlay, chord("Ctrl+O"), no_alt_gr)
                 .unwrap()
-                .starts_with("Hold two of Ctrl, Alt and Shift")
+                .starts_with("Use Alt with a letter or digit")
         );
         // A layout where AltGr+E types the euro sign (Swedish, German).
         let euro = |c: Shortcut| (c.mods.is_alt_gr() && c.vk == 0x45).then_some('€');

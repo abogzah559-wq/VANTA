@@ -4299,6 +4299,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tzt-fps"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "tzt-rig-app"
 version = "0.1.0"
 dependencies = [
@@ -4317,6 +4324,7 @@ dependencies = [
  "tokio",
  "tray-icon",
  "tzt-core",
+ "tzt-fps",
  "ureq",
  "wgpu",
  "windows",

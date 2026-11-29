@@ -927,6 +927,9 @@ fn desktop_background_group(
 /// labels ("CPU", "HOTSPOT") with a unit.
 fn metric_name(key: &str) -> Option<&'static str> {
     Some(match key {
+        "fps" => "Frame rate (FPS)",
+        "fps_low" => "1% low frame rate",
+        "frame_time" => "Frame time",
         "cpu_load" => "CPU load",
         "cpu_temp" => "CPU temperature",
         "cpu_freq" => "CPU clock speed",
@@ -1219,7 +1222,7 @@ mod tests {
         let env = Env::new("follow");
         let mut editor = LookEditor::default();
         editor.sync(Some("balanced"), &env.link());
-        // The tray or Ctrl+Alt+O changes the overlay while the page is open.
+        // The tray or Alt+E changes the overlay while the page is open.
         env.settings.lock_safe().overlay_enabled = true;
         editor.sync(Some("balanced"), &env.link());
         assert!(editor.current().unwrap().overlay_enabled);

@@ -7,7 +7,7 @@ cargo-check-out.txt
 debugLog/
 
 # Rust build output
-/target/
+target/
 
 # .NET sidecar build output
 sensor-sidecar/bin/

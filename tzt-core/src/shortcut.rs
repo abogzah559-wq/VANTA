@@ -21,6 +21,11 @@ pub struct Mods {
 }
 
 impl Mods {
+    pub const ALT: Mods = Mods {
+        ctrl: false,
+        alt: true,
+        shift: false,
+    };
     pub const CTRL_ALT: Mods = Mods {
         ctrl: true,
         alt: true,
@@ -231,8 +236,9 @@ impl Action {
 /// Why a new chord can't be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejected {
-    /// Fewer than two of Ctrl, Alt and Shift: it would take a key or a
-    /// shortcut that programs use (Ctrl+C, Alt+F4) from every program.
+    /// Fewer than two of Ctrl, Alt and Shift (Alt with a letter or digit
+    /// alone is allowed): it would take a key or a shortcut that programs
+    /// use (Ctrl+C, Alt+F4) from every program.
     TooFewModifiers,
     /// Another action already uses it.
     InUse(Action),
@@ -269,7 +275,7 @@ impl Default for Shortcuts {
     /// program uses, and these are wanted by fewer people.
     fn default() -> Self {
         Self {
-            overlay: Some(Shortcut::new(Mods::CTRL_ALT, 0x4F)),
+            overlay: Some(Shortcut::new(Mods::ALT, 0x45)),
             next_profile: Some(Shortcut::new(Mods::CTRL_ALT, 0x50)),
             profiles: Some(Mods::CTRL_ALT),
             microphone: Some(Shortcut::new(Mods::CTRL_ALT, 0x4D)),
@@ -376,7 +382,7 @@ impl Shortcuts {
     /// AltGr types a character with it depends on the keyboard layouts, so
     /// Windows answers that (`hotkey::alt_gr_char`).
     pub fn check(&self, action: Action, chord: Shortcut) -> Option<Rejected> {
-        if chord.mods.count() < 2 {
+        if chord.mods.count() < 2 && !alt_with_letter_or_digit(chord) {
             return Some(Rejected::TooFewModifiers);
         }
         self.user_of(chord, action).map(Rejected::InUse)
@@ -396,6 +402,13 @@ impl Shortcuts {
             })
             .map(Rejected::InUse)
     }
+}
+
+/// Alt with a letter or a digit, the in-game overlay convention (Alt+E,
+/// Alt+Z). Not Alt+F4, Alt+Tab, Alt+Space or Alt+Enter, which Windows and
+/// games use.
+fn alt_with_letter_or_digit(chord: Shortcut) -> bool {
+    chord.mods == Mods::ALT && matches!(chord.vk, 0x30..=0x39 | 0x41..=0x5A)
 }
 
 /// The modifier sets offered for the profile shortcuts. With F-keys even
@@ -453,7 +466,7 @@ mod tests {
     #[test]
     fn the_defaults_are_the_chords_from_before() {
         let s = Shortcuts::default();
-        assert_eq!(s.overlay.unwrap().to_string(), "Ctrl+Alt+O");
+        assert_eq!(s.overlay.unwrap().to_string(), "Alt+E");
         assert_eq!(s.next_profile.unwrap().to_string(), "Ctrl+Alt+P");
         assert_eq!(s.microphone.unwrap().to_string(), "Ctrl+Alt+M");
         assert_eq!(s.profile(0).unwrap().to_string(), "Ctrl+Alt+F1");
@@ -519,7 +532,13 @@ mod tests {
         // Ctrl+Alt+F10 is past the profiles' nine.
         assert_eq!(s.check(Action::Microphone, chord("Ctrl+Alt+F10")), None);
         // Its own chord is no clash.
-        assert_eq!(s.check(Action::Overlay, chord("Ctrl+Alt+O")), None);
+        assert_eq!(s.check(Action::Overlay, chord("Alt+E")), None);
+        // Alt with a letter or digit is allowed; Alt+F4 and Ctrl+key are not.
+        assert_eq!(s.check(Action::Settings, chord("Alt+Z")), None);
+        assert_eq!(
+            s.check(Action::Settings, chord("Alt+F4")),
+            Some(Rejected::TooFewModifiers)
+        );
         assert_eq!(s.check(Action::Overlay, chord("Ctrl+Shift+O")), None);
     }
 
@@ -539,7 +558,7 @@ mod tests {
             assert_eq!(d.get(action), None, "{action:?}");
         }
         let older: Shortcuts = serde_json::from_str(
-            r#"{"overlay":"Ctrl+Alt+O","nextProfile":"Ctrl+Alt+P","profiles":"Ctrl+Alt","microphone":"Ctrl+Alt+M"}"#,
+            r#"{"overlay":"Alt+E","nextProfile":"Ctrl+Alt+P","profiles":"Ctrl+Alt","microphone":"Ctrl+Alt+M"}"#,
         )
         .unwrap();
         assert_eq!(older, d);

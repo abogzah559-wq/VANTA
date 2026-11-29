@@ -18,6 +18,8 @@ name = "3zt-rig-wallpaper"
 path = "src/bin/wallpaper.rs"
 
 [dependencies]
+# Frame rates from the 3zt-rig-fps service (the overlay's FPS).
+tzt-fps = { path = "../fps-service" }
 tzt-core = { path = "../tzt-core" }
 eframe = "0.37"
 egui = "0.37"

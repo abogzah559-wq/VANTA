@@ -297,7 +297,8 @@ pub struct Settings {
     /// columns filled row by row (1 = a vertical list).
     #[serde(default)]
     pub overlay_columns: u8,
-    /// Overlay screen anchor: `"top-left"` | `"top-right"` | `"bottom-left"` |
+    /// Overlay screen anchor: `"top-center"` (default, against the top edge
+    /// like a notch) | `"top-left"` | `"top-right"` | `"bottom-left"` |
     /// `"bottom-right"` | `"free"` (user-dragged, see `overlay_position`).
     #[serde(default = "default_overlay_anchor")]
     pub overlay_anchor: String,
@@ -323,6 +324,34 @@ pub struct Settings {
     /// the Settings dialog's Save/Cancel flow.
     #[serde(default)]
     pub overlay_click_through: bool,
+    /// The background's shape: `"notch"` (default: flat against the screen
+    /// edge, rounded at the other side, flaring into the edge) | `"pill"` |
+    /// `"rounded"` | `"square"`. `overlay_background` off draws none.
+    #[serde(default = "default_overlay_shape")]
+    pub overlay_shape: String,
+    /// The background's colour (RGB); its alpha is `overlay_opacity`.
+    #[serde(default)]
+    pub overlay_color: [u8; 3],
+    /// Corner radius of the background, at scale 1.
+    #[serde(default = "default_overlay_radius")]
+    pub overlay_radius: f32,
+    /// Size of the notch's flare into the screen edge, at scale 1.
+    #[serde(default = "default_overlay_flare")]
+    pub overlay_flare: f32,
+    /// A thin outline in the accent colour around the background.
+    #[serde(default)]
+    pub overlay_outline: bool,
+    /// When the overlay shows: `"always"` | `"fullscreen"` (only while a
+    /// full-screen program — usually a game — is in front).
+    #[serde(default = "default_overlay_show_when")]
+    pub overlay_show_when: String,
+    /// Keep the overlay out of screenshots, recordings and streams.
+    #[serde(default = "default_true")]
+    pub overlay_hide_from_capture: bool,
+    /// The screen it sits on: 0 the main one, otherwise the n-th screen
+    /// from the left.
+    #[serde(default)]
+    pub overlay_monitor: u8,
     /// Whether the overlay is currently shown, as an independent add-on
     /// window that coexists with whatever `window_layer`/`floating_mode` the
     /// main dashboard is in — not a `window_layer` value itself. Applied
@@ -424,6 +453,7 @@ fn default_fullscreen_align() -> String {
 
 fn default_overlay_metrics() -> Vec<String> {
     vec![
+        "fps".to_string(),
         "cpu_load".to_string(),
         "cpu_temp".to_string(),
         "gpu_load".to_string(),
@@ -433,11 +463,27 @@ fn default_overlay_metrics() -> Vec<String> {
 }
 
 fn default_overlay_anchor() -> String {
-    "top-right".to_string()
+    "top-center".to_string()
 }
 
 fn default_overlay_margin() -> i32 {
     16
+}
+
+fn default_overlay_shape() -> String {
+    "notch".to_string()
+}
+
+fn default_overlay_radius() -> f32 {
+    14.0
+}
+
+fn default_overlay_flare() -> f32 {
+    10.0
+}
+
+fn default_overlay_show_when() -> String {
+    "always".to_string()
 }
 
 fn default_overlay_scale() -> f64 {
@@ -524,6 +570,14 @@ impl Default for Settings {
             overlay_opacity: default_overlay_opacity(),
             overlay_background: true,
             overlay_click_through: false,
+            overlay_shape: default_overlay_shape(),
+            overlay_color: [0, 0, 0],
+            overlay_radius: default_overlay_radius(),
+            overlay_flare: default_overlay_flare(),
+            overlay_outline: false,
+            overlay_show_when: default_overlay_show_when(),
+            overlay_hide_from_capture: true,
+            overlay_monitor: 0,
             overlay_enabled: false,
             profile_looks: HashMap::new(),
             look_profile: None,
@@ -835,12 +889,13 @@ pub fn load_settings(dir: &Path) -> Settings {
     // On parse/read failure, return defaults to keep startup robust.
     let path = settings_path(dir);
     let mut settings = match fs::read_to_string(&path) {
-        Ok(raw) => match serde_json::from_str::<Settings>(&raw) {
+        // Notepad and PowerShell may save the file with a byte order mark.
+        Ok(raw) => match serde_json::from_str::<Settings>(raw.trim_start_matches('\u{feff}')) {
             Ok(s) => s,
             Err(e) => {
                 // The next save overwrites the file: keep it as it was (#676).
                 let _ = fs::write(path.with_extension("json.corrupt"), &raw);
-                let (s, dropped) = parse_field_by_field(&raw);
+                let (s, dropped) = parse_field_by_field(raw.trim_start_matches('\u{feff}'));
                 let note = match dropped {
                     None => "not JSON, using defaults".to_string(),
                     Some(d) => format!("using defaults for {}", d.join(", ")),
@@ -1080,6 +1135,22 @@ mod tests {
         assert_eq!(s.thresholds.get("battery"), defaults.get("battery"));
     }
 
+    #[test]
+    fn load_settings_reads_a_file_saved_with_a_byte_order_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::settings_path(dir.path());
+        std::fs::write(
+            &path,
+            "\u{feff}{\"settingsVersion\":1,\"modelName\":\"My rig\"}",
+        )
+        .unwrap();
+
+        let s = super::load_settings(dir.path());
+
+        assert_eq!(s.model_name, "My rig");
+        assert!(!path.with_extension("json.corrupt").exists());
+    }
+
     /// #676: a value this build doesn't know (here an update channel added
     /// by a newer build) used to fail the whole file, and the next save
     /// overwrote every setting with defaults.
@@ -1208,7 +1279,7 @@ mod tests {
             s.overlay_columns, 0,
             "one row, like the old horizontal default"
         );
-        assert_eq!(s.overlay_anchor, "top-right");
+        assert_eq!(s.overlay_anchor, "top-center");
         assert_eq!(s.overlay_margin, 16);
         assert_eq!(s.overlay_position, None);
         assert_eq!(s.overlay_scale, 1.0);

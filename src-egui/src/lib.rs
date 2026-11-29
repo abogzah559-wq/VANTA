@@ -14,6 +14,8 @@ pub mod dashboard;
 pub mod dcomp_burst;
 pub mod dialog_reveal;
 pub mod fonts;
+#[cfg(windows)]
+pub mod game_window;
 pub mod geometry;
 pub mod gpu_guard;
 pub mod gpu_process;

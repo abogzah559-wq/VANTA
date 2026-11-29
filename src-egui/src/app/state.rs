@@ -112,6 +112,9 @@ pub(crate) struct OverlayState {
     /// Last click-through value actually sent via `MousePassthrough` —
     /// avoids re-sending the same viewport command every frame.
     pub(crate) last_applied_click_through: Option<bool>,
+    /// The capture exclusion last applied to the overlay window (`None`:
+    /// not yet, e.g. right after it was created).
+    pub(crate) capture_excluded: Option<bool>,
     /// DComp reveal-burst state for the overlay's own OS window — see
     /// `dcomp_burst::DcompRevealBurst`. Reset (`start()`) each time the
     /// overlay is freshly (re-)enabled, since the window is destroyed and a
@@ -155,6 +158,7 @@ impl OverlayState {
             enabled: s.overlay_enabled,
             click_through: s.overlay_click_through,
             last_applied_click_through: None,
+            capture_excluded: None,
             dcomp: DcompRevealBurst::default(),
             positioned: false,
             last_content_inset: None,
