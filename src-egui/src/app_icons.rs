@@ -568,6 +568,22 @@ pub fn pick_picture(
     )
 }
 
+/// Opens the Open dialog for a background video; see [`pick_file`].
+pub fn pick_video(
+    owner_title: &'static str,
+    ctx: egui::Context,
+) -> std::sync::mpsc::Receiver<Option<String>> {
+    pick_file(
+        owner_title,
+        crate::i18n::tr("Choose a video"),
+        (
+            crate::i18n::tr("Videos"),
+            &["mp4", "m4v", "mov", "wmv", "avi", "mkv", "webm"],
+        ),
+        ctx,
+    )
+}
+
 /// Opens the Open dialog on its own thread (it blocks until closed), owned
 /// by the window titled `owner_title` so it stays on top of it. `filter` is
 /// the file kind's name and its extensions. The chosen path arrives on the

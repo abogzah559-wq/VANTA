@@ -4328,6 +4328,7 @@ dependencies = [
  "ureq",
  "wgpu",
  "windows",
+ "windows-core",
  "winit",
  "winreg",
  "winres",

@@ -112,6 +112,7 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
         "settings" => Some(OpenRequest::Settings(match page {
             "display" => settings::Page::Display,
             "overlay" => settings::Page::Overlay,
+            "background" => settings::Page::Background,
             "notifications" => settings::Page::Notifications,
             "shortcuts" => settings::Page::Shortcuts,
             _ => settings::Page::General,

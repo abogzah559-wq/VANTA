@@ -73,6 +73,7 @@ jobs:
           $files = @(
             'target\release\3zt-rig.exe',
             'target\release\3zt-rig-wallpaper.exe',
+            'target\release\3zt-rig-video.exe',
             'target\release\3zt-rig-fps.exe',
             'sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe'
           )

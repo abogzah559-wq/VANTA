@@ -18,14 +18,23 @@ native Rust app — no browser engine, no account, no telemetry.
 ## Features
 
 - **Game overlay** — a compact, click-through strip of the metrics you choose
-  (CPU, GPU, RAM, temperatures, clocks, power, network and more) on top of
-  your game. Shortcuts can be changed or turned off in Settings.
+  (FPS, 1% low, frame time, CPU, GPU, RAM, temperatures, clocks, power,
+  network and more) on top of your game. <kbd>Alt</kbd>+<kbd>E</kbd> shows or
+  hides it. Shape it like a phone's notch, a pill or a card, in any colour,
+  or with no background at all. Frame rates come from a small service that
+  reads Windows' own graphics events — nothing is injected into the game.
 - **Dashboard** — live CPU, GPU, RAM, storage, network and motherboard
   sensors as floating panels, on a second screen, or drawn into the desktop
   wallpaper.
 - **Control Center** — profiles (Silent, Balanced, Gaming, Eco and your own)
   with fan curves, Windows power plans, AMD Ryzen, Radeon and GeForce power
   tuning and RGB lighting.
+- **Video background** — any video behind your desktop icons, decoded by the
+  graphics card once for every screen. Fill, fit, stretch or centre it,
+  darken it, slow it down, give it sound; it pauses on its own while you
+  game, while a maximised window covers it or on battery.
+- **Sharp picture backgrounds** — Windows re-saves JPEG backgrounds at 85 %
+  quality; 3zT Rig keeps them at full quality.
 - **Profiles that follow you** — switch automatically while a program runs,
   with a wallpaper per profile or per screen.
 - **Peripherals** — battery levels of wireless headsets, keyboards, mice and

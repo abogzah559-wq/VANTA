@@ -92,6 +92,7 @@ pub enum Page {
     General,
     Display,
     Overlay,
+    Background,
     Notifications,
     Shortcuts,
 }
@@ -100,6 +101,7 @@ const PAGES: &[(Page, Icon, &str)] = &[
     (Page::General, Icon::General, "General"),
     (Page::Display, Icon::Display, "Display"),
     (Page::Overlay, Icon::Overlay, "Overlay"),
+    (Page::Background, Icon::Desktop, "Background"),
     (Page::Notifications, Icon::Alerts, "Notifications"),
     (Page::Shortcuts, Icon::Keyboard, "Shortcuts"),
 ];
@@ -125,6 +127,8 @@ pub struct SettingsWindow {
     capture: Option<Action>,
     /// Why the last keys or choice for a shortcut weren't taken.
     shortcut_note: Option<(Action, String)>,
+    /// The Open dialog for the background video, while it is open.
+    video_pick: Option<std::sync::mpsc::Receiver<Option<String>>>,
 }
 
 /// The General page's microphone level and meter (#427), for one device —
@@ -163,6 +167,7 @@ impl SettingsWindow {
             mic: MicPanel::for_device(s.microphone_device.clone()),
             capture: None,
             shortcut_note: None,
+            video_pick: None,
         }
     }
 
@@ -339,6 +344,7 @@ pub fn show(
                                 mic,
                                 capture,
                                 shortcut_note,
+                                video_pick,
                                 ..
                             } = &mut *st;
                             match page {
@@ -366,6 +372,7 @@ pub fn show(
                                     requests,
                                     saved_at,
                                 ),
+                                Page::Background => background_page(ui, dc, draft, video_pick),
                                 Page::Notifications => notifications_page(ui, dc, draft, requests),
                                 Page::Shortcuts => shortcuts_page(
                                     ui,
@@ -920,6 +927,220 @@ fn anchor_label(anchor: &str) -> &'static str {
 /// Click-through bypasses the draft: it applies and is saved at once, like
 /// the tray's "Lock/Unlock Overlay" and the hotkey, so it can never be left
 /// stuck mid-edit (and Cancel doesn't touch it).
+/// The speeds offered for the background video.
+const VIDEO_SPEEDS: [f64; 7] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+fn speed_label(speed: f64) -> String {
+    if (speed - 1.0).abs() < 1e-6 {
+        crate::i18n::tr("Normal").to_owned()
+    } else {
+        format!("{speed}\u{d7}")
+    }
+}
+
+fn fps_cap_label(cap: u32) -> String {
+    if cap == 0 {
+        crate::i18n::tr("The video's own").to_owned()
+    } else {
+        crate::i18n::trf("{} a second", &[&cap])
+    }
+}
+
+/// The file name of a path, for showing.
+fn file_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+fn background_page(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    draft: &mut settings::Settings,
+    video_pick: &mut Option<std::sync::mpsc::Receiver<Option<String>>>,
+) {
+    if let Some(rx) = video_pick.as_ref() {
+        match rx.try_recv() {
+            Ok(chosen) => {
+                if let Some(path) = chosen {
+                    draft.video_wallpaper_path = path;
+                    draft.video_wallpaper_enabled = true;
+                }
+                *video_pick = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => *video_pick = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+    ui_kit::page_header(
+        ui,
+        dc,
+        "Background",
+        "A video behind your desktop icons, and picture backgrounds at full quality.",
+    );
+    ui_kit::group(
+        ui,
+        dc,
+        Some("Video background"),
+        Some("Played by the graphics card, the way a video player does, and decoded once for every screen. MP4, MOV, WMV and other formats Windows plays; HEVC needs Windows' HEVC extension."),
+        |g| {
+            g.row("Play a video", None, |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.video_wallpaper_enabled);
+            });
+            let name = if draft.video_wallpaper_path.is_empty() {
+                crate::i18n::tr("No video chosen").to_owned()
+            } else {
+                file_name(&draft.video_wallpaper_path).to_owned()
+            };
+            g.row("Video", Some(&name), |ui| {
+                let busy = video_pick.is_some();
+                let button = ui.add_enabled_ui(!busy, |ui| {
+                    crate::theme::dialog_btn_secondary(ui, "Choose\u{2026}", dc)
+                });
+                if button.inner.clicked() {
+                    *video_pick = Some(crate::app_icons::pick_video(
+                        "3zT Rig \u{2014} Settings",
+                        ui.ctx().clone(),
+                    ));
+                }
+            });
+        },
+    );
+    let on = draft.video_wallpaper_enabled;
+    ui_kit::group(ui, dc, Some("Look"), None, |g| {
+        g.row("Fit", None, |ui| {
+            ui.add_enabled_ui(on, |ui| {
+                let mut fit = draft.video_wallpaper_fit.clone();
+                if ui_kit::segmented(
+                    ui,
+                    dc,
+                    &mut fit,
+                    &[
+                        ("fill".to_owned(), "Fill"),
+                        ("fit".to_owned(), "Fit"),
+                        ("stretch".to_owned(), "Stretch"),
+                        ("center".to_owned(), "Centre"),
+                    ],
+                ) {
+                    draft.video_wallpaper_fit = fit;
+                }
+            });
+        });
+        if crate::geometry::screen_count() > 1 {
+            g.row("Screens", None, |ui| {
+                ui.add_enabled_ui(on, |ui| {
+                    let mut screens = draft.video_wallpaper_screens.clone();
+                    if ui_kit::segmented(
+                        ui,
+                        dc,
+                        &mut screens,
+                        &[
+                            ("all".to_owned(), "All screens"),
+                            ("main".to_owned(), "Main screen"),
+                        ],
+                    ) {
+                        draft.video_wallpaper_screens = screens;
+                    }
+                });
+            });
+        }
+        g.row(
+            "Darken",
+            Some("Keeps desktop icons and the dashboard easy to read"),
+            |ui| {
+                ui.add_enabled_ui(on, |ui| {
+                    ui_kit::slider_pct(ui, dc, &mut draft.video_wallpaper_dim, 0.0..=0.8);
+                });
+            },
+        );
+        g.row("Speed", None, |ui| {
+            ui.add_enabled_ui(on, |ui| {
+                ui_kit::dropdown(
+                    ui,
+                    "video_speed",
+                    speed_label(draft.video_wallpaper_speed),
+                    |ui| {
+                        for speed in VIDEO_SPEEDS {
+                            ui.selectable_value(
+                                &mut draft.video_wallpaper_speed,
+                                speed,
+                                speed_label(speed),
+                            );
+                        }
+                    },
+                );
+            });
+        });
+        g.row("Frames drawn", Some("Fewer frames use less power"), |ui| {
+            ui.add_enabled_ui(on, |ui| {
+                ui_kit::dropdown(
+                    ui,
+                    "video_fps_cap",
+                    fps_cap_label(draft.video_wallpaper_fps_cap),
+                    |ui| {
+                        for cap in [0, 60, 30, 24, 15] {
+                            ui.selectable_value(
+                                &mut draft.video_wallpaper_fps_cap,
+                                cap,
+                                fps_cap_label(cap),
+                            );
+                        }
+                    },
+                );
+            });
+        });
+    });
+    ui_kit::group(ui, dc, Some("Sound"), None, |g| {
+        let mut sound = !draft.video_wallpaper_muted;
+        g.row("Play its sound", None, |ui| {
+            ui.add_enabled_ui(on, |ui| {
+                if ui_kit::toggle(ui, dc, &mut sound).changed() {
+                    draft.video_wallpaper_muted = !sound;
+                }
+            });
+        });
+        if sound {
+            g.row("Volume", None, |ui| {
+                ui.add_enabled_ui(on, |ui| {
+                    ui_kit::slider_pct(ui, dc, &mut draft.video_wallpaper_volume, 0.0..=1.0);
+                });
+            });
+        }
+    });
+    ui_kit::group(
+        ui,
+        dc,
+        Some("Pause the video"),
+        Some("A paused video costs nothing; it carries on where it stopped."),
+        |g| {
+            g.row("While a game or video is full screen", None, |ui| {
+                ui.add_enabled_ui(on, |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.video_wallpaper_pause_fullscreen);
+                });
+            });
+            g.row("While a maximised window covers it", None, |ui| {
+                ui.add_enabled_ui(on, |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.video_wallpaper_pause_covered);
+                });
+            });
+            g.row("On battery", None, |ui| {
+                ui.add_enabled_ui(on, |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.video_wallpaper_pause_battery);
+                });
+            });
+        },
+    );
+    ui_kit::group(ui, dc, Some("Pictures"), None, |g| {
+        g.row(
+            "Full quality",
+            Some(
+                "Windows re-saves JPEG backgrounds at 85 %, which blurs detail and bands gradients",
+            ),
+            |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.wallpaper_full_quality);
+            },
+        );
+    });
+}
+
 fn overlay_page(
     ui: &mut egui::Ui,
     dc: &DialogColors,

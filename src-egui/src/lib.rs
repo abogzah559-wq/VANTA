@@ -41,6 +41,7 @@ pub mod theme;
 pub mod tray;
 pub mod update_check;
 pub mod update_flow;
+pub mod video_supervisor;
 pub mod wallpaper_supervisor;
 pub mod we_link;
 #[cfg(windows)]

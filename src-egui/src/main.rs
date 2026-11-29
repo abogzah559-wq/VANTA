@@ -1318,6 +1318,8 @@ fn main() {
     let dir_clone = dir.clone();
     let pref_poll = preferred_gpu_arc.clone();
     let settings_poll = current_settings_shared.clone();
+    // The video background and the picture quality follow the live settings.
+    tzt_rig::video_supervisor::start(current_settings_shared.clone(), dir.clone());
     // Poll mode: switched by `update_wallpaper_mode` while in wallpaper mode,
     // where the `3zt-rig-wallpaper` host becomes the dashboard's poller.
     let poll_mode = PollModeHandle::new(PollMode::Full);

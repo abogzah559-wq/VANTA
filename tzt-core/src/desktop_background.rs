@@ -368,6 +368,61 @@ mod win {
     }
 }
 
+/// Keeps picture backgrounds at full quality (`on`) or gives Windows back
+/// its default. Windows re-saves a JPEG background at 85 % quality unless
+/// `JPEGImportQuality` under `HKCU\Control Panel\Desktop` says 100; the
+/// value applies to backgrounds set from then on.
+#[cfg(windows)]
+pub fn set_full_quality(on: bool) -> Result<(), String> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_SET_VALUE, REG_DWORD,
+    };
+    let mut key = HKEY::default();
+    // SAFETY: a static key path and a local out-handle, closed below.
+    let opened = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Control Panel\\Desktop"),
+            None,
+            KEY_SET_VALUE,
+            &mut key,
+        )
+    };
+    if opened.is_err() {
+        return Err(format!(
+            "couldn't open the desktop settings (0x{:08x})",
+            opened.0
+        ));
+    }
+    let result = if on {
+        let value = 100u32.to_le_bytes();
+        // SAFETY: the open key and a 4-byte DWORD.
+        unsafe { RegSetValueExW(key, w!("JPEGImportQuality"), None, REG_DWORD, Some(&value)) }
+    } else {
+        // SAFETY: the open key; a missing value is fine.
+        match unsafe { RegDeleteValueW(key, w!("JPEGImportQuality")) } {
+            e if e.0 == 2 => windows::Win32::Foundation::ERROR_SUCCESS,
+            e => e,
+        }
+    };
+    // SAFETY: closing the key opened above, once.
+    let _ = unsafe { RegCloseKey(key) };
+    if result.is_err() {
+        return Err(format!(
+            "couldn't change the picture quality (0x{:08x})",
+            result.0
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn set_full_quality(_on: bool) -> Result<(), String> {
+    Ok(())
+}
+
 /// The connected screens, left to right.
 #[cfg(windows)]
 pub fn screens() -> Vec<Screen> {

@@ -352,6 +352,48 @@ pub struct Settings {
     /// from the left.
     #[serde(default)]
     pub overlay_monitor: u8,
+    /// A video as the desktop background, played by `3zt-rig-video`
+    /// behind the desktop icons (and behind the dashboard in wallpaper mode).
+    #[serde(default)]
+    pub video_wallpaper_enabled: bool,
+    /// The video file; empty until one is chosen.
+    #[serde(default)]
+    pub video_wallpaper_path: String,
+    /// How the video fills the screen: `"fill"` (default, cropped to cover)
+    /// | `"fit"` (whole video, bars) | `"stretch"` | `"center"` (its own size).
+    #[serde(default = "default_video_fit")]
+    pub video_wallpaper_fit: String,
+    /// Which screens play it: `"all"` (default) | `"main"`.
+    #[serde(default = "default_video_screens")]
+    pub video_wallpaper_screens: String,
+    /// The video's sound; off by default.
+    #[serde(default = "default_true")]
+    pub video_wallpaper_muted: bool,
+    #[serde(default = "default_video_volume")]
+    pub video_wallpaper_volume: f64,
+    /// Playback speed, 0.25 to 2.
+    #[serde(default = "default_video_speed")]
+    pub video_wallpaper_speed: f64,
+    /// Most frames drawn a second; 0 = the video's own rate.
+    #[serde(default)]
+    pub video_wallpaper_fps_cap: u32,
+    /// Pause while a full-screen program (usually a game) is in front.
+    #[serde(default = "default_true")]
+    pub video_wallpaper_pause_fullscreen: bool,
+    /// Pause while a maximised window covers every screen it plays on.
+    #[serde(default = "default_true")]
+    pub video_wallpaper_pause_covered: bool,
+    /// Pause while the PC runs on battery.
+    #[serde(default = "default_true")]
+    pub video_wallpaper_pause_battery: bool,
+    /// Darkens the video, 0 (none) to 0.8, so desktop icons and the
+    /// dashboard stay readable.
+    #[serde(default)]
+    pub video_wallpaper_dim: f64,
+    /// Picture backgrounds at full quality: Windows otherwise re-saves a
+    /// JPEG background at 85 %, which blurs fine detail and bands gradients.
+    #[serde(default = "default_true")]
+    pub wallpaper_full_quality: bool,
     /// Whether the overlay is currently shown, as an independent add-on
     /// window that coexists with whatever `window_layer`/`floating_mode` the
     /// main dashboard is in — not a `window_layer` value itself. Applied
@@ -482,6 +524,22 @@ fn default_overlay_flare() -> f32 {
     10.0
 }
 
+fn default_video_fit() -> String {
+    "fill".to_string()
+}
+
+fn default_video_screens() -> String {
+    "all".to_string()
+}
+
+fn default_video_volume() -> f64 {
+    0.5
+}
+
+fn default_video_speed() -> f64 {
+    1.0
+}
+
 fn default_overlay_show_when() -> String {
     "always".to_string()
 }
@@ -578,6 +636,19 @@ impl Default for Settings {
             overlay_show_when: default_overlay_show_when(),
             overlay_hide_from_capture: true,
             overlay_monitor: 0,
+            video_wallpaper_enabled: false,
+            video_wallpaper_path: String::new(),
+            video_wallpaper_fit: default_video_fit(),
+            video_wallpaper_screens: default_video_screens(),
+            video_wallpaper_muted: true,
+            video_wallpaper_volume: default_video_volume(),
+            video_wallpaper_speed: default_video_speed(),
+            video_wallpaper_fps_cap: 0,
+            video_wallpaper_pause_fullscreen: true,
+            video_wallpaper_pause_covered: true,
+            video_wallpaper_pause_battery: true,
+            video_wallpaper_dim: 0.0,
+            wallpaper_full_quality: true,
             overlay_enabled: false,
             profile_looks: HashMap::new(),
             look_profile: None,

@@ -60,17 +60,22 @@ fn find_child(parent: Option<HWND>, after: Option<HWND>, class: PCWSTR) -> Optio
 /// behind the desktop icons. Idempotent.
 fn spawn_workerw(progman: HWND) {
     let mut result: usize = 0;
-    // SAFETY: progman is a valid HWND; lpdwResult points at a local usize.
-    unsafe {
-        SendMessageTimeoutW(
-            progman,
-            WM_SPAWN_WORKERW,
-            WPARAM(0),
-            LPARAM(0),
-            SMTO_NORMAL,
-            1000,
-            Some(&mut result),
-        );
+    // Windows 10 builds differ in which form they answer: `0xD, 1` is the
+    // one Explorer itself uses for the wallpaper slideshow's cross-fade,
+    // `0, 0` the older one. Both are harmless when the split exists.
+    for (wparam, lparam) in [(0xD, 1), (0, 0)] {
+        // SAFETY: progman is a valid HWND; lpdwResult points at a local usize.
+        unsafe {
+            SendMessageTimeoutW(
+                progman,
+                WM_SPAWN_WORKERW,
+                WPARAM(wparam),
+                LPARAM(lparam),
+                SMTO_NORMAL,
+                1000,
+                Some(&mut result),
+            );
+        }
     }
 }
 
@@ -94,15 +99,14 @@ unsafe extern "system" fn enum_workerw(top: HWND, lparam: LPARAM) -> BOOL {
 /// `None` if not found.
 ///
 /// Tries, in order:
-/// 1. A `WorkerW` that is a *child* of Progman — the Windows 11 (and recent
-///    Windows 10) layout, where `SHELLDLL_DefView` is also a direct child of
+/// 1. A `WorkerW` that is a *child* of Progman — the Windows 11 (24H2 and
+///    later) layout, where `SHELLDLL_DefView` is also a direct child of
 ///    Progman and the wallpaper WorkerW sits behind it. Checked first, without
 ///    sending `WM_SPAWN_WORKERW`, because on Windows 11 that message spawns
 ///    useless extra top-level WorkerWs.
-/// 2. Force the split via `WM_SPAWN_WORKERW`, then the top-level `WorkerW`
-///    sibling right after Progman (older Windows 10 post-split layout).
-/// 3. The legacy layout: the `WorkerW` sibling of the top-level window that owns
-///    `SHELLDLL_DefView`.
+/// 2. Force the split via `WM_SPAWN_WORKERW`, then the Windows 10 layout: the
+///    `WorkerW` sibling of the top-level window that owns `SHELLDLL_DefView`.
+/// 3. The top-level `WorkerW` right after Progman (some older builds).
 fn find_wallpaper_workerw() -> Option<HWND> {
     // SAFETY: static NUL-terminated class name; no title.
     let progman = unsafe { FindWindowW(w!("Progman"), PCWSTR::null()) }.ok()?;
@@ -112,13 +116,8 @@ fn find_wallpaper_workerw() -> Option<HWND> {
         return Some(child);
     }
 
-    // 2. Older Windows 10: force the split, then take the sibling after Progman.
+    // 2. Windows 10: force the split, then the WorkerW after the icons' one.
     spawn_workerw(progman);
-    if let Some(sibling) = find_child(None, Some(progman), w!("WorkerW")) {
-        return Some(sibling);
-    }
-
-    // 3. Legacy: WorkerW sibling of the SHELLDLL_DefView owner.
     let mut result: Option<HWND> = None;
     // SAFETY: `result` outlives the enumeration, and `enum_workerw` reads the
     // lparam as what it is.
@@ -128,7 +127,23 @@ fn find_wallpaper_workerw() -> Option<HWND> {
             LPARAM(&mut result as *mut Option<HWND> as isize),
         );
     }
-    result
+    if result.is_some() {
+        return result;
+    }
+
+    // 3. The sibling after Progman.
+    find_child(None, Some(progman), w!("WorkerW"))
+}
+
+/// Where a window goes when Explorer has no wallpaper `WorkerW` (Windows 10
+/// can refuse the split, e.g. right after the background changed): straight
+/// into Progman, below its desktop-icon view — between the picture Progman
+/// paints and the icons. Returns Progman and the icon view.
+fn progman_and_icons() -> Option<(HWND, HWND)> {
+    // SAFETY: static NUL-terminated class name; no title.
+    let progman = unsafe { FindWindowW(w!("Progman"), PCWSTR::null()) }.ok()?;
+    let icons = find_child(Some(progman), None, w!("SHELLDLL_DefView"))?;
+    Some((progman, icons))
 }
 
 /// Reparent the window `hwnd` into the wallpaper `WorkerW`, keeping it at its
@@ -138,28 +153,39 @@ pub fn attach(hwnd: isize) -> bool {
     let Some(hwnd) = as_hwnd(hwnd) else {
         return false;
     };
-    let Some(workerw) = find_wallpaper_workerw() else {
-        return false;
+    let (parent_wnd, below) = match find_wallpaper_workerw() {
+        Some(workerw) => (workerw, None),
+        None => match progman_and_icons() {
+            Some((progman, icons)) => (progman, Some(icons)),
+            None => return false,
+        },
     };
-    // SAFETY: hwnd and workerw are valid; RECTs are written by GetWindowRect.
+    // SAFETY: hwnd and the parent are valid; RECTs are written by GetWindowRect.
     unsafe {
         let mut wnd = RECT::default();
         let mut parent = RECT::default();
-        if GetWindowRect(hwnd, &mut wnd).is_err() || GetWindowRect(workerw, &mut parent).is_err() {
+        if GetWindowRect(hwnd, &mut wnd).is_err() || GetWindowRect(parent_wnd, &mut parent).is_err()
+        {
             return false;
         }
-        let _ = SetParent(hwnd, Some(workerw));
-        // After reparenting, child coordinates are relative to the WorkerW origin
-        // (the top-left of the virtual screen). Translate our screen rect so the
-        // window stays exactly where eframe placed it. All physical pixels.
+        let _ = SetParent(hwnd, Some(parent_wnd));
+        // After reparenting, child coordinates are relative to the parent's
+        // origin (the top-left of the virtual screen). Translate our screen
+        // rect so the window stays exactly where it was placed. All physical
+        // pixels. In Progman it goes right below the icons.
+        let flags = if below.is_some() {
+            SWP_NOACTIVATE
+        } else {
+            SWP_NOZORDER | SWP_NOACTIVATE
+        };
         let _ = SetWindowPos(
             hwnd,
-            None,
+            below,
             wnd.left - parent.left,
             wnd.top - parent.top,
             wnd.right - wnd.left,
             wnd.bottom - wnd.top,
-            SWP_NOZORDER | SWP_NOACTIVATE,
+            flags,
         );
     }
     true
@@ -175,7 +201,16 @@ pub fn is_attached(hwnd: isize) -> bool {
     // matters because we don't set WS_CHILD on the reparented window.
     // SAFETY: a read-only query; user32 validates `hwnd`.
     let parent = unsafe { GetAncestor(hwnd, GA_PARENT) };
-    !parent.is_invalid() && window_class(parent) == "WorkerW"
+    if parent.is_invalid() {
+        return false;
+    }
+    match window_class(parent).as_str() {
+        "WorkerW" => true,
+        // The fallback; a WorkerW that turns up later is better, as Progman
+        // also holds the icons.
+        "Progman" => find_child(Some(parent), None, w!("WorkerW")).is_none(),
+        _ => false,
+    }
 }
 
 /// The window's top-left on the screen, in physical pixels — for a window in
