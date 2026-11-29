@@ -1,0 +1,17 @@
+node_modules/
+dist/
+vendor/
+.env
+.vscode/
+cargo-check-out.txt
+debugLog/
+
+# Rust build output
+/target/
+
+# .NET sidecar build output
+sensor-sidecar/bin/
+sensor-sidecar/obj/
+sensor-sidecar/publish/
+sensor-sidecar.Tests/bin/
+sensor-sidecar.Tests/obj/

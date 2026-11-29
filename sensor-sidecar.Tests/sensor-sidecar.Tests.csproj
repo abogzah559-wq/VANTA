@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>SensorSidecar.Tests</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="NSubstitute" Version="6.2.0" />
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre749" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
+  </ItemGroup>
+
+  <!--
+    The production sidecar project is a self-contained single-file Exe, which a
+    test library cannot ProjectReference (NETSDK1150), so its sources are
+    compiled into the test assembly directly — every one of them (#381), so a
+    new file is tested without being listed anywhere. Not Program.cs (the
+    service's top-level entry point) and not build output. This keeps the
+    shipped sidecar build untouched.
+  -->
+  <ItemGroup>
+    <Compile Include="..\sensor-sidecar\**\*.cs"
+             Exclude="..\sensor-sidecar\Program.cs;..\sensor-sidecar\bin\**;..\sensor-sidecar\obj\**"
+             Link="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- Real-hardware sensor fixtures (see fixtures/README.md). Copied next to the
+       test assembly so FixtureTests can discover them at runtime. -->
+  <ItemGroup>
+    <None Include="fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,132 @@
+name: Release
+
+# Push a tag to release: `v0.2.0` is a release, `v0.2.0-beta.1` a beta
+# (published as a pre-release, offered only to the beta update channel).
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign and publish
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4dfd137a5aecc12897f37a01818006f58cf58347 # 1.98.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('sensor-sidecar/**/*.csproj') }}
+
+      - name: Install cargo-deny and cargo-about
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-deny@0.20.2,cargo-about@0.9.2
+
+      - name: Check the tag against the version
+        shell: pwsh
+        run: |
+          $version = $env:RELEASE_TAG -replace '^v', ''
+          $core = $version -replace '-.*$', ''
+          $cargo = (Select-String -Path "src-egui/Cargo.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($cargo -ne $core) { throw "Tag $env:RELEASE_TAG does not match src-egui/Cargo.toml ($cargo)." }
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+          "TZT_RIG_VERSION=$version" >> $env:GITHUB_ENV
+          if ($version -match '-') { "PRERELEASE=true" >> $env:GITHUB_ENV } else { "PRERELEASE=false" >> $env:GITHUB_ENV }
+
+      - name: Verify
+        run: cargo xtask verify
+
+      - name: Build app and service
+        run: cargo xtask build
+
+      # The service only takes commands from the app installed next to it
+      # and signed by the same certificate. A certificate made for this
+      # release signs all three binaries.
+      - name: Sign binaries
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=3zT" `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(5)
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          $files = @(
+            'target\release\3zt-rig.exe',
+            'target\release\3zt-rig-wallpaper.exe',
+            'sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe'
+          )
+          & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My $files
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed ($LASTEXITCODE)." }
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.13.0 --allow-downgrade --no-progress -y
+          $makensis = Get-ChildItem "C:\Program Files*\NSIS\makensis.exe" | Select-Object -First 1
+          echo "$($makensis.DirectoryName)" >> $env:GITHUB_PATH
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & makensis /DVERSION=$env:RELEASE_VERSION build\installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)." }
+          "INSTALLER=target\release\3zT-Rig_${env:RELEASE_VERSION}_x64-setup.exe" >> $env:GITHUB_ENV
+
+      - name: Write release notes and latest.json
+        shell: pwsh
+        run: |
+          $repo = "https://github.com/$env:GITHUB_REPOSITORY"
+          $name = Split-Path $env:INSTALLER -Leaf
+          $hash = (Get-FileHash $env:INSTALLER -Algorithm SHA256).Hash.ToLower()
+
+          $core = $env:RELEASE_VERSION -replace '-.*$', ''
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($changelog, "(?ms)^(## \[$([regex]::Escape($core))\].+?)(?=^## \[|\z)")
+          $notes = if ($m.Success) { $m.Value.Trim() } else { "See $repo/releases/tag/$env:RELEASE_TAG" }
+          $notes | Out-File release-notes.md -Encoding UTF8NoBOM
+
+          [ordered]@{
+            version   = $env:RELEASE_VERSION
+            notes     = $notes
+            pub_date  = (Get-Date -AsUTC -Format "yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64" = [ordered]@{
+                url    = "$repo/releases/download/$env:RELEASE_TAG/$name"
+                sha256 = $hash
+              }
+            }
+          } | ConvertTo-Json -Depth 5 | Out-File latest.json -Encoding UTF8NoBOM
+
+      - name: Sign latest.json
+        env:
+          TZT_RIG_UPDATE_KEY: ${{ secrets.TZT_RIG_UPDATE_KEY }}
+        run: cargo xtask sign-update latest.json
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $flags = @('--title', "3zT Rig $env:RELEASE_VERSION", '--notes-file', 'release-notes.md', '--verify-tag')
+          if ($env:PRERELEASE -eq 'true') { $flags += '--prerelease' } else { $flags += '--latest' }
+          gh release create $env:RELEASE_TAG $env:INSTALLER latest.json @flags

@@ -1,0 +1,48 @@
+name: "CodeQL Rust"
+
+# Split from codeql.yml because the Rust analysis takes ~20 minutes (one
+# CodeQL database per language can't be spread over several runners).
+# Pull requests only run it when Rust code or the Cargo files changed;
+# every push to main and the weekly schedule always run it, so every Rust
+# change is analysed. Not a required check.
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/codeql-rust.yml"
+  schedule:
+    - cron: '18 12 * * 3'
+
+jobs:
+  analyze:
+    name: Analyze (rust)
+    # Windows, so the analysis sees the #[cfg(windows)] code (Win32 FFI,
+    # Authenticode, updater) — on Linux it would be compiled out.
+    runs-on: windows-latest
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      with:
+        languages: rust
+        build-mode: none
+
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      with:
+        category: "/language:rust"
