@@ -749,3 +749,8 @@ Full quality	الجودة الكاملة
 Windows re-saves JPEG backgrounds at 85 %, which blurs detail and bands gradients	ويندوز يعيد حفظ خلفيات JPEG بجودة 85٪، فتضيع التفاصيل وتظهر خطوط في التدرجات
 Choose a video	اختر فيديو
 Videos	مقاطع الفيديو
+Text	النص
+Bold	خط عريض
+Thicker letters, the same size	حروف أعرض بنفس الحجم
+Warning colours	ألوان التنبيه
+Values past their warning or critical level turn amber or red	القيم التي تتجاوز حد التحذير أو الخطر تصير برتقالية أو حمراء

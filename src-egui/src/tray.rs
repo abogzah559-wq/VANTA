@@ -225,10 +225,13 @@ fn load_tray_icon() -> Icon {
     Icon::from_rgba(img.into_raw(), w, h).expect("tray icon rgba")
 }
 
-/// Load tray.png as egui IconData for dialog viewport windows.
+/// The app icon as egui IconData, for the title bar and taskbar of the
+/// dialog windows (the same picture as the .exe's).
 pub fn load_app_icon() -> egui::IconData {
-    let bytes = include_bytes!("../../assets/tray.png");
-    let img = image::load_from_memory(bytes).expect("tray.png").to_rgba8();
+    let bytes = include_bytes!("../../assets/icon-256.png");
+    let img = image::load_from_memory(bytes)
+        .expect("icon-256.png")
+        .to_rgba8();
     let (w, h) = img.dimensions();
     egui::IconData {
         rgba: img.into_raw(),

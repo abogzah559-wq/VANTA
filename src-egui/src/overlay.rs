@@ -18,16 +18,12 @@ const CHIP_FONT_SIZE: f32 = 13.0;
 /// constants (not literals) so the frame's actual margin and
 /// `estimate_window_size`'s prediction of it can never drift apart.
 const FRAME_MARGIN_X: f32 = 10.0;
-const FRAME_MARGIN_Y: f32 = 6.0;
-/// Widest value likely to be displayed, used only to pre-measure a stable
-/// chip width — never the actual rendered value. Wider than any realistic
-/// metric (percentages top out at "100.0"; most others stay under 4 digits),
-/// so real content is never wider than the estimate by more than a
-/// character or two, while staying completely independent of live values.
-const WIDTH_PROBE_VALUE: f64 = 9999.9;
+const FRAME_MARGIN_Y: f32 = 3.0;
+/// Space between a label and its value, at scale 1.
+const LABEL_GAP: f32 = 5.0;
 
 /// Horizontal space a grid column divider takes (line centred in it), at scale 1.
-const GRID_DIVIDER_W: f32 = 17.0;
+const GRID_DIVIDER_W: f32 = 13.0;
 
 /// One selectable overlay metric: how to label it, extract its value from a
 /// [`PollStats`] snapshot, and (optionally) how to colour it from the
@@ -297,10 +293,9 @@ fn find_metric(key: &str) -> Option<&'static OverlayMetric> {
     ALL_OVERLAY_METRICS.iter().find(|m| m.key == key)
 }
 
-/// Formats a chip's label/value/unit text — `draw_chip_row` draws the label
-/// and value parts, `estimate_window_size` measures the joined `chip_text`
-/// (a fixed probe value), so the two can never disagree about what text is
-/// actually being sized/rendered.
+/// A chip's label and value text — `draw_chip_row` draws them and
+/// `probe_widths` measures them (with a fixed probe value), so the two can
+/// never disagree about what text is being sized.
 fn chip_label(m: &OverlayMetric) -> String {
     m.label.to_string()
 }
@@ -321,11 +316,37 @@ fn chip_value(m: &OverlayMetric, value: Option<f64>) -> String {
     }
 }
 
-fn chip_text(m: &OverlayMetric, value: Option<f64>) -> String {
-    format!("{} {}", chip_label(m), chip_value(m, value))
+/// The widest value a metric shows in practice, used only to measure a
+/// stable cell width (never drawn): wide enough that the cell doesn't
+/// jump as values change, tight enough that there is no gap between a label
+/// and a short value.
+fn probe_value(m: &OverlayMetric) -> f64 {
+    if m.key.starts_with("fps") {
+        return 999.0;
+    }
+    match m.unit {
+        "%" | "°C" => 100.0,
+        " W" => 999.0,
+        " MHz" => 9999.0,
+        " MB" => 99999.0,
+        " GHz" => 9.9,
+        " ms" | " GB" => 99.9,
+        _ => 999.9,
+    }
 }
 
-/// Text width of each metric's chip at [`WIDTH_PROBE_VALUE`], plus the
+/// The font the overlay draws in: its bold family when the app's fonts are
+/// installed in `ctx` (and bold is on), else the default.
+fn chip_font(ctx: &egui::Context, size: f32, bold: bool) -> egui::FontId {
+    let name = egui::FontFamily::Name(crate::fonts::OVERLAY.into());
+    if bold && ctx.fonts_mut(|f| f.definitions().families.contains_key(&name)) {
+        egui::FontId::new(size, name)
+    } else {
+        egui::FontId::proportional(size)
+    }
+}
+
+/// Text width of each metric's cell at its [`probe_value`], plus the
 /// tallest line height — the stable, value-independent sizes both the window
 /// estimate and the drawn column widths are derived from.
 fn probe_widths(
@@ -334,14 +355,19 @@ fn probe_widths(
     font_id: &egui::FontId,
 ) -> (Vec<f32>, f32) {
     let mut line_h = 0.0_f32;
+    let gap = LABEL_GAP * font_id.size / CHIP_FONT_SIZE;
     let widths = ctx.fonts_mut(|f| {
         selected
             .iter()
             .map(|m| {
-                let text = chip_text(m, Some(WIDTH_PROBE_VALUE));
-                let galley = f.layout_no_wrap(text, font_id.clone(), Color32::WHITE);
-                line_h = line_h.max(galley.size().y);
-                galley.size().x
+                let label = f.layout_no_wrap(chip_label(m), font_id.clone(), Color32::WHITE);
+                let value = f.layout_no_wrap(
+                    chip_value(m, Some(probe_value(m))),
+                    font_id.clone(),
+                    Color32::WHITE,
+                );
+                line_h = line_h.max(label.size().y).max(value.size().y);
+                (label.size().x + gap + value.size().x).ceil()
             })
             .collect()
     });
@@ -372,30 +398,48 @@ fn metric_color(
     }
 }
 
-/// One cell: label flush left, value flush right within a fixed `width`, so
-/// each column's left and right edges stay straight.
+/// A value's colour on the overlay: the text colour, or amber/red past its
+/// warning/critical level when the look asks for state colours.
+fn value_color(
+    th: &theme::AppTheme,
+    latest: &PollStats,
+    thresholds: &PanelThresholds,
+    m: &OverlayMetric,
+    look: &OverlayLook,
+) -> Color32 {
+    if look.state_colors {
+        let c = metric_color(th, latest, thresholds, m);
+        if c == crate::tempcolor::color_warn() || c == crate::tempcolor::color_hot() {
+            return c;
+        }
+    }
+    look.text
+}
+
+/// One cell: the label, then its value right after it, inside a cell of a
+/// fixed `width` so the columns stay put as values change.
 fn draw_chip_row(
     ui: &mut egui::Ui,
     th: &theme::AppTheme,
     latest: &PollStats,
     thresholds: &PanelThresholds,
     m: &OverlayMetric,
-    sc: f32,
+    font_id: &egui::FontId,
+    look: &OverlayLook,
     width: f32,
     row_h: f32,
 ) {
-    let color = metric_color(th, latest, thresholds, m);
-    // The label a step quieter than its value, whatever the background.
-    let label_color = color.gamma_multiply(0.62);
-    let text = |s: String, c: Color32| RichText::new(s).size(CHIP_FONT_SIZE * sc).strong().color(c);
+    let value = value_color(th, latest, thresholds, m, look);
+    // The label a touch quieter than the numbers, in the same colour.
+    let label = look.text.gamma_multiply(0.8);
+    let text = |s: String, c: Color32| RichText::new(s).font(font_id.clone()).color(c);
     ui.allocate_ui_with_layout(
         egui::vec2(width, row_h),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            ui.label(text(chip_label(m), label_color));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(text(chip_value(m, (m.extract)(latest)), color));
-            });
+            ui.spacing_mut().item_spacing.x = LABEL_GAP * font_id.size / CHIP_FONT_SIZE;
+            ui.label(text(chip_label(m), label));
+            ui.label(text(chip_value(m, (m.extract)(latest)), value));
         },
     );
 }
@@ -463,6 +507,12 @@ pub struct OverlayLook {
     pub scale: f32,
     /// The notch hangs from the bottom edge instead of the top.
     pub from_bottom: bool,
+    /// The text colour.
+    pub text: Color32,
+    /// Text in the bold cut.
+    pub bold: bool,
+    /// Values past their warning/critical level turn amber/red.
+    pub state_colors: bool,
 }
 
 impl OverlayLook {
@@ -478,6 +528,12 @@ impl OverlayLook {
             outline: s.overlay_outline.then_some(accent),
             scale: s.overlay_scale.clamp(0.5, 2.0) as f32,
             from_bottom: s.overlay_anchor.starts_with("bottom"),
+            text: {
+                let [r, g, b] = s.overlay_text_color;
+                Color32::from_rgb(r, g, b)
+            },
+            bold: s.overlay_bold,
+            state_colors: s.overlay_state_colors,
         }
     }
 
@@ -579,7 +635,7 @@ fn paint_background(painter: &egui::Painter, rect: egui::Rect, look: &OverlayLoo
 }
 
 /// Pre-measures the overlay's window size for a metric selection, layout,
-/// and scale — using [`WIDTH_PROBE_VALUE`] instead of live values, so the
+/// and scale — using [`probe_value`] instead of live values, so the
 /// result is completely stable across value changes, but still tightly
 /// fits each metric's actual label/unit text (unlike a flat per-chip width
 /// estimate, which either wastes space for short labels like `"CPU: 24.0%"`
@@ -600,7 +656,7 @@ pub fn estimate_window_size(
     let content = if selected.is_empty() {
         egui::vec2(60.0 * sc, CHIP_FONT_SIZE * sc * 1.3)
     } else {
-        let font_id = egui::FontId::proportional(CHIP_FONT_SIZE * sc);
+        let font_id = chip_font(ctx, CHIP_FONT_SIZE * sc, look.bold);
         let gap_y = ctx.global_style().spacing.item_spacing.y;
         let (widths, line_h) = probe_widths(ctx, &selected, &font_id);
         let col_w = grid_column_widths(&widths, columns);
@@ -710,7 +766,7 @@ pub fn draw_overlay(
             // widths the window was sized from), so values right-align against
             // a straight edge that doesn't move as they change. A thin divider
             // line separates columns.
-            let font_id = egui::FontId::proportional(CHIP_FONT_SIZE * sc);
+            let font_id = chip_font(ui.ctx(), CHIP_FONT_SIZE * sc, look.bold);
             let (widths, line_h) = probe_widths(ui.ctx(), &selected, &font_id);
             let col_w = grid_column_widths(&widths, columns);
             let div_w = (GRID_DIVIDER_W * sc).round();
@@ -729,13 +785,15 @@ pub fn draw_overlay(
                                     egui::Sense::hover(),
                                 );
                             }
-                            draw_chip_row(ui, th, latest, thresholds, m, sc, col_w[c], line_h);
+                            draw_chip_row(
+                                ui, th, latest, thresholds, m, &font_id, look, col_w[c], line_h,
+                            );
                         }
                     });
                 }
             });
             let r = grid.response.rect;
-            let stroke = Stroke::new(1.0_f32, th.stat_label.gamma_multiply(0.4));
+            let stroke = Stroke::new(1.0_f32, look.text.gamma_multiply(0.3));
             let mut x = r.left();
             for w in &col_w[..col_w.len() - 1] {
                 x += w + div_w;
@@ -814,21 +872,6 @@ mod tests {
         assert_eq!(gpu_vram_pct(&stats), None, "total still missing");
         stats.gpu_vram_total_mb = Some(4096.0);
         assert_eq!(gpu_vram_pct(&stats), Some(25.0));
-    }
-
-    #[test]
-    fn chip_text_is_label_and_value_joined_by_a_space() {
-        // The vertical layout draws label and value separately, but its column
-        // width is measured from chip_text — they must stay in sync.
-        let m = find_metric("cpu_load").unwrap();
-        for v in [Some(4.0), None] {
-            assert_eq!(
-                chip_text(m, v),
-                format!("{} {}", chip_label(m), chip_value(m, v))
-            );
-        }
-        assert_eq!(chip_text(m, Some(4.0)), format!("{} 4{}", m.label, m.unit));
-        assert_eq!(chip_text(m, None), format!("{} --{}", m.label, m.unit));
     }
 
     #[test]
@@ -929,6 +972,9 @@ mod tests {
             outline: None,
             scale: 1.0,
             from_bottom: false,
+            text: Color32::WHITE,
+            bold: true,
+            state_colors: true,
         }
     }
 

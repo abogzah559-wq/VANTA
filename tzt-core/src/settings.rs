@@ -352,6 +352,15 @@ pub struct Settings {
     /// from the left.
     #[serde(default)]
     pub overlay_monitor: u8,
+    /// The colour of the overlay's text (RGB); white by default.
+    #[serde(default = "default_overlay_text_color")]
+    pub overlay_text_color: [u8; 3],
+    /// Draw the overlay's text in a bold cut.
+    #[serde(default = "default_true")]
+    pub overlay_bold: bool,
+    /// Values past their warning or critical level turn amber or red.
+    #[serde(default = "default_true")]
+    pub overlay_state_colors: bool,
     /// A video as the desktop background, played by `3zt-rig-video`
     /// behind the desktop icons (and behind the dashboard in wallpaper mode).
     #[serde(default)]
@@ -524,6 +533,10 @@ fn default_overlay_flare() -> f32 {
     10.0
 }
 
+fn default_overlay_text_color() -> [u8; 3] {
+    [255, 255, 255]
+}
+
 fn default_video_fit() -> String {
     "fill".to_string()
 }
@@ -636,6 +649,9 @@ impl Default for Settings {
             overlay_show_when: default_overlay_show_when(),
             overlay_hide_from_capture: true,
             overlay_monitor: 0,
+            overlay_text_color: default_overlay_text_color(),
+            overlay_bold: true,
+            overlay_state_colors: true,
             video_wallpaper_enabled: false,
             video_wallpaper_path: String::new(),
             video_wallpaper_fit: default_video_fit(),

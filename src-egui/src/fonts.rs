@@ -16,6 +16,10 @@ use std::sync::{Arc, Mutex};
 pub const BRAND: &str = "brand";
 /// The key of the Arabic fallback.
 const ARABIC_FALLBACK: &str = "segoe-ui";
+/// The font family the game overlay draws in: a bold cut, so small numbers
+/// stay readable over any game without being drawn bigger.
+pub const OVERLAY: &str = "overlay";
+const OVERLAY_BOLD: &str = "overlay-bold";
 
 /// The folders Windows installs fonts to: the user's own, then the system's.
 fn font_dirs() -> Vec<PathBuf> {
@@ -115,6 +119,36 @@ pub fn brand_font_file() -> Option<PathBuf> {
     find_installed("thmanyah")
 }
 
+/// The bold file for the overlay: Thmanyah's bold sans if installed, else
+/// Windows' Segoe UI Bold.
+fn overlay_bold_file() -> Option<PathBuf> {
+    let bold = |prefix: &str| {
+        font_dirs()
+            .into_iter()
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| is_font_file(path))
+            .find(|path| {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.to_ascii_lowercase().replace([' ', '-', '_'], ""))
+                    .is_some_and(|n| {
+                        n.starts_with(prefix)
+                            && n.contains("bold")
+                            && !n.contains("extrabold")
+                            && !n.contains("semibold")
+                    })
+            })
+    };
+    bold("thmanyahsans").or_else(|| {
+        let windir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+        let segoe = Path::new(&windir).join("Fonts\\segoeuib.ttf");
+        segoe.is_file().then_some(segoe)
+    })
+}
+
 fn load(path: &Path) -> Option<egui::FontData> {
     std::fs::read(path).ok().map(egui::FontData::from_owned)
 }
@@ -148,6 +182,20 @@ fn build() -> egui::FontDefinitions {
                 .push(ARABIC_FALLBACK.to_owned());
         }
     }
+
+    // The overlay's family: the bold cut first, then everything text uses.
+    let mut overlay = defs
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(data) = overlay_bold_file().as_deref().and_then(load) {
+        defs.font_data
+            .insert(OVERLAY_BOLD.to_owned(), Arc::new(data));
+        overlay.insert(0, OVERLAY_BOLD.to_owned());
+    }
+    defs.families
+        .insert(FontFamily::Name(OVERLAY.into()), overlay);
     defs
 }
 

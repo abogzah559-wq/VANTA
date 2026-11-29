@@ -1315,6 +1315,21 @@ fn overlay_page(
             },
         );
     });
+    ui_kit::group(ui, dc, Some("Text"), None, |g| {
+        g.row("Colour", None, |ui| {
+            egui::color_picker::color_edit_button_srgb(ui, &mut draft.overlay_text_color);
+        });
+        g.row("Bold", Some("Thicker letters, the same size"), |ui| {
+            ui_kit::toggle(ui, dc, &mut draft.overlay_bold);
+        });
+        g.row(
+            "Warning colours",
+            Some("Values past their warning or critical level turn amber or red"),
+            |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.overlay_state_colors);
+            },
+        );
+    });
     ui_kit::group(
         ui,
         dc,
