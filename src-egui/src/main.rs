@@ -431,7 +431,8 @@ impl TztRigApp {
     /// mode is on when `window_layer == "wallpaper"` — with floating panels
     /// too: the host then draws each panel in its own window (#170).
     fn update_wallpaper_mode(&mut self, ctx: &egui::Context) {
-        let want = self.window_layer == "wallpaper";
+        let want =
+            self.window_layer == "wallpaper" && self.current_settings.lock_safe().dashboard_enabled;
         let now = Instant::now();
         let effects = self.wallpaper.transition(
             want,
@@ -1347,8 +1348,9 @@ fn main() {
 
     // Wallpaper mode at startup: the host owns the on-screen dashboard, so place
     // our own window off-screen from the start to avoid a one-frame flash.
+    // The same with the dashboard off: the window starts where nobody sees it.
     let start_wallpaper = s.window_layer == "wallpaper";
-    if start_wallpaper {
+    if start_wallpaper || !s.dashboard_enabled {
         pos_x = -32000.0;
         pos_y = -32000.0;
     }
@@ -1442,7 +1444,7 @@ fn main() {
                     current_settings.clone(),
                 );
 
-            Ok(Box::new(TztRigApp::new(
+            let app = TztRigApp::new(
                 dashboard_runtime,
                 rx,
                 tray_rx,
@@ -1466,7 +1468,31 @@ fn main() {
                 gpu_retry_count,
                 recording_active_shared,
                 tray_card,
-            )))
+            );
+            // Started by hand (not with Windows, not after an update): open
+            // the Control Center. Started again while running: the same.
+            let requests = app.dialogs.open_requests.clone();
+            let started_by_user =
+                !std::env::args().any(|a| a == "--background" || a.starts_with("--just-updated="));
+            if started_by_user {
+                let mut r = requests.lock_safe();
+                if r.is_none() {
+                    *r = Some(tzt_rig::windows::OpenRequest::Control(
+                        tzt_rig::windows::control::Page::Overview,
+                    ));
+                }
+            }
+            #[cfg(windows)]
+            {
+                let ctx = cc.egui_ctx.clone();
+                tzt_rig::single_instance::listen_for_show(move || {
+                    *requests.lock_safe() = Some(tzt_rig::windows::OpenRequest::Control(
+                        tzt_rig::windows::control::Page::Overview,
+                    ));
+                    ctx.request_repaint();
+                });
+            }
+            Ok(Box::new(app))
         }),
     )
     .expect("eframe");

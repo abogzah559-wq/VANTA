@@ -286,6 +286,9 @@ pub(crate) struct WindowFit {
     /// to capture the spot to pin when the padlock is clicked. `None` until the
     /// first fixed-mode frame reports a position.
     pub(crate) last_fixed_pos: Option<[f32; 2]>,
+    /// The window is parked off-screen because the dashboard is off
+    /// (`Settings::dashboard_enabled`).
+    pub(crate) dashboard_hidden: bool,
     /// When > 0, re-applies WindowLevel + opacity for this many more frames.
     /// Used after floating→non-floating transitions where winit may reset the
     /// window level when the window is moved back on-screen.
@@ -314,6 +317,7 @@ impl WindowFit {
             fullscreen_content_h: None,
             dashboard_pinned: s.dashboard_pinned,
             last_fixed_pos: None,
+            dashboard_hidden: !s.dashboard_enabled,
             // Apply WindowLevel + opacity for the first few frames at startup when in
             // non-floating mode: the viewport builder only handles "on_top", so "behind"
             // must be sent via viewport command, and opacity needs a valid HWND which

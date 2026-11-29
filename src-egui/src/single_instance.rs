@@ -20,13 +20,18 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
+    INFINITE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetWindowLongPtrW, IsIconic, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
     GWL_EXSTYLE, SW_RESTORE, WS_EX_NOACTIVATE,
 };
 
 const MUTEX_NAME: &str = "Local\\com.3zt.rig.SingleInstance";
+/// Set by a second launch: the running instance opens its window.
+const SHOW_EVENT_NAME: &str = "Local\\com.3zt.rig.Show";
 const MAIN_WINDOW_TITLE: &str = "3zT Rig";
 /// winit's window class, which every TztRig window has.
 const MAIN_WINDOW_CLASS: &str = "Window Class";
@@ -39,8 +44,53 @@ pub fn ensure_single_instance() -> bool {
     if acquire_instance_mutex() {
         return false;
     }
-    focus_existing_instance();
+    // Starting 3zT Rig again — the shortcut double-clicked twice, say —
+    // opens the running one's window instead of a second copy.
+    if !signal_show() {
+        focus_existing_instance();
+    }
     true
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    OsStr::new(s).encode_wide().chain(Some(0)).collect()
+}
+
+/// Tells the running instance to show itself; `false` if it isn't
+/// listening (yet).
+fn signal_show() -> bool {
+    let name = wide(SHOW_EVENT_NAME);
+    // SAFETY: a NUL-terminated name; the handle is closed by the process
+    // exiting right after.
+    unsafe {
+        match OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(name.as_ptr())) {
+            Ok(event) => SetEvent(event).is_ok(),
+            Err(_) => false,
+        }
+    }
+}
+
+/// In the running instance: calls `show` each time 3zT Rig is started
+/// again, from a thread of its own.
+pub fn listen_for_show(show: impl Fn() + Send + 'static) {
+    let name = wide(SHOW_EVENT_NAME);
+    // SAFETY: a NUL-terminated name; auto-reset, not signalled. The handle
+    // lives as long as the process.
+    let Ok(event) = (unsafe { CreateEventW(None, false, false, PCWSTR(name.as_ptr())) }) else {
+        return;
+    };
+    let event = event.0 as isize;
+    let _ = std::thread::Builder::new()
+        .name("show-on-launch".into())
+        .spawn(move || loop {
+            let handle = windows::Win32::Foundation::HANDLE(event as *mut _);
+            // SAFETY: the event handle above, never closed.
+            let r = unsafe { WaitForSingleObject(handle, INFINITE) };
+            if r.0 != 0 {
+                return;
+            }
+            show();
+        });
 }
 
 /// Atomically creates (or opens) the named mutex and reports whether this
@@ -70,7 +120,6 @@ fn acquire_named_mutex(name: &str) -> bool {
 /// A no-op if the window hasn't been created yet (the other process is still
 /// early in startup) — that instance will simply finish starting on its own.
 fn focus_existing_instance() {
-    let wide = |s: &str| -> Vec<u16> { OsStr::new(s).encode_wide().chain(Some(0)).collect() };
     let class_w = wide(MAIN_WINDOW_CLASS);
     let title_w = wide(MAIN_WINDOW_TITLE);
     // SAFETY: both strings are null-terminated.

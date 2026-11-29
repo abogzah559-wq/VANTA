@@ -754,3 +754,6 @@ Bold	خط عريض
 Thicker letters, the same size	حروف أعرض بنفس الحجم
 Warning colours	ألوان التنبيه
 Values past their warning or critical level turn amber or red	القيم التي تتجاوز حد التحذير أو الخطر تصير برتقالية أو حمراء
+Show the dashboard	إظهار اللوحة
+The panels of live readings on the desktop	لوحات القراءات الحية على سطح المكتب
+Off, 3zT Rig stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى 3zT Rig في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة ثانية.

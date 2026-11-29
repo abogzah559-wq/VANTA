@@ -695,6 +695,24 @@ fn display_page(
         "Display",
         "Where and how the dashboard window appears, for every profile.",
     );
+    ui_kit::group(
+        ui,
+        dc,
+        None,
+        Some("Off, 3zT Rig stays in the tray: open it from there, from its shortcut, or by starting it again."),
+        |g| {
+            g.row(
+                "Show the dashboard",
+                Some("The panels of live readings on the desktop"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.dashboard_enabled);
+                },
+            );
+        },
+    );
+    if !draft.dashboard_enabled {
+        return;
+    }
     // Desktop Wallpaper mode is display-only: the display profile and
     // fill-screen have no effect there, so those controls are off while the
     // wallpaper is what runs — the layer itself only changes on Save.

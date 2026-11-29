@@ -8,7 +8,7 @@ use crate::tempcolor::{color_unknown, temp_color};
 use crate::theme;
 use crate::PollStats;
 use eframe::egui;
-use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke};
+use egui::{Color32, CornerRadius, Stroke};
 
 const GIB: f64 = 1_073_741_824.0;
 
@@ -17,13 +17,14 @@ const CHIP_FONT_SIZE: f32 = 13.0;
 /// `draw_overlay`'s background frame margin at `scale == 1.0` — kept as
 /// constants (not literals) so the frame's actual margin and
 /// `estimate_window_size`'s prediction of it can never drift apart.
-const FRAME_MARGIN_X: f32 = 10.0;
+const FRAME_MARGIN_X: f32 = 8.0;
 const FRAME_MARGIN_Y: f32 = 3.0;
 /// Space between a label and its value, at scale 1.
-const LABEL_GAP: f32 = 5.0;
-
-/// Horizontal space a grid column divider takes (line centred in it), at scale 1.
-const GRID_DIVIDER_W: f32 = 13.0;
+const LABEL_GAP: f32 = 4.0;
+/// Space between two cells ("CPU 16% 45°C" and "GPU …"), at scale 1.
+const GROUP_GAP: f32 = 12.0;
+/// Space between two rows, at scale 1.
+const ROW_GAP: f32 = 2.0;
 
 /// One selectable overlay metric: how to label it, extract its value from a
 /// [`PollStats`] snapshot, and (optionally) how to colour it from the
@@ -293,13 +294,6 @@ fn find_metric(key: &str) -> Option<&'static OverlayMetric> {
     ALL_OVERLAY_METRICS.iter().find(|m| m.key == key)
 }
 
-/// A chip's label and value text — `draw_chip_row` draws them and
-/// `probe_widths` measures them (with a fixed probe value), so the two can
-/// never disagree about what text is being sized.
-fn chip_label(m: &OverlayMetric) -> String {
-    m.label.to_string()
-}
-
 /// Whether a metric reads as a whole number: frame rates, percentages,
 /// temperatures, watts and clocks. Decimals there only flicker.
 fn whole_number(m: &OverlayMetric) -> bool {
@@ -346,36 +340,65 @@ fn chip_font(ctx: &egui::Context, size: f32, bold: bool) -> egui::FontId {
     }
 }
 
-/// Text width of each metric's cell at its [`probe_value`], plus the
-/// tallest line height — the stable, value-independent sizes both the window
-/// estimate and the drawn column widths are derived from.
-fn probe_widths(
+/// Metrics that follow each other with the same label share one cell, the
+/// label shown once: "CPU 16% 45°C".
+struct Group<'a> {
+    label: &'static str,
+    metrics: Vec<&'a OverlayMetric>,
+}
+
+fn groups<'a>(selected: &[&'a OverlayMetric]) -> Vec<Group<'a>> {
+    let mut out: Vec<Group<'a>> = Vec::new();
+    for m in selected {
+        match out.last_mut() {
+            Some(g) if g.label == m.label => g.metrics.push(m),
+            _ => out.push(Group {
+                label: m.label,
+                metrics: vec![m],
+            }),
+        }
+    }
+    out
+}
+
+/// Space between a label and its values, between groups, and between rows,
+/// for a font size.
+fn gaps(font_size: f32) -> (f32, f32, f32) {
+    let k = font_size / CHIP_FONT_SIZE;
+    (LABEL_GAP * k, GROUP_GAP * k, ROW_GAP * k)
+}
+
+/// The width of each group's cell and the line height, with `value` giving
+/// each metric's text.
+fn group_widths(
     ctx: &egui::Context,
-    selected: &[&OverlayMetric],
+    groups: &[Group<'_>],
     font_id: &egui::FontId,
+    value: impl Fn(&OverlayMetric) -> String,
 ) -> (Vec<f32>, f32) {
+    let (label_gap, _, _) = gaps(font_id.size);
     let mut line_h = 0.0_f32;
-    let gap = LABEL_GAP * font_id.size / CHIP_FONT_SIZE;
     let widths = ctx.fonts_mut(|f| {
-        selected
+        groups
             .iter()
-            .map(|m| {
-                let label = f.layout_no_wrap(chip_label(m), font_id.clone(), Color32::WHITE);
-                let value = f.layout_no_wrap(
-                    chip_value(m, Some(probe_value(m))),
-                    font_id.clone(),
-                    Color32::WHITE,
-                );
-                line_h = line_h.max(label.size().y).max(value.size().y);
-                (label.size().x + gap + value.size().x).ceil()
+            .map(|g| {
+                let label = f.layout_no_wrap(g.label.to_owned(), font_id.clone(), Color32::WHITE);
+                line_h = line_h.max(label.size().y);
+                let mut w = label.size().x;
+                for m in &g.metrics {
+                    let v = f.layout_no_wrap(value(m), font_id.clone(), Color32::WHITE);
+                    line_h = line_h.max(v.size().y);
+                    w += label_gap + v.size().x;
+                }
+                w.ceil()
             })
             .collect()
     });
     (widths, line_h)
 }
 
-/// Fixed width of each column: the widest probe width among the metrics that
-/// land in it (row-major fill, `cols` per row; `0` = all on one row).
+/// Width of each column: the widest cell among those that land in it
+/// (row-major fill, `cols` per row; `0` = all on one row).
 fn grid_column_widths(widths: &[f32], cols: usize) -> Vec<f32> {
     let cols = if cols == 0 { widths.len() } else { cols };
     let cols = cols.clamp(1, widths.len().max(1));
@@ -384,6 +407,21 @@ fn grid_column_widths(widths: &[f32], cols: usize) -> Vec<f32> {
         col_w[i % cols] = col_w[i % cols].max(*w);
     }
     col_w
+}
+
+/// The size of the text block for cells of `widths` laid out in `cols`
+/// columns.
+fn block_size(widths: &[f32], cols: usize, line_h: f32, font_size: f32) -> egui::Vec2 {
+    if widths.is_empty() {
+        return egui::vec2(0.0, line_h);
+    }
+    let (_, group_gap, row_gap) = gaps(font_size);
+    let col_w = grid_column_widths(widths, cols);
+    let rows = widths.len().div_ceil(col_w.len()) as f32;
+    egui::vec2(
+        col_w.iter().sum::<f32>() + group_gap * (col_w.len() as f32 - 1.0),
+        line_h * rows + row_gap * (rows - 1.0),
+    )
 }
 
 fn metric_color(
@@ -416,34 +454,6 @@ fn value_color(
     look.text
 }
 
-/// One cell: the label, then its value right after it, inside a cell of a
-/// fixed `width` so the columns stay put as values change.
-fn draw_chip_row(
-    ui: &mut egui::Ui,
-    th: &theme::AppTheme,
-    latest: &PollStats,
-    thresholds: &PanelThresholds,
-    m: &OverlayMetric,
-    font_id: &egui::FontId,
-    look: &OverlayLook,
-    width: f32,
-    row_h: f32,
-) {
-    let value = value_color(th, latest, thresholds, m, look);
-    // The label a touch quieter than the numbers, in the same colour.
-    let label = look.text.gamma_multiply(0.8);
-    let text = |s: String, c: Color32| RichText::new(s).font(font_id.clone()).color(c);
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, row_h),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = LABEL_GAP * font_id.size / CHIP_FONT_SIZE;
-            ui.label(text(chip_label(m), label));
-            ui.label(text(chip_value(m, (m.extract)(latest)), value));
-        },
-    );
-}
-
 /// The background card's own inner padding around content, in window-local
 /// px at the given `scale` — `[0.0, 0.0]` when `background` is off. Shared
 /// by [`estimate_window_size`] (adds this to the content size to get the
@@ -456,16 +466,23 @@ fn draw_chip_row(
 /// it in place.
 pub fn content_inset(look: &OverlayLook) -> egui::Vec2 {
     if look.background {
-        let sc = look.scale.max(0.1);
-        let x = match look.shape {
-            // Room for the rounded ends and the flare into the screen edge.
-            Shape::Notch => FRAME_MARGIN_X * 1.4 * sc + look.radius * sc * 0.5 + look.flare * sc,
-            Shape::Pill => FRAME_MARGIN_X * 1.6 * sc,
-            Shape::Rounded | Shape::Square => FRAME_MARGIN_X * sc,
-        };
-        egui::vec2(x.round(), (FRAME_MARGIN_Y * sc).round())
+        egui::vec2(
+            (pad_x(look) + look.flare_px()).round(),
+            (FRAME_MARGIN_Y * look.scale.max(0.1)).round(),
+        )
     } else {
         egui::Vec2::ZERO
+    }
+}
+
+/// The background's padding beside the text, inside its rounded ends.
+fn pad_x(look: &OverlayLook) -> f32 {
+    let sc = look.scale.max(0.1);
+    match look.shape {
+        Shape::Notch | Shape::Rounded => (FRAME_MARGIN_X + look.radius * 0.35) * sc,
+        // Half the height goes to the round end.
+        Shape::Pill => (FRAME_MARGIN_X + CHIP_FONT_SIZE * 0.6) * sc,
+        Shape::Square => FRAME_MARGIN_X * sc,
     }
 }
 
@@ -634,17 +651,10 @@ fn paint_background(painter: &egui::Painter, rect: egui::Rect, look: &OverlayLoo
     }
 }
 
-/// Pre-measures the overlay's window size for a metric selection, layout,
-/// and scale — using [`probe_value`] instead of live values, so the
-/// result is completely stable across value changes, but still tightly
-/// fits each metric's actual label/unit text (unlike a flat per-chip width
-/// estimate, which either wastes space for short labels like `"CPU: 24.0%"`
-/// or clips long ones like `"GPU CLK: 2850.0 MHz"`). Call this whenever the
-/// metric list, layout, scale, or background setting changes; it needs a
-/// live [`egui::Context`] to measure real font metrics, so it can't be used
-/// for the very first frame's `ViewportBuilder` (see `geometry::overlay_window_size`
-/// for that startup-only rough estimate, self-corrected by this function on
-/// the first active frame).
+/// The overlay window's size for a metric selection, layout and look:
+/// big enough for every value at its widest ([`probe_value`]), so the
+/// window never has to resize as values change. The background drawn in it
+/// hugs the text actually shown; the rest of the window is clear.
 pub fn estimate_window_size(
     ctx: &egui::Context,
     metrics: &[String],
@@ -657,17 +667,13 @@ pub fn estimate_window_size(
         egui::vec2(60.0 * sc, CHIP_FONT_SIZE * sc * 1.3)
     } else {
         let font_id = chip_font(ctx, CHIP_FONT_SIZE * sc, look.bold);
-        let gap_y = ctx.global_style().spacing.item_spacing.y;
-        let (widths, line_h) = probe_widths(ctx, &selected, &font_id);
-        let col_w = grid_column_widths(&widths, columns);
-        let rows = widths.len().div_ceil(col_w.len()) as f32;
-        let w =
-            col_w.iter().sum::<f32>() + (GRID_DIVIDER_W * sc).round() * (col_w.len() as f32 - 1.0);
-        let h = line_h * rows + gap_y * (rows - 1.0);
-        egui::vec2(w, h)
+        let groups = groups(&selected);
+        let (widths, line_h) = group_widths(ctx, &groups, &font_id, |m| {
+            chip_value(m, Some(probe_value(m)))
+        });
+        block_size(&widths, columns, line_h, font_id.size)
     };
-    let inset = content_inset(look);
-    content + 2.0 * inset
+    (content + 2.0 * content_inset(look)).ceil()
 }
 
 /// Result of drawing one overlay frame: the drawn rect and the drag
@@ -678,18 +684,11 @@ pub struct OverlayResponse {
     pub response: egui::Response,
 }
 
-/// Draw the compact overlay strip for the given metric keys (unknown keys are
-/// silently skipped, e.g. a stale key left over from a registry change).
-///
-/// The background frame always fills the *entire* space given by `ui`
-/// (the whole overlay window — `estimate_window_size` sizes that window from
-/// a fixed probe value, never live values, so it never jitters), with the
-/// chip content aligned to the corner matching `anchor`.
-/// This is what keeps the visible box's size and on-screen corner fixed
-/// regardless of how wide any individual value happens to render this tick —
-/// without it, a content-hugging frame drawn top-left inside a stably-sized
-/// but larger-than-content window would appear to float/resize independently
-/// of the window's actual (fixed) position.
+/// Draws the overlay into the whole of `ui` (its own window): the text
+/// block placed by `anchor` (centred for the centre places, against the
+/// side otherwise; against the top, or the bottom for the bottom places),
+/// with the background hugging it. When the text gets wider or narrower the
+/// background follows smoothly.
 pub fn draw_overlay(
     ui: &mut egui::Ui,
     th: &theme::AppTheme,
@@ -701,112 +700,107 @@ pub fn draw_overlay(
     look: &OverlayLook,
 ) -> OverlayResponse {
     let sc = look.scale.max(0.1);
-    let background = look.background;
     let selected: Vec<&OverlayMetric> = metrics.iter().filter_map(|k| find_metric(k)).collect();
-    let avail = ui.available_size();
+    let area = ui.available_rect_before_wrap();
+    let font_id = chip_font(ui.ctx(), CHIP_FONT_SIZE * sc, look.bold);
+    let (label_gap, group_gap, row_gap) = gaps(font_id.size);
+    let groups = groups(&selected);
 
+    // Lay out every piece of text once, coloured.
+    let label_color = look.text.gamma_multiply(0.85);
+    struct Cell {
+        pieces: Vec<std::sync::Arc<egui::Galley>>,
+        width: f32,
+    }
+    let mut line_h = 0.0_f32;
+    let cells: Vec<Cell> = ui.ctx().fonts_mut(|f| {
+        groups
+            .iter()
+            .map(|g| {
+                let mut pieces =
+                    vec![f.layout_no_wrap(g.label.to_owned(), font_id.clone(), label_color)];
+                for m in &g.metrics {
+                    pieces.push(f.layout_no_wrap(
+                        chip_value(m, (m.extract)(latest)),
+                        font_id.clone(),
+                        value_color(th, latest, thresholds, m, look),
+                    ));
+                }
+                let width = pieces.iter().map(|p| p.size().x).sum::<f32>()
+                    + label_gap * (pieces.len() as f32 - 1.0);
+                for p in &pieces {
+                    line_h = line_h.max(p.size().y);
+                }
+                Cell {
+                    pieces,
+                    width: width.ceil(),
+                }
+            })
+            .collect()
+    });
+    if cells.is_empty() {
+        line_h = (CHIP_FONT_SIZE * sc * 1.3).round();
+    }
+    let widths: Vec<f32> = cells.iter().map(|c| c.width).collect();
+    let block = block_size(&widths, columns, line_h, font_id.size);
+    let col_w = grid_column_widths(&widths, columns);
+
+    // The background's size follows the text, eased so a value gaining a
+    // digit doesn't make it jump.
     let inset = content_inset(look);
-    let (margin_x, margin_y) = (inset.x, inset.y);
-    if background {
+    let target_w = (block.x + 2.0 * inset.x).min(area.width());
+    let bg_w = ui
+        .ctx()
+        .animate_value_with_time(ui.scope_id().with("overlay_bg_w"), target_w, 0.12);
+    let bg_h = (block.y + 2.0 * inset.y).min(area.height());
+    let x = if anchor.contains("right") {
+        area.right() - bg_w
+    } else if anchor.contains("center") || anchor == "free" {
+        area.center().x - bg_w / 2.0
+    } else {
+        area.left()
+    };
+    let y = if anchor.starts_with("bottom") {
+        area.bottom() - bg_h
+    } else {
+        area.top()
+    };
+    let bg = egui::Rect::from_min_size(
+        egui::pos2(x.round(), y.round()),
+        egui::vec2(bg_w.round(), bg_h),
+    );
+
+    if look.background {
         // A value past its critical level edges the background in red.
         let alert = selected.iter().any(|m| {
             m.color.is_some()
                 && metric_color(th, latest, thresholds, m) == crate::tempcolor::color_hot()
         });
-        paint_background(ui.painter(), ui.available_rect_before_wrap(), look, alert);
+        paint_background(ui.painter(), bg, look, alert);
     }
-    let frame = if background {
-        Frame {
-            inner_margin: Margin::symmetric(margin_x.min(120.0) as i8, margin_y.min(120.0) as i8),
-            outer_margin: Margin::ZERO,
-            ..Default::default()
-        }
-    } else {
-        Frame::NONE
-    };
-    // Content area inside the frame's own margin (zero when there's no
-    // visible frame, since `Frame::NONE` has no margin).
-    let content_size = if background {
-        egui::vec2(
-            (avail.x - 2.0 * margin_x).max(0.0),
-            (avail.y - 2.0 * margin_y).max(0.0),
-        )
-    } else {
-        avail
-    };
 
-    let h_align = if anchor.contains("right") {
-        egui::Align::Max
-    } else if anchor.contains("center") {
-        egui::Align::Center
-    } else {
-        egui::Align::Min
-    };
-    let content_layout = if anchor.starts_with("bottom") {
-        egui::Layout::bottom_up(h_align)
-    } else {
-        egui::Layout::top_down(h_align)
-    };
-
-    // `allocate_ui_with_layout` *pre-reserves* an exact-size rect before the
-    // layout aligns anything inside it — the same pattern `theme::fixed_label_r`
-    // uses to right-align a dynamically-sized label in a fixed column. Handing
-    // the layout a loose/growing bound instead (e.g. `ui.with_layout` directly
-    // on `ui`) does not reliably cross-align a child whose own size is only
-    // known after its contents are added — confirmed empirically: content
-    // rendered that way overflowed past the intended screen edge instead of
-    // sitting flush against it. Pre-allocating here is also what makes the
-    // frame's painted background expand to fill the whole (stably-sized, see
-    // `geometry::overlay_window_size`) window instead of hugging content —
-    // that's what keeps the visible box's size and corner fixed regardless of
-    // how wide any individual value renders this tick.
-    let inner = frame.show(ui, |ui| {
-        ui.allocate_ui_with_layout(content_size, content_layout, |ui| {
-            // Each column gets a fixed width from the probe value (the same
-            // widths the window was sized from), so values right-align against
-            // a straight edge that doesn't move as they change. A thin divider
-            // line separates columns.
-            let font_id = chip_font(ui.ctx(), CHIP_FONT_SIZE * sc, look.bold);
-            let (widths, line_h) = probe_widths(ui.ctx(), &selected, &font_id);
-            let col_w = grid_column_widths(&widths, columns);
-            let div_w = (GRID_DIVIDER_W * sc).round();
-            let grid = ui.vertical(|ui| {
-                // `ui.horizontal` makes every row at least `interact_size.y`
-                // tall, which is taller than one text line — the window is
-                // sized from `line_h` per row, so the last row got clipped.
-                ui.spacing_mut().interact_size.y = line_h;
-                for row in selected.chunks(col_w.len()) {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        for (c, m) in row.iter().enumerate() {
-                            if c > 0 {
-                                ui.allocate_exact_size(
-                                    egui::vec2(div_w, line_h),
-                                    egui::Sense::hover(),
-                                );
-                            }
-                            draw_chip_row(
-                                ui, th, latest, thresholds, m, &font_id, look, col_w[c], line_h,
-                            );
-                        }
-                    });
-                }
-            });
-            let r = grid.response.rect;
-            let stroke = Stroke::new(1.0_f32, look.text.gamma_multiply(0.3));
-            let mut x = r.left();
-            for w in &col_w[..col_w.len() - 1] {
-                x += w + div_w;
-                let line_x = (x - div_w / 2.0).round() + 0.5;
-                ui.painter().vline(line_x, r.y_range(), stroke);
+    // The text, centred in the background.
+    let painter = ui.painter();
+    let left = (bg.center().x - block.x / 2.0).round();
+    let mut top = (bg.center().y - block.y / 2.0).round();
+    for row in cells.chunks(col_w.len().max(1)) {
+        let mut cx = left;
+        for (c, cell) in row.iter().enumerate() {
+            let mut px = cx;
+            for piece in &cell.pieces {
+                let py = top + ((line_h - piece.size().y) / 2.0).round();
+                painter.galley(egui::pos2(px.round(), py), piece.clone(), look.text);
+                px += piece.size().x + label_gap;
             }
-        });
-    });
+            cx += col_w.get(c).copied().unwrap_or(cell.width) + group_gap;
+        }
+        top += line_h + row_gap;
+    }
 
-    let rect = inner.response.rect;
     let drag_id = ui.scope_id().with("overlay_drag_sense");
-    let response = ui.interact(rect, drag_id, egui::Sense::drag());
-    OverlayResponse { rect, response }
+    let response = ui.interact(bg, drag_id, egui::Sense::drag());
+    ui.allocate_rect(area, egui::Sense::hover());
+    OverlayResponse { rect: bg, response }
 }
 
 #[cfg(test)]
@@ -1064,7 +1058,7 @@ mod tests {
     #[test]
     fn estimate_window_size_grid_column_count_trades_width_for_height() {
         let ctx = ctx_with_fonts();
-        let metrics: Vec<String> = ["cpu_load", "cpu_temp", "gpu_load", "gpu_temp"]
+        let metrics: Vec<String> = ["cpu_load", "gpu_load", "ram_pct", "fps"]
             .iter()
             .map(|s| s.to_string())
             .collect();

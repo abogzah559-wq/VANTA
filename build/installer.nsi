@@ -314,7 +314,7 @@ Section "3zT Rig" SecMain
 SectionEnd
 
 ; ── Optional: desktop shortcut ────────────────────────────────────────────────
-Section /o "Desktop Shortcut" SecDesktop
+Section "Desktop Shortcut" SecDesktop
   Delete "$DESKTOP\3zT Rig.lnk"
   SetShellVarContext all
   CreateShortcut "$DESKTOP\3zT Rig.lnk" "$INSTDIR\3zt-rig.exe"

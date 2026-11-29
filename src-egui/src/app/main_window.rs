@@ -31,6 +31,47 @@ impl TztRigApp {
             }
         }
 
+        // The dashboard is off (the default): the window waits off-screen and
+        // draws nothing; the overlay, dialogs and tray carry on from here at
+        // a frame a second. Moved back when it is turned on.
+        let (dashboard_on, profile) = {
+            let s = self.current_settings.lock_safe();
+            (s.dashboard_enabled, s.dashboard_profile.clone())
+        };
+        if !dashboard_on {
+            self.floating.panels_positioned.clear();
+            self.floating.dcomp.borrow_mut().clear();
+            self.window.last_fitted_height = None;
+            self.window.last_applied_window_size = None;
+            let on_screen = ui
+                .ctx()
+                .input(|i| i.viewport().outer_rect)
+                .is_some_and(|r| r.left() > -10_000.0);
+            if on_screen {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::Pos2::new(
+                        -32000.0, -32000.0,
+                    )));
+            }
+            self.window.dashboard_hidden = true;
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+            return;
+        }
+        if std::mem::take(&mut self.window.dashboard_hidden)
+            && !self.floating.mode
+            && !self.wallpaper.is_active()
+        {
+            let (pos, [w, h]) = self.fixed_window_geometry(&profile);
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::Pos2::new(
+                    pos[0], pos[1],
+                )));
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::new(w, h)));
+            self.window.last_applied_window_size = Some([w, h]);
+        }
+
         // Floating panels on the wallpaper layer: the wallpaper host draws
         // them in the desktop background (#170), not this process. Our own
         // panel windows close while they aren't shown, so forget them: when

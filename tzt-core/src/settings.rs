@@ -229,6 +229,11 @@ pub struct Settings {
     /// gets the chords from before (`Shortcuts::default`).
     #[serde(default)]
     pub shortcuts: Shortcuts,
+    /// Show the dashboard (the panels of live readings) on the desktop. Off
+    /// by default: 3zT Rig then lives in the tray, with the overlay, the
+    /// Control Center and Settings a click or a shortcut away.
+    #[serde(default)]
+    pub dashboard_enabled: bool,
     /// Open each visible panel as its own frameless window instead of one portrait window.
     #[serde(default)]
     pub floating_mode: bool,
@@ -617,6 +622,7 @@ impl Default for Settings {
             profile_notify: true,
             profile_problem_notify: true,
             shortcuts: Shortcuts::default(),
+            dashboard_enabled: false,
             floating_mode: false,
             floating_panel_scale: default_floating_panel_scale(),
             panel_layouts: HashMap::new(),

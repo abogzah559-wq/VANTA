@@ -56,7 +56,8 @@ pub fn register_autostart() -> Result<(), String> {
     if is_cargo_build_artifact(&exe) {
         return Ok(());
     }
-    let value = format!("\"{}\"", exe.to_string_lossy());
+    // Started with Windows, 3zT Rig waits in the tray instead of opening.
+    let value = format!("\"{}\" --background", exe.to_string_lossy());
 
     let run = hkcu()
         .open_subkey_with_flags(RUN_PATH, KEY_WRITE)
