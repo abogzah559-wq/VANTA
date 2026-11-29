@@ -243,9 +243,9 @@ pub fn build_tray(
     gpu_names_rx: mpsc::Receiver<Vec<String>>,
 ) -> Tray {
     let recording_label = if logging_enabled {
-        "Stop Recording"
+        crate::i18n::tr("Stop Recording")
     } else {
-        "Start Recording"
+        crate::i18n::tr("Start Recording")
     };
     let recording_icon = if logging_enabled {
         menu_icons::record_dot(255)
@@ -254,15 +254,15 @@ pub fn build_tray(
     };
     let recording_item = IconMenuItem::new(recording_label, true, Some(recording_icon), None);
     let overlay_item = IconMenuItem::new(
-        "Toggle Overlay Mode",
+        crate::i18n::tr("Toggle Overlay Mode"),
         true,
         Some(menu_icons::overlay()),
         None,
     );
     let overlay_lock_label = if overlay_locked {
-        "Unlock Overlay"
+        crate::i18n::tr("Unlock Overlay")
     } else {
-        "Lock Overlay"
+        crate::i18n::tr("Lock Overlay")
     };
     let overlay_lock_item = IconMenuItem::new(
         overlay_lock_label,
@@ -270,29 +270,67 @@ pub fn build_tray(
         Some(menu_icons::lock(overlay_locked)),
         None,
     );
-    let settings_item = IconMenuItem::new("Settings", true, Some(menu_icons::settings()), None);
-    let about_item = IconMenuItem::new("About", true, Some(menu_icons::about()), None);
-    let status_item = IconMenuItem::new("Status", true, Some(menu_icons::status()), None);
-    let history_item =
-        IconMenuItem::new("Session History", true, Some(menu_icons::history()), None);
+    let settings_item = IconMenuItem::new(
+        crate::i18n::tr("Settings"),
+        true,
+        Some(menu_icons::settings()),
+        None,
+    );
+    let about_item = IconMenuItem::new(
+        crate::i18n::tr("About"),
+        true,
+        Some(menu_icons::about()),
+        None,
+    );
+    let status_item = IconMenuItem::new(
+        crate::i18n::tr("Status"),
+        true,
+        Some(menu_icons::status()),
+        None,
+    );
+    let history_item = IconMenuItem::new(
+        crate::i18n::tr("Session History"),
+        true,
+        Some(menu_icons::history()),
+        None,
+    );
     let control_item = IconMenuItem::new(
-        "Control Center…",
+        crate::i18n::tr("Control Center…"),
         true,
         Some(menu_icons::control_center()),
         None,
     );
-    let updater_item =
-        IconMenuItem::new("Check for Updates", true, Some(menu_icons::updater()), None);
-    let docs_item = IconMenuItem::new("Help / Docs", true, Some(menu_icons::docs()), None);
-    let lamp_item = IconMenuItem::new("Toggle Desk Lamp", true, Some(menu_icons::lamp()), None);
+    let updater_item = IconMenuItem::new(
+        crate::i18n::tr("Check for Updates"),
+        true,
+        Some(menu_icons::updater()),
+        None,
+    );
+    let docs_item = IconMenuItem::new(
+        crate::i18n::tr("Help / Docs"),
+        true,
+        Some(menu_icons::docs()),
+        None,
+    );
+    let lamp_item = IconMenuItem::new(
+        crate::i18n::tr("Toggle Desk Lamp"),
+        true,
+        Some(menu_icons::lamp()),
+        None,
+    );
     // Greyed out until the first tick says whether Windows has a microphone.
     let mic_item = IconMenuItem::new(
-        "No microphone",
+        crate::i18n::tr("No microphone"),
         false,
         Some(menu_icons::microphone(None)),
         None,
     );
-    let quit_item = IconMenuItem::new("Quit", true, Some(menu_icons::quit()), None);
+    let quit_item = IconMenuItem::new(
+        crate::i18n::tr("Quit"),
+        true,
+        Some(menu_icons::quit()),
+        None,
+    );
 
     // GPU submenu — the only way to pick the displayed GPU in modes where the
     // dashboard can't be clicked (Desktop Wallpaper). Adapter rows are added
@@ -301,7 +339,7 @@ pub fn build_tray(
         submenu: Submenu::new("GPU", false),
         auto_item: CheckMenuItem::with_id(
             gpu_menu_id(None),
-            "Automatic (most VRAM)",
+            crate::i18n::tr("Automatic (most VRAM)"),
             true,
             true,
             None,
@@ -314,7 +352,7 @@ pub fn build_tray(
     // Profile submenu (#187) — starts empty/disabled; `ProfileMenu::sync`
     // fills it in once the control pipe reports the profile list.
     let profile_menu = ProfileMenu {
-        submenu: Submenu::new("Profile", false),
+        submenu: Submenu::new(crate::i18n::tr("Profile"), false),
         rows: Vec::new(),
         items: Vec::new(),
     };
@@ -406,9 +444,9 @@ impl Tray {
     /// (#425). The row always stays, so the state is visible at a glance.
     pub fn set_microphone(&mut self, state: Option<bool>) {
         self.mic_item.set_text(match state {
-            Some(true) => "Unmute Microphone",
-            Some(false) => "Mute Microphone",
-            None => "No microphone",
+            Some(true) => crate::i18n::tr("Unmute Microphone"),
+            Some(false) => crate::i18n::tr("Mute Microphone"),
+            None => crate::i18n::tr("No microphone"),
         });
         self.mic_item.set_enabled(state.is_some());
         self.mic_item.set_icon(Some(menu_icons::microphone(state)));
@@ -416,9 +454,9 @@ impl Tray {
 
     pub fn set_recording(&self, enabled: bool) {
         let label = if enabled {
-            "Stop Recording"
+            crate::i18n::tr("Stop Recording")
         } else {
-            "Start Recording"
+            crate::i18n::tr("Start Recording")
         };
         self.recording_item.set_text(label);
         self.recording_item.set_icon(Some(if enabled {
@@ -448,9 +486,9 @@ impl Tray {
     /// whichever path changed `Settings.overlay_click_through`.
     pub fn set_overlay_lock(&self, locked: bool) {
         let label = if locked {
-            "Unlock Overlay"
+            crate::i18n::tr("Unlock Overlay")
         } else {
-            "Lock Overlay"
+            crate::i18n::tr("Lock Overlay")
         };
         self.overlay_lock_item.set_text(label);
         self.overlay_lock_item

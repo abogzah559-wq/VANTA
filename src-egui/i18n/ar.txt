@@ -1,0 +1,687 @@
+### Highlights	### أبرز الجديد
++{} more	+{} أخرى
+3zT Rig opens when you sign in	يفتح 3zT Rig عند تسجيل دخولك
+3zT Rig — Control Center	3zT Rig — مركز التحكم
+3zT Rig — Session History	3zT Rig — سجل الجلسات
+3zT Rig — Settings	3zT Rig — الإعدادات
+3zT Rig — Status	3zT Rig — الحالة
+3zT Rig — Updates	3zT Rig — التحديثات
+A frosted card behind the text	بطاقة شفافة مموّهة خلف النص
+A session of every reading, kept in Session History	جلسة لكل القراءات تُحفظ في سجل الجلسات
+A switch that failed or only partly applied; Status still lists it	تبديل فشل أو طُبّق جزئياً، ويبقى ظاهراً في الحالة
+About	حول
+About 3zT Rig	حول 3zT Rig
+Accent colour	لون التمييز
+Accent colour, panels, floating panels, overlay metrics and alerts belong to your profile — set them in the Control Center.	لون التمييز واللوحات واللوحات العائمة ومقاييس الشريط والتنبيهات تتبع ملفك الشخصي — اضبطها من مركز التحكم.
+Add Rule	إضافة قاعدة
+Add a rule	إضافة قاعدة
+After its shortcut or the tray menu	بعد اختصاره أو من قائمة الأيقونة
+Alerts	التنبيهات
+All buttons	كل الأزرار
+All cores	كل الأنوية
+All on one row	الكل في صف واحد
+Always behind	دائماً في الخلف
+Always on top	دائماً في المقدمة
+Amber	كهرماني
+An old AMD driver is a common cause of missing GPU sensors.	تعريف AMD القديم سبب شائع لغياب حساسات كرت الشاشة.
+Angle snapping	تقويم الخطوط
+Angle tuning	ضبط الزاوية
+Another program controls the lighting	برنامج آخر يتحكم بالإضاءة
+Any colour	أي لون
+App rules	قواعد البرامج
+Appearance	المظهر
+Applies as soon as Wallpaper Engine runs	يُطبّق بمجرد تشغيل Wallpaper Engine
+Applies from the next time the program starts or is in front	يُطبّق من المرة القادمة التي يبدأ فيها البرنامج أو يكون في المقدمة
+Apply failed.	فشل التطبيق.
+Automatic (most VRAM)	تلقائي (الأكثر ذاكرة)
+Automation	الأتمتة
+Back	رجوع
+Back to their own functions	إعادة الوظائف الأصلية
+Back to this built-in profile's hardware defaults	العودة لإعدادات العتاد الافتراضية لهذا الملف
+Background	الخلفية
+Balanced	متوازن
+Battery	البطارية
+Battery charge	شحن البطارية
+Battery power draw	استهلاك البطارية
+Blue	أزرق
+Bottom left	أسفل اليسار
+Bottom right	أسفل اليمين
+Bridge address	عنوان الجسر
+Brightness	السطوع
+Browse for a program, even one that isn't running	اختر برنامجاً، حتى لو لم يكن يعمل
+Built with	مبني باستخدام
+Button response	استجابة الأزرار
+Buttons — mouse profile {}	الأزرار — ملف الماوس {}
+CPU LOAD	حمل المعالج
+CPU clock speed	تردد المعالج
+CPU load	حمل المعالج
+CPU power draw	استهلاك المعالج
+CPU temperature	حرارة المعالج
+Cable	سلك
+Cancel	إلغاء
+Change level {}	تغيير المستوى {}
+Changes show when you click Save	تظهر التغييرات عند الضغط على حفظ
+Charging	يشحن
+Check for Updates	البحث عن تحديثات
+Checked automatically a few seconds after start and every 6 hours	يُفحص تلقائياً بعد ثوانٍ من التشغيل وكل 6 ساعات
+Checked {}.	آخر فحص {}.
+Checking for updates…	جارٍ البحث عن تحديثات…
+Choose a picture	اختر صورة
+Choose a profile to edit its fan curves.	اختر ملفاً لتعديل منحنيات مراوحه.
+Choose a program	اختر برنامجاً
+Choose a recording to see its charts.	اختر تسجيلاً لعرض رسومه.
+Choose one, pick one that's running, or type its file name	اختر برنامجاً، أو واحداً يعمل الآن، أو اكتب اسم ملفه
+Choose…	اختيار…
+Click to lock position here	اضغط لتثبيت المكان هنا
+Click to unlock	اضغط لفك التثبيت
+Click-through	تمرير النقرات
+Clicks go to the game underneath. Applies at once.	النقرات تمر إلى اللعبة تحته. يُطبّق فوراً.
+Clock	الساعة
+Close	إغلاق
+Collect Diagnostics…	جمع التشخيص…
+Collect diagnostics…	جمع التشخيص…
+Collecting…	جارٍ الجمع…
+Colour	اللون
+Colour temperature	حرارة اللون
+Connected	متصل
+Control	التحكم
+Control Center	مركز التحكم
+Control Center connection	اتصال مركز التحكم
+Control Center…	مركز التحكم…
+Copies the whole log	ينسخ السجل كاملاً
+Copy	نسخ
+Core {}	النواة {}
+Corner	الزاوية
+Couldn't collect diagnostics: {}	تعذّر جمع التشخيص: {}
+Couldn't start it: {}	تعذّر تشغيله: {}
+Couldn't update	تعذّر التحديث
+Cover the whole monitor; the background fills the rest	تغطية الشاشة كاملة، والخلفية تملأ الباقي
+Critical	حرج
+Critical alerts	تنبيهات حرجة
+Curve Optimizer (undervolt)	Curve Optimizer (خفض الجهد)
+Custom	مخصص
+Custom curve on 1 fan header	منحنى مخصص على مروحة واحدة
+Custom curves on {} fan headers	منحنيات مخصصة على {} مراوح
+Custom limits	حدود مخصصة
+Cyan	سماوي
+DPI levels	مستويات DPI
+DPI switch	زر DPI
+DPI — mouse profile {}	DPI — ملف الماوس {}
+Dashboard	اللوحة
+Debug log	سجل التشخيص
+Default ({})	الافتراضي ({})
+Delete	حذف
+Delete this recording?	حذف هذا التسجيل؟
+Delete {}? Its fan curves, limits and look go with it.	حذف {}؟ ستُحذف معه منحنيات المراوح والحدود والمظهر.
+Delete {}…	حذف {}…
+Delete…	حذف…
+Desk lamp	مصباح المكتب
+Desk lamp on or off	تشغيل أو إطفاء مصباح المكتب
+Desktop	سطح المكتب
+Desktop wallpaper	خلفية سطح المكتب
+Desktop wallpaper puts the dashboard behind every window, where you placed it.	وضع الخلفية يضع اللوحة خلف كل النوافذ في المكان الذي اخترته.
+Detected automatically	يُكتشف تلقائياً
+Devices	الأجهزة
+Disconnected	غير متصل
+Disk	القرص
+Disk (MB/s)	القرص (MB/s)
+Disk ({})	القرص ({})
+Disk read speed	سرعة قراءة القرص
+Disk write speed	سرعة كتابة القرص
+Dismiss	إخفاء
+Display	العرض
+Display profile	ملف العرض
+Display profile, window layer and full screen apply to every profile	ملف العرض وطبقة النافذة وملء الشاشة تنطبق على كل الملفات
+Distance from the edge	المسافة من الحافة
+Down	لأسفل
+Download 3zT Rig	تنزيل 3zT Rig
+Download speed	سرعة التنزيل
+Downloaded and checked — ready to install	تم التنزيل والتحقق — جاهز للتثبيت
+Downloading	جارٍ التنزيل
+Drag a point to move it · double-click to add one · right-click to remove one	اسحب نقطة لتحريكها · انقر مرتين لإضافة نقطة · زر يمين لحذفها
+Drag to move	اسحب للتحريك
+Driver {}	التعريف {}
+Drives: {}	الأقراص: {}
+Dry-run mode	وضع التجربة
+Duplicate {}	نسخ {}
+Each panel in its own window, placed anywhere	كل لوحة في نافذة مستقلة في أي مكان
+Each screen can show a picture of its own	كل شاشة يمكن أن تعرض صورتها الخاصة
+Each wireless device (headset, mouse, keyboard — see Peripherals) alerts on its own, and not while it is charging.	كل جهاز لاسلكي (سماعة، ماوس، كيبورد — انظر الملحقات) ينبّه وحده، ولا ينبّه أثناء الشحن.
+Effect	التأثير
+Energy	الطاقة
+English	English
+Equalizer	المعادل الصوتي
+Equalizer in {}	المعادل الصوتي في {}
+Equalizer {}	المعادل الصوتي {}
+Every band to the middle	كل الترددات إلى المنتصف
+Every device below shows it. Changes show on the lights at once; Save keeps them.	كل الأجهزة بالأسفل تعرضه. تظهر التغييرات على الإضاءة فوراً، وحفظ يثبّتها.
+Every lighting device 3zT Rig drives, and which are verified	كل أجهزة الإضاءة التي يدعمها 3zT Rig، والمؤكّد منها
+Everything this profile changes. Click a tile to change it.	كل ما يغيّره هذا الملف. اضغط على مربع لتعديله.
+Fan safety	حماية المراوح
+Fans	المراوح
+Fans ran at full speed to protect the hardware	المراوح اشتغلت بأقصى سرعة لحماية العتاد
+Fill screen	ملء الشاشة
+Filters background noise — keyboard, fans — out of what your microphone sends; what you hear in the headset is unchanged.	يزيل ضجيج الخلفية — الكيبورد والمراوح — من صوت المايك، وما تسمعه في السماعة لا يتغير.
+Find a Hue Bridge	البحث عن جسر Hue
+Fit	ملاءمة
+Flat	مسطّح
+Floating panels	لوحات عائمة
+Follow all	اتباع الكل
+Follows	يتبع
+Follows all cores	يتبع كل الأنوية
+Font	الخط
+For the same alert	للتنبيه نفسه
+Forward	للأمام
+GPU APPS	برامج كرت الشاشة
+GPU Apps	برامج كرت الشاشة
+GPU LOAD	حمل كرت الشاشة
+GPU clock speed	تردد كرت الشاشة
+GPU fan speed	سرعة مروحة كرت الشاشة
+GPU hotspot temperature	حرارة أسخن نقطة في كرت الشاشة
+GPU load	حمل كرت الشاشة
+GPU power draw	استهلاك كرت الشاشة
+GPU temperature	حرارة كرت الشاشة
+General	عام
+Get it on Steam	احصل عليه من Steam
+Graphics	الرسوميات
+Graphics card	كرت الشاشة
+Graphics card shown	كرت الشاشة المعروض
+Graphics drivers	تعريفات كرت الشاشة
+Green	أخضر
+Hardware	العتاد
+Hardware details	تفاصيل العتاد
+Hardware monitor and control center for Windows	مراقبة العتاد ومركز تحكم لويندوز
+Header	الترويسة
+Headset	السماعة
+Headset · settings not yet verified on this model	السماعة · الإعدادات غير مؤكدة على هذا الطراز بعد
+Health	الصحة
+Hearing now	المسموع الآن
+Help / Docs	المساعدة
+High performance	أداء عالٍ
+How far the pointer moves at this level	مقدار حركة المؤشر في هذا المستوى
+How fast each fan runs in {}.	سرعة كل مروحة في {}.
+How high the mouse stops tracking	الارتفاع الذي يتوقف عنده الماوس عن التتبع
+How long a click must settle	مدة استقرار النقرة
+How loud the microphone records	مستوى صوت المايك
+How loud your voice comes back	مستوى سماع صوتك
+How often the mouse reports	معدل إرسال الماوس
+How see-through the panels are	شفافية اللوحات
+How the dashboard looks in {}.	شكل اللوحة في {}.
+How the picture fills the screen	طريقة ملء الصورة للشاشة
+How the pictures fill the screens — Windows uses one setting for all	طريقة ملء الصور للشاشات — ويندوز يستخدم إعداداً واحداً للكل
+Identify	تعرّف
+If the search finds nothing	إذا لم يجد البحث شيئاً
+In force now: {}	المطبّق الآن: {}
+In force now: {} {}	المطبّق الآن: {} {}
+In this profile	في هذا الملف
+Install Now	ثبّت الآن
+Installed	مثبّت
+It didn't come up — open Wallpaper Engine yourself to see why	لم يعمل — افتح Wallpaper Engine بنفسك لمعرفة السبب
+Its name, after a profile shortcut	اسمه، بعد اختصار ملف
+Its own function	وظيفته الأصلية
+Its own offset	إزاحة خاصة
+Its own offset per core	إزاحة خاصة لكل نواة
+Keep	إبقاء
+Keep recordings for	الاحتفاظ بالتسجيلات لمدة
+Keep the new limits? Reverting in {} s	إبقاء الحدود الجديدة؟ التراجع خلال {} ث
+Kept in the headset. Flat is the middle of each slider.	محفوظ في السماعة. المسطّح هو منتصف كل شريط.
+Keyboard	الكيبورد
+Keyboard profile in {}	ملف الكيبورد في {}
+Keyboard profile {}	ملف الكيبورد {}
+Keyboard · {} profiles of its own	الكيبورد · {} ملفات خاصة به
+Keys that work in every program, games too, whichever profile is on. The overlay, the profiles and the microphone have keys from the start; the rest are off until you choose some.	اختصارات تعمل في كل البرامج والألعاب، أياً كان الملف المفعّل. الشريط والملفات والمايك لها اختصارات جاهزة، والباقي معطّل حتى تختار.
+LED segments are always green, yellow and red	مقاطع LED دائماً أخضر وأصفر وأحمر
+Label	التسمية
+Lamp	المصباح
+Landscape	أفقي
+Language	اللغة
+Later	لاحقاً
+Latest driver	أحدث تعريف
+Latest version	أحدث إصدار
+Layout	التخطيط
+Leave a field empty for no alert at that level.	اترك الحقل فارغاً لإلغاء التنبيه عند هذا المستوى.
+Leave unchanged	بدون تغيير
+Left as it is	كما هو
+Left click	نقرة يسار
+Let 3zT Rig control it	دع 3zT Rig يتحكم به
+Level	المستوى
+License	الرخصة
+Lift-off distance	مسافة الرفع
+Lighting	الإضاءة
+Lighting dimmed	الإضاءة مخفّضة
+Lighting is unavailable.	الإضاءة غير متاحة.
+Lighting off	الإضاءة مطفأة
+Live readings from the service	قراءات مباشرة من الخدمة
+Load %	الحمل %
+Lock Overlay	تثبيت الشريط
+Lock or unlock the overlay	تثبيت الشريط أو فكه
+Look up	بحث
+Looking…	جارٍ البحث…
+Low-battery level	مستوى البطارية المنخفض
+Low-battery notifications	تنبيهات البطارية المنخفضة
+Low-battery warning at	التنبيه عند انخفاض البطارية إلى
+Lower is warmer	الأقل أدفأ
+MIT License	رخصة MIT
+Memory used	الذاكرة المستخدمة
+Metrics	المقاييس
+Microphone	المايك
+Microphone muted	المايك مكتوم
+Microphone muted or unmuted	كتم المايك أو تشغيله
+Microphone muted — click to unmute	المايك مكتوم — اضغط لتشغيله
+Microphone on	المايك يعمل
+Microphone on — click to mute	المايك يعمل — اضغط لكتمه
+Middle click	نقرة الوسط
+Model name	اسم الطراز
+Motherboard	اللوحة الأم
+Motherboard default	افتراضي اللوحة الأم
+Motherboard: {}	اللوحة الأم: {}
+Motion sync	مزامنة الحركة
+Mouse	الماوس
+Mouse profile in {}	ملف الماوس في {}
+Mouse profile {}	ملف الماوس {}
+Mouse · {}	الماوس · {}
+Mouse · {} · settings not yet verified on this model	الماوس · {} · الإعدادات غير مؤكدة على هذا الطراز بعد
+Move down	تحريك لأسفل
+Move it to wake it, then try again	حرّكه لإيقاظه ثم حاول مجدداً
+Move up	تحريك لأعلى
+Mute Microphone	كتم المايك
+Mute the microphone	كتم المايك
+Mutes or unmutes it; which one is under General	يكتمه أو يشغّله، واختيار المايك من قسم عام
+NO BATTERY	لا توجد بطارية
+NO WIRELESS DEVICES	لا توجد أجهزة لاسلكية
+NOTHING PLAYING	لا شيء يعمل
+NOW PLAYING	يعمل الآن
+Needs attention	يحتاج انتباه
+Network	الشبكة
+Network (Mbps)	الشبكة (Mbps)
+New profile — a copy of {}	ملف جديد — نسخة من {}
+New shortcut…	اختصار جديد…
+New version	إصدار جديد
+Next profile	الملف التالي
+No GPU worker crash recorded: the graphics driver library ran normally, or hasn't been used since the last restart.	لا يوجد انهيار مسجّل لعملية كرت الشاشة: مكتبة التعريف تعمل طبيعياً أو لم تُستخدم منذ آخر تشغيل.
+No RGB device found. Pair a Hue Bridge below to light the room.	لم يُعثر على جهاز RGB. اربط جسر Hue بالأسفل لإضاءة الغرفة.
+No control capabilities reported.	لا توجد إمكانيات تحكم.
+No data recorded yet for this session.	لا توجد بيانات مسجلة لهذه الجلسة بعد.
+No fan sped up: nothing connected, already at full speed, or not controllable.	لم تتسارع أي مروحة: غير موصولة، أو بأقصى سرعة، أو غير قابلة للتحكم.
+No graphics driver information available.	لا توجد معلومات عن تعريف كرت الشاشة.
+No headset answered	لم تستجب أي سماعة
+No longer in your library — choose another	لم يعد في مكتبتك — اختر غيره
+No microphone	لا يوجد مايك
+No mouse answered	لم يستجب أي ماوس
+No profiles yet.	لا توجد ملفات بعد.
+No recordings yet. Choose Start Recording in the tray menu to make one.	لا توجد تسجيلات بعد. اختر بدء التسجيل من قائمة الأيقونة.
+No release notes available.	لا توجد ملاحظات إصدار.
+No rules yet — add one below.	لا توجد قواعد بعد — أضف واحدة بالأسفل.
+No wireless devices	لا توجد أجهزة لاسلكية
+Noise reduction	تقليل الضجيج
+Normal	عادي
+Not answering	لا يستجيب
+Not available on this PC	غير متاح على هذا الجهاز
+Not connected	غير متصل
+Not installed	غير مثبّت
+Not running	لا يعمل
+Not used for floating panels	لا يُستخدم مع اللوحات العائمة
+Notifications	الإشعارات
+Notifications are off in Windows	الإشعارات مطفأة في ويندوز
+Notifications from 3zT Rig show like this.	إشعارات 3zT Rig تظهر بهذا الشكل.
+Now	الآن
+Now Playing	يعمل الآن
+Now {} %	الآن {} %
+Off	إيقاف
+On	تشغيل
+On or off and their size belong to your profile	التشغيل والحجم يتبعان ملفك
+On the underside of the mouse	أسفل الماوس
+On top, behind the scroll wheel	بالأعلى، خلف عجلة التمرير
+One column	عمود واحد
+One per screen · {} pictures	صورة لكل شاشة · {} صور
+Only for the docked dashboard, not in wallpaper mode	للوحة المثبتة فقط، ليس في وضع الخلفية
+Only with a background	مع خلفية فقط
+Opacity	الشفافية
+Open Alerts	فتح التنبيهات
+Open Control Center	فتح مركز التحكم
+Open Log Folder	فتح مجلد السجلات
+Open Power Options	فتح خيارات الطاقة
+Open Settings	فتح الإعدادات
+Open Status	فتح الحالة
+Open Windows settings	فتح إعدادات ويندوز
+Open list	فتح القائمة
+Open the Control Center	فتح مركز التحكم
+Open this fan's curve	فتح منحنى هذه المروحة
+Opens {}'s driver download page	يفتح صفحة تنزيل تعريف {}
+Or type its file name	أو اكتب اسم ملفه
+Original	الأصلي
+Overlay	الشريط
+Overlay and dashboard	الشريط واللوحة
+Overview	نظرة عامة
+Package power (PPT)	طاقة المعالج (PPT)
+Pair	ربط
+Panel	اللوحة
+Panel position	مكان اللوحة
+Panel size	حجم اللوحة
+Panel spacing	المسافة بين اللوحات
+Panels	اللوحات
+Peak current (EDC)	أعلى تيار (EDC)
+Peak {} %	الذروة {} %
+Peak {} GB	الذروة {} GB
+Performance	الأداء
+Peripherals	الملحقات
+Pick a level to change it; the mouse's DPI button picks the level in use.	اختر مستوى لتعديله، وزر DPI في الماوس يحدد المستوى المستخدم.
+Picking a level uses it now; the mouse's DPI button steps through the same levels.	اختيار مستوى يستخدمه فوراً، وزر DPI في الماوس يتنقل بين نفس المستويات.
+Picture	الصورة
+Pictures	الصور
+Ping (ms)	البنق (ms)
+Pinned recordings are never deleted automatically	التسجيلات المثبتة لا تُحذف تلقائياً أبداً
+Plans are created and edited in Windows	الخطط تُنشأ وتُعدّل من ويندوز
+Polling rate	معدل الإرسال
+Portrait	عمودي
+Position	المكان
+Position and size	المكان والحجم
+Power	الطاقة
+Power limit	حد الطاقة
+Power limit {} %	حد الطاقة {} %
+Power limits	حدود الطاقة
+Power plans	خطط الطاقة
+Power saver	موفّر الطاقة
+Power saving when the battery is low	توفير الطاقة عند انخفاض البطارية
+Power supply	مزود الطاقة
+Preset	إعداد جاهز
+Press a key on it — its settings show as soon as it wakes up	اضغط أي زر فيه — تظهر إعداداته بمجرد أن يستيقظ
+Press the keys…	اضغط الأزرار…
+Press the new shortcut now — Esc cancels. If nothing happens, another program already uses those keys.	اضغط الاختصار الجديد الآن — Esc للإلغاء. إذا لم يحدث شيء فهناك برنامج آخر يستخدم هذه الأزرار.
+Press the round link button on the bridge, then Pair within 30 seconds.	اضغط زر الربط الدائري في الجسر، ثم ربط خلال 30 ثانية.
+Pressing the scroll wheel	الضغط على عجلة التمرير
+Problems	المشاكل
+Processes	العمليات
+Profile	الملف
+Profile 1–9	الملف 1–9
+Profile didn't fully apply	الملف لم يُطبّق كاملاً
+Profile name	اسم الملف
+Profile switched	تم تبديل الملف
+Profile {}	الملف {}
+Profiles	الملفات
+Profiles, fans, lighting and the rest	الملفات والمراوح والإضاءة وغيرها
+Program	البرنامج
+Programs	البرامج
+Purple	بنفسجي
+Quit	خروج
+RAM USAGE	استخدام الرام
+RAM Used (GB)	الرام المستخدمة (GB)
+RAM used	الرام المستخدمة
+RAM used (%)	الرام المستخدمة (%)
+Read	قراءة
+Read by the wallpaper	تقرؤه الخلفية
+Read more	اقرأ المزيد
+Reading the headset…	جارٍ قراءة السماعة…
+Reading the mouse…	جارٍ قراءة الماوس…
+Recording	التسجيل
+Recordings	التسجيلات
+Red	أحمر
+Refresh	تحديث
+Refresh rooms	تحديث الغرف
+Refreshing…	جارٍ التحديث…
+Release candidates come before a release, for testing it — they can have bugs	النسخ التجريبية تسبق الإصدار للاختبار — قد تحتوي على أخطاء
+Release candidates too	النسخ التجريبية أيضاً
+Releases	الإصدارات
+Remove	إزالة
+Rename	إعادة تسمية
+Rename {}…	إعادة تسمية {}…
+Rename, delete or reset	إعادة تسمية أو حذف أو إعادة ضبط
+Repeat at most every	التكرار كل
+Reset to defaults	استعادة الافتراضي
+Reset to its defaults	استعادة إعداداته الافتراضية
+Revert	تراجع
+Right click	نقرة يمين
+Rolling the wheel down	تدوير العجلة لأسفل
+Rolling the wheel up	تدوير العجلة لأعلى
+Room lights through a Hue Bridge on this network — no cloud account needed.	إضاءة الغرفة عبر جسر Hue في هذه الشبكة — بدون حساب سحابي.
+Rules	القواعد
+Run this fan channel at full speed for 5 seconds so you can hear which fan it is, and see which fan speeds respond.	تشغيل هذه المروحة بأقصى سرعة لمدة 5 ثوانٍ لتعرف أي مروحة هي وأي السرعات تستجيب.
+Running	يعمل
+Rust, egui and eframe, sysinfo, WMI and LibreHardwareMonitor.	Rust و egui و eframe و sysinfo و WMI و LibreHardwareMonitor.
+SYSTEM POWER	طاقة النظام
+Same curve on	نفس المنحنى على
+Save	حفظ
+Save failed: {}	فشل الحفظ: {}
+Saved	تم الحفظ
+Saved at once	يُحفظ فوراً
+Saved {}	تم الحفظ {}
+Saves logs and system details to a ZIP you can attach to an issue	يحفظ السجلات وتفاصيل النظام في ملف ZIP يمكنك إرفاقه في بلاغ
+Scales the System Power bar; off uses 500 W (laptop: 120 W)	يحدد مقياس شريط طاقة النظام، وبدونه 500 W (اللابتوب: 120 W)
+Screen {}	الشاشة {}
+Screen {} (main)	الشاشة {} (الرئيسية)
+Screens	الشاشات
+Scroll down	تمرير لأسفل
+Scroll up	تمرير لأعلى
+Search	بحث
+Searches this network	يبحث في هذه الشبكة
+Security	الأمان
+Send Test	إرسال تجربة
+Sensor data	بيانات الحساسات
+Sensor readings stopped	توقفت قراءات الحساسات
+Sensor service	خدمة الحساسات
+Sent to the device	أُرسل إلى الجهاز
+Sent to the headset	أُرسل إلى السماعة
+Sent to the keyboard	أُرسل إلى الكيبورد
+Sent to the mouse	أُرسل إلى الماوس
+Session History	سجل الجلسات
+Session recording	تسجيل الجلسة
+Set each core	ضبط كل نواة
+Sets every band	يضبط كل الترددات
+Settings	الإعدادات
+Settings kept in the headset itself, for every profile. Changes are sent at once.	إعدادات محفوظة في السماعة نفسها لكل الملفات. تُرسل التغييرات فوراً.
+Settings kept in the mouse itself. Changes are sent at once.	إعدادات محفوظة في الماوس نفسه. تُرسل التغييرات فوراً.
+Shortcuts	الاختصارات
+Shortcuts are used by another program	الاختصارات يستخدمها برنامج آخر
+Show File	عرض الملف
+Show it in this profile instead	اعرضه في هذا الملف بدلاً من ذلك
+Show or hide the overlay	إظهار أو إخفاء الشريط
+Show overlay	إظهار الشريط
+Showing it, its metrics and layout belong to your profile	إظهاره ومقاييسه وتخطيطه تتبع ملفك
+Shown in the header panel; empty uses the detected model	يظهر في لوحة الترويسة، وفارغ يعني الطراز المكتشف
+Shown metrics appear in this order.	المقاييس الظاهرة تأتي بهذا الترتيب.
+Shown panels appear top to bottom in this order. Use the arrows to move them. Compact shows a panel's key values only: rings and numbers, no graphs or per-core bars.	اللوحات الظاهرة تأتي من الأعلى للأسفل بهذا الترتيب. استخدم الأسهم لتحريكها. المختصر يعرض القيم الأساسية فقط: الحلقات والأرقام بدون رسوم أو أشرطة الأنوية.
+Shown · {} metrics	ظاهر · {} مقاييس
+Shows a sample notification	يعرض إشعاراً تجريبياً
+Shows the recording's CSV file in Explorer	يعرض ملف CSV للتسجيل في المستكشف
+Sidetone	سماع الصوت
+Silent	صامت
+Size	الحجم
+Slate	رمادي داكن
+Sleep after	السكون بعد
+Source code	الكود المصدري
+Speak to check the level	تكلّم لتجربة المستوى
+Spectrum	الطيف الصوتي
+Spinning…	يدور…
+Start	تشغيل
+Start Recording	بدء التسجيل
+Start and stop a recording from the tray menu; browse past ones — and their files — in Session History.	ابدأ التسجيل وأوقفه من قائمة الأيقونة، واستعرض السابقة وملفاتها في سجل الجلسات.
+Start from	البدء من
+Start it here or from the Start menu	شغّله من هنا أو من قائمة ابدأ
+Start or stop recording	بدء التسجيل أو إيقافه
+Start with Windows	التشغيل مع ويندوز
+Start-up, updates, the header, the microphone and recordings.	التشغيل والتحديثات والترويسة والمايك والتسجيلات.
+Starts automatically with	يبدأ تلقائياً مع
+Status	الحالة
+Stock limits	الحدود الأصلية
+Stock power limit	حد الطاقة الأصلي
+Stop	إيقاف
+Stop Recording	إيقاف التسجيل
+Stop shows the Windows background; it stays in the tray, and Start brings the wallpapers back	الإيقاف يعرض خلفية ويندوز، ويبقى في الأيقونة، والتشغيل يعيد الخلفيات
+Stopped	متوقف
+Straight to the profile at that place in the profile bar — bind a macro key to it	مباشرة إلى الملف في هذا المكان من شريط الملفات — اربطه بزر ماكرو
+Straightens nearly straight lines	يقوّم الخطوط شبه المستقيمة
+Strength	القوة
+Style	النمط
+Supported devices	الأجهزة المدعومة
+Sustained current (TDC)	التيار المستمر (TDC)
+Switch away from desktop wallpaper to change it	اخرج من وضع الخلفية لتغييره
+Switch it on or bring it closer to its dongle	شغّله أو قرّبه من مستقبله
+Switch profile automatically while a program runs — for example Gaming while your game is open. Changes are saved at once.	بدّل الملف تلقائياً أثناء عمل برنامج — مثلاً ملف الألعاب أثناء فتح لعبتك. تُحفظ التغييرات فوراً.
+Switch the headset on, then open this page again	شغّل السماعة ثم افتح هذه الصفحة مجدداً
+Switched to with the profile; saved at once	يتبدّل مع الملف، ويُحفظ فوراً
+Switches to the next Control Center profile	ينتقل إلى ملف مركز التحكم التالي
+System Power	طاقة النظام
+System stats	إحصائيات النظام
+TEMP {}	الحرارة {}
+Talking to the Hue Bridge…	جارٍ الاتصال بجسر Hue…
+Temperature °C	الحرارة °C
+Test	تجربة
+Test notification	إشعار تجريبي
+That program already has a rule	هذا البرنامج له قاعدة بالفعل
+The 3zT Rig service isn't answering	خدمة 3zT Rig لا تستجيب
+The 3zT Rig service refused this app	خدمة 3zT Rig رفضت هذا البرنامج
+The 3zT Rig service reported an error	خدمة 3zT Rig أبلغت عن خطأ
+The RGB lighting of your devices in {}.	إضاءة RGB لأجهزتك في {}.
+The ROG light bar's lamp; does nothing without one	مصباح شريط إضاءة ROG، لا يعمل بدونه
+The Windows background shows until you start it again	تظهر خلفية ويندوز حتى تشغّله مجدداً
+The Windows power plan in {}. Changes are saved at once.	خطة طاقة ويندوز في {}. تُحفظ التغييرات فوراً.
+The app and the service don't match	البرنامج والخدمة غير متطابقين
+The bridge has no rooms or zones yet — add them in the Hue app.	لا توجد غرف أو مناطق في الجسر — أضفها من تطبيق Hue.
+The dashboard is in the desktop wallpaper, so it picks up a change once it is saved.	اللوحة في خلفية سطح المكتب، فتأخذ التغيير بعد حفظه.
+The desktop background in {}.	خلفية سطح المكتب في {}.
+The graphics card's power limit in {}.	حد طاقة كرت الشاشة في {}.
+The headset doesn't answer	السماعة لا تستجيب
+The lamp is off now (from the tray or its own button). Save turns it on.	المصباح مطفأ الآن (من الأيقونة أو زره). حفظ يشغّله.
+The lamp is on now (from the tray or its own button). Save turns it off.	المصباح يعمل الآن (من الأيقونة أو زره). حفظ يطفئه.
+The language of the whole app	لغة البرنامج كاملاً
+The laptop and every wireless device — alerts when one drops below	اللابتوب وكل جهاز لاسلكي — ينبّه عند انخفاض أي منها عن
+The laptop only, while it runs on battery	اللابتوب فقط أثناء العمل على البطارية
+The last command to Wallpaper Engine failed. The details are in the log.	فشل آخر أمر لـ Wallpaper Engine. التفاصيل في السجل.
+The last request didn't go through. Try again; if it keeps happening, send diagnostics.	الطلب الأخير لم يكتمل. حاول مجدداً، وإذا تكرر أرسل التشخيص.
+The level in use — how far the pointer moves	المستوى المستخدم — مقدار حركة المؤشر
+The levels stored in the mouse	المستويات المحفوظة في الماوس
+The main left button	الزر الأيسر الرئيسي
+The main right button	الزر الأيمن الرئيسي
+The metric strip shown over games in {}.	شريط المقاييس فوق الألعاب في {}.
+The motherboard firmware controls this fan. Choose Custom curve to set your own.	برنامج اللوحة الأم يتحكم بهذه المروحة. اختر منحنى مخصص لضبطها بنفسك.
+The mouse doesn't answer	الماوس لا يستجيب
+The mouse's own warning, kept in the mouse	تنبيه الماوس نفسه، محفوظ فيه
+The new limits were not kept and have been reverted.	لم تُحفظ الحدود الجديدة وتم التراجع عنها.
+The new window layer takes effect when you click Save.	طبقة النافذة الجديدة تُطبّق عند الضغط على حفظ.
+The one Windows uses for calls, or a specific one — if it isn't connected, the one for calls	الذي يستخدمه ويندوز للمكالمات أو مايك محدد — وإذا لم يكن موصولاً فمايك المكالمات
+The processor's power limits in {}.	حدود طاقة المعالج في {}.
+The profile was applied in part	طُبّق الملف جزئياً
+The profile wasn't applied	لم يُطبّق الملف
+The service only logs what it would change; nothing is written to the hardware.	الخدمة تسجّل فقط ما كانت ستغيّره، ولا يُكتب شيء على العتاد.
+The size of the monitor it is shown on	بحجم الشاشة المعروض عليها
+The space between panels	المسافة بين اللوحات
+The spectrum shows the sound the PC plays: music, but also a game, a call or a notification. It draws only while something plays and the panel is shown in full. Smooth costs the most; leave it off in a profile for gaming.	الطيف يعرض صوت الجهاز: الموسيقى وأيضاً الألعاب والمكالمات والإشعارات. يُرسم فقط أثناء التشغيل وعند ظهور اللوحة كاملة. الناعم هو الأثقل، اتركه مطفأً في ملف الألعاب.
+The warning and critical levels belong to your profile	مستويات التحذير والخطر تتبع ملفك
+Thmanyah is used when it is installed on this PC	يُستخدم خط ثمانية إذا كان مثبّتاً على هذا الجهاز
+Thresholds	الحدود
+Thumb button nearest the front	زر الإبهام الأمامي
+Thumb button nearest your wrist	زر الإبهام الخلفي
+Timer	المؤقت
+Toggle Desk Lamp	تشغيل/إطفاء مصباح المكتب
+Toggle Overlay Mode	إظهار/إخفاء الشريط
+Top left	أعلى اليسار
+Top right	أعلى اليمين
+Try Again	حاول مجدداً
+Try again	حاول مجدداً
+Try new limits	تجربة حدود جديدة
+Turn off after	الإطفاء بعد
+Turning alerts on or off and how often they repeat apply to every profile	تشغيل التنبيهات وتكرارها ينطبق على كل الملفات
+Turns the sensor's axis	يدير محور الحساس
+UPDATE v{} AVAILABLE	تحديث v{} متوفر
+Ultimate performance	أقصى أداء
+Unchanged	بدون تغيير
+Undo	تراجع
+Unlock Overlay	فك تثبيت الشريط
+Unlocked, it can be dragged; locked, clicks pass through to the game	غير مثبّت يمكن سحبه، والمثبّت تمر النقرات منه إلى اللعبة
+Unmute Microphone	تشغيل المايك
+Unpair	إلغاء الربط
+Unsaved changes to {}	تغييرات غير محفوظة في {}
+Up	لأعلى
+Update	تحديث
+Update refused: {}	رُفض التحديث: {}
+Update refused: it is not signed by 3zT Rig	رُفض التحديث: غير موقّع من 3zT Rig
+Updated to v{}	تم التحديث إلى v{}
+Updates	التحديثات
+Upload speed	سرعة الرفع
+Use Windows' own	استخدام إعداد ويندوز
+Version {}	الإصدار {}
+Video memory clock speed	تردد ذاكرة الفيديو
+Video memory temperature	حرارة ذاكرة الفيديو
+Video memory used	ذاكرة الفيديو المستخدمة
+Video memory used (%)	ذاكرة الفيديو المستخدمة (%)
+Waiting for a program	بانتظار برنامج
+Wake the mouse (move it), then open this page again	أيقظ الماوس (حرّكه) ثم افتح هذه الصفحة مجدداً
+Wallpaper Engine adds live wallpapers — video, animated scenes — that each profile can switch, or pause while you game	Wallpaper Engine يضيف خلفيات حية — فيديو ومشاهد متحركة — يبدّلها كل ملف أو يوقفها أثناء اللعب
+Wallpaper Engine didn't do what was asked	Wallpaper Engine لم ينفّذ المطلوب
+Wallpaper Engine doesn't know this screen yet	Wallpaper Engine لا يعرف هذه الشاشة بعد
+Warning	تحذير
+Warnings	التحذيرات
+What Wallpaper Engine does while this profile is active	ما يفعله Wallpaper Engine أثناء تفعيل هذا الملف
+What each button does in this mouse profile. Hover a choice to see its button.	وظيفة كل زر في ملف الماوس هذا. مرّر على خيار لترى زره.
+What the lighting does below the level	ما تفعله الإضاءة تحت هذا المستوى
+What the microphone hears	ما يسمعه المايك
+What the overlay shows	ما يعرضه الشريط
+What's new	الجديد
+What's wrong, the logs and diagnostics	المشاكل والسجلات والتشخيص
+When 3zT Rig notifies you in {}.	متى ينبّهك 3zT Rig في {}.
+When a value passes its critical level	عندما تتجاوز قيمة مستوى الخطر
+When a value passes its warning level	عندما تتجاوز قيمة مستوى التحذير
+When alerts fire	متى تعمل التنبيهات
+Where I drag it	حيث أسحبه
+Where and how the dashboard window appears, for every profile.	مكان وطريقة ظهور نافذة اللوحة لكل الملفات.
+Where the game overlay sits and how it looks, for every profile.	مكان شريط الألعاب وشكله لكل الملفات.
+Where the lighting alert and power saving start	متى يبدأ تنبيه الإضاءة وتوفير الطاقة
+Where the overlay sits, its size and click-through apply to every profile	مكان الشريط وحجمه وتمرير النقرات تنطبق على كل الملفات
+Which notifications 3zT Rig shows, for every profile.	الإشعارات التي يعرضها 3zT Rig لكل الملفات.
+Which of the keyboard's own profiles this profile uses. Saved at once.	أي ملفات الكيبورد يستخدمها هذا الملف. يُحفظ فوراً.
+While it shows a wallpaper, Wallpaper Engine covers the Windows background. Paused freezes the wallpaper and frees the graphics card — handy for gaming. Off shows the Windows background in this profile; the others start it again.	أثناء عرض خلفية، يغطي Wallpaper Engine خلفية ويندوز. الإيقاف المؤقت يجمّد الخلفية ويريح كرت الشاشة — مفيد للألعاب. الإطفاء يعرض خلفية ويندوز في هذا الملف، والملفات الأخرى تعيد تشغيله.
+Window	النافذة
+Window and screen	النافذة والشاشة
+Window layer	طبقة النافذة
+Windows power plan	خطة طاقة ويندوز
+Windows' own background	خلفية ويندوز
+Without a key press	بدون ضغط زر
+Without a picture, the profile shows Windows' own background.	بدون صورة، يعرض الملف خلفية ويندوز.
+Without leaving the game	بدون الخروج من اللعبة
+Without movement	بدون حركة
+Working	يعمل
+Write	كتابة
+You're up to date	لديك أحدث إصدار
+Your pick holds — programs you start now still switch	اختيارك يبقى — والبرامج التي تشغّلها الآن ما زالت تبدّل
+bug fix	إصلاح
+e.g. CPU cooler	مثلاً: مبرد المعالج
+lock or unlock the overlay	تثبيت الشريط أو فكه
+mute the microphone	كتم المايك
+no GPU activity	لا نشاط لكرت الشاشة
+no data	لا توجد بيانات
+no drives	لا توجد أقراص
+open Settings	فتح الإعدادات
+open Status	فتح الحالة
+open the Control Center	فتح مركز التحكم
+show or hide the overlay	إظهار أو إخفاء الشريط
+start or stop recording	بدء التسجيل أو إيقافه
+switch to profile {}	التبديل إلى الملف {}
+switch to the next profile	التبديل إلى الملف التالي
+the rule's program closed	أُغلق برنامج القاعدة
+this profile	هذا الملف
+turn the desk lamp on or off	تشغيل مصباح المكتب أو إطفاؤه
+what's changed	ما الذي تغيّر
+{} (original)	{} (الأصلي)
+{} battery	بطارية {}
+{} columns	{} أعمدة
+{} copy	نسخة {}
+{} is asleep	{} في وضع السكون
+{} is running	{} يعمل
+{} isn't read right now — showing {} instead	{} لا يُقرأ الآن — يُعرض {} بدلاً منه
+{} months old	عمره {} أشهر
+{} shows or hides it at any time	{} يُظهره أو يخفيه في أي وقت
+{} switches to {}	{} يبدّل إلى {}
+{} · follows the rig	{} · يتبع الجهاز
+{} – now (recording)	{} – الآن (يسجّل)
+{} — {} is running	{} — {} يعمل
+{}, firmware {}	{}، الإصدار {}
+{}. All controlled fans set to 100 %.	{}. كل المراوح المتحكم بها على 100 %.
+{}: {} to {} rpm	{}: من {} إلى {} rpm
+· floating	· عائم
+Choose New shortcut…, then press the keys: two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.	اختر اختصار جديد… ثم اضغط الأزرار: اثنان من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى 3zT Rig.
+For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once.	لكل الملفات — يعيد 3zT Rig ضبطها كلما بدّل الكيبورد ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً.
+For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once — not yet verified on this model.	لكل الملفات — يعيد 3zT Rig ضبطها كلما بدّل الكيبورد ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً — غير مؤكد على هذا الطراز بعد.
+Hear your own voice in the headset while you talk, so you don't raise it. The headset plays it only while a program uses the microphone — a call, a recording, or the level meter in Settings.	اسمع صوتك في السماعة وأنت تتكلم حتى لا ترفعه. السماعة تشغّله فقط أثناء استخدام برنامج للمايك — مكالمة أو تسجيل أو مقياس المستوى في الإعدادات.
+The one Windows uses for calls	الذي يستخدمه ويندوز للمكالمات
+Automatic	تلقائي
+Compact	مختصر

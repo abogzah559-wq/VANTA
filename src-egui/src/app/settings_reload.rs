@@ -17,6 +17,7 @@ impl TztRigApp {
             let s = self.current_settings.lock_safe();
             let prev_visible = self.runtime.visible_panels.clone();
             let panels_changed = self.runtime.apply_settings(&s);
+            tzt_rig::i18n::apply(ctx, &s);
             // Any panel that was visible before but is now hidden must be removed
             // from panels_positioned so its saved position is re-applied when it
             // reappears (e.g. after cancel reverts a live preview toggle).

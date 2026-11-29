@@ -43,6 +43,64 @@ pub const C_CRIT: Color32 = Color32::from_rgb(220, 60, 60);
 // ── Surfaces ──────────────────────────────────────────────────────────────
 
 /// The background of a dialog's panels; each call site sets its margin.
+/// True while the UI is laid out right to left (Arabic).
+pub fn rtl() -> bool {
+    crate::i18n::is_arabic()
+}
+
+/// A sidebar on the reading side: left in English, right in Arabic.
+pub fn side_panel(id: impl egui::AsIdSalt) -> egui::Panel {
+    if rtl() {
+        egui::Panel::right(id)
+    } else {
+        egui::Panel::left(id)
+    }
+}
+
+/// Lines of text aligned to the reading side.
+pub fn text_layout() -> Layout {
+    if rtl() {
+        Layout::top_down(Align::Max)
+    } else {
+        Layout::top_down(Align::Min)
+    }
+}
+
+/// A row that starts on the reading side.
+pub fn row_layout() -> Layout {
+    if rtl() {
+        Layout::right_to_left(Align::Center)
+    } else {
+        Layout::left_to_right(Align::Center)
+    }
+}
+
+/// The opposite side of a row: for controls after the text.
+pub fn end_layout() -> Layout {
+    if rtl() {
+        Layout::left_to_right(Align::Center)
+    } else {
+        Layout::right_to_left(Align::Center)
+    }
+}
+
+/// `text` laid out to `wrap`, aligned to the reading side. In Arabic the
+/// galley is right-aligned: paint it at the right edge of its space.
+fn layout_text(
+    ui: &Ui,
+    text: &str,
+    size: f32,
+    color: Color32,
+    wrap: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job =
+        egui::text::LayoutJob::simple(text.to_owned(), FontId::proportional(size), color, wrap);
+    if rtl() {
+        job.halign = Align::RIGHT;
+    }
+    ui.painter().layout_job(job)
+}
+
 pub fn dialog_frame(dc: &DialogColors) -> egui::Frame {
     egui::Frame::new()
         .fill(dc.bg)
@@ -70,26 +128,30 @@ pub fn hero(ui: &mut Ui, dc: &DialogColors, id: &str, title: &str, right: impl F
         }))
         .show_separator_line(true)
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.with_layout(row_layout(), |ui| {
                 ui.label(RichText::new(title).size(20.0).strong().color(dc.title));
-                ui.with_layout(Layout::right_to_left(Align::Center), right);
+                ui.with_layout(end_layout(), right);
             });
         });
 }
 
 /// A page's title and what it is about, above its groups.
 pub fn page_header(ui: &mut Ui, dc: &DialogColors, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(18.0).strong().color(dc.title));
-    if !subtitle.is_empty() {
-        ui.add_space(2.0);
-        ui.label(RichText::new(subtitle).size(12.0).color(dc.muted));
-    }
+    ui.with_layout(text_layout(), |ui| {
+        ui.label(RichText::new(title).size(18.0).strong().color(dc.title));
+        if !subtitle.is_empty() {
+            ui.add_space(2.0);
+            ui.label(RichText::new(subtitle).size(12.0).color(dc.muted));
+        }
+    });
     ui.add_space(14.0);
 }
 
 /// A small muted line of explanation (a group's footnote, a hint).
 pub fn footnote(ui: &mut Ui, dc: &DialogColors, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).size(11.0).color(dc.muted)).wrap());
+    ui.with_layout(text_layout(), |ui| {
+        ui.add(egui::Label::new(RichText::new(text).size(11.0).color(dc.muted)).wrap());
+    });
 }
 
 /// A group: optional heading, a card of rows, optional footnote.
@@ -102,7 +164,7 @@ pub fn group(
 ) {
     if let Some(header) = header {
         ui.add_space(2.0);
-        ui.horizontal(|ui| {
+        ui.with_layout(row_layout(), |ui| {
             ui.add_space(4.0);
             ui.label(RichText::new(header).size(12.0).strong().color(dc.label));
         });
@@ -116,7 +178,7 @@ pub fn group(
     });
     if let Some(footer) = footer {
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.with_layout(row_layout(), |ui| {
             ui.add_space(4.0);
             footnote(ui, dc, footer);
         });
@@ -317,13 +379,8 @@ impl Group<'_> {
         // control, so a wrapping subtitle makes the row taller instead of
         // running into the next one.
         let texts = |ui: &Ui, wrap: f32| {
-            let title =
-                ui.painter()
-                    .layout(title.to_owned(), FontId::proportional(13.0), dc.title, wrap);
-            let sub = subtitle.map(|s| {
-                ui.painter()
-                    .layout(s.to_owned(), FontId::proportional(11.0), dc.muted, wrap)
-            });
+            let title = layout_text(ui, title, 13.0, dc.title, wrap);
+            let sub = subtitle.map(|s| layout_text(ui, s, 11.0, dc.muted, wrap));
             (title, sub)
         };
         let text_h = |t: &(
@@ -338,7 +395,7 @@ impl Group<'_> {
         };
         let h = base.max(text_h(&estimate) + 16.0);
         self.ui
-            .allocate_ui_with_layout(vec2(w, h), Layout::right_to_left(Align::Center), |ui| {
+            .allocate_ui_with_layout(vec2(w, h), end_layout(), |ui| {
                 ui.set_min_height(h);
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let row = ui.max_rect();
@@ -349,18 +406,27 @@ impl Group<'_> {
                 let mut y = row.center().y - text_h(&laid) / 2.0;
                 let (title, sub) = laid;
                 let title_h = title.size().y;
+                // The lead sits on the reading side: left, or right in Arabic.
+                let rtl = rtl();
                 if let Lead::Picture(picture) = lead_with {
+                    let left = if rtl {
+                        row.right() - PICTURE_W
+                    } else {
+                        row.left()
+                    };
                     let r = Rect::from_min_size(
-                        pos2(row.left(), row.center().y - PICTURE_W * 9.0 / 32.0),
+                        pos2(left, row.center().y - PICTURE_W * 9.0 / 32.0),
                         vec2(PICTURE_W, PICTURE_W * 9.0 / 16.0),
                     );
                     paint_picture(ui, dc, r, picture);
                 }
                 if let Lead::Icon(icon) = lead_with {
-                    let r = Rect::from_center_size(
-                        pos2(row.left() + 12.0, row.center().y),
-                        vec2(24.0, 24.0),
-                    );
+                    let cx = if rtl {
+                        row.right() - 12.0
+                    } else {
+                        row.left() + 12.0
+                    };
+                    let r = Rect::from_center_size(pos2(cx, row.center().y), vec2(24.0, 24.0));
                     match icon {
                         Some(id) => {
                             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -372,7 +438,12 @@ impl Group<'_> {
                         }
                     }
                 }
-                let x = row.left() + lead;
+                // Right-aligned galleys (Arabic) are painted from their right edge.
+                let x = if rtl {
+                    row.right() - lead
+                } else {
+                    row.left() + lead
+                };
                 ui.painter().galley(pos2(x, y), title, dc.title);
                 if let Some(sub) = sub {
                     y += title_h + 2.0;
@@ -829,7 +900,7 @@ pub fn swatches(
 /// A small heading between groups of sidebar items.
 pub fn nav_header(ui: &mut Ui, dc: &DialogColors, text: &str) {
     ui.add_space(10.0);
-    ui.horizontal(|ui| {
+    ui.with_layout(row_layout(), |ui| {
         ui.add_space(10.0);
         ui.label(RichText::new(text).size(11.0).strong().color(dc.muted));
     });
@@ -852,21 +923,31 @@ pub fn nav_item(
         } else if resp.hovered() {
             p.rect_filled(rect, CornerRadius::same(7), dc.inner);
         }
-        let badge =
-            Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(22.0, 22.0));
+        let rtl = rtl();
+        let badge_x = if rtl {
+            rect.right() - 20.0
+        } else {
+            rect.left() + 20.0
+        };
+        let badge = Rect::from_center_size(pos2(badge_x, rect.center().y), vec2(22.0, 22.0));
         icon_badge(p, badge, icon);
         let color = if selected {
             dc.tab_active_text
         } else {
             dc.title
         };
-        p.text(
-            pos2(rect.left() + 40.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            label,
-            FontId::proportional(13.0),
-            color,
-        );
+        let (at, anchor) = if rtl {
+            (
+                pos2(rect.right() - 40.0, rect.center().y),
+                egui::Align2::RIGHT_CENTER,
+            )
+        } else {
+            (
+                pos2(rect.left() + 40.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+            )
+        };
+        p.text(at, anchor, label, FontId::proportional(13.0), color);
     }
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

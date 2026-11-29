@@ -669,7 +669,7 @@ pub fn show(
         });
 
     // ── Recordings (sidebar) ──────────────────────────────────────────────────
-    egui::Panel::left("history_sessions")
+    crate::windows::ui_kit::side_panel("history_sessions")
         .resizable(false)
         .exact_size(260.0)
         .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin::same(10)))

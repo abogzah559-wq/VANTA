@@ -543,7 +543,12 @@ pub fn pick_program(
     owner_title: &'static str,
     ctx: egui::Context,
 ) -> std::sync::mpsc::Receiver<Option<String>> {
-    pick_file(owner_title, "Choose a program", ("Programs", &["exe"]), ctx)
+    pick_file(
+        owner_title,
+        crate::i18n::tr("Choose a program"),
+        (crate::i18n::tr("Programs"), &["exe"]),
+        ctx,
+    )
 }
 
 /// Opens the Open dialog for pictures Windows can show as the desktop
@@ -554,8 +559,11 @@ pub fn pick_picture(
 ) -> std::sync::mpsc::Receiver<Option<String>> {
     pick_file(
         owner_title,
-        "Choose a picture",
-        ("Pictures", &["jpg", "jpeg", "png", "bmp", "webp"]),
+        crate::i18n::tr("Choose a picture"),
+        (
+            crate::i18n::tr("Pictures"),
+            &["jpg", "jpeg", "png", "bmp", "webp"],
+        ),
         ctx,
     )
 }

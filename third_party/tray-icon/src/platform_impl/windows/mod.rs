@@ -641,7 +641,7 @@ unsafe fn register_tray_icon(
         return false;
     }
 
-    // RIGStats patch (#359): version 4, so the tip is only shown with
+    // Patch (#359): version 4, so the tip is only shown with
     // NIF_SHOWTIP — never set here. In the legacy version an icon without a
     // tip still gets an empty tooltip box on Windows 11.
     nid.Anonymous = NOTIFYICONDATAW_0 {

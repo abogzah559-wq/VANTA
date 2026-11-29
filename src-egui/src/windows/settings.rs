@@ -267,7 +267,7 @@ pub fn show(
         });
 
     // ── Sidebar ───────────────────────────────────────────────────────────────
-    egui::Panel::left("settings_nav")
+    crate::windows::ui_kit::side_panel("settings_nav")
         .resizable(false)
         .exact_size(ui_kit::SIDEBAR_W)
         .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin::same(10)))
@@ -488,6 +488,46 @@ fn general_page(
             Some("3zT Rig opens when you sign in"),
             |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.autostart_enabled);
+            },
+        );
+        g.row("Language", Some("The language of the whole app"), |ui| {
+            let label = |code: &str| {
+                if code == "en" {
+                    "English"
+                } else {
+                    "العربية"
+                }
+            };
+            ui_kit::dropdown(ui, "language", label(&draft.language), |ui| {
+                for code in ["ar", "en"] {
+                    if ui
+                        .selectable_label(draft.language == code, label(code))
+                        .clicked()
+                    {
+                        draft.language = code.to_owned();
+                    }
+                }
+            });
+        });
+        g.row(
+            "Font",
+            Some("Thmanyah is used when it is installed on this PC"),
+            |ui| {
+                let label = |font: &str| match font {
+                    "segoeui" => "Segoe UI",
+                    "tahoma" => "Tahoma",
+                    _ => "Thmanyah",
+                };
+                ui_kit::dropdown(ui, "ui_font", label(&draft.ui_font), |ui| {
+                    for font in ["", "segoeui", "tahoma"] {
+                        if ui
+                            .selectable_label(draft.ui_font == font, label(font))
+                            .clicked()
+                        {
+                            draft.ui_font = font.to_owned();
+                        }
+                    }
+                });
             },
         );
         g.row(

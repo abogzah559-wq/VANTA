@@ -132,6 +132,11 @@ pub enum UpdateChannel {
 
 // --- Settings struct -------------------------------------------------------
 
+/// Arabic, for new installs and settings files from before the choice.
+pub fn default_language() -> String {
+    "ar".to_owned()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -182,6 +187,13 @@ pub struct Settings {
     /// Which releases the updater offers (#535).
     #[serde(default)]
     pub update_channel: UpdateChannel,
+    /// The UI language: "ar" (default) or "en".
+    #[serde(default = "default_language")]
+    pub language: String,
+    /// The font for all text, by family or file-name prefix; empty for the
+    /// brand font (Thmanyah) when it is installed.
+    #[serde(default)]
+    pub ui_font: String,
     /// Per-component temperature alert thresholds.
     /// Keys: "cpu", "gpu", "ram", "disk" (and any future components).
     #[serde(default)]
@@ -477,6 +489,8 @@ impl Default for Settings {
             autostart_enabled: false,
             last_seen_version: String::new(),
             update_channel: UpdateChannel::Stable,
+            language: default_language(),
+            ui_font: String::new(),
             thresholds: default_thresholds(),
             alert_cooldown_secs: default_alert_cooldown_secs(),
             notify_on_warn: true,

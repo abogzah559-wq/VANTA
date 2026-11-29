@@ -278,7 +278,7 @@ impl RenderState {
         Ok(Self {
             instance,
             adapter,
-            // RIGStats patch (see ../RIGSTATS-PATCH.md): on DX12 every
+            // Patch (see ../PATCH.md): on DX12 every
             // enumerated adapter owns an ID3D12Device, so keeping the list
             // holds a device on the dGPU of a hybrid laptop for the app's
             // whole lifetime. Drop it once the adapter has been chosen.

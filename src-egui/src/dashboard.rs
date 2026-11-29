@@ -506,6 +506,7 @@ pub struct DashboardRuntime {
 
 impl DashboardRuntime {
     pub fn new(ctx: &egui::Context, s: &settings::Settings) -> Self {
+        crate::i18n::apply(ctx, s);
         Self {
             latest: PollStats::default(),
             cpu_spark: Sparkline::new(60),

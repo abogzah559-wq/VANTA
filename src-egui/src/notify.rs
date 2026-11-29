@@ -58,6 +58,11 @@ pub fn send(title: &str, message: &str) -> Result<(), String> {
     use ::windows::Data::Xml::Dom::XmlDocument;
     use ::windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 
+    // Shown by Windows, outside egui: translated here.
+    let title = crate::i18n::translate(title).unwrap_or_else(|| title.to_owned());
+    let message = crate::i18n::translate(message).unwrap_or_else(|| message.to_owned());
+    let (title, message) = (title.as_str(), message.as_str());
+
     // WinRT needs an apartment on this thread; "already initialised" is fine.
     // SAFETY: plain values, no pointers.
     let _ = unsafe {

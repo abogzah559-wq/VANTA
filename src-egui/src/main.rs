@@ -686,11 +686,11 @@ impl TztRigApp {
             || self.font_atlas.rebuilt_at.elapsed() >= PERIODIC
         {
             self.font_atlas.rebuilt_at = Instant::now();
-            // The app uses egui's default fonts (text sizes are set via the
-            // style in `theme::apply_dashboard_fonts`, not here) — but
+            // The app's fonts (`fonts::app_font_definitions`; text sizes
+            // are set via the style in `theme::apply_dashboard_fonts`) — but
             // `set_fonts` only schedules a rebuild if the passed-in
             // `FontDefinitions` differs from what's currently active (see
-            // `Context::set_fonts`), so passing `default()` unchanged every
+            // `Context::set_fonts`), so passing them unchanged every
             // time is a silent no-op forever. Alternate a sub-pixel,
             // invisible nudge so it always compares unequal.
             self.font_atlas.toggle = !self.font_atlas.toggle;
@@ -703,7 +703,7 @@ impl TztRigApp {
     /// `refresh_font_atlas_after_minimize` for why this is needed instead of
     /// just passing `default()` directly.
     fn font_definitions_for_rebuild(toggle: bool) -> egui::FontDefinitions {
-        let mut defs = egui::FontDefinitions::default();
+        let mut defs = tzt_rig::fonts::app_font_definitions();
         if let Some(hack) = defs.font_data.get_mut("Hack") {
             let mut data = (**hack).clone();
             data.tweak.scale = if toggle { 1.0 + f32::EPSILON } else { 1.0 };
@@ -1277,6 +1277,10 @@ fn main() {
     tzt_rig::notify::watch_setting();
 
     let s = settings::load_settings(&dir);
+    // The tray menu is built before the first frame, in this language.
+    tzt_rig::i18n::set_language(&s.language);
+    tzt_rig::fonts::set_preferred(&s.ui_font);
+    debug::log_debug(&dir, &tzt_rig::fonts::describe());
     let visible_panels = s.visible_panels.clone();
     let opacity = s.opacity.clamp(0.1, 1.0) as f32;
     let ([inner_w, inner_h], [mut pos_x, mut pos_y]) = app::startup::initial_window(&s);

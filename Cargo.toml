@@ -28,13 +28,16 @@ codegen-units = 1
 strip = true
 
 # egui-wgpu with one fix: don't keep a device open on every GPU (holds the
-# dGPU of hybrid laptops awake). See third_party/egui-wgpu/TZT_RIG-PATCH.md.
+# dGPU of hybrid laptops awake). See third_party/egui-wgpu/PATCH.md.
 # egui-winit with one fix: honour `with_has_shadow(false)` on Windows, so a
 # transparent window doesn't show the DWM frame. See
-# third_party/egui-winit/TZT_RIG-PATCH.md.
+# third_party/egui-winit/PATCH.md.
 # tray-icon registered in notify-icon version 4, so Windows 11 shows no empty
-# tooltip over the hover card. See third_party/tray-icon/TZT_RIG-PATCH.md.
+# tooltip over the hover card. See third_party/tray-icon/PATCH.md.
+# epaint with right-to-left text: Arabic lines broken and put in visual order
+# before shaping. See third_party/epaint/PATCH.md.
 [patch.crates-io]
+epaint = { path = "third_party/epaint" }
 egui-wgpu = { path = "third_party/egui-wgpu" }
 egui-winit = { path = "third_party/egui-winit" }
 tray-icon = { path = "third_party/tray-icon" }

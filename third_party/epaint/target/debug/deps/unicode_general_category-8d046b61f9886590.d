@@ -1,0 +1,12 @@
+C:\Users\Admin\Desktop\Opensource\3zT-Rig\third_party\epaint\target\debug\deps\unicode_general_category-8d046b61f9886590.d: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\category.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\tables.rs C:\Users\Admin\Desktop\Opensource\3zT-Rig\third_party\epaint\target\debug\build\unicode-general-category-3fc78068eddd900c\out/category.rs
+
+C:\Users\Admin\Desktop\Opensource\3zT-Rig\third_party\epaint\target\debug\deps\libunicode_general_category-8d046b61f9886590.rlib: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\category.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\tables.rs C:\Users\Admin\Desktop\Opensource\3zT-Rig\third_party\epaint\target\debug\build\unicode-general-category-3fc78068eddd900c\out/category.rs
+
+C:\Users\Admin\Desktop\Opensource\3zT-Rig\third_party\epaint\target\debug\deps\libunicode_general_category-8d046b61f9886590.rmeta: C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\lib.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\category.rs C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\tables.rs C:\Users\Admin\Desktop\Opensource\3zT-Rig\third_party\epaint\target\debug\build\unicode-general-category-3fc78068eddd900c\out/category.rs
+
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\lib.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\category.rs:
+C:\Users\Admin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-general-category-1.1.0\src\tables.rs:
+C:\Users\Admin\Desktop\Opensource\3zT-Rig\third_party\epaint\target\debug\build\unicode-general-category-3fc78068eddd900c\out/category.rs:
+
+# env-dep:OUT_DIR=C:\\Users\\Admin\\Desktop\\Opensource\\3zT-Rig\\third_party\\epaint\\target\\debug\\build\\unicode-general-category-3fc78068eddd900c\\out

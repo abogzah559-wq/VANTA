@@ -142,7 +142,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("settings"),
                 egui::ViewportBuilder::default()
-                    .with_title("3zT Rig — Settings")
+                    .with_title(tzt_rig::i18n::tr("3zT Rig — Settings"))
                     .with_visible(visible)
                     .with_inner_size(SETTINGS_SIZE)
                     .with_position([px, py])
@@ -198,7 +198,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("about"),
                 egui::ViewportBuilder::default()
-                    .with_title("About 3zT Rig")
+                    .with_title(tzt_rig::i18n::tr("About 3zT Rig"))
                     .with_visible(visible)
                     // One row taller for the Support link (#631).
                     .with_inner_size([380.0, 500.0])
@@ -210,7 +210,7 @@ impl TztRigApp {
                 |child_ui, _class| {
                     #[cfg(windows)]
                     {
-                        found_hwnd = win_opacity::find_hwnd("About 3zT Rig");
+                        found_hwnd = win_opacity::find_hwnd(tzt_rig::i18n::tr("About 3zT Rig"));
                     }
                     windows::about::show(child_ui, &mctx, &open, &focus, &dir, &dc);
                 },
@@ -242,7 +242,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("control"),
                 egui::ViewportBuilder::default()
-                    .with_title("3zT Rig — Control Center")
+                    .with_title(tzt_rig::i18n::tr("3zT Rig — Control Center"))
                     .with_visible(visible)
                     .with_inner_size(CONTROL_SIZE)
                     .with_position([px, py])
@@ -253,7 +253,8 @@ impl TztRigApp {
                 |child_ui, _class| {
                     #[cfg(windows)]
                     {
-                        found_hwnd = win_opacity::find_hwnd("3zT Rig — Control Center");
+                        found_hwnd =
+                            win_opacity::find_hwnd(tzt_rig::i18n::tr("3zT Rig — Control Center"));
                     }
                     windows::control::show(
                         child_ui,
@@ -300,7 +301,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("status"),
                 egui::ViewportBuilder::default()
-                    .with_title("3zT Rig — Status")
+                    .with_title(tzt_rig::i18n::tr("3zT Rig — Status"))
                     .with_visible(visible)
                     .with_inner_size([680.0, 820.0])
                     .with_position([px, py])
@@ -349,7 +350,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("history"),
                 egui::ViewportBuilder::default()
-                    .with_title("3zT Rig — Session History")
+                    .with_title(tzt_rig::i18n::tr("3zT Rig — Session History"))
                     .with_visible(visible)
                     .with_inner_size([820.0, 720.0])
                     .with_position([px, py])
@@ -396,7 +397,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("updater"),
                 egui::ViewportBuilder::default()
-                    .with_title("3zT Rig — Updates")
+                    .with_title(tzt_rig::i18n::tr("3zT Rig — Updates"))
                     .with_visible(visible)
                     .with_inner_size([600.0, 620.0])
                     .with_position([px, py])
@@ -407,7 +408,7 @@ impl TztRigApp {
                 |child_ui, _class| {
                     #[cfg(windows)]
                     {
-                        found_hwnd = win_opacity::find_hwnd("3zT Rig — Updates");
+                        found_hwnd = win_opacity::find_hwnd(tzt_rig::i18n::tr("3zT Rig — Updates"));
                     }
                     windows::updater::show(child_ui, &mctx, &open, &focus, &state, &dc);
                 },

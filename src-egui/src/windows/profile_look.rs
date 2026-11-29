@@ -917,7 +917,10 @@ fn desktop_background_group(
         picker.per_screen = false;
     }
     if let Some(screen) = chosen_for {
-        picker.picking = Some((screen, pick_picture(CONTROL_TITLE, ctx.clone())));
+        picker.picking = Some((
+            screen,
+            pick_picture(crate::i18n::tr(CONTROL_TITLE), ctx.clone()),
+        ));
     }
 }
 /// What an overlay metric is, in words — the overlay itself shows short

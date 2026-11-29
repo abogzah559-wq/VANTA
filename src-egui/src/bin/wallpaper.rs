@@ -499,6 +499,8 @@ impl eframe::App for WallpaperHost {
             if self.refresh_settings() {
                 self.closing = true;
             }
+            let s = self.settings.lock_safe().clone();
+            tzt_rig::i18n::apply(ui.ctx(), &s);
         }
         // Closing takes a few frames. Show no window in them: a viewport left
         // out of one frame is destroyed, and showing it again would create a

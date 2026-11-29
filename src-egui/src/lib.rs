@@ -13,11 +13,13 @@ pub mod brand;
 pub mod dashboard;
 pub mod dcomp_burst;
 pub mod dialog_reveal;
+pub mod fonts;
 pub mod geometry;
 pub mod gpu_guard;
 pub mod gpu_process;
 #[cfg(windows)]
 pub mod hotkey;
+pub mod i18n;
 pub mod lock_ext;
 pub mod menu_icons;
 #[cfg(windows)]

@@ -856,7 +856,7 @@ pub fn show(
         mouse: control.has_mouse(),
         keyboard: !control.keyboards().is_empty(),
     };
-    egui::Panel::left("control_nav")
+    crate::windows::ui_kit::side_panel("control_nav")
         .resizable(false)
         .exact_size(ui_kit::SIDEBAR_W)
         .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin::same(10)))

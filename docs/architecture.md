@@ -133,7 +133,7 @@ panels, tray card, wallpaper host) sets `with_has_shadow(false)`: since egui
 0.35 (emilk/egui#8169), egui-winit otherwise asks winit for the undecorated-window shadow, which
 extends the DWM frame under the whole client area and shows it light through
 every transparent pixel. Upstream ignores `has_shadow` on Windows, hence the
-patched copy in `third_party/egui-winit` (`docs/upstream/egui-winit-shadow.md`).
+patched copy in `third_party/egui-winit`.
 A live Scale-slider drag debounces before committing to a new size, to
 avoid re-triggering that burst on every intermediate value. A fixed global
 hotkey (`hotkey.rs`, `Ctrl+Alt+O`) shows/hides the overlay without leaving

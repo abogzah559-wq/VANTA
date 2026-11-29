@@ -2449,7 +2449,7 @@ pub fn create_winit_window_attributes(
         }
 
         // don't request the undecorated-window drop shadow in fullscreen (#8399)
-        // RIGStats patch (see ../RIGSTATS-PATCH.md): nor when the viewport opts
+        // Patch (see ../PATCH.md): nor when the viewport opts
         // out with `with_has_shadow(false)` — the shadow extends the DWM frame
         // into the client area, which shows through a transparent window.
         let want_undecorated_shadow = _has_shadow.unwrap_or(true)
