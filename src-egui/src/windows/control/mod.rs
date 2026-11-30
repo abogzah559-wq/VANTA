@@ -63,6 +63,7 @@ pub enum Page {
     #[default]
     Overview,
     Overlay,
+    Capture,
     Alerts,
     Desktop,
     Power,
@@ -1035,6 +1036,13 @@ pub fn show(
                             settings_link,
                         );
                     }
+                    Page::Capture => settings_section(
+                        ui,
+                        dc,
+                        crate::windows::settings::Page::Capture,
+                        look_link,
+                        settings_link,
+                    ),
                     Page::Shortcuts => settings_section(
                         ui,
                         dc,
@@ -1211,6 +1219,7 @@ pub fn show(
 const PAGES: &[(Page, Icon, &str)] = &[
     (Page::Overview, Icon::Overview, "Overview"),
     (Page::Overlay, Icon::Overlay, "Overlay"),
+    (Page::Capture, Icon::Capture, "Capture"),
     (Page::Desktop, Icon::Desktop, "Desktop"),
     (Page::Alerts, Icon::Alerts, "Alerts"),
     (Page::Power, Icon::Power, "Power"),

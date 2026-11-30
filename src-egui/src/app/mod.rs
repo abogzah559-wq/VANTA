@@ -1,6 +1,7 @@
 //! Parts of the main binary's `TztRigApp`, split out of `main.rs` (#225).
 
 pub(crate) mod background;
+pub(crate) mod capture_panel;
 pub(crate) mod desktop_background;
 mod dialogs;
 mod overlay_window;

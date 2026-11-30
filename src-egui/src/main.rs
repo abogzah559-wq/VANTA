@@ -87,6 +87,8 @@ struct TztRigApp {
     recording: RecordingIndicator,
     /// The tray icon's hover card (#290).
     tray_card: app::tray_card::TrayCard,
+    /// The capture panel (Alt+Q).
+    capture_panel: app::capture_panel::CapturePanel,
     /// Font-atlas rebuilds after a minimize.
     font_atlas: FontAtlasRefresh,
     /// Shared with `SettingsWindow`; set by a startup background thread.
@@ -211,6 +213,7 @@ impl TztRigApp {
                 blink_at: Instant::now(),
             },
             tray_card,
+            capture_panel: Default::default(),
             font_atlas: FontAtlasRefresh {
                 stale: false,
                 rebuilt_at: Instant::now(),
@@ -584,6 +587,11 @@ impl eframe::App for TztRigApp {
         // Global hotkeys — drained here, before `render_overlay_viewport`
         // below, so a keypress takes effect the same frame it's noticed
         // instead of one frame late.
+        let capture = |r| {
+            if let Some(link) = tzt_rig::capture_link::get() {
+                link.request(r);
+            }
+        };
         while let Ok(event) = self.hotkey_rx.try_recv() {
             match event {
                 // Same action as the tray's "Toggle Overlay Mode" row:
@@ -594,6 +602,14 @@ impl eframe::App for TztRigApp {
                 hotkey::HotkeyEvent::CycleProfile => self.cycle_profile(),
                 hotkey::HotkeyEvent::ToggleMicMute => self.toggle_microphone(),
                 hotkey::HotkeyEvent::SwitchProfile(index) => self.switch_to_profile(index),
+                hotkey::HotkeyEvent::CapturePanel => self.toggle_capture_panel(),
+                hotkey::HotkeyEvent::SaveReplay => {
+                    capture(tzt_rig::capture_link::Request::SaveReplay)
+                }
+                hotkey::HotkeyEvent::RecordVideo => capture(tzt_rig::capture_link::Request::Record),
+                hotkey::HotkeyEvent::Screenshot => {
+                    capture(tzt_rig::capture_link::Request::Screenshot)
+                }
                 // The tray menu's actions (#594): exactly what its row does.
                 other => {
                     if let Some(cmd) = other.tray_cmd() {
@@ -604,6 +620,7 @@ impl eframe::App for TztRigApp {
         }
         // The overlay and the tray's hover card: windows of their own.
         self.render_overlay_viewport(ui.ctx());
+        self.render_capture_panel(ui.ctx());
         self.render_tray_card(ui.ctx());
 
         // Detect OS dark/light mode changes and refresh dialog colours accordingly.
@@ -851,6 +868,20 @@ fn main() {
                 hotkey_tx,
                 cc.egui_ctx.clone(),
             );
+
+            // Instant replay, recording and screenshots (Alt+Q, Alt+F10,
+            // Alt+F9, Alt+F1): its own process, run while needed.
+            {
+                let ctx = cc.egui_ctx.clone();
+                tzt_rig::capture_link::start(
+                    current_settings_shared.clone(),
+                    dir.clone(),
+                    move |e| {
+                        tzt_rig::capture_link::toast(e);
+                        ctx.request_repaint();
+                    },
+                );
+            }
 
             let (control_cmd_tx, control_rx) = app::background::spawn_control_task(&runtime, &dir);
 

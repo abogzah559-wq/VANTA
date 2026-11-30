@@ -40,6 +40,7 @@ pub enum Page {
     Background,
     Notifications,
     Shortcuts,
+    Capture,
 }
 
 impl Page {
@@ -51,6 +52,7 @@ impl Page {
             Page::Background => control::Page::Desktop,
             Page::Notifications => control::Page::Alerts,
             Page::Shortcuts => control::Page::Shortcuts,
+            Page::Capture => control::Page::Capture,
         }
     }
 }
@@ -187,6 +189,7 @@ pub fn page(
         Page::Background => background_page(ui, dc, draft, video_pick),
         Page::Notifications => notifications_page(ui, dc, draft, requests),
         Page::Shortcuts => shortcuts_page(ui, dc, &mut draft.shortcuts, capture, shortcut_note),
+        Page::Capture => crate::windows::capture_page::page(ui, dc, draft),
     }
 }
 
@@ -242,6 +245,23 @@ pub fn apply_live(
             ctx.request_repaint_after(SAVE_AFTER);
         }
     }
+}
+
+/// Turns the instant replay on or off from outside the window (the capture
+/// panel): in the running settings, the window's draft and on disk.
+pub fn set_capture_replay(
+    state: &Arc<Mutex<SettingsWindow>>,
+    saved: &Arc<Mutex<settings::Settings>>,
+    dir: &Path,
+    on: bool,
+) {
+    let mut st = state.lock_safe();
+    st.draft.capture_replay = on;
+    st.last_preview.capture_replay = on;
+    st.original.capture_replay = on;
+    let mut live = saved.lock_safe();
+    live.capture_replay = on;
+    persist(dir, &mut st, &live);
 }
 
 /// The window closed: writes a change still waiting, and stops waiting for
@@ -1189,7 +1209,32 @@ type ShortcutRow = (Action, &'static str, &'static str);
 /// The Shortcuts page, grouped by what the shortcuts do (#594).
 const SHORTCUT_GROUPS: &[(&str, &[ShortcutRow])] = &[
     (
-        "Overlay and dashboard",
+        "Capture",
+        &[
+            (
+                Action::CapturePanel,
+                "Capture panel",
+                "Replay, recording and screenshots in one panel, over the game",
+            ),
+            (
+                Action::SaveReplay,
+                "Save the instant replay",
+                "Keeps the last minutes as a clip",
+            ),
+            (
+                Action::RecordVideo,
+                "Start or stop recording",
+                "Records the screen and its sound until pressed again",
+            ),
+            (
+                Action::Screenshot,
+                "Screenshot",
+                "Saves the screen as a picture",
+            ),
+        ],
+    ),
+    (
+        "Overlay",
         &[
             (
                 Action::Overlay,

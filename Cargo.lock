@@ -4284,6 +4284,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8e28f89b80c87b8fb0cf04ab448d5dd0dd0ade2f8891bae878de66a75a28600e"
 
 [[package]]
+name = "tzt-capture"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "tzt-core"
 version = "0.1.0"
 dependencies = [
@@ -4323,6 +4330,7 @@ dependencies = [
  "sysinfo",
  "tokio",
  "tray-icon",
+ "tzt-capture",
  "tzt-core",
  "tzt-fps",
  "ureq",

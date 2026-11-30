@@ -1,6 +1,6 @@
 [workspace]
-members = ["src-egui", "tzt-core", "fps-service", "xtask"]
-default-members = ["src-egui", "tzt-core", "fps-service"]
+members = ["src-egui", "tzt-core", "fps-service", "capture", "xtask"]
+default-members = ["src-egui", "tzt-core", "fps-service", "capture"]
 exclude = ["third_party"]
 resolver = "2"
 

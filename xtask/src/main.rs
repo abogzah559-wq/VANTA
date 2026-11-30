@@ -94,6 +94,12 @@ fn task_build() -> Result<(), String> {
         "--manifest-path",
         "fps-service/Cargo.toml",
     ]))?;
+    run(Command::new("cargo").args([
+        "build",
+        "--release",
+        "--manifest-path",
+        "capture/Cargo.toml",
+    ]))?;
     // The installer packs it next to the exes (#649).
     task_notices()
 }
@@ -101,6 +107,7 @@ fn task_build() -> Result<(), String> {
 fn task_test() -> Result<(), String> {
     run(Command::new("cargo").args(["test", "--manifest-path", "tzt-core/Cargo.toml"]))?;
     run(Command::new("cargo").args(["test", "--manifest-path", "fps-service/Cargo.toml"]))?;
+    run(Command::new("cargo").args(["test", "--manifest-path", "capture/Cargo.toml"]))?;
     run(Command::new("cargo").args(["test", "--manifest-path", "src-egui/Cargo.toml"]))?;
     Ok(())
 }
@@ -109,6 +116,7 @@ fn task_clippy() -> Result<(), String> {
     for manifest in [
         "tzt-core/Cargo.toml",
         "fps-service/Cargo.toml",
+        "capture/Cargo.toml",
         "src-egui/Cargo.toml",
         "xtask/Cargo.toml",
     ] {
@@ -128,6 +136,7 @@ fn task_fmt(check: bool) -> Result<(), String> {
     for manifest in [
         "tzt-core/Cargo.toml",
         "fps-service/Cargo.toml",
+        "capture/Cargo.toml",
         "src-egui/Cargo.toml",
         "xtask/Cargo.toml",
     ] {
@@ -211,6 +220,9 @@ fn task_verify() -> Result<(), String> {
 
     println!("── test: fps-service ───────────────────────────────────────────");
     run(Command::new("cargo").args(["test", "--manifest-path", "fps-service/Cargo.toml"]))?;
+
+    println!("── test: capture ───────────────────────────────────────────────");
+    run(Command::new("cargo").args(["test", "--manifest-path", "capture/Cargo.toml"]))?;
 
     println!("── test: src-egui ──────────────────────────────────────────────");
     run(Command::new("cargo").args(["test", "--manifest-path", "src-egui/Cargo.toml"]))?;

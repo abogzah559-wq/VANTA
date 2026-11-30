@@ -21,6 +21,7 @@ path = "src/bin/video.rs"
 # Frame rates from the 3zt-rig-fps service (the overlay's FPS).
 tzt-fps = { path = "../fps-service" }
 tzt-core = { path = "../tzt-core" }
+tzt-capture = { path = "../capture" }
 eframe = "0.37"
 egui = "0.37"
 # egui_plot's version is one minor ahead of egui's: 0.38 is the release that

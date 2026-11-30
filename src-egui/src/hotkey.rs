@@ -59,6 +59,11 @@ pub enum HotkeyEvent {
     OpenStatus,
     ToggleRecording,
     ToggleOverlayLock,
+    /// The capture: its panel, the replay, a recording, a screenshot.
+    CapturePanel,
+    SaveReplay,
+    RecordVideo,
+    Screenshot,
 }
 
 impl HotkeyEvent {
@@ -77,7 +82,11 @@ impl HotkeyEvent {
             HotkeyEvent::ToggleOverlay
             | HotkeyEvent::CycleProfile
             | HotkeyEvent::ToggleMicMute
-            | HotkeyEvent::SwitchProfile(_) => None,
+            | HotkeyEvent::SwitchProfile(_)
+            | HotkeyEvent::CapturePanel
+            | HotkeyEvent::SaveReplay
+            | HotkeyEvent::RecordVideo
+            | HotkeyEvent::Screenshot => None,
         }
     }
 }
@@ -104,6 +113,10 @@ fn bindings(shortcuts: &Shortcuts) -> Vec<Binding> {
         (8, shortcuts.recording, HotkeyEvent::ToggleRecording),
         (9, shortcuts.overlay_lock, HotkeyEvent::ToggleOverlayLock),
         // 10…18 are the profiles' F-keys below.
+        (19, shortcuts.capture_panel, HotkeyEvent::CapturePanel),
+        (20, shortcuts.save_replay, HotkeyEvent::SaveReplay),
+        (21, shortcuts.record_video, HotkeyEvent::RecordVideo),
+        (22, shortcuts.screenshot, HotkeyEvent::Screenshot),
     ];
     let profiles = (0..PROFILE_SHORTCUTS).map(|i| {
         (
@@ -132,6 +145,10 @@ fn purpose(event: HotkeyEvent) -> String {
         HotkeyEvent::OpenStatus => "open Status".to_owned(),
         HotkeyEvent::ToggleRecording => "start or stop recording".to_owned(),
         HotkeyEvent::ToggleOverlayLock => "lock or unlock the overlay".to_owned(),
+        HotkeyEvent::CapturePanel => "open the capture panel".to_owned(),
+        HotkeyEvent::SaveReplay => "save the instant replay".to_owned(),
+        HotkeyEvent::RecordVideo => "start or stop a video recording".to_owned(),
+        HotkeyEvent::Screenshot => "take a screenshot".to_owned(),
     }
 }
 
@@ -569,6 +586,10 @@ mod tests {
                 HotkeyEvent::ToggleOverlayLock,
                 Some(TrayCmd::ToggleOverlayLock),
             ),
+            (Action::CapturePanel, HotkeyEvent::CapturePanel, None),
+            (Action::SaveReplay, HotkeyEvent::SaveReplay, None),
+            (Action::RecordVideo, HotkeyEvent::RecordVideo, None),
+            (Action::Screenshot, HotkeyEvent::Screenshot, None),
         ];
         assert_eq!(expected.len(), SINGLE_ACTIONS.len());
         let mut ids = Vec::new();
@@ -602,7 +623,14 @@ mod tests {
         let events: Vec<_> = bindings(&shortcuts).iter().map(|b| b.event).collect();
         assert_eq!(
             events,
-            [HotkeyEvent::ToggleOverlay, HotkeyEvent::CycleProfile]
+            [
+                HotkeyEvent::ToggleOverlay,
+                HotkeyEvent::CycleProfile,
+                HotkeyEvent::CapturePanel,
+                HotkeyEvent::SaveReplay,
+                HotkeyEvent::RecordVideo,
+                HotkeyEvent::Screenshot,
+            ]
         );
         shortcuts.profiles = Some(Mods::ALT_SHIFT);
         let first = bindings(&shortcuts)

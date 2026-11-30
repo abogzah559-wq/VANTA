@@ -7,6 +7,7 @@ pub mod app_rules;
 #[cfg(windows)]
 pub mod authenticode;
 pub mod brand;
+pub mod capture_link;
 pub mod dcomp_burst;
 pub mod devices;
 pub mod dialog_reveal;

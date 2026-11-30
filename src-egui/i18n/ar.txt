@@ -780,3 +780,73 @@ Your PC right now, and what the active profile changes.	جهازك الآن، و
 Fans, power, lighting and profiles appear once the 3zT Rig service is running. It is installed with the app.	تظهر المراوح والطاقة والإضاءة والملفات عند تشغيل خدمة 3zT Rig، وتُثبَّت مع البرنامج.
 Profile: {}	الملف: {}
 Low {}	الأدنى {}
+1 minute	دقيقة
+2 minutes	دقيقتان
+5 minutes	5 دقائق
+10 minutes	10 دقائق
+15 minutes	15 دقيقة
+20 minutes	20 دقيقة
+30 seconds	30 ثانية
+Best	الأفضل
+Capture	التصوير
+Capture settings	إعدادات التصوير
+Clip saved	حُفظ المقطع
+Each game gets a folder of its own, named after it.	لكل لعبة مجلد خاص باسمها.
+Faster to save and spares the drive, but uses about 1 GB of memory for 5 minutes	أسرع في الحفظ ويريح القرص، لكنه يستهلك نحو 1 جيجابايت من الذاكرة لكل 5 دقائق
+Folder	المجلد
+Frame rate	معدل الإطارات
+High	عالية
+How far back a saved clip reaches	المدة التي يغطيها المقطع المحفوظ
+Instant replay	الإعادة الفورية
+Instant replay is off	الإعادة الفورية متوقفة
+Instant replay is on	الإعادة الفورية تعمل
+Instant replay is on · {} of {} kept	الإعادة الفورية تعمل · محفوظ {} من {}
+Instant replay is starting…	الإعادة الفورية تبدأ…
+Keep it in memory	احفظها في الذاكرة
+Keep the last minutes of a game and save them with one key, record, or take a screenshot. Everything is recorded on the graphics card, so games keep their frame rate.	احتفظ بآخر دقائق من اللعب واحفظها بزر واحد، أو سجّل، أو التقط صورة للشاشة. التسجيل كله على كرت الشاشة، فلا تتأثر سرعة الألعاب.
+Keeps the last minutes, ready to save	تحتفظ بآخر الدقائق جاهزة للحفظ
+Last saved: {}	آخر ما حُفظ: {}
+Length	المدة
+Open	فتح
+Open the folder	افتح المجلد
+Press the shortcut again to stop	اضغط الاختصار مرة ثانية للإيقاف
+Quality	الجودة
+Record	تسجيل
+Recording saved	حُفظ التسجيل
+Recording · {}	يسجّل · {}
+Save the replay	احفظ الإعادة
+Saving	الحفظ
+Screen and sound	الشاشة والصوت
+Screenshot	لقطة شاشة
+Screenshot saved	حُفظت لقطة الشاشة
+Show in folder	أظهره في المجلد
+Smaller files, a little less detail	ملفات أصغر، وتفاصيل أقل قليلاً
+Standard	عادية
+Stop recording	أوقف التسجيل
+The last {}	آخر {}
+The screen's own	دقة الشاشة نفسها
+The whole screen	الشاشة كاملة
+Turn it on in 3zT Rig → Capture to save clips	شغّلها من 3zT Rig ← التصوير لتحفظ المقاطع
+Turn the replay on first	شغّل الإعادة أولاً
+What the PC plays	ما يشغّله الجهاز من صوت
+While it's on, the last minutes are kept on the drive (or in memory) and nothing is saved until you ask.	وهي تعمل تُحفظ آخر الدقائق على القرص (أو في الذاكرة)، ولا يُحفظ أي مقطع إلا إذا طلبت.
+with sound	مع الصوت
+without sound	بدون صوت
+{} opens these over a game	{} يفتح هذه فوق اللعبة
+{} or Esc closes this	{} أو Esc يغلقها
+the capture could not start	تعذّر بدء التصوير
+Capture panel	لوحة التصوير
+Replay, recording and screenshots in one panel, over the game	الإعادة والتسجيل ولقطات الشاشة في لوحة واحدة فوق اللعبة
+Save the instant replay	احفظ الإعادة الفورية
+Keeps the last minutes as a clip	يحفظ آخر الدقائق كمقطع
+Records the screen and its sound until pressed again	يسجّل الشاشة وصوتها حتى تضغط مرة ثانية
+Saves the screen as a picture	يحفظ الشاشة كصورة
+opens the capture panel	يفتح لوحة التصوير
+saves the instant replay	يحفظ الإعادة الفورية
+starts or stops a video recording	يبدأ تسجيل الفيديو أو يوقفه
+takes a screenshot	يلتقط صورة للشاشة
+starts or stops logging	يبدأ التسجيل في السجل أو يوقفه
+open the capture panel	فتح لوحة التصوير
+save the instant replay	حفظ الإعادة الفورية
+start or stop a video recording	بدء تسجيل الفيديو أو إيقافه
+take a screenshot	التقاط صورة للشاشة

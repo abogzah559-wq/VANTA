@@ -408,6 +408,32 @@ pub struct Settings {
     /// JPEG background at 85 %, which blurs fine detail and bands gradients.
     #[serde(default = "default_true")]
     pub wallpaper_full_quality: bool,
+    /// Instant replay: the last `capture_seconds` are kept, ready to save.
+    #[serde(default)]
+    pub capture_replay: bool,
+    /// How far back the replay reaches, seconds.
+    #[serde(default = "default_capture_seconds")]
+    pub capture_seconds: u32,
+    #[serde(default = "default_capture_fps")]
+    pub capture_fps: u32,
+    /// "standard", "high" or "best".
+    #[serde(default = "default_capture_quality")]
+    pub capture_quality: String,
+    /// Videos taller than this are scaled down; 0 = the screen's size.
+    #[serde(default)]
+    pub capture_max_height: u32,
+    /// What the PC plays is recorded with the picture.
+    #[serde(default = "default_true")]
+    pub capture_sound: bool,
+    /// Where clips and screenshots go; empty = Videos\3zT Rig.
+    #[serde(default)]
+    pub capture_folder: String,
+    /// The replay kept in memory instead of on the drive.
+    #[serde(default)]
+    pub capture_in_memory: bool,
+    /// Which screen is captured: 0 = the main one.
+    #[serde(default)]
+    pub capture_monitor: u8,
     /// Whether the overlay is currently shown, as an independent add-on
     /// window that coexists with whatever `window_layer`/`floating_mode` the
     /// main dashboard is in — not a `window_layer` value itself. Applied
@@ -542,6 +568,18 @@ fn default_overlay_text_color() -> [u8; 3] {
     [255, 255, 255]
 }
 
+fn default_capture_seconds() -> u32 {
+    300
+}
+
+fn default_capture_fps() -> u32 {
+    60
+}
+
+fn default_capture_quality() -> String {
+    "high".to_string()
+}
+
 fn default_video_fit() -> String {
     "fill".to_string()
 }
@@ -671,6 +709,15 @@ impl Default for Settings {
             video_wallpaper_pause_battery: true,
             video_wallpaper_dim: 0.0,
             wallpaper_full_quality: true,
+            capture_replay: false,
+            capture_seconds: default_capture_seconds(),
+            capture_fps: default_capture_fps(),
+            capture_quality: default_capture_quality(),
+            capture_max_height: 0,
+            capture_sound: true,
+            capture_folder: String::new(),
+            capture_in_memory: false,
+            capture_monitor: 0,
             overlay_enabled: false,
             profile_looks: HashMap::new(),
             look_profile: None,

@@ -1,4 +1,5 @@
 pub mod about;
+pub mod capture_page;
 pub mod control;
 pub mod history;
 pub mod mouse_drawing;
@@ -114,6 +115,7 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
             "background" => settings::Page::Background,
             "notifications" => settings::Page::Notifications,
             "shortcuts" => settings::Page::Shortcuts,
+            "capture" => settings::Page::Capture,
             _ => settings::Page::General,
         })),
         "control" => Some(OpenRequest::Control(match page {

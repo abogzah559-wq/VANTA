@@ -1309,6 +1309,8 @@ pub enum Icon {
     General,
     Display,
     Rules,
+    /// A camera with its record light: the capture.
+    Capture,
     More,
     Plus,
     Chevron,
@@ -1336,6 +1338,7 @@ impl Icon {
             Icon::General => Color32::from_rgb(142, 142, 147),
             Icon::Display => Color32::from_rgb(0, 122, 255),
             Icon::Rules => Color32::from_rgb(255, 159, 10),
+            Icon::Capture => Color32::from_rgb(52, 199, 89),
             Icon::More | Icon::Plus | Icon::Chevron | Icon::Close => {
                 Color32::from_rgb(142, 142, 147)
             }
@@ -1392,6 +1395,13 @@ pub fn paint_glyph(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 at(-0.27, -0.2),
             ]));
             p.circle_filled(at(0.0, 0.36), s * 0.08, color);
+        }
+        Icon::Capture => {
+            // A video camera: the body and its lens, with the record dot.
+            let body = Rect::from_center_size(at(-0.08, 0.04), vec2(s * 0.62, s * 0.5));
+            p.rect_stroke(body, CornerRadius::same(2), stroke, StrokeKind::Inside);
+            p.add(fill(vec![at(0.24, 0.04), at(0.44, -0.16), at(0.44, 0.24)]));
+            p.circle_filled(at(-0.08, 0.04), s * 0.1, color);
         }
         Icon::Desktop => {
             // A framed picture: a hill and the sun.

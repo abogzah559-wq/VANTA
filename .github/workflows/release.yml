@@ -62,7 +62,7 @@ jobs:
 
       # The service only takes commands from the app installed next to it
       # and signed by the same certificate. A certificate made for this
-      # release signs all three binaries.
+      # release signs every binary.
       - name: Sign binaries
         shell: pwsh
         run: |
@@ -73,6 +73,7 @@ jobs:
           $files = @(
             'target\release\3zt-rig.exe',
             'target\release\3zt-rig-video.exe',
+            'target\release\3zt-rig-capture.exe',
             'target\release\3zt-rig-fps.exe',
             'sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe'
           )

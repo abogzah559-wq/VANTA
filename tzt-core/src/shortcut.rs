@@ -200,10 +200,18 @@ pub enum Action {
     Status,
     Recording,
     OverlayLock,
+    /// The capture panel (Alt+Q).
+    CapturePanel,
+    /// Saves the instant replay (Alt+F10).
+    SaveReplay,
+    /// Starts or stops a video recording (Alt+F9).
+    RecordVideo,
+    /// Takes a screenshot (Alt+F1).
+    Screenshot,
 }
 
 /// Every action with one chord of its own (all but [`Action::Profiles`]).
-pub const SINGLE_ACTIONS: [Action; 9] = [
+pub const SINGLE_ACTIONS: [Action; 13] = [
     Action::Overlay,
     Action::NextProfile,
     Action::Microphone,
@@ -213,6 +221,10 @@ pub const SINGLE_ACTIONS: [Action; 9] = [
     Action::Status,
     Action::Recording,
     Action::OverlayLock,
+    Action::CapturePanel,
+    Action::SaveReplay,
+    Action::RecordVideo,
+    Action::Screenshot,
 ];
 
 impl Action {
@@ -227,8 +239,12 @@ impl Action {
             Action::ControlCenter => "opens the Control Center",
             Action::Settings => "opens Settings",
             Action::Status => "opens Status",
-            Action::Recording => "starts or stops recording",
+            Action::Recording => "starts or stops logging",
             Action::OverlayLock => "locks or unlocks the overlay",
+            Action::CapturePanel => "opens the capture panel",
+            Action::SaveReplay => "saves the instant replay",
+            Action::RecordVideo => "starts or stops a video recording",
+            Action::Screenshot => "takes a screenshot",
         }
     }
 }
@@ -236,8 +252,8 @@ impl Action {
 /// Why a new chord can't be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejected {
-    /// Fewer than two of Ctrl, Alt and Shift (Alt with a letter or digit
-    /// alone is allowed): it would take a key or a shortcut that programs
+    /// Fewer than two of Ctrl, Alt and Shift (Alt with a letter, digit or
+    /// F-key alone is allowed): it would take a key or a shortcut that programs
     /// use (Ctrl+C, Alt+F4) from every program.
     TooFewModifiers,
     /// Another action already uses it.
@@ -260,6 +276,10 @@ pub struct Shortcuts {
     pub status: Option<Shortcut>,
     pub recording: Option<Shortcut>,
     pub overlay_lock: Option<Shortcut>,
+    pub capture_panel: Option<Shortcut>,
+    pub save_replay: Option<Shortcut>,
+    pub record_video: Option<Shortcut>,
+    pub screenshot: Option<Shortcut>,
 }
 
 fn serialize_mods<S: Serializer>(mods: &Option<Mods>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -285,6 +305,11 @@ impl Default for Shortcuts {
             status: None,
             recording: None,
             overlay_lock: None,
+            // The capture keys games already know from NVIDIA's overlay.
+            capture_panel: Some(Shortcut::new(Mods::ALT, 0x51)),
+            save_replay: Some(Shortcut::new(Mods::ALT, 0x79)),
+            record_video: Some(Shortcut::new(Mods::ALT, 0x78)),
+            screenshot: Some(Shortcut::new(Mods::ALT, 0x70)),
         }
     }
 }
@@ -316,6 +341,10 @@ impl<'de> Deserialize<'de> for Shortcuts {
             status: chord("status", defaults.status),
             recording: chord("recording", defaults.recording),
             overlay_lock: chord("overlayLock", defaults.overlay_lock),
+            capture_panel: chord("capturePanel", defaults.capture_panel),
+            save_replay: chord("saveReplay", defaults.save_replay),
+            record_video: chord("recordVideo", defaults.record_video),
+            screenshot: chord("screenshot", defaults.screenshot),
         })
     }
 }
@@ -334,6 +363,10 @@ impl Shortcuts {
             Action::Status => self.status,
             Action::Recording => self.recording,
             Action::OverlayLock => self.overlay_lock,
+            Action::CapturePanel => self.capture_panel,
+            Action::SaveReplay => self.save_replay,
+            Action::RecordVideo => self.record_video,
+            Action::Screenshot => self.screenshot,
         }
     }
 
@@ -351,6 +384,10 @@ impl Shortcuts {
             Action::Status => self.status = chord,
             Action::Recording => self.recording = chord,
             Action::OverlayLock => self.overlay_lock = chord,
+            Action::CapturePanel => self.capture_panel = chord,
+            Action::SaveReplay => self.save_replay = chord,
+            Action::RecordVideo => self.record_video = chord,
+            Action::Screenshot => self.screenshot = chord,
         }
     }
 
@@ -404,11 +441,13 @@ impl Shortcuts {
     }
 }
 
-/// Alt with a letter or a digit, the in-game overlay convention (Alt+E,
-/// Alt+Z). Not Alt+F4, Alt+Tab, Alt+Space or Alt+Enter, which Windows and
-/// games use.
+/// Alt with a letter, a digit or an F-key, the in-game overlay convention
+/// (Alt+E, Alt+Z, Alt+F10). Not Alt+F4, Alt+Tab, Alt+Space or Alt+Enter,
+/// which Windows and games use.
 fn alt_with_letter_or_digit(chord: Shortcut) -> bool {
-    chord.mods == Mods::ALT && matches!(chord.vk, 0x30..=0x39 | 0x41..=0x5A)
+    chord.mods == Mods::ALT
+        && (matches!(chord.vk, 0x30..=0x39 | 0x41..=0x5A)
+            || (matches!(chord.vk, 0x70..=0x7B) && chord.vk != 0x73))
 }
 
 /// The modifier sets offered for the profile shortcuts. With F-keys even
@@ -484,7 +523,7 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(
             json,
-            r#"{"overlay":"Ctrl+Shift+F10","nextProfile":"Ctrl+Alt+P","profiles":"Alt+Shift","microphone":null,"deskLamp":null,"controlCenter":null,"settings":null,"status":null,"recording":null,"overlayLock":null}"#
+            r#"{"overlay":"Ctrl+Shift+F10","nextProfile":"Ctrl+Alt+P","profiles":"Alt+Shift","microphone":null,"deskLamp":null,"controlCenter":null,"settings":null,"status":null,"recording":null,"overlayLock":null,"capturePanel":"Alt+Q","saveReplay":"Alt+F10","recordVideo":"Alt+F9","screenshot":"Alt+F1"}"#
         );
         assert_eq!(serde_json::from_str::<Shortcuts>(&json).unwrap(), s);
     }
@@ -562,6 +601,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(older, d);
+    }
+
+    #[test]
+    fn the_capture_keys_are_nvidias() {
+        let d = Shortcuts::default();
+        let label = |a| d.get(a).map(|c: Shortcut| c.to_string());
+        assert_eq!(label(Action::CapturePanel).as_deref(), Some("Alt+Q"));
+        assert_eq!(label(Action::SaveReplay).as_deref(), Some("Alt+F10"));
+        assert_eq!(label(Action::RecordVideo).as_deref(), Some("Alt+F9"));
+        assert_eq!(label(Action::Screenshot).as_deref(), Some("Alt+F1"));
+        // Picked again in Settings, they are allowed; Alt+F4 still isn't.
+        let mut s = d.clone();
+        s.set(Action::SaveReplay, None);
+        assert_eq!(
+            s.check(Action::SaveReplay, Shortcut::parse("Alt+F10").unwrap()),
+            None
+        );
+        assert_eq!(
+            s.check(Action::SaveReplay, Shortcut::parse("Alt+F4").unwrap()),
+            Some(Rejected::TooFewModifiers)
+        );
     }
 
     #[test]
