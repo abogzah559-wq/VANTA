@@ -11,8 +11,9 @@
 </div>
 
 3zT Rig shows what your PC is doing without getting in the way: a small bar
-at the top of the screen with the numbers you pick, a full dashboard when you
-want it, and the controls for fans, power and lighting in one place. It is a
+at the top of the screen with the numbers you pick, instant replay and
+recording for your games, and the controls for fans, power and lighting in
+one window. It is a
 native Rust app — no browser engine, no account, no telemetry.
 
 ## Features
@@ -20,12 +21,22 @@ native Rust app — no browser engine, no account, no telemetry.
 - **Game overlay** — a compact, click-through strip of the metrics you choose
   (FPS, 1% low, frame time, CPU, GPU, RAM, temperatures, clocks, power,
   network and more) on top of your game. <kbd>Alt</kbd>+<kbd>E</kbd> shows or
-  hides it. Shape it like a phone's notch, a pill or a card, in any colour,
-  or with no background at all. Frame rates come from a small service that
-  reads Windows' own graphics events — nothing is injected into the game.
-- **Dashboard** — live CPU, GPU, RAM, storage, network and motherboard
-  sensors as floating panels, on a second screen, or drawn into the desktop
-  wallpaper.
+  hides it. Seven shapes — notch, classic notch, trapezoid, island, squircle,
+  rounded and square — in any colour, or no background at all; changing the
+  shape never moves the numbers. CPU and GPU readings show from the first
+  second. Frame rates come from a small service that reads Windows' own
+  graphics events — nothing is injected into the game.
+- **The island** — point at the notch and it opens: what's playing, with its
+  cover and controls, and quick buttons to save a clip, record or take a
+  screenshot. It also opens for a moment when the volume changes, the track
+  changes or a clip is saved.
+- **Instant replay and recording** — keeps the last minutes of your game and
+  saves them with <kbd>Alt</kbd>+<kbd>F10</kbd>; records with
+  <kbd>Alt</kbd>+<kbd>F9</kbd>; takes screenshots with
+  <kbd>Alt</kbd>+<kbd>F1</kbd>; <kbd>Alt</kbd>+<kbd>Q</kbd> opens a panel
+  with all of it over the game. Video is captured and encoded on the
+  graphics card (NVENC, AMF or Quick Sync) with the PC's sound, so games
+  keep their frame rate. Clips go to a folder per game.
 - **Control Center** — profiles (Silent, Balanced, Gaming, Eco and your own)
   with fan curves, Windows power plans, AMD Ryzen, Radeon and GeForce power
   tuning and RGB lighting.
@@ -37,6 +48,8 @@ native Rust app — no browser engine, no account, no telemetry.
   quality; 3zT Rig keeps them at full quality.
 - **Profiles that follow you** — switch automatically while a program runs,
   with a wallpaper per profile or per screen.
+- **Windows tweaks** — turn the volume with the mouse wheel over the
+  taskbar, and keep any window on top with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>.
 - **Peripherals** — battery levels of wireless headsets, keyboards, mice and
   Bluetooth devices, with a low-battery alert.
 - **Session history** — record a session and chart it afterwards.
