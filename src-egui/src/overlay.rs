@@ -1283,6 +1283,7 @@ mod tests {
         let m = vec!["cpu_load".to_string()];
         let centered = OverlayLook {
             centered: true,
+            edge: true,
             ..look(true)
         };
         let rounded = estimate_window_size(&ctx, &m, 0, &centered);

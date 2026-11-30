@@ -223,7 +223,7 @@ pub fn apply(dir: &Path, changes: &[(String, bool)]) -> Vec<String> {
                         Op::Reg {
                             hive, path, name, ..
                         } => Some(sys::read(*hive, path, name)),
-                        Op::Service { name, .. } => sys::service_start(name).map(|c| Val::Dword(c)),
+                        Op::Service { name, .. } => sys::service_start(name).map(Val::Dword),
                         Op::Cmd { .. } => None,
                     })
                     .collect();
@@ -358,8 +358,10 @@ pub(crate) mod sys {
             Val::Dword(u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]))
         } else {
             let units: Vec<u16> = buf[..len as usize]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
                 .take_while(|&u| u != 0)
                 .collect();
             Val::Sz(String::from_utf16_lossy(&units))

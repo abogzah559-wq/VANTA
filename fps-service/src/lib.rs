@@ -87,8 +87,10 @@ mod tests {
 
     #[test]
     fn only_a_fresh_entry_is_found() {
-        let mut b = Block::default();
-        b.count = 2;
+        let mut b = Block {
+            count: 2,
+            ..Default::default()
+        };
         b.apps[0] = AppFrames {
             pid: 7,
             fps: 144.0,

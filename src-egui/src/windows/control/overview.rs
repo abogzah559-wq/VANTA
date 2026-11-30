@@ -180,9 +180,8 @@ pub(super) fn live_readings(ui: &mut egui::Ui, dc: &DialogColors, s: &crate::Pol
     }
 }
 
-/// The profile at a glance: a tile per page with what it does; a click
-/// opens the page.
-#[allow(clippy::too_many_arguments)]
+/// Your PC right now: live readings, the busiest apps, drives, network and
+/// the system.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn overview_page(
     ui: &mut egui::Ui,
@@ -428,8 +427,9 @@ mod tests {
         // Nothing read yet: still numbers or words, never "--".
         let s = crate::PollStats::default();
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             live_readings(ui, &DialogColors::dark(), &s);
         });
+        out.textures_delta.clear();
     }
 }
