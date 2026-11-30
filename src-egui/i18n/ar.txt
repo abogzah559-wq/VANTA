@@ -779,3 +779,4 @@ No game running	لا توجد لعبة قيد التشغيل
 Your PC right now, and what the active profile changes.	جهازك الآن، وما يغيّره الملف النشط.
 Fans, power, lighting and profiles appear once the 3zT Rig service is running. It is installed with the app.	تظهر المراوح والطاقة والإضاءة والملفات عند تشغيل خدمة 3zT Rig، وتُثبَّت مع البرنامج.
 Profile: {}	الملف: {}
+Low {}	الأدنى {}

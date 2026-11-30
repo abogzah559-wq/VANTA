@@ -663,8 +663,8 @@ fn corner(out: &mut Vec<egui::Pos2>, center: egui::Pos2, r: f32, from: f32, smoo
         let a = from + i as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2;
         let (s, c) = a.sin_cos();
         let (x, y) = if smooth {
-            // |x|^n + |y|^n = 1 with n = 5: flatter sides, softer shoulder.
-            const E: f32 = 2.0 / 5.0;
+            // |x|^n + |y|^n = 1 with n = 4: flatter sides, softer shoulder.
+            const E: f32 = 2.0 / 4.0;
             (c.signum() * c.abs().powf(E), s.signum() * s.abs().powf(E))
         } else {
             (c, s)
@@ -707,7 +707,12 @@ fn rounded_outline(rect: egui::Rect, radii: [f32; 4], smooth: bool) -> Vec<egui:
         FRAC_PI_2,
         smooth,
     );
-    pts.dedup_by(|a, b| a.distance(*b) < 0.01);
+    // No repeated points, the closing one included: a zero-length edge
+    // has no direction and breaks the anti-aliased fill.
+    pts.dedup_by(|a, b| a.distance(*b) < 0.05);
+    while pts.len() > 2 && pts[0].distance(pts[pts.len() - 1]) < 0.05 {
+        pts.pop();
+    }
     pts
 }
 
@@ -1307,6 +1312,10 @@ mod tests {
         for smooth in [false, true] {
             let pts = rounded_outline(r, [8.0; 4], smooth);
             assert!(pts.len() > 8);
+            // A capsule's two halves meet without a repeated point.
+            let pill = rounded_outline(r, [12.0; 4], smooth);
+            assert!(pill.windows(2).all(|w| w[0].distance(w[1]) >= 0.05));
+            assert!(pill[0].distance(pill[pill.len() - 1]) >= 0.05);
             assert!(pts.iter().all(|p| r.expand(0.01).contains(*p)), "{pts:?}");
         }
         for from_bottom in [false, true] {

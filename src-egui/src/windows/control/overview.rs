@@ -91,42 +91,52 @@ fn live_card(ui: &mut egui::Ui, dc: &DialogColors, card: &Live<'_>, width: f32) 
         .corner_radius(egui::CornerRadius::same(14))
         .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {
-            ui.set_width(width - 28.0);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(
-                egui::RichText::new(card.title)
-                    .size(12.0)
-                    .strong()
-                    .color(dc.muted),
-            );
-            ui.label(
-                egui::RichText::new(&card.value)
-                    .size(28.0)
-                    .strong()
-                    .color(dc.title),
-            );
-            ui.label(egui::RichText::new(&card.sub).size(11.5).color(dc.text));
-            ui.add_space(6.0);
-            let (bar, _) =
-                ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.0), egui::Sense::hover());
-            ui.painter()
-                .rect_filled(bar, egui::CornerRadius::same(2), dc.inset);
-            if let Some(f) = card.fill {
-                let mut filled = bar;
-                let w = bar.width() * f.clamp(0.0, 1.0);
-                if ui.layout().prefer_right_to_left() {
-                    filled.min.x = bar.max.x - w;
-                } else {
-                    filled.max.x = bar.min.x + w;
-                }
+            ui.set_width(width - 30.0);
+            let rtl = ui_kit::rtl();
+            let align = if rtl {
+                egui::Align::Max
+            } else {
+                egui::Align::Min
+            };
+            ui.with_layout(egui::Layout::top_down(align), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(
+                    egui::RichText::new(card.title)
+                        .size(12.0)
+                        .strong()
+                        .color(dc.muted),
+                );
+                ui.label(
+                    egui::RichText::new(&card.value)
+                        .size(28.0)
+                        .strong()
+                        .color(dc.title),
+                );
+                ui.label(egui::RichText::new(&card.sub).size(11.5).color(dc.text));
+                ui.add_space(6.0);
+                let (bar, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 4.0),
+                    egui::Sense::hover(),
+                );
                 ui.painter()
-                    .rect_filled(filled, egui::CornerRadius::same(2), card.color);
-            }
-            ui.add_space(4.0);
-            ui.add(
-                egui::Label::new(egui::RichText::new(card.detail).size(10.5).color(dc.muted))
-                    .truncate(),
-            );
+                    .rect_filled(bar, egui::CornerRadius::same(2), dc.inset);
+                if let Some(f) = card.fill {
+                    let mut filled = bar;
+                    let w = bar.width() * f.clamp(0.0, 1.0);
+                    if rtl {
+                        filled.min.x = bar.max.x - w;
+                    } else {
+                        filled.max.x = bar.min.x + w;
+                    }
+                    ui.painter()
+                        .rect_filled(filled, egui::CornerRadius::same(2), card.color);
+                }
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(egui::RichText::new(card.detail).size(10.5).color(dc.muted))
+                        .truncate(),
+                );
+            });
         });
 }
 
@@ -198,7 +208,8 @@ pub(super) fn live_readings(ui: &mut egui::Ui, dc: &DialogColors, s: &crate::Pol
             detail: tr("The program in front"),
             value: format!("{fps:.0} FPS"),
             sub: join(vec![
-                s.fps_low.map(|l| format!("1% {l:.0}")),
+                s.fps_low
+                    .map(|l| crate::i18n::trf("Low {}", &[&format!("{l:.0}")])),
                 s.frame_ms.map(|m| format!("{m:.1} ms")),
             ]),
             fill: Some((fps / 240.0).min(1.0)),
@@ -217,8 +228,13 @@ pub(super) fn live_readings(ui: &mut egui::Ui, dc: &DialogColors, s: &crate::Pol
     let cards = [cpu, gpu, ram, game];
     let per_row = if ui.available_width() > 640.0 { 4 } else { 2 };
     let width = ((ui.available_width() - gap * (per_row as f32 - 1.0)) / per_row as f32).floor();
+    let layout = if ui_kit::rtl() {
+        egui::Layout::right_to_left(egui::Align::Min)
+    } else {
+        egui::Layout::left_to_right(egui::Align::Min)
+    };
     for row in cards.chunks(per_row) {
-        ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for card in row {
                 live_card(ui, dc, card, width);

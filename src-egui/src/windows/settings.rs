@@ -537,7 +537,13 @@ fn shape_gallery(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Set
     const TILE: egui::Vec2 = egui::vec2(92.0, 70.0);
     let current = Shape::from_key(&draft.overlay_shape);
     let accent = dc.toggle_on;
-    ui.horizontal_wrapped(|ui| {
+    let layout = if ui_kit::rtl() {
+        egui::Layout::right_to_left(egui::Align::Min)
+    } else {
+        egui::Layout::left_to_right(egui::Align::Min)
+    }
+    .with_main_wrap(true);
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
         for shape in Shape::ALL {
             let (rect, resp) = ui.allocate_exact_size(TILE, egui::Sense::click());

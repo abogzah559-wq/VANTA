@@ -97,7 +97,8 @@ impl Reader {
 
     /// The frame rate of the program in the foreground, if it is drawing.
     pub fn foreground(&mut self) -> Option<AppFrames> {
-        let pid = foreground_pid()?;
+        // Never this app's own windows: its frame rate means nothing.
+        let pid = foreground_pid().filter(|&p| p != std::process::id())?;
         let block = self.read()?;
         // SAFETY: no arguments.
         let now = unsafe { GetTickCount64() };
