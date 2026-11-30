@@ -145,6 +145,14 @@ pub fn hero(ui: &mut Ui, dc: &DialogColors, id: &str, title: &str, right: impl F
 
 /// A page's title and what it is about, above its groups.
 pub fn page_header(ui: &mut Ui, dc: &DialogColors, title: &str, subtitle: &str) {
+    // A second part of a page drawn under the first keeps the first's title.
+    if ui
+        .ctx()
+        .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(SKIP_HEADER)))
+        .unwrap_or(false)
+    {
+        return;
+    }
     ui.with_layout(text_layout(), |ui| {
         ui.label(RichText::new(title).size(18.0).strong().color(dc.title));
         if !subtitle.is_empty() {
@@ -153,6 +161,15 @@ pub fn page_header(ui: &mut Ui, dc: &DialogColors, title: &str, subtitle: &str) 
         }
     });
     ui.add_space(14.0);
+}
+
+const SKIP_HEADER: &str = "ui_kit_skip_page_header";
+
+/// The next [`page_header`] draws nothing: for a page made of two parts,
+/// each written to stand alone.
+pub fn skip_next_page_header(ui: &Ui) {
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::unique(SKIP_HEADER), true));
 }
 
 /// A small muted line of explanation (a group's footnote, a hint).

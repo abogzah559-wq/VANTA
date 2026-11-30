@@ -17,7 +17,7 @@ use tzt_core::control::Profile;
 use tzt_core::profile_rules::{exe_stem, AppRule, RuleStatus, RELEASE_SECS, SETTLE_SECS};
 use tzt_core::settings;
 
-const OWNER_TITLE: &str = "3zT Rig \u{2014} Control Center";
+const OWNER_TITLE: &str = "3zT Rig";
 
 /// The page's state: the "Add a rule" form, the open dialog's answer to
 /// come, and the program names and icons loaded so far.

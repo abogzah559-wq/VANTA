@@ -757,3 +757,7 @@ Values past their warning or critical level turn amber or red	القيم الت�
 Show the dashboard	إظهار اللوحة
 The panels of live readings on the desktop	لوحات القراءات الحية على سطح المكتب
 Off, 3zT Rig stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى 3zT Rig في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة ثانية.
+App	التطبيق
+The strip over your games: what it shows, where it sits and how it looks. Every change shows at once.	الشريط فوق ألعابك: وش يعرض، ووين مكانه، وكيف شكله. كل تغيير يظهر فوراً.
+When 3zT Rig warns you about heat, load or a low battery, and how.	متى ينبّهك 3zT Rig عن الحرارة أو الحمل أو البطارية الضعيفة، وكيف.
+Your desktop's background: a picture, a video or Wallpaper Engine.	خلفية سطح المكتب: صورة أو فيديو أو Wallpaper Engine.

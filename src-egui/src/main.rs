@@ -1,37 +1,25 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod app;
 
-use app::state::{
-    DialogStates, FloatingState, FontAtlasRefresh, GpuRecovery, OverlayState, RecordingIndicator,
-    WindowFit,
-};
+use app::state::{DialogStates, FontAtlasRefresh, GpuRecovery, OverlayState, RecordingIndicator};
 use eframe::egui;
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tzt_core::control;
 use tzt_core::{debug, hardware, logging, microphone, settings};
-use tzt_rig::dashboard::{DashboardRuntime, DashboardView};
-#[cfg(windows)]
-use tzt_rig::geometry::win_monitor;
-use tzt_rig::geometry::{
-    compute_landscape_window_height, compute_window_height, guard_panel_position,
-    is_position_on_screen, monitor_rect_at, pick_window_rect_for_profile, profile_is_landscape,
-    profile_scale, profile_to_size, resolve_pinned_position,
-};
 use tzt_rig::gpu_guard::{install_gpu_loss_guard, log_render_adapter};
 use tzt_rig::hotkey;
 use tzt_rig::lock_ext::LockSafe;
 use tzt_rig::poll::{poll_loop, PollMode, PollModeHandle};
 use tzt_rig::problems;
+use tzt_rig::runtime::Runtime;
 use tzt_rig::tray::{build_tray, Tray, TrayCmd};
-use tzt_rig::wallpaper_supervisor::{self, ChildHost, WallpaperSupervisor};
 use tzt_rig::{alerts, theme, windows, PollStats};
 #[cfg(windows)]
-use tzt_rig::{win32_behind, win32_dark_mode, win_opacity};
+use tzt_rig::{win32_dark_mode, win_opacity};
 
 fn app_data_dir() -> PathBuf {
     let appdata = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
@@ -41,7 +29,7 @@ fn app_data_dir() -> PathBuf {
 // ── eframe application ────────────────────────────────────────────────────────
 
 struct TztRigApp {
-    runtime: DashboardRuntime,
+    runtime: Runtime,
     receiver: mpsc::Receiver<PollStats>,
     tray_rx: mpsc::Receiver<TrayCmd>,
     /// Fires on the global hotkeys (see `hotkey.rs`; chords from Settings →
@@ -56,14 +44,11 @@ struct TztRigApp {
     microphone: Option<bool>,
     /// Control Center (#187): events pushed by `control_task` (connect/
     /// disconnect, capabilities, profile changes, apply results), drained
-    /// into `runtime.control` each frame — see `dashboard::DashboardRuntime::drain_control`.
+    /// into `runtime.control` each frame — see `Runtime::drain_control`.
     control_rx: mpsc::Receiver<control::ControlEvent>,
     /// Commands to `control_task` (apply a profile, refresh, release to
     /// firmware) — sent from the tray, hotkey, and Control Center window.
     control_cmd_tx: tokio::sync::mpsc::Sender<control::ControlCmd>,
-    opacity: f32,
-    /// Cached from settings — "on_top", "behind", or "normal".
-    window_layer: String,
     tray: Tray,
     /// The dialog windows' open/focus flags and state.
     dialogs: DialogStates,
@@ -86,35 +71,16 @@ struct TztRigApp {
     /// The active profile's desktop background (#306).
     desktop_background: app::desktop_background::DesktopBackgroundSync,
     dir: Arc<PathBuf>,
-    // Win32 HWND stored as isize for window-level opacity (SetLayeredWindowAttributes).
-    // Found via FindWindowW on the first ui() frame; 0 until then.
+    /// The hidden host window's handle, to wake it (`force_repaint`); found
+    /// on the first frame, 0 until then.
     hwnd: isize,
-    // True when a DX12 adapter was found at startup and the window was created
-    // with a DComp-backed transparent swap chain (see `main()`). False on
-    // hardware/drivers without DX12 (rare, but real — some VMs/RDP sessions,
-    // very old GPUs): falls back to the pre-#101 opaque swap chain +
-    // WS_EX_LAYERED opacity instead of crashing at startup.
+    /// True when a DX12 adapter was found at startup: the overlay gets a
+    /// DComp-backed transparent swap chain (see `main()`).
     dcomp_available: bool,
-    /// The fixed-mode window: fullscreen, pinned position, fit to content.
-    window: WindowFit,
-    /// The screens' layout, to move the dashboard along with its screen when
-    /// a game changes the main screen's resolution (#690).
-    screen_watch: tzt_rig::geometry::LayoutWatch,
-    /// Floating mode's panels and their windows.
-    floating: FloatingState,
     /// Colour palette for dialog windows — switches between dark/light based on OS theme.
     dialog_colors: theme::DialogColors,
     /// Cached OS dark-mode flag; checked each frame to detect live theme switches.
     os_dark_mode: bool,
-    // ── Wallpaper (WorkerW) mode ───────────────────────────────────────────
-    /// Shared with `poll_loop`: `Light` while in wallpaper mode, where
-    /// the `3zt-rig-wallpaper` host is the dashboard's poller (see
-    /// `update_wallpaper_mode`).
-    poll_mode: PollModeHandle,
-    /// Enter/leave decisions and the host's respawn/teardown policy.
-    wallpaper: WallpaperSupervisor,
-    /// The spawned `3zt-rig-wallpaper` host process, if any.
-    wallpaper_host: ChildHost,
     /// The game overlay's window state (#183).
     overlay: OverlayState,
     /// The tray's recording indicator.
@@ -133,29 +99,17 @@ struct TztRigApp {
     alert_cooldowns: HashMap<String, Instant>,
 }
 
-/// Per-panel state for throttling "always behind" Z-order enforcement.
-struct BehindEnforce {
-    /// When the panel was last pushed to the bottom of the Z-order.
-    last_enforce: Instant,
-    /// Primary-button state on the previous frame — used to detect drag release.
-    prev_primary_down: bool,
-    /// While `Instant::now() < force_until`, enforce every frame (short burst
-    /// after a drag finishes so the panel snaps back behind promptly).
-    force_until: Instant,
-}
-
 impl TztRigApp {
     // 23: everything main() sets up before the window exists, handed over once.
     // An `AppInit` struct would only rename the list (#680, left as is).
     #[allow(clippy::too_many_arguments)]
     fn new(
-        runtime: DashboardRuntime,
+        runtime: Runtime,
         receiver: mpsc::Receiver<PollStats>,
         tray_rx: mpsc::Receiver<TrayCmd>,
         hotkey_rx: mpsc::Receiver<hotkey::HotkeyEvent>,
         control_rx: mpsc::Receiver<control::ControlEvent>,
         control_cmd_tx: tokio::sync::mpsc::Sender<control::ControlCmd>,
-        opacity: f32,
         dcomp_available: bool,
         tray: Tray,
         current_settings: Arc<Mutex<settings::Settings>>,
@@ -166,7 +120,6 @@ impl TztRigApp {
         updater_win: Arc<Mutex<windows::updater::UpdaterState>>,
         updater_open: Arc<AtomicBool>,
         updater_focus: Arc<AtomicBool>,
-        poll_mode: PollModeHandle,
         gpu_lost: Arc<AtomicBool>,
         gpu_started_at: Instant,
         gpu_retry_count: u32,
@@ -174,11 +127,6 @@ impl TztRigApp {
         tray_card: app::tray_card::TrayCard,
     ) -> Self {
         let init_settings = current_settings.lock_safe().clone();
-        let init_positions: HashMap<String, [f32; 2]> = init_settings
-            .panel_layouts
-            .iter()
-            .map(|(k, v)| (k.clone(), [v.x as f32, v.y as f32]))
-            .collect();
         let gpu_names = tray.gpu_menu.names();
         // Battery presence for Settings (Battery panel / overlay metric).
         // Detected once in the background — it's a WMI query and used to run
@@ -210,8 +158,6 @@ impl TztRigApp {
             hotkey_rx,
             control_rx,
             control_cmd_tx,
-            opacity,
-            window_layer: init_settings.window_layer.clone(),
             tray,
             dialogs: DialogStates::new(
                 windows::settings::SettingsWindow::from_settings(&init_settings, gpu_names),
@@ -233,21 +179,6 @@ impl TztRigApp {
             dir,
             hwnd: 0,
             dcomp_available,
-            window: WindowFit::new(&init_settings),
-            screen_watch: tzt_rig::geometry::LayoutWatch::new(false),
-            floating: FloatingState {
-                mode: init_settings.floating_mode,
-                panels_locked: init_settings.floating_panels_locked,
-                panel_scale: init_settings.floating_panel_scale.clamp(0.4, 2.0) as f32,
-                positions: Arc::new(Mutex::new(init_positions)),
-                positions_dirty: Arc::new(AtomicBool::new(false)),
-                new_pref_gpu: Arc::new(Mutex::new(None)),
-                lock_arc: Arc::new(AtomicBool::new(init_settings.floating_panels_locked)),
-                initial_applied: false,
-                panels_positioned: HashSet::new(),
-                behind_enforce: RefCell::new(HashMap::new()),
-                dcomp: RefCell::new(HashMap::new()),
-            },
             os_dark_mode: {
                 #[cfg(windows)]
                 {
@@ -272,9 +203,6 @@ impl TztRigApp {
                     theme::DialogColors::dark()
                 }
             },
-            poll_mode,
-            wallpaper: WallpaperSupervisor::default(),
-            wallpaper_host: ChildHost::default(),
             overlay: OverlayState::new(&init_settings),
             recording: RecordingIndicator {
                 active: false,
@@ -297,34 +225,6 @@ impl TztRigApp {
             },
             alert_cooldowns: HashMap::new(),
         }
-    }
-
-    /// Restore the main dashboard window on-screen after wallpaper mode (either
-    /// on leaving the mode or when entering was aborted because the host binary
-    /// is missing). Places it at the saved `wallpaper_position` when that is
-    /// still on a connected monitor, else the profile-matching monitor.
-    #[cfg(windows)]
-    fn restore_main_window(&mut self, ctx: &egui::Context) {
-        let profile = self.current_settings.lock_safe().dashboard_profile.clone();
-        let ([mut px, mut py], [w, h]) = self.fixed_window_geometry(&profile);
-        if let Some(p) = self.current_settings.lock_safe().wallpaper_position {
-            let [gx, gy] = guard_panel_position([p[0] as f32, p[1] as f32], [px, py]);
-            px = gx;
-            py = gy;
-        }
-        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
-            Self::window_level_from_layer(&self.window_layer),
-        ));
-        #[cfg(windows)]
-        if !self.dcomp_available {
-            win_opacity::set_opacity(self.hwnd, self.opacity);
-        }
-        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::Pos2::new(
-            px, py,
-        )));
-        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::new(w, h)));
-        self.window.last_fitted_height = None;
-        self.window.reapply_window_props_frames = 4;
     }
 
     /// Fired once, from `ui()`, when `gpu_guard`'s device-error callbacks
@@ -423,88 +323,6 @@ impl TztRigApp {
             std::thread::spawn(move || {
                 let _ = tzt_rig::notify::send(title, &message);
             });
-        }
-    }
-
-    /// Drive wallpaper mode each frame — the decisions are in
-    /// `wallpaper_supervisor`; this carries out the window side. Wallpaper
-    /// mode is on when `window_layer == "wallpaper"` — with floating panels
-    /// too: the host then draws each panel in its own window (#170).
-    fn update_wallpaper_mode(&mut self, ctx: &egui::Context) {
-        let want =
-            self.window_layer == "wallpaper" && self.current_settings.lock_safe().dashboard_enabled;
-        let now = Instant::now();
-        let effects = self.wallpaper.transition(
-            want,
-            || wallpaper_supervisor::host_path().is_none_or(|p| !p.exists()),
-            &mut self.wallpaper_host,
-            now,
-        );
-        // Before `supervise`: on entering, this saves the position the host
-        // reads when it starts.
-        self.apply_wallpaper_effects(ctx, effects);
-        self.poll_mode.set(self.wallpaper.poll_mode());
-        if self.wallpaper.is_active() {
-            // The main window is parked off-screen and nothing else asks for
-            // frames, but each frame drains the poll channel and checks the
-            // alerts — so keep one a second.
-            ctx.request_repaint_after(Duration::from_secs(1));
-        }
-        let effects = self.wallpaper.supervise(&mut self.wallpaper_host, now);
-        self.apply_wallpaper_effects(ctx, effects);
-    }
-
-    fn apply_wallpaper_effects(
-        &mut self,
-        ctx: &egui::Context,
-        effects: Vec<wallpaper_supervisor::Effect>,
-    ) {
-        use wallpaper_supervisor::{Effect, LogLevel};
-        for effect in effects {
-            match effect {
-                Effect::AbortHostMissing => {
-                    // Startup may already have parked the window.
-                    self.window_layer = "normal".to_string();
-                    {
-                        let mut s = self.current_settings.lock_safe();
-                        s.window_layer = "normal".to_string();
-                        self.persist_settings_logged(&s);
-                    }
-                    self.restore_main_window(ctx);
-                }
-                Effect::Enter => {
-                    // Hand where the user left the window in the previous
-                    // (on-screen) layer to the host: position it in Normal
-                    // mode, then switch to wallpaper.
-                    //
-                    // Guarded: on the very frame a prior mode transition's
-                    // `OuterPosition` was issued, `ctx.input().outer_rect` can
-                    // still report the previous position — after a quick
-                    // off/on toggle that can be the off-screen parked
-                    // coordinate, which would send the host to the wrong
-                    // monitor (or off every monitor). Only trust a
-                    // `last_fixed_pos` on a connected monitor; otherwise keep
-                    // the saved `wallpaper_position`.
-                    if let Some([x, y]) = self.window.last_fixed_pos {
-                        if is_position_on_screen([x, y]) {
-                            let mut s = self.current_settings.lock_safe();
-                            s.wallpaper_position = Some([x.round() as i32, y.round() as i32]);
-                            self.persist_settings_logged(&s);
-                        }
-                    }
-                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::Pos2::new(
-                        -32000.0, -32000.0,
-                    )));
-                }
-                // Left with floating panels on: the window must stay parked
-                // off-screen — restoring it would show an empty dashboard-sized
-                // window where the panels were.
-                Effect::Leave if self.floating.mode => {}
-                Effect::Leave => self.restore_main_window(ctx),
-                Effect::Log(LogLevel::Debug, m) => debug::log_debug(&self.dir, &m),
-                Effect::Log(LogLevel::Warn, m) => debug::log_warn(&self.dir, &m),
-                Effect::Log(LogLevel::Error, m) => debug::log_error(&self.dir, &m),
-            }
         }
     }
 
@@ -714,9 +532,7 @@ impl TztRigApp {
     }
 
     /// Sets and persists the displayed GPU (`None` = automatic, highest VRAM).
-    /// Shared by the GPU panel's click dots, the tray "GPU" submenu, and the
-    /// floating GPU panel. The wallpaper host picks the persisted value up on
-    /// its next settings refresh.
+    /// Set from the tray's "GPU" submenu.
     fn select_gpu(&mut self, pref: Option<String>) {
         let mut s = self.current_settings.lock_safe();
         s.preferred_gpu = pref;
@@ -740,32 +556,8 @@ impl TztRigApp {
 
 impl eframe::App for TztRigApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.dcomp_available {
-            // Premultiplied, opacity-driven fill for the DComp-composited swap
-            // chain (see `wgpu_options` in `main()`) — replaces the old
-            // WS_EX_LAYERED-based window opacity with selective per-pixel
-            // transparency: only the panel background fades (this fill, plus
-            // theme::panel_frame's premultiply), while text/gauges/bars/graphs
-            // stay fully opaque (issue #101).
-            let c = theme::premul(theme::PANEL_FILL, self.opacity);
-            [
-                c.r() as f32 / 255.0,
-                c.g() as f32 / 255.0,
-                c.b() as f32 / 255.0,
-                c.a() as f32 / 255.0,
-            ]
-        } else {
-            // No DX12 adapter at startup — opaque swap chain; opacity is
-            // applied at the window level via WS_EX_LAYERED instead (see
-            // `win_opacity::set_opacity` call sites, gated the same way).
-            let c = theme::PANEL_FILL;
-            [
-                c.r() as f32 / 255.0,
-                c.g() as f32 / 255.0,
-                c.b() as f32 / 255.0,
-                1.0,
-            ]
-        }
+        // The host window draws nothing (and sits off-screen).
+        [0.0, 0.0, 0.0, 0.0]
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -780,29 +572,14 @@ impl eframe::App for TztRigApp {
             return;
         }
 
-        // On the first frame: locate the HWND. With a DComp swap chain
-        // (dcomp_available), apply WS_EX_NOREDIRECTIONBITMAP once — required
-        // for it to actually composite (see `set_no_redirection_bitmap`'s doc
-        // comment and issue #101); opacity itself is then applied continuously
-        // via `clear_color`/`draw_one_panel`. Otherwise (no DX12 adapter at
-        // startup), fall back to the old WS_EX_LAYERED opacity mechanism.
+        // On the first frame: find the host window, to wake it from other
+        // threads and windows.
         #[cfg(windows)]
         if self.hwnd == 0 {
-            self.hwnd = win_opacity::find_hwnd("3zT Rig");
-            if self.hwnd != 0 {
-                if self.dcomp_available {
-                    win_opacity::set_no_redirection_bitmap(self.hwnd);
-                } else {
-                    win_opacity::set_opacity(self.hwnd, self.opacity);
-                }
-            }
+            self.hwnd = win_opacity::find_hwnd(tzt_rig::HOST_TITLE);
         }
 
         self.refresh_font_atlas_after_minimize(ui.ctx());
-
-        // Drive the wallpaper-host lifecycle (spawn/supervise/teardown).
-        #[cfg(windows)]
-        self.update_wallpaper_mode(ui.ctx());
 
         // Global hotkeys — drained here, before `render_overlay_viewport`
         // below, so a keypress takes effect the same frame it's noticed
@@ -825,44 +602,9 @@ impl eframe::App for TztRigApp {
                 }
             }
         }
-        // The header panel's microphone glyph was clicked last frame (#425;
-        // `panels::header`), in whichever window drew it — set as a temp
-        // flag because the panel is drawn with `&self`.
-        if ui
-            .ctx()
-            .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("toggle_microphone")))
-            .unwrap_or(false)
-        {
-            self.toggle_microphone();
-        }
-
-        // Show/hide the overlay's own add-on viewport — independent of
-        // window_layer/floating_mode, so it coexists with whatever the main
-        // window below is doing.
+        // The overlay and the tray's hover card: windows of their own.
         self.render_overlay_viewport(ui.ctx());
         self.render_tray_card(ui.ctx());
-
-        // Re-apply WindowLevel for a few frames after a floating→non-floating
-        // transition, because winit may reset the window level when it processes the move.
-        if self.window.reapply_window_props_frames > 0 {
-            self.window.reapply_window_props_frames -= 1;
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::WindowLevel(
-                    Self::window_level_from_layer(&self.window_layer),
-                ));
-            #[cfg(windows)]
-            {
-                if !self.dcomp_available {
-                    win_opacity::set_opacity(self.hwnd, self.opacity);
-                }
-                // For "behind" mode, also enforce HWND_BOTTOM directly — ViewportCommand
-                // alone is not reliable on Windows. Only needed at startup/transition;
-                // normal operation won't bring the window back to front on its own.
-                if self.window_layer == "behind" && !self.floating.mode {
-                    win32_behind::keep_behind("3zT Rig");
-                }
-            }
-        }
 
         // Detect OS dark/light mode changes and refresh dialog colours accordingly.
         #[cfg(windows)]
@@ -924,18 +666,10 @@ impl eframe::App for TztRigApp {
 
         self.handle_tray_commands(ui.ctx());
 
-        // Sync floating lock state toggled by padlock icon in drag handle.
-        let arc_locked = self.floating.lock_arc.load(Ordering::Relaxed);
-        if arc_locked != self.floating.panels_locked {
-            self.floating.panels_locked = arc_locked;
-            let mut s = self.current_settings.lock_safe();
-            s.floating_panels_locked = arc_locked;
-            self.persist_settings_logged(&s);
-        }
-
         self.render_dialogs(ui);
 
-        self.render_main_window(ui);
+        // The host window stays off-screen; it only keeps the app ticking.
+        self.keep_host_hidden(ui.ctx());
 
         // While recording, blink the tray dot on/off so an active session reads
         // as an ongoing event rather than a static indicator.
@@ -959,265 +693,21 @@ impl eframe::App for TztRigApp {
     }
 }
 
-/// Motherboard-panel fan click (#188): consumes the panel's `"open_fan_curve"`
-/// flag and hands the fan's label on to the Control Center, which resolves
-/// it to the header driving that fan. Returns whether the window should open.
-fn take_fan_curve_request(ctx: &egui::Context) -> bool {
-    let Some(label) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique("open_fan_curve")))
-    else {
-        return false;
-    };
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(windows::control::SELECT_FAN_ID), label));
-    true
-}
-
-// ── Floating panel helpers ────────────────────────────────────────────────────
-
-/// Returns the accent colour for a given floating panel key.
-/// Draw a padlock icon centred on `center` (fits inside a ~10 × 12 px area).
-///
-/// * **locked**: symmetric arch, both shackle arms enter the body.
-/// * **unlocked**: arch is lifted with a clear gap; only the right arm reaches
-///   the body — the left end hangs free, clearly showing the lock is open.
-fn draw_padlock(painter: &egui::Painter, center: egui::Pos2, locked: bool, color: egui::Color32) {
-    let body_w = 8.0_f32;
-    let body_h = 4.5_f32;
-    let sr = 2.6_f32; // shackle half-width = radius of semicircle
-    let stroke = egui::Stroke::new(1.5_f32, color);
-
-    // Body — filled rect in the lower portion.
-    let body_cy = center.y + 2.2;
-    painter.rect_filled(
-        egui::Rect::from_center_size(
-            egui::pos2(center.x, body_cy),
-            egui::Vec2::new(body_w, body_h),
-        ),
-        1.0,
-        color,
-    );
-
-    let body_top = body_cy - body_h / 2.0;
-    let left_x = center.x - sr;
-    let right_x = center.x + sr;
-
-    if locked {
-        // Arch sits tightly on body; both arms just touch body_top.
-        let arc_cy = body_top - sr;
-        painter.line_segment(
-            [egui::pos2(left_x, body_top), egui::pos2(left_x, arc_cy)],
-            stroke,
-        );
-        painter.line_segment(
-            [egui::pos2(right_x, body_top), egui::pos2(right_x, arc_cy)],
-            stroke,
-        );
-        let pts: Vec<egui::Pos2> = (0..=10)
-            .map(|i| {
-                let a = std::f32::consts::PI * i as f32 / 10.0;
-                egui::pos2(center.x - sr * a.sin(), arc_cy - sr * a.cos())
-            })
-            .collect();
-        painter.add(egui::Shape::line(pts, stroke));
-    } else {
-        // Arch is raised well above body — clear gap shows it is open.
-        // Only the right arm extends down to body_top; left end hangs free.
-        let arc_cy = body_top - sr * 2.6; // raised ~2.5× compared to locked
-        painter.line_segment(
-            [egui::pos2(right_x, body_top), egui::pos2(right_x, arc_cy)],
-            stroke,
-        );
-        // Left arm: short stub at arc end (makes the opening obvious).
-        painter.line_segment(
-            [
-                egui::pos2(left_x, arc_cy),
-                egui::pos2(left_x, arc_cy + sr * 0.7),
-            ],
-            stroke,
-        );
-        let pts: Vec<egui::Pos2> = (0..=10)
-            .map(|i| {
-                let a = std::f32::consts::PI * i as f32 / 10.0;
-                egui::pos2(center.x - sr * a.sin(), arc_cy - sr * a.cos())
-            })
-            .collect();
-        painter.add(egui::Shape::line(pts, stroke));
-    }
-}
-
 impl TztRigApp {
-    fn window_level_from_layer(layer: &str) -> egui::WindowLevel {
-        match layer {
-            "on_top" => egui::WindowLevel::AlwaysOnTop,
-            "behind" => egui::WindowLevel::AlwaysOnBottom,
-            _ => egui::WindowLevel::Normal,
+    /// Keeps the host window off-screen: Windows can move it back (a
+    /// resolution change, a screen unplugged), and it should never be seen.
+    fn keep_host_hidden(&mut self, ctx: &egui::Context) {
+        let on_screen = ctx
+            .input(|i| i.viewport().outer_rect)
+            .is_some_and(|r| r.left() > -10_000.0);
+        if on_screen {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::Pos2::new(
+                -32000.0, -32000.0,
+            )));
         }
     }
 
-    fn view(&self) -> DashboardView<'_> {
-        self.runtime.view()
-    }
-
-    /// Opacity to feed into per-panel rendering: the real setting when a DComp
-    /// swap chain is active (issue #101 — only panel backgrounds/decorations
-    /// fade via theme::panel_frame's premultiply; text/gauges/bars/logos stay
-    /// fully opaque), or always `1.0` when falling back to the old opaque swap
-    /// chain + WS_EX_LAYERED window opacity (no DX12 adapter at startup).
-    fn effective_opacity(&self) -> f32 {
-        if self.dcomp_available {
-            self.opacity
-        } else {
-            1.0
-        }
-    }
-
-    /// Draw a single panel via the shared [`DashboardView`], then consume the
-    /// clock panel's `"open_updater"` badge-click flag (host has no updater)
-    /// and the header panel's `"open_control_center"` chip-click flag (#187;
-    /// host has no Control Center either — both flags are simply never
-    /// consumed there, matching `bin/wallpaper.rs`'s plain `draw_one_panel`
-    /// call with no flag-handling wrapper).
-    fn draw_one_panel(
-        &self,
-        ui: &mut egui::Ui,
-        panel: &str,
-        sc: f32,
-        update_ver: Option<&str>,
-    ) -> Option<String> {
-        let new_pref =
-            self.view()
-                .draw_one_panel(ui, panel, sc, self.effective_opacity(), update_ver);
-        if panel == "clock"
-            && ui
-                .ctx()
-                .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("open_updater")))
-                .unwrap_or(false)
-        {
-            self.dialogs.updater_open.store(true, Ordering::Relaxed);
-        }
-        if panel == "header"
-            && ui
-                .ctx()
-                .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("open_control_center")))
-                .unwrap_or(false)
-        {
-            self.dialogs.control_open.store(true, Ordering::Relaxed);
-            self.dialogs.control_focus.store(true, Ordering::Relaxed);
-        }
-        if panel == "motherboard" && take_fan_curve_request(ui.ctx()) {
-            self.dialogs.control_open.store(true, Ordering::Relaxed);
-            self.dialogs.control_focus.store(true, Ordering::Relaxed);
-        }
-        new_pref
-    }
-
-    /// Render the visible panels as an adaptive landscape grid via the shared view.
-    /// Stretches to fill the fixed window only in Fill Screen mode; otherwise the
-    /// grid uses natural cell sizes so the per-frame fit can shrink the window to
-    /// the actual rows used.
-    fn render_landscape_grid(
-        &self,
-        ui: &mut egui::Ui,
-        panels: &[String],
-        update_ver: Option<&str>,
-        profile: &str,
-    ) -> Option<String> {
-        let ref_h = profile_to_size(profile)[1];
-        // See `effective_opacity` above.
-        self.view().render_landscape_grid(
-            ui,
-            panels,
-            update_ver,
-            self.window.fullscreen_mode,
-            ref_h,
-            self.effective_opacity(),
-        )
-    }
-
-    /// Fixed-mode window geometry: returns `(top_left, [w, h])`.
-    /// Width is always the profile width so panel proportions never stretch.
-    /// In fullscreen mode the height fills the monitor (intended for a monitor
-    /// whose resolution matches the profile), for both orientations; otherwise
-    /// it is the content-fit estimate (the per-frame fit then refines it).
-    /// Falls back to the content-fit size if no monitor is found.
-    fn fixed_window_geometry(&self, profile: &str) -> ([f32; 2], [f32; 2]) {
-        let [w, profile_h] = profile_to_size(profile);
-        // Auto-target the monitor whose resolution matches the profile (a strip/
-        // secondary screen only when it actually fits); otherwise the primary
-        // monitor. Used for both orientations so portrait/side profiles land on a
-        // matching screen or the main screen — never on an arbitrary small monitor.
-        let [mx, my, _mw, mh] = pick_window_rect_for_profile(profile);
-        let (auto_pos, size) = if self.window.fullscreen_mode {
-            // Fill the height of the monitor the window currently sits on (where
-            // the user placed it) — not the profile-matching monitor. Otherwise
-            // enabling Fill Screen would teleport the dashboard to another screen.
-            // Fall back to the auto-target monitor when the current position is
-            // unknown or off every monitor. Applies to both orientations: the
-            // landscape grid stretches to fill it, the portrait stack centers/
-            // top-aligns within it.
-            let m = self
-                .window
-                .last_fixed_pos
-                .and_then(monitor_rect_at)
-                .filter(|r| r[3] > 0.0)
-                .unwrap_or([mx, my, _mw, mh]);
-            ([m[0], m[1]], [w, m[3]])
-        } else if profile_is_landscape(profile) {
-            // Landscape, not fullscreen: content-fit estimate (the per-frame fit
-            // then refines it), same as the portrait branch below.
-            let h = compute_landscape_window_height(
-                &self.runtime.visible_panels,
-                w,
-                profile_h,
-                self.runtime.panel_spacing,
-            );
-            ([mx, my], [w, h])
-        } else {
-            let h = compute_window_height(
-                &self.runtime.visible_panels,
-                profile_scale(profile),
-                self.runtime.panel_spacing,
-            );
-            ([mx, my], [w, h])
-        };
-        // Pinned override: keep the computed size but restore the saved position
-        // for this profile instead of auto-targeting a monitor.
-        if let Some(pp) = self.pinned_position(profile) {
-            return (pp, size);
-        }
-        // Carry the window's current position across a profile change, so switching
-        // profiles keeps the dashboard where the user left it. Fall back to the
-        // auto-target only when that spot is off every connected monitor. Skipped in
-        // fullscreen, which must snap to the monitor it fills.
-        if !self.window.fullscreen_mode {
-            if let Some(last) = self.window.last_fixed_pos {
-                return (guard_panel_position(last, auto_pos), size);
-            }
-        }
-        (auto_pos, size)
-    }
-
-    /// Returns the saved pinned position for `profile` when the dashboard is
-    /// pinned and the stored position is still on a connected monitor; otherwise
-    /// `None` so the caller auto-targets the matching monitor.
-    fn pinned_position(&self, profile: &str) -> Option<[f32; 2]> {
-        if !self.window.dashboard_pinned {
-            return None;
-        }
-        let saved = {
-            let s = self.current_settings.lock_safe();
-            s.pinned_positions.get(profile).copied()
-        };
-        #[cfg(windows)]
-        let monitors = win_monitor::list();
-        #[cfg(not(windows))]
-        let monitors: Vec<(i32, i32, i32, i32)> = Vec::new();
-        resolve_pinned_position(self.window.dashboard_pinned, saved, &monitors)
-    }
-
-    /// Persist settings to disk, logging any failure instead of swallowing it
-    /// silently — a failed write means the user loses settings/layout changes,
-    /// which should never pass unnoticed.
-    /// Follows the active Control Center profile with the dashboard look
+    /// Follows the active Control Center profile with the app's look
     /// (#305): on a switch the current look is stored in the outgoing
     /// profile and the incoming one's is loaded; looks of deleted profiles
     /// are forgotten. The wallpaper host follows through its own reload of
@@ -1230,25 +720,18 @@ impl TztRigApp {
         let ids: Vec<&str> = control.profiles.iter().map(|p| p.id.as_str()).collect();
         let settings = self.current_settings.clone();
         let mut s = settings.lock_safe();
-        if s.look_profile.as_deref() != Some(id.as_str()) {
-            // A drag not yet flushed belongs to the outgoing profile (#599).
-            self.write_floating_positions(&mut s);
-            self.log_leaving_positions(&s, &id);
-            self.floating
-                .positions_dirty
-                .store(false, Ordering::Relaxed);
-        }
         let switched = settings::switch_profile_look(&mut s, &id);
         let pruned = !ids.is_empty() && settings::prune_profile_looks(&mut s, &ids);
         if switched.is_some() || pruned {
             self.persist_settings_logged(&s);
         }
         if switched == Some(true) {
-            self.load_floating_positions(&s);
             self.settings_reload.store(true, Ordering::Relaxed);
         }
     }
 
+    /// Persist settings to disk, logging any failure — a failed write means
+    /// a change is lost, which should never pass unnoticed.
     fn persist_settings_logged(&self, s: &settings::Settings) {
         if let Err(e) = settings::persist_settings(&self.dir, s) {
             debug::log_error(&self.dir, &format!("settings: persist failed — {e}"));
@@ -1282,23 +765,6 @@ fn main() {
     tzt_rig::i18n::set_language(&s.language);
     tzt_rig::fonts::set_preferred(&s.ui_font);
     debug::log_debug(&dir, &tzt_rig::fonts::describe());
-    let visible_panels = s.visible_panels.clone();
-    let opacity = s.opacity.clamp(0.1, 1.0) as f32;
-    let ([inner_w, inner_h], [mut pos_x, mut pos_y]) = app::startup::initial_window(&s);
-    debug::log_debug(
-        &dir,
-        &format!(
-            "settings: profile={} panels={} opacity={opacity:.2} floating_mode={}",
-            s.dashboard_profile,
-            visible_panels.join(","),
-            s.floating_mode
-        ),
-    );
-    debug::log_debug(
-        &dir,
-        &format!("window: initial_position=({pos_x:.1}, {pos_y:.1})"),
-    );
-
     // Two workers: a 1 Hz poll loop and the control pipe, all async (blocking
     // work goes to spawn_blocking's own pool) — not one per core (#467).
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -1321,8 +787,6 @@ fn main() {
     let settings_poll = current_settings_shared.clone();
     // The video background and the picture quality follow the live settings.
     tzt_rig::video_supervisor::start(current_settings_shared.clone(), dir.clone());
-    // Poll mode: switched by `update_wallpaper_mode` while in wallpaper mode,
-    // where the `3zt-rig-wallpaper` host becomes the dashboard's poller.
     let poll_mode = PollModeHandle::new(PollMode::Full);
     let poll_mode_loop = poll_mode.clone();
     // Control Center (#187) active profile id, for the session-recording CSV
@@ -1330,7 +794,7 @@ fn main() {
     // changes (see the `drain_control` call site below).
     let active_profile_arc: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let active_profile_poll = active_profile_arc.clone();
-    // Restarted after a panic (#219) — the dashboard would freeze otherwise.
+    // Restarted after a panic (#219) — the readings would freeze otherwise.
     runtime.spawn(debug::supervise(
         dir_clone.clone(),
         "Poll loop",
@@ -1346,20 +810,10 @@ fn main() {
         },
     ));
 
-    // Wallpaper mode at startup: the host owns the on-screen dashboard, so place
-    // our own window off-screen from the start to avoid a one-frame flash.
-    // The same with the dashboard off: the window starts where nobody sees it.
-    let start_wallpaper = s.window_layer == "wallpaper";
-    if start_wallpaper || !s.dashboard_enabled {
-        pos_x = -32000.0;
-        pos_y = -32000.0;
-    }
-
     let dcomp_available = app::startup::probe_dcomp(&runtime);
     debug::log_debug(&dir, &format!("startup: dcomp_available={dcomp_available}"));
 
-    let options =
-        app::startup::native_options(&s, [inner_w, inner_h], [pos_x, pos_y], dcomp_available);
+    let options = app::startup::native_options(dcomp_available);
 
     eframe::run_native(
         // eframe's app id, not a window title (those are "3zT Rig …"):
@@ -1414,7 +868,7 @@ fn main() {
             let current_settings = current_settings_shared;
             let settings_reload = Arc::new(AtomicBool::new(false));
             let dir_arc = Arc::new(dir.clone());
-            let dashboard_runtime = DashboardRuntime::new(&cc.egui_ctx, &s);
+            let app_runtime = Runtime::new(&cc.egui_ctx, &s);
 
             // Survive a hybrid iGPU/dGPU switch: without this, a fatal wgpu
             // device error (e.g. the D3D12 adapter going away) falls through
@@ -1445,13 +899,12 @@ fn main() {
                 );
 
             let app = TztRigApp::new(
-                dashboard_runtime,
+                app_runtime,
                 rx,
                 tray_rx,
                 hotkey_rx,
                 control_rx,
                 control_cmd_tx,
-                opacity,
                 dcomp_available,
                 tray,
                 current_settings,
@@ -1462,7 +915,6 @@ fn main() {
                 updater_win_bg,
                 updater_open_bg,
                 updater_focus_bg,
-                poll_mode,
                 gpu_lost,
                 gpu_started_at,
                 gpu_retry_count,

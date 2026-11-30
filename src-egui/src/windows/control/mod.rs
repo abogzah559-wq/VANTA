@@ -62,7 +62,6 @@ pub const SELECT_FAN_ID: &str = "control_select_fan";
 pub enum Page {
     #[default]
     Overview,
-    Dashboard,
     Overlay,
     Alerts,
     Desktop,
@@ -75,6 +74,32 @@ pub enum Page {
     Mouse,
     Keyboard,
     Rules,
+    Shortcuts,
+    General,
+}
+
+/// What the app-wide pages (Overlay, Desktop, Alerts, Shortcuts, General)
+/// need besides the profile's look: the settings being edited and where
+/// they go. Every change applies and is saved at once.
+pub struct SettingsLink<'a> {
+    pub state: &'a Arc<std::sync::Mutex<crate::windows::settings::SettingsWindow>>,
+    pub dcomp_available: bool,
+}
+
+/// The hardware pages: those that belong to a Control Center profile, with
+/// the profile bar and the service's state above them.
+fn is_hardware(page: Page) -> bool {
+    matches!(
+        page,
+        Page::Power
+            | Page::Fans
+            | Page::Cpu
+            | Page::Gpu
+            | Page::Lighting
+            | Page::Headset
+            | Page::Mouse
+            | Page::Keyboard
+    )
 }
 
 /// Unsaved edits to one profile's fan headers.
@@ -447,9 +472,9 @@ fn lighting_problem(control: &ControlState) -> Option<Problem> {
 /// connected" while it shows its last reading (#351). For a row's
 /// right-to-left layout.
 fn battery_and_link(ui: &mut egui::Ui, dc: &DialogColors, p: &Peripheral, (warn, crit): (u8, u8)) {
-    use crate::panels::peripherals::{link_label, link_of, paint_battery_glyph, paint_link_icon};
+    use crate::devices::{link_label, link_of, paint_battery_glyph, paint_link_icon};
     let color = if p.connected {
-        crate::panels::battery::charge_color(p.battery, p.charging, warn, crit)
+        crate::devices::charge_color(p.battery, p.charging, warn, crit)
     } else {
         dc.muted
     };
@@ -526,6 +551,7 @@ pub fn show(
     ui_state: &mut ControlUi,
     look_link: &LookLink,
     peripherals: &[Peripheral],
+    settings_link: &SettingsLink,
 ) {
     let ctx = &ui.ctx().clone();
     dc.apply_to_ctx(ctx);
@@ -636,7 +662,13 @@ pub fn show(
     }
     let hardware_dirty =
         ui_state.draft.is_some() || ui_state.has_limit_draft() || ui_state.aura_draft.is_some();
-    let dirty = hardware_dirty || ui_state.look.dirty();
+    // The app's own look applies and is kept at once, like every app-wide
+    // setting; only hardware changes wait for Save (they reach the devices).
+    if ui_state.look.dirty() {
+        ui_state.look.save(look_link);
+    }
+    let dirty = hardware_dirty;
+    let hardware_page = is_hardware(ui_state.tab);
     // The countdown needs a repaint every second without user input.
     let preview_left = control
         .preview
@@ -648,7 +680,10 @@ pub fn show(
     }
 
     // ── Hero ─────────────────────────────────────────────────────────────
-    ui_kit::hero(ui, dc, "control", "Control Center", |ui| {
+    ui_kit::hero(ui, dc, "control", "3zT Rig", |ui| {
+        if !hardware_page {
+            return;
+        }
         use crate::problems::{STATE_CONNECTED, STATE_CONNECTING, STATE_MISMATCH, STATE_REFUSED};
         let (dot, text) = if control.protocol_mismatch.is_some() {
             (ui_kit::C_BAD, STATE_MISMATCH)
@@ -665,133 +700,138 @@ pub fn show(
         ui.painter().circle_filled(dot_rect.center(), 3.5, dot);
     });
 
-    // ── Profile bar: which profile everything below belongs to ───────────
-    egui::Panel::top("control_profiles")
-        .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin {
-            left: 20,
-            right: 20,
-            top: 10,
-            bottom: 10,
-        }))
-        .show_separator_line(true)
-        .show(ui, |ui| {
-            profile_bar(ui, dc, control, ui_state, cmd_tx, busy);
-        });
+    // ── Profile bar: which profile the hardware page belongs to ──────────
+    if hardware_page {
+        egui::Panel::top("control_profiles")
+            .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin {
+                left: 20,
+                right: 20,
+                top: 10,
+                bottom: 10,
+            }))
+            .show_separator_line(true)
+            .show(ui, |ui| {
+                profile_bar(ui, dc, control, ui_state, cmd_tx, busy);
+            });
+    }
 
-    // ── Footer ───────────────────────────────────────────────────────────
-    egui::Panel::bottom("control_footer")
-        .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin {
-            left: 20,
-            right: 20,
-            top: 10,
-            bottom: 12,
-        }))
-        .show_separator_line(true)
-        .show(ui, |ui| {
-            // The last apply: failed (red) or partly applied (amber), in the
-            // service's words — the same colours as every problem (#373).
-            // Until dismissed: a partly applied profile stayed until the next
-            // switch, even after its sleeping keyboard woke (#296).
-            if let Some(result) = control
-                .last_apply_result
-                .as_ref()
-                .filter(|r| ui_state.dismissed_apply.as_ref() != Some(*r))
-            {
-                match (result.ok, result.message.as_deref()) {
-                    (false, message) => {
-                        ui_kit::row_problem(
-                            ui,
-                            dc,
-                            Severity::Error,
-                            message.unwrap_or("Apply failed."),
-                        );
-                        ui.add_space(6.0);
+    // ── Footer: only for hardware changes waiting for Save, a try in
+    // progress or a problem to report ─────────────────────────────────────
+    let footer_needed = dirty
+        || preview_left.is_some()
+        || ui_state.unsent
+        || control.preview_reverted
+        || control.last_apply_result.as_ref().is_some_and(|r| {
+            (!r.ok || r.message.is_some()) && ui_state.dismissed_apply.as_ref() != Some(r)
+        })
+        || (control.last_error.is_some() && control.errors != ui_state.dismissed_errors)
+        || ui_state
+            .saved_at
+            .is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(3));
+    if footer_needed {
+        egui::Panel::bottom("control_footer")
+            .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin {
+                left: 20,
+                right: 20,
+                top: 10,
+                bottom: 12,
+            }))
+            .show_separator_line(true)
+            .show(ui, |ui| {
+                // The last apply: failed (red) or partly applied (amber), in the
+                // service's words — the same colours as every problem (#373).
+                // Until dismissed: a partly applied profile stayed until the next
+                // switch, even after its sleeping keyboard woke (#296).
+                if let Some(result) = control
+                    .last_apply_result
+                    .as_ref()
+                    .filter(|r| ui_state.dismissed_apply.as_ref() != Some(*r))
+                {
+                    match (result.ok, result.message.as_deref()) {
+                        (false, message) => {
+                            ui_kit::row_problem(
+                                ui,
+                                dc,
+                                Severity::Error,
+                                message.unwrap_or("Apply failed."),
+                            );
+                            ui.add_space(6.0);
+                        }
+                        (true, Some(message)) => {
+                            if ui_kit::row_problem_dismiss(ui, dc, Severity::Attention, message) {
+                                ui_state.dismissed_apply = Some(result.clone());
+                            }
+                            ui.add_space(6.0);
+                        }
+                        (true, None) => {}
                     }
-                    (true, Some(message)) => {
-                        if ui_kit::row_problem_dismiss(ui, dc, Severity::Attention, message) {
-                            ui_state.dismissed_apply = Some(result.clone());
+                }
+                if ui_state.unsent
+                    && ui_kit::row_problem_dismiss(
+                        ui,
+                        dc,
+                        Severity::Attention,
+                        crate::problems::CHANGE_NOT_SENT,
+                    )
+                {
+                    ui_state.unsent = false;
+                }
+                if ui_state.unsent {
+                    ui.add_space(6.0);
+                }
+                // A request the service turned down (save, delete, reset, ...) —
+                // shown until dismissed; the Hue card shows its own (#219).
+                if let Some(error) = control.last_error.as_ref().filter(|e| {
+                    control.errors != ui_state.dismissed_errors
+                        && control.hue_message.as_ref() != Some(*e)
+                }) {
+                    let title = crate::problems::service_error(error).title;
+                    if ui_kit::row_problem_dismiss(
+                        ui,
+                        dc,
+                        Severity::Attention,
+                        &format!("{title}: {error}"),
+                    ) {
+                        ui_state.dismissed_errors = control.errors;
+                    }
+                    ui.add_space(6.0);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if busy {
+                        ui.disable();
+                    }
+                    if let Some(left) = preview_left {
+                        ui.add_space(6.0);
+                        if theme::dialog_btn_primary(ui, "Keep").clicked()
+                            && ui_state.send(cmd_tx, ControlCmd::ConfirmPreview { keep: true })
+                        {
+                            ui_state.await_reply(control);
                         }
                         ui.add_space(6.0);
-                    }
-                    (true, None) => {}
-                }
-            }
-            if ui_state.unsent
-                && ui_kit::row_problem_dismiss(
-                    ui,
-                    dc,
-                    Severity::Attention,
-                    crate::problems::CHANGE_NOT_SENT,
-                )
-            {
-                ui_state.unsent = false;
-            }
-            if ui_state.unsent {
-                ui.add_space(6.0);
-            }
-            // A request the service turned down (save, delete, reset, ...) —
-            // shown until dismissed; the Hue card shows its own (#219).
-            if let Some(error) = control.last_error.as_ref().filter(|e| {
-                control.errors != ui_state.dismissed_errors
-                    && control.hue_message.as_ref() != Some(*e)
-            }) {
-                let title = crate::problems::service_error(error).title;
-                if ui_kit::row_problem_dismiss(
-                    ui,
-                    dc,
-                    Severity::Attention,
-                    &format!("{title}: {error}"),
-                ) {
-                    ui_state.dismissed_errors = control.errors;
-                }
-                ui.add_space(6.0);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if theme::dialog_btn_primary(ui, "Close").clicked() {
-                    ui_state.discard_aura(saved_aura.as_ref(), cmd_tx);
-                    ui_state.look.discard(look_link);
-                    ui_state.shown = false;
-                    open.store(false, Ordering::Relaxed);
-                    ui_state.notice = None;
-                    main_ctx.request_repaint_of(egui::ViewportId::ROOT);
-                }
-                if busy {
-                    ui.disable();
-                }
-                if let Some(left) = preview_left {
-                    ui.add_space(6.0);
-                    if theme::dialog_btn_primary(ui, "Keep").clicked()
-                        && ui_state.send(cmd_tx, ControlCmd::ConfirmPreview { keep: true })
-                    {
-                        ui_state.await_reply(control);
-                    }
-                    ui.add_space(6.0);
-                    if theme::dialog_btn_secondary(ui, "Undo", dc).clicked()
-                        && ui_state.send(cmd_tx, ControlCmd::ConfirmPreview { keep: false })
-                    {
-                        ui_state.await_reply(control);
-                    }
-                    ui.add_space(10.0);
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "Keep the new limits? Reverting in {} s",
-                            left.as_secs_f32().ceil()
-                        ))
-                        .size(11.0)
-                        .color(dc.text),
-                    );
-                } else if dirty {
-                    ui.add_space(6.0);
-                    // CPU limits are tried first (auto-revert); everything
-                    // else is saved directly.
-                    let label = if ui_state.has_limit_draft() {
-                        "Try new limits"
-                    } else {
-                        "Save"
-                    };
-                    if theme::dialog_btn_primary(ui, label).clicked() {
-                        ui_state.look.save(look_link);
-                        if hardware_dirty {
+                        if theme::dialog_btn_secondary(ui, "Undo", dc).clicked()
+                            && ui_state.send(cmd_tx, ControlCmd::ConfirmPreview { keep: false })
+                        {
+                            ui_state.await_reply(control);
+                        }
+                        ui.add_space(10.0);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Keep the new limits? Reverting in {} s",
+                                left.as_secs_f32().ceil()
+                            ))
+                            .size(11.0)
+                            .color(dc.text),
+                        );
+                    } else if dirty {
+                        ui.add_space(6.0);
+                        // CPU limits are tried first (auto-revert); everything
+                        // else is saved directly.
+                        let label = if ui_state.has_limit_draft() {
+                            "Try new limits"
+                        } else {
+                            "Save"
+                        };
+                        if theme::dialog_btn_primary(ui, label).clicked() && hardware_dirty {
                             if let Some(profile) = active {
                                 let profile = with_drafts(profile, ui_state);
                                 let cmd = if ui_state.has_limit_draft() {
@@ -807,45 +847,46 @@ pub fn show(
                                 }
                             }
                         }
-                    }
-                    ui.add_space(6.0);
-                    if theme::dialog_btn_secondary(ui, "Revert", dc).clicked() {
-                        ui_state.draft = None;
-                        ui_state.cpu_draft = None;
-                        ui_state.gpu_draft = None;
-                        ui_state.co_draft = None;
-                        ui_state.discard_aura(saved_aura.as_ref(), cmd_tx);
-                        ui_state.look.discard(look_link);
-                        ui_state.dragging = None;
-                    }
-                    ui.add_space(10.0);
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "Unsaved changes to {}",
-                            active.map_or("this profile", |p| p.name.as_str())
-                        ))
-                        .size(11.0)
-                        .color(dc.muted),
-                    );
-                } else if let Some((_, text)) = ui_state
-                    .saved_at
-                    .filter(|(t, _)| t.elapsed() < Duration::from_secs(3))
-                {
-                    ui.add_space(10.0);
-                    ui_kit::status(ui, ui_kit::C_GOOD, text);
-                    ui.ctx().request_repaint_after(Duration::from_millis(500));
-                } else if control.preview_reverted {
-                    ui.add_space(10.0);
-                    ui.label(
-                        egui::RichText::new("The new limits were not kept and have been reverted.")
+                        ui.add_space(6.0);
+                        if theme::dialog_btn_secondary(ui, "Revert", dc).clicked() {
+                            ui_state.draft = None;
+                            ui_state.cpu_draft = None;
+                            ui_state.gpu_draft = None;
+                            ui_state.co_draft = None;
+                            ui_state.discard_aura(saved_aura.as_ref(), cmd_tx);
+                            ui_state.dragging = None;
+                        }
+                        ui.add_space(10.0);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Unsaved changes to {}",
+                                active.map_or("this profile", |p| p.name.as_str())
+                            ))
                             .size(11.0)
                             .color(dc.muted),
-                    );
-                }
+                        );
+                    } else if let Some((_, text)) = ui_state
+                        .saved_at
+                        .filter(|(t, _)| t.elapsed() < Duration::from_secs(3))
+                    {
+                        ui.add_space(10.0);
+                        ui_kit::status(ui, ui_kit::C_GOOD, text);
+                        ui.ctx().request_repaint_after(Duration::from_millis(500));
+                    } else if control.preview_reverted {
+                        ui.add_space(10.0);
+                        ui.label(
+                            egui::RichText::new(
+                                "The new limits were not kept and have been reverted.",
+                            )
+                            .size(11.0)
+                            .color(dc.muted),
+                        );
+                    }
+                });
             });
-        });
+    }
 
-    // ── Sidebar: the profile's pages ─────────────────────────────────────
+    // ── Sidebar: every page of the app ───────────────────────────────────
     let cpu_tab_shown = cpu_caps.is_some() || co_caps.is_some() || cpu_problem.is_some();
     let shown = PageShown {
         fans: fan_caps.is_some() || fan_problem.is_some(),
@@ -888,14 +929,17 @@ pub fn show(
         .show(ui, |ui| {
             // Why nothing can be changed — refused, or another version — above
             // every page (#373). Still connecting is normal for a moment.
-            if let Some(problem) = connection_problem(control) {
-                problem_notice(ui, dc, &problem, look_link.open);
+            if hardware_page {
+                if let Some(problem) = connection_problem(control) {
+                    problem_notice(ui, dc, &problem, look_link.open);
+                }
+                // Profiles restored from a backup: above every hardware page.
+                if let Some(problem) = control.profiles_problem() {
+                    problem_notice(ui, dc, &problem, look_link.open);
+                }
             }
-            // Profiles restored from a backup: above every page.
-            if let Some(problem) = control.profiles_problem() {
-                problem_notice(ui, dc, &problem, look_link.open);
-            }
-            let profile_name = active.map_or("this profile", |p| p.name.as_str());
+            let profile_name =
+                active.map_or(crate::i18n::tr("this profile"), |p| p.name.as_str());
             // The fan curve editor sizes itself to the page: no scrolling.
             if let (Page::Fans, Some(caps)) = (ui_state.tab, &fan_caps) {
                 ui_kit::page_header(
@@ -933,33 +977,73 @@ pub fn show(
                         ui_state,
                         &look_link.settings.lock_safe().app_rules.clone(),
                     ),
-                    Page::Dashboard => profile_look::dashboard_page(
+                    Page::Overlay => {
+                        profile_look::overlay_page(
+                            ui,
+                            dc,
+                            profile_name,
+                            &mut ui_state.look,
+                            look_link,
+                        );
+                        ui.add_space(8.0);
+                        ui_kit::skip_next_page_header(ui);
+                        settings_section(
+                            ui,
+                            dc,
+                            crate::windows::settings::Page::Overlay,
+                            look_link,
+                            settings_link,
+                        );
+                    }
+                    Page::Desktop => {
+                        profile_look::desktop_page(
+                            ui,
+                            dc,
+                            profile_name,
+                            &mut ui_state.look,
+                            look_link,
+                        );
+                        ui.add_space(8.0);
+                        ui_kit::skip_next_page_header(ui);
+                        settings_section(
+                            ui,
+                            dc,
+                            crate::windows::settings::Page::Background,
+                            look_link,
+                            settings_link,
+                        );
+                    }
+                    Page::Alerts => {
+                        profile_look::alerts_page(
+                            ui,
+                            dc,
+                            profile_name,
+                            &mut ui_state.look,
+                            look_link,
+                        );
+                        ui.add_space(8.0);
+                        ui_kit::skip_next_page_header(ui);
+                        settings_section(
+                            ui,
+                            dc,
+                            crate::windows::settings::Page::Notifications,
+                            look_link,
+                            settings_link,
+                        );
+                    }
+                    Page::Shortcuts => settings_section(
                         ui,
                         dc,
-                        profile_name,
-                        &mut ui_state.look,
+                        crate::windows::settings::Page::Shortcuts,
                         look_link,
+                        settings_link,
                     ),
-                    Page::Overlay => profile_look::overlay_page(
+                    Page::General => settings_section(
                         ui,
                         dc,
-                        profile_name,
-                        &mut ui_state.look,
+                        crate::windows::settings::Page::General,
                         look_link,
-                    ),
-                    Page::Desktop => profile_look::desktop_page(
-                        ui,
-                        dc,
-                        profile_name,
-                        &mut ui_state.look,
-                        look_link,
-                    ),
-                    Page::Alerts => profile_look::alerts_page(
-                        ui,
-                        dc,
-                        profile_name,
-                        &mut ui_state.look,
-                        look_link,
+                        settings_link,
                     ),
                     Page::Cpu => {
                         ui_kit::page_header(
@@ -1092,9 +1176,24 @@ pub fn show(
                 });
         });
 
+    // The app-wide settings: applied and saved as they change.
+    crate::windows::settings::apply_live(
+        ui.ctx(),
+        main_ctx,
+        settings_link.state,
+        look_link.settings,
+        look_link.reload,
+        look_link.dir,
+        ui_state.tab == Page::Shortcuts,
+    );
+
     if ctx.input(|i| i.viewport().close_requested()) {
         ui_state.discard_aura(saved_aura.as_ref(), cmd_tx);
-        ui_state.look.discard(look_link);
+        crate::windows::settings::close_live(
+            settings_link.state,
+            look_link.settings,
+            look_link.dir,
+        );
         ui_state.shown = false;
         open.store(false, Ordering::Relaxed);
         ui_state.notice = None;
@@ -1107,10 +1206,9 @@ pub fn show(
 /// app rules.
 const PAGES: &[(Page, Icon, &str)] = &[
     (Page::Overview, Icon::Overview, "Overview"),
-    (Page::Dashboard, Icon::Dashboard, "Dashboard"),
     (Page::Overlay, Icon::Overlay, "Overlay"),
-    (Page::Alerts, Icon::Alerts, "Alerts"),
     (Page::Desktop, Icon::Desktop, "Desktop"),
+    (Page::Alerts, Icon::Alerts, "Alerts"),
     (Page::Power, Icon::Power, "Power"),
     (Page::Fans, Icon::Fans, "Fans"),
     (Page::Cpu, Icon::Cpu, "CPU"),
@@ -1120,16 +1218,40 @@ const PAGES: &[(Page, Icon, &str)] = &[
     (Page::Mouse, Icon::Mouse, "Mouse"),
     (Page::Keyboard, Icon::Keyboard, "Keyboard"),
     (Page::Rules, Icon::Rules, "App rules"),
+    (Page::Shortcuts, Icon::Keyboard, "Shortcuts"),
+    (Page::General, Icon::General, "General"),
 ];
+
+/// One of the app-wide pages, drawn from the settings being edited.
+fn settings_section(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    page: crate::windows::settings::Page,
+    look_link: &LookLink,
+    settings_link: &SettingsLink,
+) {
+    let mut st = settings_link.state.lock_safe();
+    crate::windows::settings::page(
+        ui,
+        dc,
+        page,
+        &mut st,
+        look_link.settings,
+        look_link.reload,
+        look_link.dir,
+        settings_link.dcomp_available,
+        look_link.open,
+    );
+}
 
 /// The sidebar section a page starts, if it starts one. The Overview's
 /// tile groups use the same names.
 fn nav_section(page: Page) -> Option<&'static str> {
     match page {
-        Page::Dashboard => Some("3zT Rig"),
-        Page::Desktop => Some("Windows"),
+        Page::Overlay => Some("3zT Rig"),
         Page::Power => Some("Hardware"),
         Page::Rules => Some("Automation"),
+        Page::General => Some("App"),
         _ => None,
     }
 }

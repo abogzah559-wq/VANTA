@@ -1,75 +1,21 @@
-//! Settings window: what applies to the whole app — start-up, the
-//! dashboard window, the overlay's placement, notifications and the global
-//! shortcuts. What a
-//! Control Center profile holds (accent colour, panels, overlay content,
-//! alert thresholds) is edited in the Control Center (`profile_look.rs`);
-//! this window points there. Built from `ui_kit`: a sidebar of pages, each
-//! a column of grouped rows.
+//! The app-wide settings — start-up, the overlay's placement and look, the
+//! video background, notifications and the global shortcuts — drawn as
+//! pages of the app's window (`control::show`). Every change applies and is
+//! saved at once (`apply_live`). Built from `ui_kit`: columns of grouped
+//! rows.
 
 use crate::lock_ext::LockSafe;
 use crate::theme::{self, DialogColors};
 use crate::windows::control;
-use crate::windows::ui_kit::{self, Icon};
-use crate::windows::{OpenRequest, OpenRequests};
-use std::path::{Path, PathBuf};
+use crate::windows::ui_kit;
+use crate::windows::OpenRequests;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tzt_core::control::Severity;
 use tzt_core::settings::{self, ProfileLook};
 use tzt_core::shortcut::{self, Action, Mods, Rejected, Shortcut, Shortcuts};
 use tzt_core::{autostart, debug, microphone};
-
-// ── Panel / profile data ───────────────────────────────────────────────────────
-
-pub(crate) const ALL_PANELS: &[(&str, &str)] = &[
-    ("header", "Header"),
-    ("clock", "Clock"),
-    ("cpu", "CPU"),
-    ("gpu", "GPU"),
-    ("ram", "RAM"),
-    ("net", "Network"),
-    ("disk", "Storage"),
-    ("motherboard", "Motherboard"),
-    ("process", "Processes"),
-    ("gpu_processes", "GPU Apps"),
-    ("power", "System Power"),
-    ("battery", "Battery"),
-    ("peripherals", "Peripherals"),
-    ("media", "Now Playing"),
-];
-
-pub(crate) const ALL_PROFILES: &[(&str, &str)] = &[
-    ("portrait-xl", "Portrait XL (450×1920)"),
-    ("portrait-slim", "Portrait Slim (480×1920)"),
-    ("portrait-hd", "Portrait HD (720×1280)"),
-    ("portrait-wxga", "Portrait WXGA (800×1280)"),
-    ("portrait-fhd", "Portrait FHD (1080×1920)"),
-    ("portrait-wuxga", "Portrait WUXGA (1200×1920)"),
-    ("portrait-qhd", "Portrait QHD (1440×2560)"),
-    ("portrait-hdplus", "Portrait HD+ (768×1366)"),
-    ("portrait-900x1600", "Portrait 900×1600"),
-    ("portrait-1050x1680", "Portrait 1050×1680"),
-    ("portrait-1600x2560", "Portrait 1600×2560"),
-    ("portrait-4k", "Portrait 4K (2160×3840)"),
-    ("portrait-fhd-side", "FHD Side (253×1080)"),
-    ("portrait-qhd-side", "QHD Side (338×1440)"),
-    ("portrait-4k-side", "4K Side (506×2160)"),
-    ("landscape-xl", "Landscape XL (1920×450)"),
-    ("landscape-slim", "Landscape Slim (1920×480)"),
-    ("landscape-hd", "Landscape HD (1280×720)"),
-    ("landscape-wxga", "Landscape WXGA (1280×800)"),
-    ("landscape-fhd", "Landscape FHD (1920×1080)"),
-    ("landscape-wuxga", "Landscape WUXGA (1920×1200)"),
-    ("landscape-qhd", "Landscape QHD (2560×1440)"),
-    ("landscape-hdplus", "Landscape HD+ (1366×768)"),
-    ("landscape-1600x900", "Landscape 1600×900"),
-    ("landscape-1680x1050", "Landscape 1680×1050"),
-    ("landscape-2560x1600", "Landscape 2560×1600"),
-    ("landscape-4k", "Landscape 4K (3840×2160)"),
-    ("landscape-fhd-top", "FHD Top (1080×253)"),
-    ("landscape-qhd-top", "QHD Top (1440×338)"),
-    ("landscape-4k-top", "4K Top (2160×506)"),
-];
 
 const LOG_RETENTION_OPTIONS: &[(u32, &str)] = &[
     (1, "1 day"),
@@ -90,21 +36,24 @@ const LOG_RETENTION_OPTIONS: &[(u32, &str)] = &[
 pub enum Page {
     #[default]
     General,
-    Display,
     Overlay,
     Background,
     Notifications,
     Shortcuts,
 }
 
-const PAGES: &[(Page, Icon, &str)] = &[
-    (Page::General, Icon::General, "General"),
-    (Page::Display, Icon::Display, "Display"),
-    (Page::Overlay, Icon::Overlay, "Overlay"),
-    (Page::Background, Icon::Desktop, "Background"),
-    (Page::Notifications, Icon::Alerts, "Notifications"),
-    (Page::Shortcuts, Icon::Keyboard, "Shortcuts"),
-];
+impl Page {
+    /// The app window's page that shows this one.
+    pub fn in_app(self) -> control::Page {
+        match self {
+            Page::General => control::Page::General,
+            Page::Overlay => control::Page::Overlay,
+            Page::Background => control::Page::Desktop,
+            Page::Notifications => control::Page::Alerts,
+            Page::Shortcuts => control::Page::Shortcuts,
+        }
+    }
+}
 
 pub struct SettingsWindow {
     pub draft: settings::Settings,
@@ -129,6 +78,8 @@ pub struct SettingsWindow {
     shortcut_note: Option<(Action, String)>,
     /// The Open dialog for the background video, while it is open.
     video_pick: Option<std::sync::mpsc::Receiver<Option<String>>>,
+    /// When the settings last changed, until they are written to disk.
+    changed_at: Option<std::time::Instant>,
 }
 
 /// The General page's microphone level and meter (#427), for one device —
@@ -168,6 +119,7 @@ impl SettingsWindow {
             capture: None,
             shortcut_note: None,
             video_pick: None,
+            changed_at: None,
         }
     }
 
@@ -185,6 +137,9 @@ impl SettingsWindow {
 /// hotkey). A draft from when the dialog opened must not undo those.
 fn carry_live(dst: &mut settings::Settings, live: &settings::Settings) {
     dst.overlay_click_through = live.overlay_click_through;
+    // The overlay's switch (Alt+E, the tray) and the GPU (the tray).
+    dst.overlay_enabled = live.overlay_enabled;
+    dst.preferred_gpu = live.preferred_gpu.clone();
     ProfileLook::capture(live).apply_to(dst);
     dst.profile_looks = live.profile_looks.clone();
     dst.look_profile = live.look_profile.clone();
@@ -193,284 +148,141 @@ fn carry_live(dst: &mut settings::Settings, live: &settings::Settings) {
     dst.wallpaper_engine_before = live.wallpaper_engine_before.clone();
 }
 
-/// Whether the desktop wallpaper is what runs — with floating panels too,
-/// which then sit in it as their own windows (#170), as in
-/// `update_wallpaper_mode`.
-fn wallpaper_running(live: &settings::Settings) -> bool {
-    live.window_layer == "wallpaper"
-}
-
-/// The draft as the app should run it now: the window layer stays what is
-/// running until Save (it starts or stops the wallpaper host).
+/// The draft as the app should run it now, keeping what other places
+/// change while the window is open (`carry_live`).
 fn live_preview(draft: &settings::Settings, live: &settings::Settings) -> settings::Settings {
     let mut s = draft.clone();
-    s.window_layer = live.window_layer.clone();
     carry_live(&mut s, live);
     s
 }
 
-// ── show() ────────────────────────────────────────────────────────────────────
+// ── Pages and live apply ──────────────────────────────────────────────────────
 
-pub fn show(
+/// Draws one app-wide page from the settings being edited.
+#[allow(clippy::too_many_arguments)]
+pub fn page(
     ui: &mut egui::Ui,
-    main_ctx: &egui::Context,
-    open: &Arc<AtomicBool>,
-    needs_focus: &Arc<AtomicBool>,
-    state: &Arc<Mutex<SettingsWindow>>,
-    dir: &Arc<PathBuf>,
+    dc: &DialogColors,
+    page: Page,
+    st: &mut SettingsWindow,
     saved: &Arc<Mutex<settings::Settings>>,
     reload: &Arc<AtomicBool>,
-    dc: &DialogColors,
+    dir: &Path,
     dcomp_available: bool,
     requests: &OpenRequests,
 ) {
-    let ctx = &ui.ctx().clone();
-    dc.apply_to_ctx(ctx);
-    if needs_focus.swap(false, Ordering::Relaxed) {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    let microphones = st.microphones.clone();
+    let SettingsWindow {
+        draft,
+        saved_at,
+        mic,
+        capture,
+        shortcut_note,
+        video_pick,
+        ..
+    } = st;
+    match page {
+        Page::General => general_page(ui, dc, draft, &microphones, mic, saved_at),
+        Page::Overlay => overlay_page(ui, dc, draft, saved, reload, dir, dcomp_available, saved_at),
+        Page::Background => background_page(ui, dc, draft, video_pick),
+        Page::Notifications => notifications_page(ui, dc, draft, requests),
+        Page::Shortcuts => shortcuts_page(ui, dc, &mut draft.shortcuts, capture, shortcut_note),
     }
+}
 
-    let mut action_save = false;
-    let mut action_cancel = false;
+/// How long settings wait after the last change before they are written to
+/// disk (a slider being dragged changes them every frame).
+const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
 
-    ui_kit::hero(ui, dc, "settings", "Settings", |_| {});
-
-    // ── Footer ────────────────────────────────────────────────────────────────
-    egui::Panel::bottom("settings_footer")
-        .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin {
-            left: 20,
-            right: 20,
-            top: 10,
-            bottom: 12,
-        }))
-        .show_separator_line(true)
-        .show(ui, |ui| {
-            let err = state.lock_safe().error.clone();
-            if let Some(ref e) = err {
-                ui_kit::row_problem(ui, dc, tzt_core::control::Severity::Error, e);
-                ui.add_space(4.0);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if theme::dialog_btn_secondary(ui, "Cancel", dc).clicked() {
-                    action_cancel = true;
-                }
-                ui.add_space(6.0);
-                if theme::dialog_btn_primary(ui, "Save").clicked() {
-                    action_save = true;
-                }
-                let recent = state
-                    .lock_safe()
-                    .saved_at
-                    .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(3));
-                if recent {
-                    ui.add_space(10.0);
-                    ui_kit::status(ui, ui_kit::C_GOOD, "Saved");
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(500));
-                }
-            });
-        });
-
-    // ── Sidebar ───────────────────────────────────────────────────────────────
-    crate::windows::ui_kit::side_panel("settings_nav")
-        .resizable(false)
-        .exact_size(ui_kit::SIDEBAR_W)
-        .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin::same(10)))
-        .show(ui, |ui| {
-            let mut st = state.lock_safe();
-            ui.add_space(4.0);
-            for &(page, icon, label) in PAGES {
-                if ui_kit::nav_item(ui, dc, icon, label, st.page == page).clicked() {
-                    st.page = page;
-                }
-            }
-            // Where the rest went: the profile's own settings.
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.add_space(4.0);
-                if theme::dialog_btn_secondary(ui, "Open Control Center", dc).clicked() {
-                    *requests.lock_safe() = Some(OpenRequest::Control(control::Page::Dashboard));
-                }
-                ui.add_space(6.0);
-                ui_kit::footnote(
-                    ui,
-                    dc,
-                    "Accent colour, panels, floating panels, overlay metrics and alerts belong to your profile — set them in the Control Center.",
-                );
-            });
-        });
-
-    // ── Page ──────────────────────────────────────────────────────────────────
-    egui::CentralPanel::default()
-        .frame(ui_kit::dialog_frame(dc))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("settings_scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin {
-                            left: 24,
-                            right: 24,
-                            top: 18,
-                            bottom: 8,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            let mut st = state.lock_safe();
-                            // The window layer is Save-only, so what is
-                            // running is the live value, not the draft (and
-                            // not a dialog-open-time snapshot — the tray can
-                            // change it while this dialog is open).
-                            let (applied_layer, wallpaper_running, floating) = {
-                                let live = saved.lock_safe();
-                                (
-                                    live.window_layer.clone(),
-                                    wallpaper_running(&live),
-                                    live.floating_mode,
-                                )
-                            };
-                            let page = st.page;
-                            // In wallpaper mode the visible dashboard is the
-                            // host process, which reads the settings file:
-                            // nothing previews until Save.
-                            if wallpaper_running {
-                                wallpaper_notice(ui, dc);
-                            }
-                            let gpu_names = st.gpu_names.clone();
-                            let microphones = st.microphones.clone();
-                            let SettingsWindow {
-                                draft,
-                                saved_at,
-                                mic,
-                                capture,
-                                shortcut_note,
-                                video_pick,
-                                ..
-                            } = &mut *st;
-                            match page {
-                                Page::General => {
-                                    general_page(ui, dc, draft, &microphones, mic, saved_at)
-                                }
-                                Page::Display => display_page(
-                                    ui,
-                                    dc,
-                                    draft,
-                                    &applied_layer,
-                                    wallpaper_running,
-                                    floating,
-                                    &gpu_names,
-                                    requests,
-                                ),
-                                Page::Overlay => overlay_page(
-                                    ui,
-                                    dc,
-                                    draft,
-                                    saved,
-                                    reload,
-                                    dir.as_ref(),
-                                    dcomp_available,
-                                    requests,
-                                    saved_at,
-                                ),
-                                Page::Background => background_page(ui, dc, draft, video_pick),
-                                Page::Notifications => notifications_page(ui, dc, draft, requests),
-                                Page::Shortcuts => shortcuts_page(
-                                    ui,
-                                    dc,
-                                    &mut draft.shortcuts,
-                                    capture,
-                                    shortcut_note,
-                                ),
-                            }
-                            // Waiting for keys only while that page shows.
-                            if page != Page::Shortcuts {
-                                *capture = None;
-                            }
-                        });
-                });
-        });
-
-    // ── Apply deferred actions ────────────────────────────────────────────────
-
+/// Runs after the app window's page: pushes a changed draft to the app at
+/// once and writes it to disk shortly after; registers or removes the
+/// start-with-Windows entry when that switch changes. `on_shortcuts`: the
+/// Shortcuts page is showing (a shortcut waits for its keys only there).
+pub fn apply_live(
+    ctx: &egui::Context,
+    main_ctx: &egui::Context,
+    state: &Arc<Mutex<SettingsWindow>>,
+    saved: &Arc<Mutex<settings::Settings>>,
+    reload: &Arc<AtomicBool>,
+    dir: &Path,
+    on_shortcuts: bool,
+) {
+    let mut st = state.lock_safe();
+    if !on_shortcuts {
+        st.capture = None;
+    }
     // A chord 3zT Rig holds would fire instead of reaching the capture.
     #[cfg(windows)]
-    crate::hotkey::set_paused(state.lock_safe().capture.is_some());
+    crate::hotkey::set_paused(st.capture.is_some());
 
-    // Live preview: push the draft to the app on every change. The window
-    // layer waits for Save; see `live_preview`.
-    {
-        let mut st = state.lock_safe();
-        if st.draft != st.last_preview {
-            st.last_preview = st.draft.clone();
-            let preview = live_preview(&st.draft, &saved.lock_safe());
-            *saved.lock_safe() = preview;
-            reload.store(true, Ordering::Relaxed);
-            main_ctx.request_repaint_of(egui::ViewportId::ROOT);
-        }
-    }
-
-    if action_save {
-        let mut st = state.lock_safe();
-        st.capture = None;
-        let autostart_result = if st.draft.autostart_enabled {
-            autostart::register_autostart()
-        } else {
-            autostart::unregister_autostart()
-        };
-        let mut to_persist = st.draft.clone();
-        carry_live(&mut to_persist, &saved.lock_safe());
-        let save_result = settings::persist_settings(dir.as_ref(), &to_persist);
-        match (save_result, autostart_result) {
-            (Ok(()), Ok(())) => {
-                // Push the full draft (including the window layer) to the app.
-                *saved.lock_safe() = to_persist;
-                reload.store(true, Ordering::Relaxed);
-                st.error = None;
-                open.store(false, Ordering::Relaxed);
-                main_ctx.request_repaint_of(egui::ViewportId::ROOT);
-            }
-            (Err(e), _) | (Ok(()), Err(e)) => {
-                let msg = format!("Save failed: {e}");
-                debug::append_debug_log(dir.as_ref(), &format!("settings: {msg}"));
-                st.error = Some(msg);
+    if st.draft != st.last_preview {
+        if st.draft.autostart_enabled != st.last_preview.autostart_enabled {
+            let result = if st.draft.autostart_enabled {
+                autostart::register_autostart()
+            } else {
+                autostart::unregister_autostart()
+            };
+            if let Err(e) = result {
+                debug::append_debug_log(dir, &format!("settings: start with Windows: {e}"));
+                st.error = Some(e);
             }
         }
-    }
-    // Cancel, or closing the window: put back what was there when the
-    // dialog opened — except what it never edited (`live_preview`).
-    if action_cancel || ctx.input(|i| i.viewport().close_requested()) {
-        let mut st = state.lock_safe();
-        st.capture = None;
-        let reverted = live_preview(&st.original, &saved.lock_safe());
-        *saved.lock_safe() = reverted;
+        st.last_preview = st.draft.clone();
+        let live = live_preview(&st.draft, &saved.lock_safe());
+        *saved.lock_safe() = live;
         reload.store(true, Ordering::Relaxed);
-        drop(st);
-        open.store(false, Ordering::Relaxed);
+        st.changed_at = Some(std::time::Instant::now());
         main_ctx.request_repaint_of(egui::ViewportId::ROOT);
     }
-}
-
-/// On every page while the dashboard is in the desktop wallpaper: changes
-/// show when Save writes them to disk.
-fn wallpaper_notice(ui: &mut egui::Ui, dc: &DialogColors) {
-    ui_kit::notice(ui, dc, &crate::problems::wallpaper_saves_only());
-    ui.add_space(4.0);
-}
-
-/// A "where it is now" row that opens the Control Center on `page`.
-fn control_center_row(
-    g: &mut ui_kit::Group<'_>,
-    dc: &DialogColors,
-    requests: &OpenRequests,
-    title: &str,
-    subtitle: &str,
-    page: control::Page,
-) {
-    g.row(title, Some(subtitle), |ui| {
-        if theme::dialog_btn_secondary(ui, "Open Control Center", dc).clicked() {
-            *requests.lock_safe() = Some(OpenRequest::Control(page));
+    if let Some(at) = st.changed_at {
+        if at.elapsed() >= SAVE_AFTER {
+            st.changed_at = None;
+            persist(dir, &mut st, &saved.lock_safe());
+        } else {
+            ctx.request_repaint_after(SAVE_AFTER);
         }
-    });
+    }
+}
+
+/// The window closed: writes a change still waiting, and stops waiting for
+/// shortcut keys.
+pub fn close_live(
+    state: &Arc<Mutex<SettingsWindow>>,
+    saved: &Arc<Mutex<settings::Settings>>,
+    dir: &Path,
+) {
+    let mut st = state.lock_safe();
+    st.capture = None;
+    #[cfg(windows)]
+    crate::hotkey::set_paused(false);
+    if st.changed_at.take().is_some() {
+        persist(dir, &mut st, &saved.lock_safe());
+    }
+}
+
+fn persist(dir: &Path, st: &mut SettingsWindow, live: &settings::Settings) {
+    match settings::persist_settings(dir, live) {
+        Ok(()) => st.error = None,
+        Err(e) => {
+            let msg = format!("Save failed: {e}");
+            debug::append_debug_log(dir, &format!("settings: {msg}"));
+            st.error = Some(msg);
+        }
+    }
+}
+
+/// Starts the settings over from what the app runs now — each time the
+/// window opens, so nothing stale is pushed back.
+pub fn refresh(state: &Arc<Mutex<SettingsWindow>>, saved: &Arc<Mutex<settings::Settings>>) {
+    let mut st = state.lock_safe();
+    if st.changed_at.is_some() {
+        return;
+    }
+    let mut draft = saved.lock_safe().clone();
+    draft.autostart_enabled = autostart::is_run_key_present();
+    st.draft = draft.clone();
+    st.last_preview = draft.clone();
+    st.original = draft;
 }
 
 // ── General ───────────────────────────────────────────────────────────────────
@@ -666,228 +478,6 @@ fn general_page(
     );
 }
 
-// ── Display ───────────────────────────────────────────────────────────────────
-
-fn layer_label(layer: &str) -> &'static str {
-    match layer {
-        "on_top" => "Always on top",
-        "behind" => "Always behind",
-        "wallpaper" => "Desktop wallpaper",
-        _ => "Normal",
-    }
-}
-
-fn display_page(
-    ui: &mut egui::Ui,
-    dc: &DialogColors,
-    draft: &mut settings::Settings,
-    applied_layer: &str,
-    wallpaper_running: bool,
-    // Floating panels running now — the profile's choice (#599), not this
-    // dialog's to change.
-    floating: bool,
-    gpu_names: &[String],
-    requests: &OpenRequests,
-) {
-    ui_kit::page_header(
-        ui,
-        dc,
-        "Display",
-        "Where and how the dashboard window appears, for every profile.",
-    );
-    ui_kit::group(
-        ui,
-        dc,
-        None,
-        Some("Off, 3zT Rig stays in the tray: open it from there, from its shortcut, or by starting it again."),
-        |g| {
-            g.row(
-                "Show the dashboard",
-                Some("The panels of live readings on the desktop"),
-                |ui| {
-                    ui_kit::toggle(ui, dc, &mut draft.dashboard_enabled);
-                },
-            );
-        },
-    );
-    if !draft.dashboard_enabled {
-        return;
-    }
-    // Desktop Wallpaper mode is display-only: the display profile and
-    // fill-screen have no effect there, so those controls are off while the
-    // wallpaper is what runs — the layer itself only changes on Save.
-    let is_wallpaper = wallpaper_running;
-    ui_kit::group(
-        ui,
-        dc,
-        Some("Window"),
-        Some(if draft.window_layer != applied_layer {
-            "The new window layer takes effect when you click Save."
-        } else if is_wallpaper && floating {
-            "In the desktop wallpaper your floating panels stay behind every window and survive \
-             Win+D. Place them in Normal mode first, then switch."
-        } else if is_wallpaper {
-            "In the desktop wallpaper the dashboard stays behind every window and survives \
-             Win+D. Place it in Normal mode first, then switch."
-        } else {
-            "Desktop wallpaper puts the dashboard behind every window, where you placed it."
-        }),
-        |g| {
-            let profile_note = if floating {
-                Some("Not used for floating panels")
-            } else if is_wallpaper {
-                Some("Switch away from desktop wallpaper to change it")
-            } else {
-                Some("The size of the monitor it is shown on")
-            };
-            g.row("Display profile", profile_note, |ui| {
-                ui.add_enabled_ui(!floating && !is_wallpaper, |ui| {
-                    let current = ALL_PROFILES
-                        .iter()
-                        .find(|(k, _)| *k == draft.dashboard_profile.as_str())
-                        .map_or(draft.dashboard_profile.clone(), |(_, l)| l.to_string());
-                    ui_kit::dropdown(ui, "profile_combo", current, |ui| {
-                        ui.label(egui::RichText::new("Portrait").small().color(dc.muted));
-                        let mut landscape_heading = false;
-                        for &(key, label) in ALL_PROFILES {
-                            if key.starts_with("landscape-") && !landscape_heading {
-                                landscape_heading = true;
-                                ui.separator();
-                                ui.label(egui::RichText::new("Landscape").small().color(dc.muted));
-                            }
-                            ui.selectable_value(
-                                &mut draft.dashboard_profile,
-                                key.to_string(),
-                                label,
-                            );
-                        }
-                    });
-                });
-            });
-            // Floating panels follow the window layer, the wallpaper too
-            // (#170) — say where they go.
-            let layer_note = (floating && draft.window_layer == "wallpaper")
-                .then_some("Your floating panels sit in the desktop background");
-            g.row("Window layer", layer_note, |ui| {
-                ui_kit::dropdown(ui, "window_layer", layer_label(&draft.window_layer), |ui| {
-                    for layer in ["normal", "on_top", "behind", "wallpaper"] {
-                        ui.selectable_value(
-                            &mut draft.window_layer,
-                            layer.to_string(),
-                            layer_label(layer),
-                        );
-                    }
-                });
-            });
-        },
-    );
-
-    let is_landscape = crate::geometry::profile_is_landscape(&draft.dashboard_profile);
-    let fill_enabled = !floating && !is_wallpaper;
-    ui_kit::group(ui, dc, Some("Layout"), None, |g| {
-        control_center_row(
-            g,
-            dc,
-            requests,
-            "Floating panels",
-            "On or off and their size belong to your profile",
-            control::Page::Dashboard,
-        );
-        // The space between panels (#606): the docked dashboard and the
-        // wallpaper, not floating panels (placed by hand).
-        g.row(
-            "Panel spacing",
-            Some(if floating {
-                "Not used for floating panels"
-            } else {
-                "The space between panels"
-            }),
-            |ui| {
-                ui.add_enabled_ui(!floating, |ui| {
-                    let mut px = i32::from(draft.panel_spacing);
-                    if ui_kit::slider_range(ui, dc, &mut px, 0..=30, 1, " px").changed() {
-                        draft.panel_spacing = px.clamp(0, 30) as u8;
-                    }
-                });
-            },
-        );
-        g.row(
-            "Fill screen",
-            Some(if fill_enabled {
-                "Cover the whole monitor; the background fills the rest"
-            } else {
-                "Only for the docked dashboard, not in wallpaper mode"
-            }),
-            |ui| {
-                ui.add_enabled_ui(fill_enabled, |ui| {
-                    ui_kit::toggle(ui, dc, &mut draft.fullscreen_mode);
-                });
-            },
-        );
-        // Only the portrait stack has room left to align within.
-        if draft.fullscreen_mode && fill_enabled && !is_landscape {
-            g.row("Panel position", None, |ui| {
-                ui_kit::segmented(
-                    ui,
-                    dc,
-                    &mut draft.fullscreen_align,
-                    &[("top".to_string(), "Top"), ("center".to_string(), "Centre")],
-                );
-            });
-        }
-    });
-
-    ui_kit::group(ui, dc, Some("Panels"), None, |g| {
-        // Which adapter the GPU panel and overlay show on multi-GPU
-        // systems — the same choice as the tray's GPU submenu.
-        if gpu_names.len() > 1 {
-            g.row("Graphics card shown", None, |ui| {
-                const AUTO: &str = "Automatic (most VRAM)";
-                let selected =
-                    crate::tray::selected_gpu_index(gpu_names, draft.preferred_gpu.as_deref());
-                let current = selected.map_or(AUTO, |i| gpu_names[i].as_str());
-                ui_kit::dropdown(ui, "preferred_gpu", current, |ui| {
-                    if ui.selectable_label(selected.is_none(), AUTO).clicked() {
-                        draft.preferred_gpu = None;
-                    }
-                    for (i, name) in gpu_names.iter().enumerate() {
-                        if ui
-                            .selectable_label(selected == Some(i), name.as_str())
-                            .clicked()
-                        {
-                            draft.preferred_gpu = Some(name.clone());
-                        }
-                    }
-                });
-            });
-        }
-        g.row(
-            "Power supply",
-            Some("Scales the System Power bar; off uses 500 W (laptop: 120 W)"),
-            |ui| {
-                let mut set = draft.psu_watts.is_some();
-                if ui_kit::toggle(ui, dc, &mut set).changed() {
-                    draft.psu_watts = set.then_some(650);
-                }
-                if let Some(w) = &mut draft.psu_watts {
-                    ui.add_space(4.0);
-                    let mut val = i32::from(*w);
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut val)
-                                .range(100..=5000)
-                                .suffix(" W"),
-                        )
-                        .changed()
-                    {
-                        *w = val as u16;
-                    }
-                }
-            },
-        );
-    });
-}
-
 // ── Overlay ───────────────────────────────────────────────────────────────────
 
 /// A preset look for the overlay: name and what it sets.
@@ -1015,7 +605,7 @@ fn background_page(
                 });
                 if button.inner.clicked() {
                     *video_pick = Some(crate::app_icons::pick_video(
-                        "3zT Rig \u{2014} Settings",
+                        "3zT Rig",
                         ui.ctx().clone(),
                     ));
                 }
@@ -1167,7 +757,6 @@ fn overlay_page(
     reload: &Arc<AtomicBool>,
     dir: &Path,
     dcomp_available: bool,
-    requests: &OpenRequests,
     saved_at: &mut Option<std::time::Instant>,
 ) {
     ui_kit::page_header(
@@ -1398,16 +987,6 @@ fn overlay_page(
             },
         );
     });
-    ui_kit::group(ui, dc, None, None, |g| {
-        control_center_row(
-            g,
-            dc,
-            requests,
-            "What the overlay shows",
-            "Showing it, its metrics and layout belong to your profile",
-            control::Page::Overlay,
-        );
-    });
 }
 
 // ── Notifications ─────────────────────────────────────────────────────────────
@@ -1496,16 +1075,6 @@ fn notifications_page(
                 send_test_notification();
             }
         });
-    });
-    ui_kit::group(ui, dc, None, None, |g| {
-        control_center_row(
-            g,
-            dc,
-            requests,
-            "When alerts fire",
-            "The warning and critical levels belong to your profile",
-            control::Page::Alerts,
-        );
     });
 }
 /// The General page's microphone footnote, naming its shortcut (#569).
@@ -1926,39 +1495,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn floating_panels_on_the_wallpaper_layer_run_in_the_wallpaper() {
-        // #170: floating panels follow the layer into the desktop
-        // background, so the wallpaper runs either way.
-        let mut s = settings::Settings::default();
-        s.window_layer = "wallpaper".into();
-        assert!(wallpaper_running(&s));
-        s.floating_mode = true;
-        assert!(wallpaper_running(&s));
-        s.window_layer = "normal".into();
-        assert!(!wallpaper_running(&s));
-    }
-
-    #[test]
-    fn saving_settings_keeps_the_profiles_floating_choice() {
-        // Floating and its size belong to the profile (#599): a draft from
-        // before the Control Center turned floating on must not turn it off.
-        let mut live = settings::Settings::default();
-        let mut draft = live.clone();
-        live.floating_mode = true;
-        live.floating_panel_scale = 1.7;
-        draft.window_layer = "on_top".into();
-        carry_live(&mut draft, &live);
-        assert!(draft.floating_mode);
-        assert_eq!(draft.floating_panel_scale, 1.7);
-        assert_eq!(draft.window_layer, "on_top", "its own change stays");
-    }
-
-    #[test]
     fn writing_the_draft_back_keeps_what_this_window_does_not_edit() {
         // The live settings: wallpaper layer, click-through on, a look the
         // Control Center set, and a profile's stored look.
         let mut live = settings::Settings::default();
-        live.window_layer = "wallpaper".into();
         live.overlay_click_through = true;
         live.theme = "red".into();
         live.overlay_enabled = true;
@@ -1988,7 +1528,6 @@ mod tests {
 
         let written = live_preview(&draft, &live);
         assert_eq!(written.model_name, "My rig", "the dialog's own change");
-        assert_eq!(written.window_layer, "wallpaper", "layer waits for Save");
         assert!(written.overlay_click_through);
         assert_eq!(written.theme, "red", "the look belongs to the profile");
         assert!(written.overlay_enabled);

@@ -2,8 +2,8 @@
 //! small renderer for a corner-anchored or free-dragged strip of chosen
 //! metrics, meant to sit over a game without stealing input.
 
-use crate::dashboard::PanelThresholds;
-use crate::panels::battery::charge_color;
+use crate::devices::charge_color;
+use crate::runtime::PanelThresholds;
 use crate::tempcolor::{color_unknown, temp_color};
 use crate::theme;
 use crate::PollStats;

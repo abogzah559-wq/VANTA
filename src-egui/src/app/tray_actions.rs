@@ -16,15 +16,8 @@ impl TztRigApp {
         // A link from one dialog to the other (Settings ↔ Control Center).
         let request = self.dialogs.open_requests.lock_safe().take();
         match request {
-            Some(windows::OpenRequest::Settings(page)) => {
-                self.tray_open_settings();
-                self.dialogs.settings_win.lock_safe().page = page;
-            }
-            Some(windows::OpenRequest::Control(page)) => {
-                self.dialogs.control_ui.open_page(page);
-                self.dialogs.control_open.store(true, Ordering::Relaxed);
-                self.dialogs.control_focus.store(true, Ordering::Relaxed);
-            }
+            Some(windows::OpenRequest::Settings(page)) => self.open_app(page.in_app()),
+            Some(windows::OpenRequest::Control(page)) => self.open_app(page),
             Some(windows::OpenRequest::About) => self.tray_open_about(),
             Some(windows::OpenRequest::Status) => self.tray_open_status(ctx),
             Some(windows::OpenRequest::Updates) => self.tray_open_updater(),
@@ -41,14 +34,11 @@ impl TztRigApp {
     /// runs (#594), so the two can't drift apart.
     pub(crate) fn run_tray_cmd(&mut self, ctx: &egui::Context, cmd: TrayCmd) {
         match cmd {
-            TrayCmd::OpenSettings => self.tray_open_settings(),
+            TrayCmd::OpenSettings => self.open_app(windows::control::Page::General),
             TrayCmd::OpenAbout => self.tray_open_about(),
             TrayCmd::OpenStatus => self.tray_open_status(ctx),
             TrayCmd::OpenHistory => self.tray_open_history(ctx),
-            TrayCmd::OpenControlCenter => {
-                self.dialogs.control_open.store(true, Ordering::Relaxed);
-                self.dialogs.control_focus.store(true, Ordering::Relaxed);
-            }
+            TrayCmd::OpenControlCenter => self.open_app(windows::control::Page::Overview),
             TrayCmd::OpenUpdater => self.tray_open_updater(),
             TrayCmd::OpenDocs => self.tray_open_docs(ctx),
             TrayCmd::ToggleOverlay => self.toggle_overlay_mode(),
@@ -65,13 +55,15 @@ impl TztRigApp {
         }
     }
 
-    fn tray_open_settings(&mut self) {
-        // Re-initialise draft from current settings each time the window opens.
-        let s = self.current_settings.lock_safe().clone();
-        *self.dialogs.settings_win.lock_safe() =
-            windows::settings::SettingsWindow::from_settings(&s, self.tray.gpu_menu.names());
-        self.dialogs.settings_open.store(true, Ordering::Relaxed);
-        self.dialogs.settings_focus.store(true, Ordering::Relaxed);
+    /// Opens the app window on `page` (or brings it forward there). The
+    /// app-wide settings start from what runs now when it wasn't open.
+    pub(crate) fn open_app(&mut self, page: windows::control::Page) {
+        if !self.dialogs.control_open.load(Ordering::Relaxed) {
+            windows::settings::refresh(&self.dialogs.settings_win, &self.current_settings);
+        }
+        self.dialogs.control_ui.open_page(page);
+        self.dialogs.control_open.store(true, Ordering::Relaxed);
+        self.dialogs.control_focus.store(true, Ordering::Relaxed);
     }
 
     fn tray_open_about(&mut self) {
@@ -87,7 +79,7 @@ impl TztRigApp {
             self.dialogs.status_refreshing.clone(),
             self.dir.as_ref().clone(),
             self.runtime.latest.lhm_connected,
-            self.wallpaper.is_active(),
+            false,
             ctx.clone(),
         );
     }

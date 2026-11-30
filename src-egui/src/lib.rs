@@ -1,8 +1,5 @@
-//! Shared library for the 3zT Rig egui binaries.
-//!
-//! Both `3zt-rig` (the main tray app) and `3zt-rig-wallpaper` (the
-//! WorkerW desktop-wallpaper host process) link against this crate so the
-//! panel rendering core lives in exactly one place. See `docs/architecture.md`.
+//! The 3zT Rig app's library: everything the `3zt-rig` tray app and the
+//! `3zt-rig-video` background player share. See `docs/architecture.md`.
 
 pub mod alerts;
 pub mod app_icons;
@@ -10,8 +7,8 @@ pub mod app_rules;
 #[cfg(windows)]
 pub mod authenticode;
 pub mod brand;
-pub mod dashboard;
 pub mod dcomp_burst;
+pub mod devices;
 pub mod dialog_reveal;
 pub mod fonts;
 #[cfg(windows)]
@@ -27,10 +24,10 @@ pub mod menu_icons;
 #[cfg(windows)]
 pub mod notify;
 pub mod overlay;
-pub mod panels;
 pub mod poll;
 pub mod problems;
 pub mod ring;
+pub mod runtime;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod spark;
@@ -42,10 +39,7 @@ pub mod tray;
 pub mod update_check;
 pub mod update_flow;
 pub mod video_supervisor;
-pub mod wallpaper_supervisor;
 pub mod we_link;
-#[cfg(windows)]
-pub mod win32_behind;
 #[cfg(windows)]
 pub mod win32_dark_mode;
 #[cfg(windows)]
@@ -54,5 +48,9 @@ pub mod win32_wallpaper;
 pub mod win_opacity;
 pub mod windows;
 
-// Re-exported so panel modules (and the binaries) can refer to `crate::PollStats`.
+// Re-exported so the modules (and the binaries) can refer to `crate::PollStats`.
 pub use poll::PollStats;
+
+/// The title of the app's hidden host window (the root viewport, kept
+/// off-screen); the window people see is titled "3zT Rig".
+pub const HOST_TITLE: &str = "3zT Rig Host";

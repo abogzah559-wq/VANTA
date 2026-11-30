@@ -1,17 +1,29 @@
-//! PERIPHERALS panel (#290): the battery of wireless devices the sensor
-//! service reads — ROG headsets, keyboards and mice, and Bluetooth devices
-//! with a battery level in Windows (#291; Logitech ones also report
-//! charging, #349) — `PollStats.peripherals`, every 20 s. One row per
-//! device: name, a charge bar, and the percentage; a device that
-//! disconnected is greyed with its last level (#351).
+//! Wireless devices' batteries, as the tray card and the device pages draw
+//! them: the battery of ROG headsets, keyboards and mice and of Bluetooth
+//! devices with a battery level in Windows — `PollStats.peripherals`. One
+//! row per device: name, a charge bar, and the percentage; a device that
+//! disconnected is greyed with its last level.
 
-use egui::{
-    pos2, vec2, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2,
-};
+use egui::{pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use tzt_core::lhm::Peripheral;
 
-use super::battery::charge_color;
-use crate::{theme, PollStats};
+use crate::{tempcolor, theme};
+
+/// Charge colour: green when above warn, yellow when above crit, red when critical.
+/// Charging always uses accent (cyan). Shared with the overlay's battery_pct
+/// chip (`overlay.rs`) so both surfaces treat "low charge is bad" consistently.
+pub fn charge_color(pct: u8, charging: bool, charge_warn: u8, charge_crit: u8) -> Color32 {
+    if charging {
+        return theme::C_ACCENT;
+    }
+    if pct >= charge_warn {
+        tempcolor::color_ok()
+    } else if pct >= charge_crit {
+        tempcolor::color_warn()
+    } else {
+        tempcolor::color_hot()
+    }
+}
 
 const ROW_H: f32 = 18.0;
 const CELL_PAD: f32 = 6.0;
@@ -365,118 +377,9 @@ pub fn paint_card_row(
     );
 }
 
-pub fn draw(
-    ui: &mut Ui,
-    stats: &PollStats,
-    opacity: f32,
-    th: &theme::AppTheme,
-    sc: f32,
-    charge_warn: u8,
-    charge_crit: u8,
-    // The compact layout (#604): a row per device without its bar, no fixed
-    // height.
-    compact: bool,
-) -> egui::Rect {
-    theme::panel_frame(ui, opacity, th, sc, |ui| {
-        if !compact {
-            ui.set_min_height(theme::PANEL_DATA_H * sc);
-        }
-        let shown = if compact {
-            compact_devices(&stats.peripherals)
-        } else {
-            stats.peripherals.iter().collect()
-        };
-        let more = stats.peripherals.len() - shown.len();
-        // The title row as tall as its text (a horizontal row is otherwise a
-        // button high, like the GPU panel's title).
-        ui.spacing_mut().interact_size.y = 0.0;
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("PERIPHERALS")
-                    .strong()
-                    .color(theme::C_PANEL_TITLE)
-                    .size(theme::FONT_PANEL_TITLE * sc),
-            );
-            // Compact: the devices left out, on the title's line so the
-            // panel keeps the shared height (#604).
-            if more > 0 {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("+{more} more"))
-                            .size(11.0 * sc)
-                            .color(th.text_muted),
-                    );
-                });
-            }
-        });
-        ui.add_space(4.0 * sc);
-
-        if stats.peripherals.is_empty() {
-            ui.label(
-                RichText::new("NO WIRELESS DEVICES")
-                    .size(14.0 * sc)
-                    .color(th.text_muted),
-            );
-            return;
-        }
-
-        if compact {
-            super::body_pad(ui);
-        }
-        let inner_w = ui.available_width();
-        for device in &shown {
-            // Compact: rows near the other compact panels' value size (#604).
-            let row_sc = if compact { sc * 1.15 } else { sc };
-            paint_device_row(
-                ui,
-                inner_w,
-                device,
-                charge_warn,
-                charge_crit,
-                row_sc,
-                !compact,
-            );
-        }
-    })
-}
-
-/// The devices a compact PERIPHERALS panel shows (#604): at most
-/// `COMPACT_LIST_ROWS`, the lowest batteries — what to charge — in the list's
-/// own order, so the panel keeps the shared compact height; the rest are
-/// counted in "+N more".
-fn compact_devices(devices: &[Peripheral]) -> Vec<&Peripheral> {
-    let mut lowest: Vec<usize> = (0..devices.len()).collect();
-    lowest.sort_by_key(|&i| devices[i].battery);
-    lowest.truncate(super::COMPACT_LIST_ROWS);
-    lowest.sort_unstable();
-    lowest.into_iter().map(|i| &devices[i]).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn compact_shows_the_three_lowest_batteries_in_list_order() {
-        let device = |name: &str, battery| Peripheral {
-            name: name.into(),
-            battery,
-            ..Default::default()
-        };
-        let devices = vec![
-            device("keyboard", 80),
-            device("mouse", 10),
-            device("headset", 90),
-            device("pad", 40),
-            device("controller", 20),
-        ];
-        let names: Vec<&str> = compact_devices(&devices)
-            .iter()
-            .map(|d| d.name.as_str())
-            .collect();
-        assert_eq!(names, ["mouse", "pad", "controller"]);
-        assert_eq!(compact_devices(&devices[..2]).len(), 2);
-    }
 
     #[test]
     fn bar_ends_just_before_the_percentage_and_the_name_gets_the_rest() {

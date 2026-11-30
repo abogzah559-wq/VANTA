@@ -3,8 +3,6 @@
 pub(crate) mod background;
 pub(crate) mod desktop_background;
 mod dialogs;
-mod floating;
-mod main_window;
 mod overlay_window;
 mod settings_reload;
 pub(crate) mod startup;

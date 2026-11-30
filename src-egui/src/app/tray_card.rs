@@ -22,7 +22,7 @@ use tzt_rig::dialog_reveal::DialogReveal;
 use tzt_rig::lock_ext::LockSafe;
 use tzt_rig::menu_icons;
 use tzt_rig::windows::ui_kit;
-use tzt_rig::{panels, theme};
+use tzt_rig::{devices, theme};
 
 #[cfg(windows)]
 use tzt_rig::{geometry, win_opacity};
@@ -276,7 +276,7 @@ impl TztRigApp {
                     }
                     let inner_w = ui.available_width();
                     for device in &devices {
-                        panels::peripherals::paint_card_row(ui, inner_w, device, warn, crit);
+                        devices::paint_card_row(ui, inner_w, device, warn, crit);
                     }
                 });
         });

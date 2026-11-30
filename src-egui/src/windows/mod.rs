@@ -110,7 +110,6 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
     let (window, page) = value.split_once(':').unwrap_or((value, ""));
     match window {
         "settings" => Some(OpenRequest::Settings(match page {
-            "display" => settings::Page::Display,
             "overlay" => settings::Page::Overlay,
             "background" => settings::Page::Background,
             "notifications" => settings::Page::Notifications,
@@ -118,7 +117,6 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
             _ => settings::Page::General,
         })),
         "control" => Some(OpenRequest::Control(match page {
-            "dashboard" => control::Page::Dashboard,
             "overlay" => control::Page::Overlay,
             "alerts" => control::Page::Alerts,
             "desktop" => control::Page::Desktop,

@@ -3,8 +3,8 @@
 use super::lighting::{effect_name, parse_hex_color};
 use super::power::scheme_name;
 use super::{connection_problem, lighting_problem, ControlUi, Page, PageShown};
-use crate::theme::{self, DialogColors};
-use crate::windows::profile_look::{self};
+use crate::theme::DialogColors;
+use crate::windows::profile_look;
 use crate::windows::ui_kit::{self, Icon};
 use std::collections::BTreeMap;
 use tzt_core::control::{
@@ -125,22 +125,6 @@ pub(super) fn overview_page(
             |id| scheme_name(id, &control.power_schemes()),
         );
     let look_tiles = [
-        (
-            Page::Dashboard,
-            Icon::Dashboard,
-            "Dashboard",
-            format!(
-                "{} · {} panels{}",
-                profile_look::theme_name(&look.theme),
-                look.visible_panels.len(),
-                if look.floating_mode == Some(true) {
-                    " · floating"
-                } else {
-                    ""
-                }
-            ),
-            Some(theme::AppTheme::from_key(&look.theme).accent),
-        ),
         (
             Page::Overlay,
             Icon::Overlay,

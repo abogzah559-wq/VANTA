@@ -14,9 +14,8 @@ use crate::lock_ext::LockSafe;
 use crate::overlay::ALL_OVERLAY_METRICS;
 use crate::theme::{self, AppTheme, DialogColors};
 use crate::we_link::WeAction;
-use crate::windows::settings::{self as settings_win, ALL_PANELS};
 use crate::windows::ui_kit::{self, Group, C_CRIT, C_WARN};
-use crate::windows::{OpenRequest, OpenRequests};
+use crate::windows::OpenRequests;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -27,7 +26,7 @@ use tzt_core::settings::{self, ProfileLook, Settings};
 use tzt_core::wallpaper_engine::{self, WeChoice};
 
 /// The Control Center's window title — the Open dialog's owner.
-const CONTROL_TITLE: &str = "3zT Rig — Control Center";
+const CONTROL_TITLE: &str = "3zT Rig";
 
 /// What the pages need to read and save the settings.
 pub struct LookLink<'a> {
@@ -321,172 +320,6 @@ impl LookEditor {
     }
 }
 
-fn open_settings_row(
-    g: &mut Group<'_>,
-    dc: &DialogColors,
-    link: &LookLink,
-    title: &str,
-    subtitle: &str,
-    page: settings_win::Page,
-) {
-    g.row(title, Some(subtitle), |ui| {
-        if theme::dialog_btn_secondary(ui, "Open Settings", dc).clicked() {
-            *link.open.lock_safe() = Some(OpenRequest::Settings(page));
-        }
-    });
-}
-
-pub fn dashboard_page(
-    ui: &mut egui::Ui,
-    dc: &DialogColors,
-    profile: &str,
-    editor: &mut LookEditor,
-    link: &LookLink,
-) {
-    ui_kit::page_header(
-        ui,
-        dc,
-        "Dashboard",
-        &format!("How the dashboard looks in {profile}."),
-    );
-    let Some(look) = editor.look.as_mut() else {
-        return;
-    };
-    ui_kit::group(ui, dc, Some("Appearance"), None, |g| {
-        g.row("Accent colour", Some(theme_name(&look.theme)), |ui| {
-            ui_kit::swatches(ui, dc, &mut look.theme, &theme_options());
-        });
-        g.row("Opacity", Some("How see-through the panels are"), |ui| {
-            ui_kit::slider_pct(ui, dc, &mut look.opacity, 0.1..=1.0);
-        });
-        open_settings_row(
-            g,
-            dc,
-            link,
-            "Window and screen",
-            "Display profile, window layer and full screen apply to every profile",
-            settings_win::Page::Display,
-        );
-    });
-    // Floating or the fixed dashboard, and the floating panels' size (#599).
-    // A look saved before they were in profiles has neither: it shows what
-    // runs now until changed.
-    ui_kit::group(ui, dc, Some("Layout"), None, |g| {
-        let mut floating = look.floating_mode.unwrap_or(false);
-        g.row(
-            "Floating panels",
-            Some("Each panel in its own window, placed anywhere"),
-            |ui| {
-                if ui_kit::toggle(ui, dc, &mut floating).clicked() {
-                    look.floating_mode = Some(floating);
-                }
-            },
-        );
-        if floating {
-            let mut scale = look.floating_panel_scale.unwrap_or(1.0);
-            g.row("Panel size", None, |ui| {
-                if ui_kit::slider_pct(ui, dc, &mut scale, 0.4..=2.0) {
-                    look.floating_panel_scale = Some(scale);
-                }
-            });
-        }
-    });
-    let battery = link.battery_present.load(Ordering::Relaxed);
-    let items: Vec<(&str, String)> = ALL_PANELS
-        .iter()
-        .map(|(k, l)| (*k, l.to_string()))
-        .collect();
-    ui_kit::group(
-        ui,
-        dc,
-        Some("Panels"),
-        Some(
-            "Shown panels appear top to bottom in this order. Use the arrows to move them. Compact shows a panel's key values only: rings and numbers, no graphs or per-core bars.",
-        ),
-        |g| {
-            let compact = &mut look.compact_panels;
-            ui_kit::ordered_rows_with(
-                g,
-                &mut look.visible_panels,
-                &items,
-                |k| k == "battery" && !battery && cfg!(not(debug_assertions)),
-                |ui, key| {
-                    if crate::panels::COMPACT_PANELS.contains(&key) {
-                        ui.add_space(12.0);
-                        compact_choice(ui, dc, compact, key);
-                    }
-                },
-            );
-        },
-    );
-    if look.visible_panels.iter().any(|k| k == "media") {
-        ui_kit::group(
-            ui,
-            dc,
-            Some("Now Playing"),
-            Some(
-                "The spectrum shows the sound the PC plays: music, but also a game, a call or a notification. It draws only while something plays and the panel is shown in full. Smooth costs the most; leave it off in a profile for gaming.",
-            ),
-            |g| {
-                g.row("Spectrum", None, |ui| {
-                    let mut fps = look.spectrum_fps;
-                    if ui_kit::segmented(
-                        ui,
-                        dc,
-                        &mut fps,
-                        &[(0, "Off"), (10, "Calm"), (30, "Smooth")],
-                    ) {
-                        look.spectrum_fps = fps;
-                    }
-                });
-                if look.spectrum_fps > 0 {
-                    g.row("Style", None, |ui| {
-                        let mut style = look.spectrum_style;
-                        ui_kit::dropdown(ui, "spectrum_style", style.label(), |ui| {
-                            for s in tzt_core::settings::SpectrumStyle::ALL {
-                                ui.selectable_value(&mut style, s, s.label());
-                            }
-                        });
-                        look.spectrum_style = style;
-                    });
-                    g.row(
-                        "Colour",
-                        Some("LED segments are always green, yellow and red"),
-                        |ui| {
-                            use tzt_core::settings::SpectrumColor;
-                            let mut color = look.spectrum_color;
-                            if ui_kit::segmented(
-                                ui,
-                                dc,
-                                &mut color,
-                                &[
-                                    (SpectrumColor::Accent, "Accent"),
-                                    (SpectrumColor::Gradient, "Gradient"),
-                                ],
-                            ) {
-                                look.spectrum_color = color;
-                            }
-                        },
-                    );
-                }
-            },
-        );
-    }
-    editor.preview(link);
-}
-
-/// A panel's Full / Compact choice (#596), kept in `compact_panels`.
-fn compact_choice(ui: &mut egui::Ui, dc: &DialogColors, compact: &mut Vec<String>, key: &str) {
-    let mut on = compact.iter().any(|k| k == key);
-    if ui_kit::segmented(ui, dc, &mut on, &[(false, "Full"), (true, "Compact")]) {
-        compact.retain(|k| k != key);
-        if on {
-            compact.push(key.to_string());
-        }
-    }
-}
-
-/// The Desktop page (#306): the profile's desktop background.
 pub fn desktop_page(
     ui: &mut egui::Ui,
     dc: &DialogColors,
@@ -498,8 +331,9 @@ pub fn desktop_page(
         ui,
         dc,
         "Desktop",
-        &format!("The desktop background in {profile}."),
+        "Your desktop's background: a picture, a video or Wallpaper Engine.",
     );
+    let _ = profile;
     let Some(look) = editor.look.as_mut() else {
         return;
     };
@@ -975,8 +809,9 @@ pub fn overlay_page(
         ui,
         dc,
         "Overlay",
-        &format!("The metric strip shown over games in {profile}."),
+        "The strip over your games: what it shows, where it sits and how it looks. Every change shows at once.",
     );
+    let _ = profile;
     let Some(look) = editor.look.as_mut() else {
         return;
     };
@@ -1001,14 +836,6 @@ pub fn overlay_page(
                 },
             );
         });
-        open_settings_row(
-            g,
-            dc,
-            link,
-            "Position and size",
-            "Where the overlay sits, its size and click-through apply to every profile",
-            settings_win::Page::Overlay,
-        );
     });
     let battery = link.battery_present.load(Ordering::Relaxed);
     let items: Vec<(&str, String)> = ALL_OVERLAY_METRICS
@@ -1044,8 +871,9 @@ pub fn alerts_page(
         ui,
         dc,
         "Alerts",
-        &format!("When 3zT Rig notifies you in {profile}."),
+        "When 3zT Rig warns you about heat, load or a low battery, and how.",
     );
+    let _ = profile;
     let Some(look) = editor.look.as_mut() else {
         return;
     };
@@ -1089,16 +917,6 @@ pub fn alerts_page(
             });
         }
     };
-    ui_kit::group(ui, dc, None, None, |g| {
-        open_settings_row(
-            g,
-            dc,
-            link,
-            "Notifications",
-            "Turning alerts on or off and how often they repeat apply to every profile",
-            settings_win::Page::Notifications,
-        );
-    });
     ui_kit::group(
         ui,
         dc,

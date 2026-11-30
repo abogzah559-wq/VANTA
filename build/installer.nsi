@@ -1,6 +1,6 @@
 ; 3zT Rig NSIS installer
 ; Produces a per-machine installer that:
-;   - Installs 3zt-rig.exe + 3zt-rig-wallpaper.exe + 3zt-rig-video.exe +
+;   - Installs 3zt-rig.exe + 3zt-rig-video.exe +
 ;     3zt-rig-service.exe +
 ;     3zt-rig-fps.exe (frame-rate service) + PawnIO driver
 ;   - Registers the sensor service (LocalSystem, auto-start)
@@ -11,7 +11,7 @@
 ;
 ; Required files relative to repo root:
 ;   target\release\3zt-rig.exe
-;   target\release\3zt-rig-wallpaper.exe, target\release\3zt-rig-video.exe
+;   target\release\3zt-rig-video.exe
 ;   sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe
 ;   build\pawnio\PawnIO_setup.exe  (official setup, pinned by PAWNIO_SETUP_SHA256)
 ;   assets\icon.ico
@@ -171,7 +171,6 @@ Section "3zT Rig" SecMain
   ; Remove old Tauri binary name if upgrading from pre-egui version.
   Delete "$INSTDIR\3zt-rig.exe"
   File "target\release\3zt-rig.exe"
-  File "target\release\3zt-rig-wallpaper.exe"
   File "target\release\3zt-rig-video.exe"
   File "target\release\3zt-rig-fps.exe"
   File "sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe"
@@ -334,7 +333,7 @@ Section "Uninstall"
   Sleep 1000
 
   Delete "$INSTDIR\3zt-rig.exe"
-  Delete "$INSTDIR\3zt-rig-wallpaper.exe"
+  Delete "$INSTDIR\3zt-rig-wallpaper.exe" ; left by older versions
   Delete "$INSTDIR\3zt-rig-video.exe"
   Delete "$INSTDIR\3zt-rig-service.exe"
   Delete "$INSTDIR\3zt-rig-fps.exe"

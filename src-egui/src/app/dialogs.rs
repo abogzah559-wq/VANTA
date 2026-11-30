@@ -13,9 +13,10 @@ use tzt_rig::{theme, update_flow, windows};
 #[cfg(windows)]
 use tzt_rig::{win32_dark_mode, win_opacity};
 
-/// Settings and the Control Center: a sidebar of pages beside grouped rows.
-const SETTINGS_SIZE: [f32; 2] = [760.0, 620.0];
-const CONTROL_SIZE: [f32; 2] = [940.0, 800.0];
+/// The app window: a sidebar of pages beside grouped rows.
+const CONTROL_SIZE: [f32; 2] = [980.0, 720.0];
+/// The app window's title.
+const APP_TITLE: &str = "3zT Rig";
 
 impl TztRigApp {
     /// Shared tail of every dialog's per-frame render (Settings, About,
@@ -77,8 +78,7 @@ impl TztRigApp {
         // When the last dialog closes, restore the main-window dark visuals.
         // We only call set_visuals on the transition frame (not every frame) to
         // avoid the repaint loop that causes jerky window dragging in light mode.
-        let any_dialog_open = self.dialogs.settings_open.load(Ordering::Relaxed)
-            || self.dialogs.about_open.load(Ordering::Relaxed)
+        let any_dialog_open = self.dialogs.about_open.load(Ordering::Relaxed)
             || self.dialogs.status_open.load(Ordering::Relaxed)
             || self.dialogs.updater_open.load(Ordering::Relaxed)
             || self.dialogs.history_open.load(Ordering::Relaxed)
@@ -93,7 +93,6 @@ impl TztRigApp {
         self.dialogs.any_dialog_open_prev = any_dialog_open;
 
         for (id, open) in [
-            ("settings", &self.dialogs.settings_open),
             ("about", &self.dialogs.about_open),
             ("status", &self.dialogs.status_open),
             ("history", &self.dialogs.history_open),
@@ -123,67 +122,6 @@ impl TztRigApp {
             ui.ctx().request_repaint();
             #[cfg(windows)]
             win_opacity::force_repaint(self.hwnd);
-        }
-
-        if self.dialogs.settings_open.load(Ordering::Relaxed) {
-            let open = self.dialogs.settings_open.clone();
-            let focus = self.dialogs.settings_focus.clone();
-            let state = self.dialogs.settings_win.clone();
-            let dir = self.dir.clone();
-            let saved = self.current_settings.clone();
-            let reload = self.settings_reload.clone();
-            let requests = self.dialogs.open_requests.clone();
-            let mctx = main_ctx.clone();
-            let [px, py] = dialog_center(SETTINGS_SIZE[0], SETTINGS_SIZE[1]);
-            let wants_focus = focus.load(Ordering::Relaxed);
-            let mut found_hwnd: isize = 0;
-            let dcomp_available = self.dcomp_available;
-            let visible = self.dialogs.dialog_reveal.visible("settings");
-            ui.ctx().show_viewport_immediate(
-                egui::ViewportId::from_hash_of("settings"),
-                egui::ViewportBuilder::default()
-                    .with_title(tzt_rig::i18n::tr("3zT Rig — Settings"))
-                    .with_visible(visible)
-                    .with_inner_size(SETTINGS_SIZE)
-                    .with_position([px, py])
-                    .with_resizable(false)
-                    .with_taskbar(false)
-                    .with_icon(load_app_icon())
-                    .with_always_on_top(),
-                |child_ui, _class| {
-                    // Capture HWND while we're inside the callback — window definitely exists here.
-                    #[cfg(windows)]
-                    {
-                        found_hwnd = win_opacity::find_hwnd("3zT Rig \u{2014} Settings");
-                    }
-                    windows::settings::show(
-                        child_ui,
-                        &mctx,
-                        &open,
-                        &focus,
-                        &state,
-                        &dir,
-                        &saved,
-                        &reload,
-                        &dc,
-                        dcomp_available,
-                        &requests,
-                    );
-                },
-            );
-            self.finish_dialog_frame(
-                ui.ctx(),
-                "settings",
-                found_hwnd,
-                wants_focus,
-                &focus,
-                visible,
-            );
-        } else {
-            // However Settings closed, never leave the shortcuts held off
-            // for a capture it was waiting for (#569). A no-op otherwise.
-            #[cfg(windows)]
-            tzt_rig::hotkey::set_paused(false);
         }
 
         if self.dialogs.about_open.load(Ordering::Relaxed) {
@@ -230,6 +168,10 @@ impl TztRigApp {
             let control_state = self.runtime.control.clone();
             let peripherals = self.runtime.latest.peripherals.clone();
             let control_ui = &mut self.dialogs.control_ui;
+            let settings_link = windows::control::SettingsLink {
+                state: &self.dialogs.settings_win,
+                dcomp_available: self.dcomp_available,
+            };
             let look_link = windows::profile_look::LookLink {
                 settings: &self.current_settings,
                 dir: &self.dir,
@@ -241,20 +183,21 @@ impl TztRigApp {
             };
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("control"),
+                // A window of its own, in the taskbar like any app, sized
+                // to taste.
                 egui::ViewportBuilder::default()
-                    .with_title(tzt_rig::i18n::tr("3zT Rig — Control Center"))
+                    .with_title(APP_TITLE)
                     .with_visible(visible)
                     .with_inner_size(CONTROL_SIZE)
+                    .with_min_inner_size([820.0, 560.0])
                     .with_position([px, py])
-                    .with_resizable(false)
-                    .with_taskbar(false)
-                    .with_icon(load_app_icon())
-                    .with_always_on_top(),
+                    .with_resizable(true)
+                    .with_taskbar(true)
+                    .with_icon(load_app_icon()),
                 |child_ui, _class| {
                     #[cfg(windows)]
                     {
-                        found_hwnd =
-                            win_opacity::find_hwnd(tzt_rig::i18n::tr("3zT Rig — Control Center"));
+                        found_hwnd = win_opacity::find_hwnd(APP_TITLE);
                     }
                     windows::control::show(
                         child_ui,
@@ -267,6 +210,7 @@ impl TztRigApp {
                         control_ui,
                         &look_link,
                         &peripherals,
+                        &settings_link,
                     );
                 },
             );
@@ -293,7 +237,7 @@ impl TztRigApp {
             let mut found_hwnd: isize = 0;
             let lhm_connected = self.runtime.latest.lhm_connected;
             let hardware_problems = self.runtime.latest.hardware_problems.clone();
-            let wallpaper_active = self.wallpaper.is_active();
+            let wallpaper_active = false;
             let control_state = self.runtime.control.clone();
             let cmd_tx = self.control_cmd_tx.clone();
             let requests = self.dialogs.open_requests.clone();
