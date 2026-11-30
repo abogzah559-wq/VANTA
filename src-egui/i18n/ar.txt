@@ -918,7 +918,7 @@ Some changes show after Explorer restarts.	تظهر بعض التغييرات ب
 Restart Explorer	إعادة تشغيل المستكشف
 Some changes take effect after you sign out and in again.	تسري بعض التغييرات بعد تسجيل الخروج ثم الدخول.
 Some changes take effect after a restart.	تسري بعض التغييرات بعد إعادة تشغيل الجهاز.
-{} changes waiting	{} تغييرات بانتظار التطبيق
+Changes waiting: {}	تغييرات بانتظار التطبيق: {}
 Apply	تطبيق
 OK	حسناً
 {} · {} files	{} · {} ملف

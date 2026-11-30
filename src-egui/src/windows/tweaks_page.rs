@@ -467,7 +467,7 @@ pub fn page(
                         ui.label(egui::RichText::new(tr("Applying…")).color(dc.title));
                     } else if waiting > 0 {
                         ui.label(
-                            egui::RichText::new(trf("{} changes waiting", &[&waiting]))
+                            egui::RichText::new(trf("Changes waiting: {}", &[&waiting]))
                                 .size(13.0)
                                 .strong()
                                 .color(dc.title),
