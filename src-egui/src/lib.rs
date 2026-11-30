@@ -26,6 +26,7 @@ pub mod menu_icons;
 #[cfg(windows)]
 pub mod notify;
 pub mod overlay;
+pub mod picture_dim;
 pub mod poll;
 pub mod problems;
 pub mod ring;
@@ -39,6 +40,7 @@ mod test_win;
 pub mod theme;
 pub mod tray;
 pub mod tweaks;
+pub mod tweaks_runner;
 pub mod update_check;
 pub mod update_flow;
 pub mod video_supervisor;

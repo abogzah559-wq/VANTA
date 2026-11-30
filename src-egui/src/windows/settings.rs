@@ -41,6 +41,7 @@ pub enum Page {
     Notifications,
     Shortcuts,
     Capture,
+    Tweaks,
 }
 
 impl Page {
@@ -53,6 +54,7 @@ impl Page {
             Page::Notifications => control::Page::Alerts,
             Page::Shortcuts => control::Page::Shortcuts,
             Page::Capture => control::Page::Capture,
+            Page::Tweaks => control::Page::Tweaks,
         }
     }
 }
@@ -190,6 +192,7 @@ pub fn page(
         Page::Notifications => notifications_page(ui, dc, draft, requests),
         Page::Shortcuts => shortcuts_page(ui, dc, &mut draft.shortcuts, capture, shortcut_note),
         Page::Capture => crate::windows::capture_page::page(ui, dc, draft),
+        Page::Tweaks => crate::windows::tweaks_page::page(ui, dc, draft, dir),
     }
 }
 
@@ -321,15 +324,6 @@ fn general_page(
         "General",
         "Start-up, updates, the header, the microphone and recordings.",
     );
-    ui_kit::group(ui, dc, Some("Windows"), None, |g| {
-        g.row(
-            "Volume on the taskbar",
-            Some("Scroll the mouse wheel over the taskbar to turn the volume up or down"),
-            |ui| {
-                ui_kit::toggle(ui, dc, &mut draft.tweak_volume_wheel);
-            },
-        );
-    });
     ui_kit::group(ui, dc, None, None, |g| {
         g.row(
             "Start with Windows",
@@ -731,6 +725,23 @@ fn background_page(
                     ));
                 }
             });
+        },
+    );
+    ui_kit::group(
+        ui,
+        dc,
+        Some("Picture background"),
+        Some("For Windows' own picture background, when no video plays."),
+        |g| {
+            g.row(
+                "Darken",
+                Some("Keeps desktop icons easy to read; 0% shows the picture as it is"),
+                |ui| {
+                    ui.add_enabled_ui(!draft.video_wallpaper_enabled, |ui| {
+                        ui_kit::slider_pct(ui, dc, &mut draft.picture_dim, 0.0..=0.8);
+                    });
+                },
+            );
         },
     );
     let on = draft.video_wallpaper_enabled;

@@ -7,6 +7,7 @@ pub mod profile_look;
 pub mod rules_page;
 pub mod settings;
 pub mod status;
+pub mod tweaks_page;
 pub mod ui_kit;
 pub mod updater;
 
@@ -116,6 +117,7 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
             "notifications" => settings::Page::Notifications,
             "shortcuts" => settings::Page::Shortcuts,
             "capture" => settings::Page::Capture,
+            "tweaks" => settings::Page::Tweaks,
             _ => settings::Page::General,
         })),
         "control" => Some(OpenRequest::Control(match page {

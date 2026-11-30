@@ -64,6 +64,7 @@ pub enum Page {
     Overview,
     Overlay,
     Capture,
+    Tweaks,
     Alerts,
     Desktop,
     Power,
@@ -923,6 +924,7 @@ pub fn show(
         });
 
     // ── The page ─────────────────────────────────────────────────────────
+    // (Its content sits in a centred column; see `centered_column`.)
     egui::CentralPanel::default()
         .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin {
             left: 24,
@@ -966,7 +968,7 @@ pub fn show(
             }
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show(ui, |ui| match ui_state.tab {
+                .show(ui, |ui| centered_column(ui, |ui| match ui_state.tab {
                     Page::Overview => overview_page(
                         ui,
                         dc,
@@ -1036,6 +1038,13 @@ pub fn show(
                             settings_link,
                         );
                     }
+                    Page::Tweaks => settings_section(
+                        ui,
+                        dc,
+                        crate::windows::settings::Page::Tweaks,
+                        look_link,
+                        settings_link,
+                    ),
                     Page::Capture => settings_section(
                         ui,
                         dc,
@@ -1185,7 +1194,7 @@ pub fn show(
                             ui_state.saved_at = Some((Instant::now(), "Saved"));
                         }
                     }
-                });
+                }));
         });
 
     // The app-wide settings: applied and saved as they change.
@@ -1220,6 +1229,7 @@ const PAGES: &[(Page, Icon, &str)] = &[
     (Page::Overview, Icon::Overview, "Overview"),
     (Page::Overlay, Icon::Overlay, "Overlay"),
     (Page::Capture, Icon::Capture, "Capture"),
+    (Page::Tweaks, Icon::Tweaks, "Tweaks"),
     (Page::Desktop, Icon::Desktop, "Desktop"),
     (Page::Alerts, Icon::Alerts, "Alerts"),
     (Page::Power, Icon::Power, "Power"),
@@ -1567,4 +1577,19 @@ mod tests {
         // No controller at all: not a problem.
         assert_eq!(lighting_problem(&ControlState::default()), None);
     }
+}
+
+/// The widest a page's content gets: on a big window it sits in the
+/// middle instead of stretching across the screen.
+const MAX_PAGE_WIDTH: f32 = 920.0;
+
+/// Lays a page out in a centred column at most [`MAX_PAGE_WIDTH`] wide.
+fn centered_column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let avail = ui.available_rect_before_wrap();
+    let w = avail.width().min(MAX_PAGE_WIDTH);
+    let rect = egui::Rect::from_min_size(
+        egui::pos2((avail.center().x - w / 2.0).round(), avail.top()),
+        egui::vec2(w, avail.height().max(1.0)),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), add);
 }

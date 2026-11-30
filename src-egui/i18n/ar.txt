@@ -12,7 +12,7 @@ A switch that failed or only partly applied; Status still lists it	تبديل ف
 About	حول
 About 3zT Rig	حول 3zT Rig
 Accent colour	لون التمييز
-Accent colour, panels, floating panels, overlay metrics and alerts belong to your profile — set them in the Control Center.	لون التمييز واللوحات واللوحات العائمة ومقاييس الشريط والتنبيهات تتبع ملفك الشخصي — اضبطها من مركز التحكم.
+Accent colour, panels, floating panels, overlay metrics and alerts belong to your profile — set them in the Control Center.	لون التمييز واللوحات واللوحات العائمة ومقاييس طبقة الأداء والتنبيهات تتبع ملفك الشخصي — اضبطها من مركز التحكم.
 Add Rule	إضافة قاعدة
 Add a rule	إضافة قاعدة
 After its shortcut or the tray menu	بعد اختصاره أو من قائمة الأيقونة
@@ -23,7 +23,7 @@ All on one row	الكل في صف واحد
 Always behind	دائماً في الخلف
 Always on top	دائماً في المقدمة
 Amber	كهرماني
-An old AMD driver is a common cause of missing GPU sensors.	تعريف AMD القديم سبب شائع لغياب حساسات كرت الشاشة.
+An old AMD driver is a common cause of missing GPU sensors.	برنامج تشغيل AMD القديم سبب شائع لغياب حساسات بطاقة الرسومات.
 Angle snapping	تقويم الخطوط
 Angle tuning	ضبط الزاوية
 Another program controls the lighting	برنامج آخر يتحكم بالإضاءة
@@ -52,12 +52,12 @@ Browse for a program, even one that isn't running	اختر برنامجاً، ح
 Built with	مبني باستخدام
 Button response	استجابة الأزرار
 Buttons — mouse profile {}	الأزرار — ملف الماوس {}
-CPU LOAD	حمل المعالج
+CPU LOAD	استخدام المعالج
 CPU clock speed	تردد المعالج
-CPU load	حمل المعالج
+CPU load	استخدام المعالج
 CPU power draw	استهلاك المعالج
 CPU temperature	حرارة المعالج
-Cable	سلك
+Cable	سلكي
 Cancel	إلغاء
 Change level {}	تغيير المستوى {}
 Changes show when you click Save	تظهر التغييرات عند الضغط على حفظ
@@ -140,13 +140,13 @@ Downloaded and checked — ready to install	تم التنزيل والتحقق �
 Downloading	جارٍ التنزيل
 Drag a point to move it · double-click to add one · right-click to remove one	اسحب نقطة لتحريكها · انقر مرتين لإضافة نقطة · زر يمين لحذفها
 Drag to move	اسحب للتحريك
-Driver {}	التعريف {}
+Driver {}	برنامج التشغيل {}
 Drives: {}	الأقراص: {}
 Dry-run mode	وضع التجربة
 Duplicate {}	نسخ {}
 Each panel in its own window, placed anywhere	كل لوحة في نافذة مستقلة في أي مكان
 Each screen can show a picture of its own	كل شاشة يمكن أن تعرض صورتها الخاصة
-Each wireless device (headset, mouse, keyboard — see Peripherals) alerts on its own, and not while it is charging.	كل جهاز لاسلكي (سماعة، ماوس، كيبورد — انظر الملحقات) ينبّه وحده، ولا ينبّه أثناء الشحن.
+Each wireless device (headset, mouse, keyboard — see Peripherals) alerts on its own, and not while it is charging.	كل جهاز لاسلكي (سماعة، ماوس، لوحة مفاتيح — انظر الملحقات) ينبّه وحده، ولا ينبّه أثناء الشحن.
 Effect	التأثير
 Energy	الطاقة
 English	English
@@ -159,9 +159,9 @@ Every lighting device 3zT Rig drives, and which are verified	كل أجهزة ا�
 Everything this profile changes. Click a tile to change it.	كل ما يغيّره هذا الملف. اضغط على مربع لتعديله.
 Fan safety	حماية المراوح
 Fans	المراوح
-Fans ran at full speed to protect the hardware	المراوح اشتغلت بأقصى سرعة لحماية العتاد
+Fans ran at full speed to protect the hardware	المراوح عملت بأقصى سرعة لحماية العتاد
 Fill screen	ملء الشاشة
-Filters background noise — keyboard, fans — out of what your microphone sends; what you hear in the headset is unchanged.	يزيل ضجيج الخلفية — الكيبورد والمراوح — من صوت المايك، وما تسمعه في السماعة لا يتغير.
+Filters background noise — keyboard, fans — out of what your microphone sends; what you hear in the headset is unchanged.	يزيل ضجيج الخلفية — لوحة المفاتيح والمراوح — من صوت الميكروفون، وما تسمعه في السماعة لا يتغير.
 Find a Hue Bridge	البحث عن جسر Hue
 Fit	ملاءمة
 Flat	مسطّح
@@ -172,25 +172,25 @@ Follows all cores	يتبع كل الأنوية
 Font	الخط
 For the same alert	للتنبيه نفسه
 Forward	للأمام
-GPU APPS	برامج كرت الشاشة
-GPU Apps	برامج كرت الشاشة
-GPU LOAD	حمل كرت الشاشة
-GPU clock speed	تردد كرت الشاشة
-GPU fan speed	سرعة مروحة كرت الشاشة
-GPU hotspot temperature	حرارة أسخن نقطة في كرت الشاشة
-GPU load	حمل كرت الشاشة
-GPU power draw	استهلاك كرت الشاشة
-GPU temperature	حرارة كرت الشاشة
+GPU APPS	برامج بطاقة الرسومات
+GPU Apps	برامج بطاقة الرسومات
+GPU LOAD	استخدام بطاقة الرسومات
+GPU clock speed	تردد بطاقة الرسومات
+GPU fan speed	سرعة مروحة بطاقة الرسومات
+GPU hotspot temperature	حرارة أسخن نقطة في بطاقة الرسومات
+GPU load	استخدام بطاقة الرسومات
+GPU power draw	استهلاك بطاقة الرسومات
+GPU temperature	حرارة بطاقة الرسومات
 General	عام
 Get it on Steam	احصل عليه من Steam
 Graphics	الرسوميات
-Graphics card	كرت الشاشة
-Graphics card shown	كرت الشاشة المعروض
-Graphics drivers	تعريفات كرت الشاشة
+Graphics card	بطاقة الرسومات
+Graphics card shown	بطاقة الرسومات المعروض
+Graphics drivers	برامج تشغيل بطاقة الرسومات
 Green	أخضر
 Hardware	العتاد
 Hardware details	تفاصيل العتاد
-Hardware monitor and control center for Windows	مراقبة العتاد ومركز تحكم لويندوز
+Hardware monitor and control center for Windows	مراقبة العتاد ومركز تحكم لWindows
 Header	الترويسة
 Headset	السماعة
 Headset · settings not yet verified on this model	السماعة · الإعدادات غير مؤكدة على هذا الطراز بعد
@@ -202,13 +202,13 @@ How far the pointer moves at this level	مقدار حركة المؤشر في ه
 How fast each fan runs in {}.	سرعة كل مروحة في {}.
 How high the mouse stops tracking	الارتفاع الذي يتوقف عنده الماوس عن التتبع
 How long a click must settle	مدة استقرار النقرة
-How loud the microphone records	مستوى صوت المايك
+How loud the microphone records	مستوى صوت الميكروفون
 How loud your voice comes back	مستوى سماع صوتك
 How often the mouse reports	معدل إرسال الماوس
 How see-through the panels are	شفافية اللوحات
 How the dashboard looks in {}.	شكل اللوحة في {}.
 How the picture fills the screen	طريقة ملء الصورة للشاشة
-How the pictures fill the screens — Windows uses one setting for all	طريقة ملء الصور للشاشات — ويندوز يستخدم إعداداً واحداً للكل
+How the pictures fill the screens — Windows uses one setting for all	طريقة ملء الصور للشاشات — Windows يستخدم إعداداً واحداً للكل
 Identify	تعرّف
 If the search finds nothing	إذا لم يجد البحث شيئاً
 In force now: {}	المطبّق الآن: {}
@@ -225,18 +225,18 @@ Keep	إبقاء
 Keep recordings for	الاحتفاظ بالتسجيلات لمدة
 Keep the new limits? Reverting in {} s	إبقاء الحدود الجديدة؟ التراجع خلال {} ث
 Kept in the headset. Flat is the middle of each slider.	محفوظ في السماعة. المسطّح هو منتصف كل شريط.
-Keyboard	الكيبورد
-Keyboard profile in {}	ملف الكيبورد في {}
-Keyboard profile {}	ملف الكيبورد {}
-Keyboard · {} profiles of its own	الكيبورد · {} ملفات خاصة به
-Keys that work in every program, games too, whichever profile is on. The overlay, the profiles and the microphone have keys from the start; the rest are off until you choose some.	اختصارات تعمل في كل البرامج والألعاب، أياً كان الملف المفعّل. الشريط والملفات والمايك لها اختصارات جاهزة، والباقي معطّل حتى تختار.
+Keyboard	لوحة المفاتيح
+Keyboard profile in {}	ملف لوحة المفاتيح في {}
+Keyboard profile {}	ملف لوحة المفاتيح {}
+Keyboard · {} profiles of its own	لوحة المفاتيح · {} ملفات خاصة به
+Keys that work in every program, games too, whichever profile is on. The overlay, the profiles and the microphone have keys from the start; the rest are off until you choose some.	اختصارات تعمل في كل البرامج والألعاب، أياً كان الملف المفعّل. طبقة الأداء والملفات والميكروفون لها اختصارات جاهزة، والباقي معطّل حتى تختار.
 LED segments are always green, yellow and red	مقاطع LED دائماً أخضر وأصفر وأحمر
 Label	التسمية
 Lamp	المصباح
 Landscape	أفقي
 Language	اللغة
 Later	لاحقاً
-Latest driver	أحدث تعريف
+Latest driver	أحدث برنامج تشغيل
 Latest version	أحدث إصدار
 Layout	التخطيط
 Leave a field empty for no alert at that level.	اترك الحقل فارغاً لإلغاء التنبيه عند هذا المستوى.
@@ -252,9 +252,9 @@ Lighting dimmed	الإضاءة مخفّضة
 Lighting is unavailable.	الإضاءة غير متاحة.
 Lighting off	الإضاءة مطفأة
 Live readings from the service	قراءات مباشرة من الخدمة
-Load %	الحمل %
-Lock Overlay	تثبيت الشريط
-Lock or unlock the overlay	تثبيت الشريط أو فكه
+Load %	الاستخدام %
+Lock Overlay	تثبيت طبقة الأداء
+Lock or unlock the overlay	تثبيت طبقة الأداء أو فكه
 Look up	بحث
 Looking…	جارٍ البحث…
 Low-battery level	مستوى البطارية المنخفض
@@ -264,12 +264,12 @@ Lower is warmer	الأقل أدفأ
 MIT License	رخصة MIT
 Memory used	الذاكرة المستخدمة
 Metrics	المقاييس
-Microphone	المايك
-Microphone muted	المايك مكتوم
-Microphone muted or unmuted	كتم المايك أو تشغيله
-Microphone muted — click to unmute	المايك مكتوم — اضغط لتشغيله
-Microphone on	المايك يعمل
-Microphone on — click to mute	المايك يعمل — اضغط لكتمه
+Microphone	الميكروفون
+Microphone muted	الميكروفون مكتوم
+Microphone muted or unmuted	كتم الميكروفون أو تشغيله
+Microphone muted — click to unmute	الميكروفون مكتوم — اضغط لتشغيله
+Microphone on	الميكروفون يعمل
+Microphone on — click to mute	الميكروفون يعمل — اضغط لكتمه
 Middle click	نقرة الوسط
 Model name	اسم الطراز
 Motherboard	اللوحة الأم
@@ -284,9 +284,9 @@ Mouse · {} · settings not yet verified on this model	الماوس · {} · ا�
 Move down	تحريك لأسفل
 Move it to wake it, then try again	حرّكه لإيقاظه ثم حاول مجدداً
 Move up	تحريك لأعلى
-Mute Microphone	كتم المايك
-Mute the microphone	كتم المايك
-Mutes or unmutes it; which one is under General	يكتمه أو يشغّله، واختيار المايك من قسم عام
+Mute Microphone	كتم الميكروفون
+Mute the microphone	كتم الميكروفون
+Mutes or unmutes it; which one is under General	يكتمه أو يشغّله، واختيار الميكروفون من قسم عام
 NO BATTERY	لا توجد بطارية
 NO WIRELESS DEVICES	لا توجد أجهزة لاسلكية
 NOTHING PLAYING	لا شيء يعمل
@@ -298,15 +298,15 @@ New profile — a copy of {}	ملف جديد — نسخة من {}
 New shortcut…	اختصار جديد…
 New version	إصدار جديد
 Next profile	الملف التالي
-No GPU worker crash recorded: the graphics driver library ran normally, or hasn't been used since the last restart.	لا يوجد انهيار مسجّل لعملية كرت الشاشة: مكتبة التعريف تعمل طبيعياً أو لم تُستخدم منذ آخر تشغيل.
+No GPU worker crash recorded: the graphics driver library ran normally, or hasn't been used since the last restart.	لا يوجد انهيار مسجّل لعملية بطاقة الرسومات: مكتبة برنامج التشغيل تعمل طبيعياً أو لم تُستخدم منذ آخر تشغيل.
 No RGB device found. Pair a Hue Bridge below to light the room.	لم يُعثر على جهاز RGB. اربط جسر Hue بالأسفل لإضاءة الغرفة.
 No control capabilities reported.	لا توجد إمكانيات تحكم.
 No data recorded yet for this session.	لا توجد بيانات مسجلة لهذه الجلسة بعد.
 No fan sped up: nothing connected, already at full speed, or not controllable.	لم تتسارع أي مروحة: غير موصولة، أو بأقصى سرعة، أو غير قابلة للتحكم.
-No graphics driver information available.	لا توجد معلومات عن تعريف كرت الشاشة.
+No graphics driver information available.	لا توجد معلومات عن برنامج تشغيل بطاقة الرسومات.
 No headset answered	لم تستجب أي سماعة
 No longer in your library — choose another	لم يعد في مكتبتك — اختر غيره
-No microphone	لا يوجد مايك
+No microphone	لا يوجد ميكروفون
 No mouse answered	لم يستجب أي ماوس
 No profiles yet.	لا توجد ملفات بعد.
 No recordings yet. Choose Start Recording in the tray menu to make one.	لا توجد تسجيلات بعد. اختر بدء التسجيل من قائمة الأيقونة.
@@ -314,7 +314,7 @@ No release notes available.	لا توجد ملاحظات إصدار.
 No rules yet — add one below.	لا توجد قواعد بعد — أضف واحدة بالأسفل.
 No wireless devices	لا توجد أجهزة لاسلكية
 Noise reduction	تقليل الضجيج
-Normal	عادي
+Normal	افتراضي
 Not answering	لا يستجيب
 Not available on this PC	غير متاح على هذا الجهاز
 Not connected	غير متصل
@@ -322,7 +322,7 @@ Not installed	غير مثبّت
 Not running	لا يعمل
 Not used for floating panels	لا يُستخدم مع اللوحات العائمة
 Notifications	الإشعارات
-Notifications are off in Windows	الإشعارات مطفأة في ويندوز
+Notifications are off in Windows	الإشعارات مطفأة في Windows
 Notifications from 3zT Rig show like this.	إشعارات 3zT Rig تظهر بهذا الشكل.
 Now	الآن
 Now Playing	يعمل الآن
@@ -343,15 +343,15 @@ Open Log Folder	فتح مجلد السجلات
 Open Power Options	فتح خيارات الطاقة
 Open Settings	فتح الإعدادات
 Open Status	فتح الحالة
-Open Windows settings	فتح إعدادات ويندوز
+Open Windows settings	فتح إعدادات Windows
 Open list	فتح القائمة
 Open the Control Center	فتح مركز التحكم
 Open this fan's curve	فتح منحنى هذه المروحة
-Opens {}'s driver download page	يفتح صفحة تنزيل تعريف {}
+Opens {}'s driver download page	يفتح صفحة تنزيل برنامج تشغيل {}
 Or type its file name	أو اكتب اسم ملفه
 Original	الأصلي
-Overlay	الشريط
-Overlay and dashboard	الشريط واللوحة
+Overlay	طبقة الأداء
+Overlay and dashboard	طبقة الأداء واللوحة
 Overview	نظرة عامة
 Package power (PPT)	طاقة المعالج (PPT)
 Pair	ربط
@@ -371,7 +371,7 @@ Picture	الصورة
 Pictures	الصور
 Ping (ms)	البنق (ms)
 Pinned recordings are never deleted automatically	التسجيلات المثبتة لا تُحذف تلقائياً أبداً
-Plans are created and edited in Windows	الخطط تُنشأ وتُعدّل من ويندوز
+Plans are created and edited in Windows	الخطط تُنشأ وتُعدّل من Windows
 Polling rate	معدل الإرسال
 Portrait	عمودي
 Position	المكان
@@ -446,7 +446,7 @@ Saved	تم الحفظ
 Saved at once	يُحفظ فوراً
 Saved {}	تم الحفظ {}
 Saves logs and system details to a ZIP you can attach to an issue	يحفظ السجلات وتفاصيل النظام في ملف ZIP يمكنك إرفاقه في بلاغ
-Scales the System Power bar; off uses 500 W (laptop: 120 W)	يحدد مقياس شريط طاقة النظام، وبدونه 500 W (اللابتوب: 120 W)
+Scales the System Power bar; off uses 500 W (laptop: 120 W)	يحدد مقياس شريط طاقة النظام، وبدونه 500 W (الحاسوب المحمول: 120 W)
 Screen {}	الشاشة {}
 Screen {} (main)	الشاشة {} (الرئيسية)
 Screens	الشاشات
@@ -461,7 +461,7 @@ Sensor readings stopped	توقفت قراءات الحساسات
 Sensor service	خدمة الحساسات
 Sent to the device	أُرسل إلى الجهاز
 Sent to the headset	أُرسل إلى السماعة
-Sent to the keyboard	أُرسل إلى الكيبورد
+Sent to the keyboard	أُرسل إلى لوحة المفاتيح
 Sent to the mouse	أُرسل إلى الماوس
 Session History	سجل الجلسات
 Session recording	تسجيل الجلسة
@@ -474,8 +474,8 @@ Shortcuts	الاختصارات
 Shortcuts are used by another program	الاختصارات يستخدمها برنامج آخر
 Show File	عرض الملف
 Show it in this profile instead	اعرضه في هذا الملف بدلاً من ذلك
-Show or hide the overlay	إظهار أو إخفاء الشريط
-Show overlay	إظهار الشريط
+Show or hide the overlay	إظهار أو إخفاء طبقة الأداء
+Show overlay	إظهار طبقة الأداء
 Showing it, its metrics and layout belong to your profile	إظهاره ومقاييسه وتخطيطه تتبع ملفك
 Shown in the header panel; empty uses the detected model	يظهر في لوحة الترويسة، وفارغ يعني الطراز المكتشف
 Shown metrics appear in this order.	المقاييس الظاهرة تأتي بهذا الترتيب.
@@ -498,15 +498,15 @@ Start and stop a recording from the tray menu; browse past ones — and their fi
 Start from	البدء من
 Start it here or from the Start menu	شغّله من هنا أو من قائمة ابدأ
 Start or stop recording	بدء التسجيل أو إيقافه
-Start with Windows	التشغيل مع ويندوز
-Start-up, updates, the header, the microphone and recordings.	التشغيل والتحديثات والترويسة والمايك والتسجيلات.
+Start with Windows	التشغيل مع Windows
+Start-up, updates, the header, the microphone and recordings.	التشغيل والتحديثات والترويسة والميكروفون والتسجيلات.
 Starts automatically with	يبدأ تلقائياً مع
 Status	الحالة
 Stock limits	الحدود الأصلية
 Stock power limit	حد الطاقة الأصلي
 Stop	إيقاف
 Stop Recording	إيقاف التسجيل
-Stop shows the Windows background; it stays in the tray, and Start brings the wallpapers back	الإيقاف يعرض خلفية ويندوز، ويبقى في الأيقونة، والتشغيل يعيد الخلفيات
+Stop shows the Windows background; it stays in the tray, and Start brings the wallpapers back	الإيقاف يعرض خلفية Windows، ويبقى في الأيقونة، والتشغيل يعيد الخلفيات
 Stopped	متوقف
 Straight to the profile at that place in the profile bar — bind a macro key to it	مباشرة إلى الملف في هذا المكان من شريط الملفات — اربطه بزر ماكرو
 Straightens nearly straight lines	يقوّم الخطوط شبه المستقيمة
@@ -533,32 +533,32 @@ The 3zT Rig service refused this app	خدمة 3zT Rig رفضت هذا البرن
 The 3zT Rig service reported an error	خدمة 3zT Rig أبلغت عن خطأ
 The RGB lighting of your devices in {}.	إضاءة RGB لأجهزتك في {}.
 The ROG light bar's lamp; does nothing without one	مصباح شريط إضاءة ROG، لا يعمل بدونه
-The Windows background shows until you start it again	تظهر خلفية ويندوز حتى تشغّله مجدداً
-The Windows power plan in {}. Changes are saved at once.	خطة طاقة ويندوز في {}. تُحفظ التغييرات فوراً.
+The Windows background shows until you start it again	تظهر خلفية Windows حتى تشغّله مجدداً
+The Windows power plan in {}. Changes are saved at once.	خطة طاقة Windows في {}. تُحفظ التغييرات فوراً.
 The app and the service don't match	البرنامج والخدمة غير متطابقين
 The bridge has no rooms or zones yet — add them in the Hue app.	لا توجد غرف أو مناطق في الجسر — أضفها من تطبيق Hue.
 The dashboard is in the desktop wallpaper, so it picks up a change once it is saved.	اللوحة في خلفية سطح المكتب، فتأخذ التغيير بعد حفظه.
 The desktop background in {}.	خلفية سطح المكتب في {}.
-The graphics card's power limit in {}.	حد طاقة كرت الشاشة في {}.
+The graphics card's power limit in {}.	حد طاقة بطاقة الرسومات في {}.
 The headset doesn't answer	السماعة لا تستجيب
 The lamp is off now (from the tray or its own button). Save turns it on.	المصباح مطفأ الآن (من الأيقونة أو زره). حفظ يشغّله.
 The lamp is on now (from the tray or its own button). Save turns it off.	المصباح يعمل الآن (من الأيقونة أو زره). حفظ يطفئه.
 The language of the whole app	لغة البرنامج كاملاً
-The laptop and every wireless device — alerts when one drops below	اللابتوب وكل جهاز لاسلكي — ينبّه عند انخفاض أي منها عن
-The laptop only, while it runs on battery	اللابتوب فقط أثناء العمل على البطارية
+The laptop and every wireless device — alerts when one drops below	الحاسوب المحمول وكل جهاز لاسلكي — ينبّه عند انخفاض أي منها عن
+The laptop only, while it runs on battery	الحاسوب المحمول فقط أثناء العمل على البطارية
 The last command to Wallpaper Engine failed. The details are in the log.	فشل آخر أمر لـ Wallpaper Engine. التفاصيل في السجل.
 The last request didn't go through. Try again; if it keeps happening, send diagnostics.	الطلب الأخير لم يكتمل. حاول مجدداً، وإذا تكرر أرسل التشخيص.
 The level in use — how far the pointer moves	المستوى المستخدم — مقدار حركة المؤشر
 The levels stored in the mouse	المستويات المحفوظة في الماوس
 The main left button	الزر الأيسر الرئيسي
 The main right button	الزر الأيمن الرئيسي
-The metric strip shown over games in {}.	شريط المقاييس فوق الألعاب في {}.
+The metric strip shown over games in {}.	طبقة الأداء فوق الألعاب في {}.
 The motherboard firmware controls this fan. Choose Custom curve to set your own.	برنامج اللوحة الأم يتحكم بهذه المروحة. اختر منحنى مخصص لضبطها بنفسك.
 The mouse doesn't answer	الماوس لا يستجيب
 The mouse's own warning, kept in the mouse	تنبيه الماوس نفسه، محفوظ فيه
 The new limits were not kept and have been reverted.	لم تُحفظ الحدود الجديدة وتم التراجع عنها.
 The new window layer takes effect when you click Save.	طبقة النافذة الجديدة تُطبّق عند الضغط على حفظ.
-The one Windows uses for calls, or a specific one — if it isn't connected, the one for calls	الذي يستخدمه ويندوز للمكالمات أو مايك محدد — وإذا لم يكن موصولاً فمايك المكالمات
+The one Windows uses for calls, or a specific one — if it isn't connected, the one for calls	الذي يستخدمه Windows للمكالمات أو ميكروفون محدد — وإذا لم يكن موصولاً فالميكروفون المكالمات
 The processor's power limits in {}.	حدود طاقة المعالج في {}.
 The profile was applied in part	طُبّق الملف جزئياً
 The profile wasn't applied	لم يُطبّق الملف
@@ -573,7 +573,7 @@ Thumb button nearest the front	زر الإبهام الأمامي
 Thumb button nearest your wrist	زر الإبهام الخلفي
 Timer	المؤقت
 Toggle Desk Lamp	تشغيل/إطفاء مصباح المكتب
-Toggle Overlay Mode	إظهار/إخفاء الشريط
+Toggle Overlay Mode	إظهار/إخفاء طبقة الأداء
 Top left	أعلى اليسار
 Top right	أعلى اليمين
 Try Again	حاول مجدداً
@@ -586,9 +586,9 @@ UPDATE v{} AVAILABLE	تحديث v{} متوفر
 Ultimate performance	أقصى أداء
 Unchanged	بدون تغيير
 Undo	تراجع
-Unlock Overlay	فك تثبيت الشريط
+Unlock Overlay	فك تثبيت طبقة الأداء
 Unlocked, it can be dragged; locked, clicks pass through to the game	غير مثبّت يمكن سحبه، والمثبّت تمر النقرات منه إلى اللعبة
-Unmute Microphone	تشغيل المايك
+Unmute Microphone	تشغيل الميكروفون
 Unpair	إلغاء الربط
 Unsaved changes to {}	تغييرات غير محفوظة في {}
 Up	لأعلى
@@ -598,7 +598,7 @@ Update refused: it is not signed by 3zT Rig	رُفض التحديث: غير مو
 Updated to v{}	تم التحديث إلى v{}
 Updates	التحديثات
 Upload speed	سرعة الرفع
-Use Windows' own	استخدام إعداد ويندوز
+Use Windows' own	استخدام إعداد Windows
 Version {}	الإصدار {}
 Video memory clock speed	تردد ذاكرة الفيديو
 Video memory temperature	حرارة ذاكرة الفيديو
@@ -614,8 +614,8 @@ Warnings	التحذيرات
 What Wallpaper Engine does while this profile is active	ما يفعله Wallpaper Engine أثناء تفعيل هذا الملف
 What each button does in this mouse profile. Hover a choice to see its button.	وظيفة كل زر في ملف الماوس هذا. مرّر على خيار لترى زره.
 What the lighting does below the level	ما تفعله الإضاءة تحت هذا المستوى
-What the microphone hears	ما يسمعه المايك
-What the overlay shows	ما يعرضه الشريط
+What the microphone hears	ما يسمعه الميكروفون
+What the overlay shows	ما يعرضه طبقة الأداء
 What's new	الجديد
 What's wrong, the logs and diagnostics	المشاكل والسجلات والتشخيص
 When 3zT Rig notifies you in {}.	متى ينبّهك 3zT Rig في {}.
@@ -624,19 +624,19 @@ When a value passes its warning level	عندما تتجاوز قيمة مستو�
 When alerts fire	متى تعمل التنبيهات
 Where I drag it	حيث أسحبه
 Where and how the dashboard window appears, for every profile.	مكان وطريقة ظهور نافذة اللوحة لكل الملفات.
-Where the game overlay sits and how it looks, for every profile.	مكان شريط الألعاب وشكله لكل الملفات.
+Where the game overlay sits and how it looks, for every profile.	مكان طبقة الأداء وشكله لكل الملفات.
 Where the lighting alert and power saving start	متى يبدأ تنبيه الإضاءة وتوفير الطاقة
-Where the overlay sits, its size and click-through apply to every profile	مكان الشريط وحجمه وتمرير النقرات تنطبق على كل الملفات
+Where the overlay sits, its size and click-through apply to every profile	مكان طبقة الأداء وحجمه وتمرير النقرات تنطبق على كل الملفات
 Which notifications 3zT Rig shows, for every profile.	الإشعارات التي يعرضها 3zT Rig لكل الملفات.
-Which of the keyboard's own profiles this profile uses. Saved at once.	أي ملفات الكيبورد يستخدمها هذا الملف. يُحفظ فوراً.
-While it shows a wallpaper, Wallpaper Engine covers the Windows background. Paused freezes the wallpaper and frees the graphics card — handy for gaming. Off shows the Windows background in this profile; the others start it again.	أثناء عرض خلفية، يغطي Wallpaper Engine خلفية ويندوز. الإيقاف المؤقت يجمّد الخلفية ويريح كرت الشاشة — مفيد للألعاب. الإطفاء يعرض خلفية ويندوز في هذا الملف، والملفات الأخرى تعيد تشغيله.
+Which of the keyboard's own profiles this profile uses. Saved at once.	أي ملفات لوحة المفاتيح يستخدمها هذا الملف. يُحفظ فوراً.
+While it shows a wallpaper, Wallpaper Engine covers the Windows background. Paused freezes the wallpaper and frees the graphics card — handy for gaming. Off shows the Windows background in this profile; the others start it again.	أثناء عرض خلفية، يغطي Wallpaper Engine خلفية Windows. الإيقاف المؤقت يجمّد الخلفية ويريح بطاقة الرسومات — مفيد للألعاب. الإطفاء يعرض خلفية Windows في هذا الملف، والملفات الأخرى تعيد تشغيله.
 Window	النافذة
 Window and screen	النافذة والشاشة
 Window layer	طبقة النافذة
-Windows power plan	خطة طاقة ويندوز
-Windows' own background	خلفية ويندوز
+Windows power plan	خطة طاقة Windows
+Windows' own background	خلفية Windows
 Without a key press	بدون ضغط زر
-Without a picture, the profile shows Windows' own background.	بدون صورة، يعرض الملف خلفية ويندوز.
+Without a picture, the profile shows Windows' own background.	بدون صورة، يعرض الملف خلفية Windows.
 Without leaving the game	بدون الخروج من اللعبة
 Without movement	بدون حركة
 Working	يعمل
@@ -645,15 +645,15 @@ You're up to date	لديك أحدث إصدار
 Your pick holds — programs you start now still switch	اختيارك يبقى — والبرامج التي تشغّلها الآن ما زالت تبدّل
 bug fix	إصلاح
 e.g. CPU cooler	مثلاً: مبرد المعالج
-lock or unlock the overlay	تثبيت الشريط أو فكه
-mute the microphone	كتم المايك
-no GPU activity	لا نشاط لكرت الشاشة
+lock or unlock the overlay	تثبيت طبقة الأداء أو فكه
+mute the microphone	كتم الميكروفون
+no GPU activity	لا نشاط لبطاقة الرسومات
 no data	لا توجد بيانات
 no drives	لا توجد أقراص
 open Settings	فتح الإعدادات
 open Status	فتح الحالة
 open the Control Center	فتح مركز التحكم
-show or hide the overlay	إظهار أو إخفاء الشريط
+show or hide the overlay	إظهار أو إخفاء طبقة الأداء
 start or stop recording	بدء التسجيل أو إيقافه
 switch to profile {}	التبديل إلى الملف {}
 switch to the next profile	التبديل إلى الملف التالي
@@ -679,16 +679,16 @@ what's changed	ما الذي تغيّر
 {}: {} to {} rpm	{}: من {} إلى {} rpm
 · floating	· عائم
 Choose New shortcut…, then press the keys: two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.	اختر اختصار جديد… ثم اضغط الأزرار: اثنان من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى 3zT Rig.
-For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once.	لكل الملفات — يعيد 3zT Rig ضبطها كلما بدّل الكيبورد ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً.
-For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once — not yet verified on this model.	لكل الملفات — يعيد 3zT Rig ضبطها كلما بدّل الكيبورد ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً — غير مؤكد على هذا الطراز بعد.
-Hear your own voice in the headset while you talk, so you don't raise it. The headset plays it only while a program uses the microphone — a call, a recording, or the level meter in Settings.	اسمع صوتك في السماعة وأنت تتكلم حتى لا ترفعه. السماعة تشغّله فقط أثناء استخدام برنامج للمايك — مكالمة أو تسجيل أو مقياس المستوى في الإعدادات.
-The one Windows uses for calls	الذي يستخدمه ويندوز للمكالمات
+For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once.	لكل الملفات — يعيد 3zT Rig ضبطها كلما بدّل لوحة المفاتيح ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً.
+For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once — not yet verified on this model.	لكل الملفات — يعيد 3zT Rig ضبطها كلما بدّل لوحة المفاتيح ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً — غير مؤكد على هذا الطراز بعد.
+Hear your own voice in the headset while you talk, so you don't raise it. The headset plays it only while a program uses the microphone — a call, a recording, or the level meter in Settings.	اسمع صوتك في السماعة وأنت تتكلم حتى لا ترفعه. السماعة تشغّله فقط أثناء استخدام برنامج للميكروفون — مكالمة أو تسجيل أو مقياس المستوى في الإعدادات.
+The one Windows uses for calls	الذي يستخدمه Windows للمكالمات
 Automatic	تلقائي
 Compact	مختصر
 Frame rate (FPS)	معدل الإطارات (FPS)
 1% low frame rate	أدنى 1% من الإطارات
 Frame time	زمن الإطار
-Ping	البنق
+Ping	زمن الاستجابة (Ping)
 Top centre	أعلى المنتصف
 Bottom centre	أسفل المنتصف
 Place	المكان
@@ -697,7 +697,7 @@ Main screen	الشاشة الرئيسية
 Presets	قوالب جاهزة
 Start from a look	ابدأ من شكل جاهز
 Sets the shape, colour and place; your metrics stay	يضبط الشكل واللون والمكان، ومقاييسك تبقى كما هي
-Notch	نوتش
+Notch	النوتش
 Corner card	بطاقة في الزاوية
 Pill	كبسولة
 Minimal	بسيط
@@ -715,13 +715,13 @@ FPS, 1% LOW and FT come from the 3zT Rig FPS service, installed with the app. Th
 Show	الإظهار
 Always	دائماً
 In full screen	في ملء الشاشة
-Hide from captures	إخفاء من التصوير
+Hide from captures	إخفاء من التسجيل ولقطات الشاشة
 Not in screenshots, recordings or streams	لا يظهر في لقطات الشاشة ولا التسجيلات ولا البث
 Use Alt with a letter or digit, or two of Ctrl, Alt and Shift with the key, so the shortcut doesn't take a key other programs use.	استخدم Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع الزر، حتى لا يأخذ الاختصار زراً تستخدمه برامج أخرى.
 Choose New shortcut…, then press the keys: Alt with a letter or digit, or two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.	اختر اختصار جديد… ثم اضغط الأزرار: Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى 3zT Rig.
 A video behind your desktop icons, and picture backgrounds at full quality.	فيديو خلف أيقونات سطح المكتب، وخلفيات الصور بجودتها الكاملة.
 Video background	خلفية فيديو
-Played by the graphics card, the way a video player does, and decoded once for every screen. MP4, MOV, WMV and other formats Windows plays; HEVC needs Windows' HEVC extension.	يشغّلها كرت الشاشة مثل مشغّلات الفيديو، ويُفك ترميزها مرة واحدة لكل الشاشات. يدعم MP4 و MOV و WMV وبقية الصيغ التي يشغّلها ويندوز، وصيغة HEVC تحتاج إضافة HEVC من ويندوز.
+Played by the graphics card, the way a video player does, and decoded once for every screen. MP4, MOV, WMV and other formats Windows plays; HEVC needs Windows' HEVC extension.	تشغّله بطاقة الرسومات كما تفعل مشغّلات الفيديو، ويُفك ترميزه مرة واحدة لجميع الشاشات. يدعم MP4 وMOV وWMV وسائر الصيغ التي يشغّلها Windows، وتتطلب صيغة HEVC إضافة HEVC من Windows.
 Play a video	تشغيل فيديو
 No video chosen	لم يُختر فيديو
 Video	الفيديو
@@ -746,7 +746,7 @@ While a game or video is full screen	أثناء تشغيل لعبة أو فيد�
 While a maximised window covers it	عندما تغطيه نافذة مكبّرة
 On battery	على البطارية
 Full quality	الجودة الكاملة
-Windows re-saves JPEG backgrounds at 85 %, which blurs detail and bands gradients	ويندوز يعيد حفظ خلفيات JPEG بجودة 85٪، فتضيع التفاصيل وتظهر خطوط في التدرجات
+Windows re-saves JPEG backgrounds at 85 %, which blurs detail and bands gradients	Windows يعيد حفظ خلفيات JPEG بجودة 85٪، فتضيع التفاصيل وتظهر خطوط في التدرجات
 Choose a video	اختر فيديو
 Videos	مقاطع الفيديو
 Text	النص
@@ -756,15 +756,15 @@ Warning colours	ألوان التنبيه
 Values past their warning or critical level turn amber or red	القيم التي تتجاوز حد التحذير أو الخطر تصير برتقالية أو حمراء
 Show the dashboard	إظهار اللوحة
 The panels of live readings on the desktop	لوحات القراءات الحية على سطح المكتب
-Off, 3zT Rig stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى 3zT Rig في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة ثانية.
+Off, 3zT Rig stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى 3zT Rig في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة أخرى.
 App	التطبيق
-The strip over your games: what it shows, where it sits and how it looks. Every change shows at once.	الشريط فوق ألعابك: وش يعرض، ووين مكانه، وكيف شكله. كل تغيير يظهر فوراً.
-When 3zT Rig warns you about heat, load or a low battery, and how.	متى ينبّهك 3zT Rig عن الحرارة أو الحمل أو البطارية الضعيفة، وكيف.
+The strip over your games: what it shows, where it sits and how it looks. Every change shows at once.	طبقة الأداء فوق ألعابك: ما تعرضه، وموضعها، ومظهرها. يظهر كل تغيير فوراً.
+When 3zT Rig warns you about heat, load or a low battery, and how.	متى وكيف ينبّهك 3zT Rig بشأن الحرارة أو الضغط على العتاد أو انخفاض البطارية.
 Your desktop's background: a picture, a video or Wallpaper Engine.	خلفية سطح المكتب: صورة أو فيديو أو Wallpaper Engine.
 Waiting for the 3zT Rig service…	بانتظار خدمة 3zT Rig…
 Classic notch	نوتش كلاسيكي
 Trapezoid	شبه منحرف
-Island	جزيرة
+Island	الجزيرة
 Squircle	مربع ناعم
 Glass	زجاجي
 The numbers stay in the same place whichever shape you pick	الأرقام تبقى في مكانها مهما غيّرت الشكل
@@ -774,7 +774,7 @@ Memory	الذاكرة
 In use by every app	المستخدم من كل البرامج
 Game	اللعبة
 The program in front	البرنامج في الواجهة
-Frame rate shows while a game is in front	يظهر عدد الإطارات عندما تكون اللعبة في الواجهة
+Frame rate shows while a game is in front	يظهر عند تشغيل لعبة
 No game running	لا توجد لعبة قيد التشغيل
 Your PC right now, and what the active profile changes.	جهازك الآن، وما يغيّره الملف النشط.
 Fans, power, lighting and profiles appear once the 3zT Rig service is running. It is installed with the app.	تظهر المراوح والطاقة والإضاءة والملفات عند تشغيل خدمة 3zT Rig، وتُثبَّت مع البرنامج.
@@ -788,8 +788,8 @@ Low {}	الأدنى {}
 20 minutes	20 دقيقة
 30 seconds	30 ثانية
 Best	الأفضل
-Capture	التصوير
-Capture settings	إعدادات التصوير
+Capture	التسجيل
+Capture settings	إعدادات التسجيل
 Clip saved	حُفظ المقطع
 Each game gets a folder of its own, named after it.	لكل لعبة مجلد خاص باسمها.
 Faster to save and spares the drive, but uses about 1 GB of memory for 5 minutes	أسرع في الحفظ ويريح القرص، لكنه يستهلك نحو 1 جيجابايت من الذاكرة لكل 5 دقائق
@@ -803,13 +803,13 @@ Instant replay is on	الإعادة الفورية تعمل
 Instant replay is on · {} of {} kept	الإعادة الفورية تعمل · محفوظ {} من {}
 Instant replay is starting…	الإعادة الفورية تبدأ…
 Keep it in memory	احفظها في الذاكرة
-Keep the last minutes of a game and save them with one key, record, or take a screenshot. Everything is recorded on the graphics card, so games keep their frame rate.	احتفظ بآخر دقائق من اللعب واحفظها بزر واحد، أو سجّل، أو التقط صورة للشاشة. التسجيل كله على كرت الشاشة، فلا تتأثر سرعة الألعاب.
+Keep the last minutes of a game and save them with one key, record, or take a screenshot. Everything is recorded on the graphics card, so games keep their frame rate.	احتفظ بآخر دقائق من اللعب واحفظها بزر واحد، أو سجّل، أو التقط صورة للشاشة. التسجيل كله على بطاقة الرسومات، فلا تتأثر سرعة الألعاب.
 Keeps the last minutes, ready to save	تحتفظ بآخر الدقائق جاهزة للحفظ
 Last saved: {}	آخر ما حُفظ: {}
 Length	المدة
 Open	فتح
 Open the folder	افتح المجلد
-Press the shortcut again to stop	اضغط الاختصار مرة ثانية للإيقاف
+Press the shortcut again to stop	اضغط الاختصار مرة أخرى للإيقاف
 Quality	الجودة
 Record	تسجيل
 Recording saved	حُفظ التسجيل
@@ -826,7 +826,7 @@ Stop recording	أوقف التسجيل
 The last {}	آخر {}
 The screen's own	دقة الشاشة نفسها
 The whole screen	الشاشة كاملة
-Turn it on in 3zT Rig → Capture to save clips	شغّلها من 3zT Rig ← التصوير لتحفظ المقاطع
+Turn it on in 3zT Rig → Capture to save clips	فعّلها من 3zT Rig ← التسجيل لحفظ المقاطع
 Turn the replay on first	شغّل الإعادة أولاً
 What the PC plays	ما يشغّله الجهاز من صوت
 While it's on, the last minutes are kept on the drive (or in memory) and nothing is saved until you ask.	وهي تعمل تُحفظ آخر الدقائق على القرص (أو في الذاكرة)، ولا يُحفظ أي مقطع إلا إذا طلبت.
@@ -834,32 +834,382 @@ with sound	مع الصوت
 without sound	بدون صوت
 {} opens these over a game	{} يفتح هذه فوق اللعبة
 {} or Esc closes this	{} أو Esc يغلقها
-the capture could not start	تعذّر بدء التصوير
-Capture panel	لوحة التصوير
+the capture could not start	تعذّر بدء التسجيل
+Capture panel	لوحة التسجيل
 Replay, recording and screenshots in one panel, over the game	الإعادة والتسجيل ولقطات الشاشة في لوحة واحدة فوق اللعبة
 Save the instant replay	احفظ الإعادة الفورية
 Keeps the last minutes as a clip	يحفظ آخر الدقائق كمقطع
-Records the screen and its sound until pressed again	يسجّل الشاشة وصوتها حتى تضغط مرة ثانية
+Records the screen and its sound until pressed again	يسجّل الشاشة وصوتها حتى تضغط مرة أخرى
 Saves the screen as a picture	يحفظ الشاشة كصورة
-opens the capture panel	يفتح لوحة التصوير
+opens the capture panel	يفتح لوحة التسجيل
 saves the instant replay	يحفظ الإعادة الفورية
 starts or stops a video recording	يبدأ تسجيل الفيديو أو يوقفه
 takes a screenshot	يلتقط صورة للشاشة
 starts or stops logging	يبدأ التسجيل في السجل أو يوقفه
-open the capture panel	فتح لوحة التصوير
+open the capture panel	فتح لوحة التسجيل
 save the instant replay	حفظ الإعادة الفورية
 start or stop a video recording	بدء تسجيل الفيديو أو إيقافه
 take a screenshot	التقاط صورة للشاشة
-Island	الجزيرة
 At the top centre the notch opens: what's playing with its controls, the volume as it changes, saved clips, and quick actions when you point at it	في أعلى المنتصف تنفتح النوتش: ما يُشغَّل مع أزرار التحكم، والصوت عند تغييره، والمقاطع المحفوظة، وأزرار سريعة عند الإشارة إليها
 Muted	مكتوم
 Nothing playing	لا شيء يُشغَّل
-Windows	ويندوز
+Windows	Windows
 Volume on the taskbar	الصوت من شريط المهام
 Scroll the mouse wheel over the taskbar to turn the volume up or down	حرّك عجلة الماوس فوق شريط المهام لرفع الصوت أو خفضه
 Keep a window on top	إبقاء النافذة في المقدمة
-The window in front stays above the others; press again to let it go	تبقى النافذة الحالية فوق النوافذ الأخرى، واضغط مرة ثانية لإلغاء ذلك
+The window in front stays above the others; press again to let it go	تبقى النافذة الحالية فوق النوافذ الأخرى، واضغط مرة أخرى لإلغاء ذلك
 Kept on top	صارت في المقدمة دائماً
 No longer on top	لم تعد في المقدمة
 keeps a window on top	يبقي النافذة في المقدمة
 keep a window on top	إبقاء النافذة في المقدمة
+Restarts Explorer	يُعيد تشغيل المستكشف
+After signing in again	بعد إعادة تسجيل الدخول
+After a restart	بعد إعادة التشغيل
+Cleaning temporary files	تنظيف الملفات المؤقتة
+Cleaning Prefetch	تنظيف مجلد Prefetch
+Cleaning the graphics card's cache	تنظيف ذاكرة التخزين المؤقت لبطاقة الرسومات
+Deleting log files	حذف ملفات السجل
+Rebuilding the icon cache	إعادة بناء ذاكرة الأيقونات
+Applying the settings	تطبيق الإعدادات
+Finishing	إنهاء العملية
+Waiting for the administrator prompt	بانتظار موافقة المسؤول
+Done	تم
+Done, {} items couldn't change	تم، وتعذّر تغيير {} من العناصر
+Tweaks	تويكس
+Make Windows faster, quieter and more private. Every change says what it does, and turning it off puts back what was there before.	اجعل Windows أسرع وأهدأ وأكثر خصوصية. كل خيار يوضّح ما يفعله بالضبط، وإيقافه يُعيد الإعداد كما كان قبل التغيير.
+Game Optimizer	مُحسِّن الألعاب
+Three steps, each with one button. Windows asks once for administrator rights. The work runs at low priority, so the PC stays responsive.	ثلاث خطوات، لكل خطوة زر واحد. يطلب Windows صلاحيات المسؤول مرة واحدة، ويجري العمل بأولوية منخفضة فيبقى الجهاز سريع الاستجابة.
+Deep clean	تنظيف عميق
+Empties the temporary folders (yours and Windows')	يُفرغ المجلدات المؤقتة (الخاصة بك وبنظام Windows)
+Empties Prefetch, Windows' record of how programs start	يُفرغ مجلد Prefetch، وهو سجل Windows لطريقة تشغيل البرامج
+Empties the NVIDIA graphics card's shader cache (it rebuilds on its own)	يُفرغ ذاكرة التظليل لبطاقة NVIDIA (تُبنى من جديد تلقائياً)
+Deletes every .log file on drive C	يحذف جميع ملفات ‎.log في القرص C
+Rebuilds the desktop icon cache (Explorer restarts for a moment)	يُعيد بناء ذاكرة أيقونات سطح المكتب (يُعاد تشغيل المستكشف للحظات)
+Log files are records programs keep; some programs and Windows use them to show their history or report problems. Deleting all of them is what the original script does.	ملفات السجل (‎.log) سجلات نصية تحفظها البرامج عن عملها، ويستخدمها بعضها وWindows لعرض السجل أو تشخيص المشكلات. حذفها كلها مطابق لما يفعله السكربت الأصلي، ولا يضر الجهاز؛ إذ تُنشئها البرامج من جديد عند الحاجة.
+Apply now	طبّق الآن
+Optimise Windows for games	تهيئة Windows للألعاب
+Everything in step 1	كل ما في الخطوة الأولى
+The Ultimate Performance power plan	خطة الطاقة «الأداء الفائق»
+Game Mode on	تفعيل وضع الألعاب
+SysMain (Superfetch) and search indexing off	إيقاف SysMain ‏(Superfetch) وفهرسة البحث
+Xbox Game Bar recording off	إيقاف تسجيل Xbox Game Bar
+Makes sure Windows Defender keeps protecting the PC	التأكد من بقاء Windows Defender مفعّلاً لحماية الجهاز
+Restore the defaults	استعادة الإعدادات الافتراضية
+Puts back the power plan, SysMain, search indexing and Game Bar recording as they were before step 2	يُعيد خطة الطاقة وSysMain وفهرسة البحث وتسجيل Game Bar كما كانت قبل الخطوة الثانية
+Files deleted in step 1 don't come back (Windows makes them again as it needs)	الملفات المحذوفة في الخطوة الأولى لا تُسترجع، ويُنشئها Windows من جديد عند الحاجة
+Step {} is done. A restart finishes it.	اكتملت الخطوة {}. أعد تشغيل الجهاز لإتمامها.
+Restart now	أعد التشغيل الآن
+Taskbar and windows	شريط المهام والنوافذ
+Done by 3zT Rig while it runs; nothing in Windows is changed, and turning them off is instant.	يتولاها 3zT Rig أثناء عمله دون تعديل أي شيء في Windows، وإيقافها فوري.
+Taskbar look	مظهر شريط المهام
+Clear shows the desktop through the taskbar; blur and acrylic frost it	«شفاف» يُظهر سطح المكتب من خلال الشريط، و«ضبابي» و«أكريليك» يمنحانه مظهراً زجاجياً
+Clear	شفاف
+Blur	ضبابي
+Acrylic	أكريليك
+Alt + drag moves windows	تحريك النوافذ بـ Alt والسحب
+Hold Alt and drag anywhere in a window to move it	اضغط Alt واسحب من أي مكان في النافذة لتحريكها
+Ctrl + Shift + wheel: see-through windows	شفافية النوافذ بـ Ctrl + Shift والعجلة
+Over a window, makes it more or less see-through	فوق أي نافذة، يزيد شفافيتها أو يقلّلها
+The window in front stays above the others; press again to let it go (change the key in Shortcuts)	تبقى النافذة الحالية فوق جميع النوافذ، واضغط مرة أخرى لإلغاء ذلك (يمكن تغيير الاختصار من قسم الاختصارات)
+Search the tweaks	ابحث في التويكس
+Administrator	يتطلب المسؤول
+Applying…	جارٍ التطبيق…
+Some changes show after Explorer restarts.	تظهر بعض التغييرات بعد إعادة تشغيل المستكشف.
+Restart Explorer	إعادة تشغيل المستكشف
+Some changes take effect after you sign out and in again.	تسري بعض التغييرات بعد تسجيل الخروج ثم الدخول.
+Some changes take effect after a restart.	تسري بعض التغييرات بعد إعادة تشغيل الجهاز.
+{} changes waiting	{} تغييرات بانتظار التطبيق
+Apply	تطبيق
+OK	حسناً
+{} · {} files	{} · {} ملف
+Privacy	الخصوصية
+Games and performance	الألعاب والأداء
+File Explorer	مستكشف الملفات
+Taskbar and Start	شريط المهام وقائمة ابدأ
+System and updates	النظام والتحديثات
+Game Mode	وضع الألعاب
+Windows puts the game first: fewer background tasks and updates while you play.	يمنح Windows الأولوية للعبة: مهام خلفية وتحديثات أقل أثناء اللعب.
+Turn off Xbox Game Bar recording	إيقاف تسجيل Xbox Game Bar
+Stops Windows recording games in the background (Game DVR). 3zT Rig records instead, on the graphics card.	يوقف تسجيل Windows للألعاب في الخلفية (Game DVR)، ويتولى 3zT Rig التسجيل عبر بطاقة الرسومات.
+Ultimate Performance power plan	خطة الطاقة «الأداء الفائق»
+The processor never slows down to save power. Uses more electricity; best for desktops.	يعمل المعالج بأقصى سرعته دون خفضها لتوفير الطاقة. يستهلك كهرباء أكثر، وهو الأنسب للحواسيب المكتبية.
+Turn off full-screen optimizations	إيقاف تحسينات ملء الشاشة
+Games in exclusive full screen run as they were made to, which some find smoother.	تعمل الألعاب في وضع ملء الشاشة الحصري كما صُمّمت، ويجدها البعض أكثر سلاسة.
+Hardware-accelerated GPU scheduling	جدولة بطاقة الرسومات المسرّعة بالعتاد
+The graphics card schedules its own work: a little less latency on recent cards.	تتولى بطاقة الرسومات جدولة مهامها بنفسها، فيقل زمن الاستجابة قليلاً في البطاقات الحديثة.
+Games get priority	أولوية للألعاب
+Games get a higher share of the processor and graphics card than other programs.	تحصل الألعاب على نصيب أكبر من المعالج وبطاقة الرسومات مقارنة بالبرامج الأخرى.
+No network throttling	بلا تقييد للشبكة
+Windows stops holding back network traffic while sound or video plays.	يتوقف Windows عن إبطاء حركة الشبكة أثناء تشغيل الصوت أو الفيديو.
+No power throttling	بلا تقييد للطاقة
+Programs in the background keep full speed instead of being slowed to save power.	تحتفظ البرامج العاملة في الخلفية بسرعتها الكاملة بدلاً من إبطائها لتوفير الطاقة.
+Turn off mouse acceleration	إيقاف تسارع الماوس
+The pointer moves the same distance however fast you move the mouse: steadier aim.	يتحرك المؤشر المسافة نفسها مهما كانت سرعة تحريكك للماوس، فيصبح التصويب أكثر ثباتاً.
+Turn off SysMain (Superfetch)	إيقاف SysMain ‏(Superfetch)
+Stops Windows preloading programs into memory. Frees memory and disk activity; programs may open a little slower.	يوقف تحميل Windows المسبق للبرامج في الذاكرة، فيخفّف استهلاك الذاكرة ونشاط القرص، وقد تفتح البرامج أبطأ قليلاً.
+Turn off search indexing	إيقاف فهرسة البحث
+Stops Windows indexing files in the background. Searching the Start menu and Explorer gets slower.	يوقف فهرسة Windows للملفات في الخلفية، ويصبح البحث في قائمة ابدأ والمستكشف أبطأ.
+No start-up delay	بلا تأخير عند بدء التشغيل
+Programs that start with Windows start at once, without Windows' few seconds of waiting.	تبدأ البرامج التي تعمل مع Windows فوراً، دون الثواني التي ينتظرها Windows عادةً.
+Instant menus	قوائم فورية
+Menus open without Windows' short delay.	تُفتح القوائم دون التأخير القصير المعتاد في Windows.
+Turn off transparency effects	إيقاف تأثيرات الشفافية
+Windows draws its taskbar and menus without see-through effects: a little lighter on the graphics card.	يعرض Windows شريط المهام والقوائم دون تأثيرات الشفافية، فيخف الحمل على بطاقة الرسومات قليلاً.
+No apps in the background	بلا تطبيقات في الخلفية
+Store apps stop running in the background when you aren't using them.	تتوقف تطبيقات المتجر عن العمل في الخلفية عندما لا تستخدمها.
+Turn off hibernation	إيقاف الإسبات
+Frees the space hibernation reserves on drive C (often several GB) and turns off fast start-up.	يحرّر المساحة التي يحجزها الإسبات في القرص C (غالباً عدة غيغابايت) ويوقف بدء التشغيل السريع.
+Turn off automatic maintenance	إيقاف الصيانة التلقائية
+Windows stops its scheduled maintenance (defragmenting, scans) that can start in the middle of a game.	يوقف Windows صيانته المجدولة (إلغاء التجزئة والفحص) التي قد تبدأ في منتصف اللعب.
+Turn off telemetry	إيقاف جمع بيانات الاستخدام
+Windows sends Microsoft as little usage data as it allows, and its tracking services stop.	يرسل Windows إلى Microsoft أقل قدر ممكن من بيانات الاستخدام، وتتوقف خدمات التتبع.
+Turn off activity history	إيقاف سجل النشاط
+Windows stops keeping (and sending) a timeline of the apps and files you use.	يتوقف Windows عن حفظ وإرسال سجل زمني بالتطبيقات والملفات التي تستخدمها.
+Turn off location	إيقاف الموقع
+Apps and Windows can no longer ask where you are.	لا يعود بإمكان التطبيقات وWindows معرفة موقعك.
+Turn off the advertising ID	إيقاف معرّف الإعلانات
+Apps can no longer use an ID to show you ads based on what you do.	لا تستطيع التطبيقات استخدام معرّف لعرض إعلانات مبنية على نشاطك.
+No tailored experiences	بلا تجارب مخصّصة
+Microsoft stops using your diagnostic data for tips, ads and suggestions.	تتوقف Microsoft عن استخدام بيانات التشخيص الخاصة بك في النصائح والإعلانات والاقتراحات.
+No feedback requests	بلا طلبات ملاحظات
+Windows stops asking for your opinion.	يتوقف Windows عن طلب رأيك.
+Keep your language list to yourself	إخفاء قائمة لغاتك
+Websites can no longer read the list of languages you use.	لا تستطيع المواقع قراءة قائمة اللغات التي تستخدمها.
+Don't track app launches	عدم تتبّع تشغيل التطبيقات
+Windows stops recording which programs you open to rank them in Start and search.	يتوقف Windows عن تسجيل البرامج التي تفتحها لترتيبها في قائمة ابدأ والبحث.
+Turn off error reporting	إيقاف الإبلاغ عن الأخطاء
+Crash reports are no longer sent to Microsoft.	لا تُرسل تقارير الأعطال إلى Microsoft.
+Turn off Copilot	إيقاف Copilot
+Removes Windows Copilot, Microsoft's assistant.	يزيل Windows Copilot، مساعد Microsoft.
+Turn off Recall	إيقاف Recall
+Windows stops taking snapshots of your screen to search later (on PCs that have Recall).	يتوقف Windows عن التقاط صور لشاشتك للبحث فيها لاحقاً (في الأجهزة التي تدعم Recall).
+Turn off Cortana	إيقاف Cortana
+Cortana no longer runs or listens.	لا تعمل Cortana ولا تستمع.
+No web results in Start	بلا نتائج ويب في قائمة ابدأ
+Searching in Start finds your apps and files only, without Bing results from the web.	يقتصر البحث في قائمة ابدأ على تطبيقاتك وملفاتك، دون نتائج Bing من الويب.
+Turn off Wi-Fi Sense	إيقاف Wi-Fi Sense
+Windows stops joining suggested open networks and sharing networks with contacts.	يتوقف Windows عن الاتصال بالشبكات المفتوحة المقترحة وعن مشاركة الشبكات مع جهات الاتصال.
+Edge doesn't run in the background	منع Edge من العمل في الخلفية
+Microsoft Edge stops starting with Windows and staying open after you close it.	يتوقف Microsoft Edge عن البدء مع Windows والبقاء مفتوحاً بعد إغلاقه.
+Turn off PowerShell telemetry	إيقاف بيانات استخدام PowerShell
+PowerShell 7 stops sending usage data.	يتوقف PowerShell 7 عن إرسال بيانات الاستخدام.
+Show file extensions	إظهار امتدادات الملفات
+File names show their type (.exe, .jpg…), so a program can't pose as a picture.	تظهر أنواع الملفات في أسمائها (‎.exe و‎.jpg…)، فلا يستطيع برنامج أن يتنكّر في هيئة صورة.
+Show hidden files	إظهار الملفات المخفية
+Hidden files and folders show in Explorer, a little faded.	تظهر الملفات والمجلدات المخفية في المستكشف بلون باهت قليلاً.
+Open Explorer at This PC	فتح المستكشف على «هذا الكمبيوتر»
+Explorer opens on your drives instead of Quick access.	يُفتح المستكشف على أقراصك بدلاً من «الوصول السريع».
+No recent files in Quick access	بلا ملفات حديثة في الوصول السريع
+Quick access stops listing the files and folders you used lately.	يتوقف «الوصول السريع» عن عرض الملفات والمجلدات التي استخدمتها مؤخراً.
+Full path in the title	المسار الكامل في العنوان
+Explorer's title shows the whole path of the folder you are in.	يعرض عنوان المستكشف المسار الكامل للمجلد الحالي.
+No "- Shortcut" on new shortcuts	بلا عبارة «- اختصار» في الاختصارات الجديدة
+New shortcuts get the program's name only.	تحمل الاختصارات الجديدة اسم البرنامج فقط.
+Turn off AutoPlay	إيقاف التشغيل التلقائي
+Nothing opens by itself when you plug in a drive, phone or disc.	لا يُفتح شيء تلقائياً عند توصيل قرص أو هاتف أو أسطوانة.
+Classic right-click menu (Windows 11)	قائمة النقر بزر الماوس الأيمن الكلاسيكية (Windows 11)
+Right-clicking shows the full menu at once, without "Show more options".	يعرض النقر بالزر الأيمن القائمة الكاملة مباشرة، دون «إظهار مزيد من الخيارات».
+No Snap suggestions	بلا اقتراحات المحاذاة
+Snapping a window to the side no longer offers other windows to fill the rest.	عند محاذاة نافذة إلى جانب الشاشة، لا تُقترح نوافذ أخرى لملء الباقي.
+Turn off shake to minimise	إيقاف الهزّ للتصغير
+Shaking a window by its title no longer minimises all the others.	هزّ النافذة من شريط عنوانها لا يُصغّر بقية النوافذ.
+Allow long paths	السماح بالمسارات الطويلة
+Programs can use file paths longer than 260 characters.	يمكن للبرامج استخدام مسارات ملفات تتجاوز 260 حرفاً.
+Dark mode	الوضع الداكن
+Windows and apps use their dark look.	يستخدم Windows والتطبيقات المظهر الداكن.
+No ads or suggestions	بلا إعلانات أو اقتراحات
+Start, the lock screen and Settings stop suggesting apps and showing tips, and stop installing suggested apps.	تتوقف قائمة ابدأ وشاشة القفل والإعدادات عن اقتراح التطبيقات وعرض النصائح وتثبيت التطبيقات المقترحة.
+No "Get even more out of Windows"	بلا «استفد أكثر من Windows»
+Windows stops showing its set-up suggestions after updates.	يتوقف Windows عن عرض اقتراحات الإعداد بعد التحديثات.
+No news and weather (Windows 10)	بلا أخبار وطقس (Windows 10)
+Removes the news and weather button from the taskbar.	يزيل زر الأخبار والطقس من شريط المهام.
+No Widgets (Windows 11)	بلا عناصر واجهة (Windows 11)
+Removes the Widgets button and its board.	يزيل زر عناصر الواجهة ولوحتها.
+Hide the search box	إخفاء مربع البحث
+The taskbar shows no search box (search still works from Start).	لا يظهر مربع البحث في شريط المهام (يبقى البحث متاحاً من قائمة ابدأ).
+Hide Task View	إخفاء طريقة عرض المهام
+Removes the Task View button (Win+Tab still works).	يزيل زر طريقة عرض المهام (يبقى Win+Tab يعمل).
+Hide Meet Now	إخفاء Meet Now
+Removes the Meet Now camera icon from the taskbar.	يزيل أيقونة كاميرا Meet Now من شريط المهام.
+Small taskbar (Windows 10)	شريط مهام صغير (Windows 10)
+A thinner taskbar with smaller icons: more room on the screen.	شريط مهام أنحف بأيقونات أصغر، ومساحة أكبر على الشاشة.
+Seconds on the clock	الثواني في الساعة
+The taskbar clock shows seconds.	تعرض ساعة شريط المهام الثواني.
+Taskbar icons on the left (Windows 11)	أيقونات شريط المهام في اليسار (Windows 11)
+Start and the icons sit on the left, as in Windows 10.	تكون قائمة ابدأ والأيقونات في اليسار كما في Windows 10.
+"End task" on the taskbar (Windows 11)	«إنهاء المهمة» في شريط المهام (Windows 11)
+Right-clicking a taskbar button offers to end the program.	النقر بالزر الأيمن على زر في شريط المهام يتيح إنهاء البرنامج.
+Turn off Storage Sense	إيقاف استشعار التخزين
+Windows stops deleting files on its own to free space.	يتوقف Windows عن حذف الملفات تلقائياً لتحرير المساحة.
+No sharing of updates	بلا مشاركة للتحديثات
+Windows stops uploading updates to other PCs on the internet.	يتوقف Windows عن رفع التحديثات إلى أجهزة أخرى عبر الإنترنت.
+No drivers from Windows Update	بلا برامج تشغيل من Windows Update
+Windows Update stops replacing the drivers you installed (graphics drivers, say).	يتوقف Windows Update عن استبدال برامج التشغيل التي ثبّتها بنفسك (مثل برنامج تشغيل بطاقة الرسومات).
+No restart while you're signed in	بلا إعادة تشغيل أثناء تسجيل دخولك
+Windows Update waits for you to restart instead of restarting on its own.	ينتظرك Windows Update لإعادة التشغيل بدلاً من إعادة التشغيل تلقائياً.
+Skip the lock screen	تخطي شاشة القفل
+Waking the PC goes straight to signing in.	ينتقل الجهاز عند تشغيله مباشرة إلى شاشة تسجيل الدخول.
+No Sticky Keys prompt	بلا نافذة المفاتيح الثابتة
+Pressing Shift five times (in a game, say) no longer asks to turn on Sticky Keys.	الضغط على Shift خمس مرات (أثناء اللعب مثلاً) لا يعرض طلب تفعيل المفاتيح الثابتة.
+Num Lock on at start-up	تفعيل Num Lock عند بدء التشغيل
+The number pad works from the sign-in screen.	تعمل لوحة الأرقام من شاشة تسجيل الدخول.
+Detailed start-up messages	رسائل تفصيلية عند التشغيل
+Start-up and shut-down say what Windows is doing instead of "Please wait".	تعرض شاشتا التشغيل والإيقاف ما يفعله Windows بدلاً من «يُرجى الانتظار».
+Turn off Remote Assistance	إيقاف المساعدة عن بُعد
+No one can be invited to see or control this PC through Remote Assistance.	لا يمكن دعوة أي شخص لعرض هذا الجهاز أو التحكم فيه عبر المساعدة عن بُعد.
+Turn off Remote Registry	إيقاف السجل عن بُعد
+Other computers can't change this PC's settings over the network.	لا تستطيع الأجهزة الأخرى تغيير إعدادات هذا الجهاز عبر الشبكة.
+Turn off the fax service	إيقاف خدمة الفاكس
+Stops a service almost nobody uses.	يوقف خدمة لا يكاد يستخدمها أحد.
+Prefer IPv4	تفضيل IPv4
+Connections try IPv4 first, which avoids slow starts on networks with poor IPv6.	تبدأ الاتصالات بـ IPv4 أولاً، فتتجنب البطء في الشبكات ضعيفة الدعم لـ IPv6.
+Only in full screen	في ملء الشاشة فقط
+Toggle Overlay	إظهار طبقة الأداء أو إخفاؤها
+Not sent: the service is busy. Try again in a moment.	لم يُرسل: الخدمة مشغولة. حاول مرة أخرى بعد لحظات.
+Connecting…	جارٍ الاتصال…
+Refused by the service	رفضته الخدمة
+Version mismatch	عدم تطابق الإصدار
+Update Now	حدّث الآن
+Mute/Unmute Microphone	كتم الميكروفون أو إلغاء كتمه
+Lock/Unlock Overlay	تثبيت طبقة الأداء أو فكّها
+Windows only	متاح في Windows فقط
+Up to date	محدّث
+Update check failed unexpectedly	تعذّر التحقق من التحديثات بشكل غير متوقع
+Starting…	جارٍ البدء…
+Show desktop	إظهار سطح المكتب
+Website	الموقع
+Contact	التواصل
+Your voice, mixed with the PC's sound	صوتك ممزوجاً بصوت الجهاز
+Microphone level	مستوى الميكروفون
+Mouse pointer	مؤشر الماوس
+Shown in recordings and clips	يظهر في التسجيلات والمقاطع
+Measuring which fans speed up…	جارٍ قياس المراوح التي تتسارع…
+Automatic (BIOS)	تلقائي (BIOS)
+Custom curve	منحنى مخصّص
+Low	منخفض
+Medium	متوسط
+Static	ثابت
+Breathing	تنفّس
+Colour cycle	تدرّج الألوان
+Orange	برتقالي
+Yellow	أصفر
+Pink	وردي
+White	أبيض
+Device Lighting	إضاءة الأجهزة
+Monitor light bar	شريط إضاءة الشاشة
+Never	أبداً
+3 minutes	3 دقائق
+2.4 GHz dongle	مستقبل 2.4 GHz
+Your PC right now.	جهازك في هذه اللحظة.
+Busiest apps	أكثر التطبيقات استهلاكاً
+Reading…	جارٍ القراءة…
+Drives	الأقراص
+Reading / writing	قراءة / كتابة
+Download	التنزيل
+Upload	الرفع
+Ping to the router	زمن الاستجابة إلى الراوتر
+Ping to the internet	زمن الاستجابة إلى الإنترنت
+System	النظام
+On for	يعمل منذ
+Active profile	ملف التعريف النشط
+Power plan control unavailable.	التحكم في خطة الطاقة غير متاح.
+Gaming	الألعاب
+Unpin	إلغاء التثبيت
+Pin	تثبيت
+RAM temperature	حرارة الذاكرة
+RAM usage	استخدام الذاكرة
+Disk temperature	حرارة القرص
+Disk usage	استخدام القرص
+As it is	كما هي
+Wallpapers	الخلفيات
+Paused	متوقف مؤقتاً
+Reading your library…	جارٍ قراءة مكتبتك…
+No wallpapers found	لم يُعثر على خلفيات
+Choosing…	جارٍ الاختيار…
+One picture per screen	صورة لكل شاشة
+Pick a picture to show in this profile	اختر صورة تظهر في ملف التعريف هذا
+Same picture	الصورة نفسها
+One per screen	واحدة لكل شاشة
+Its shortcut is off (Settings → Shortcuts)	اختصاره معطّل (الإعدادات ← الاختصارات)
+Alert when above	التنبيه عند تجاوز
+Alert at	التنبيه عند
+1 day	يوم واحد
+3 days	3 أيام
+7 days	7 أيام
+14 days	14 يوماً
+30 days	30 يوماً
+60 days	60 يوماً
+90 days	90 يوماً
+Picture background	خلفية الصورة
+For Windows' own picture background, when no video plays.	لخلفية الصورة الخاصة بـ Windows عندما لا يُشغَّل فيديو.
+Keeps desktop icons easy to read; 0% shows the picture as it is	يُبقي أيقونات سطح المكتب واضحة، و0% يعرض الصورة كما هي
+30 minutes	30 دقيقة
+1 hour	ساعة واحدة
+Checking…	جارٍ التحقق…
+Optional · live wallpapers per profile	اختياري · خلفيات حيّة لكل ملف تعريف
+Unsaved changes	تغييرات غير محفوظة
+Unreleased	لم يُصدر بعد
+What's Changed	ما الجديد
+Space	المسافة
+Left	يسار
+Right	يمين
+Application Error	خطأ في التطبيق
+(log file not found)	(لم يُعثر على ملف السجل)
+(loading…)	(جارٍ التحميل…)
+(not set)	(غير محدد)
+Clipboard history (Win+V)	سجل الحافظة (Win+V)
+Win+V shows the last things you copied, not only the latest one.	يعرض Win+V آخر ما نسخته، لا العنصر الأخير وحده.
+Turn off Fast Startup	إيقاف بدء التشغيل السريع
+Shutting down really shuts down: drivers and updates start fresh, and dual-boot drives stay safe. Starting takes a few seconds longer.	يصبح إيقاف التشغيل كاملاً فعلاً: تبدأ برامج التشغيل والتحديثات من جديد، وتبقى الأقراص آمنة عند تشغيل أكثر من نظام. يستغرق بدء التشغيل ثوانيَ أطول.
+Faster shutdown	إيقاف تشغيل أسرع
+Windows waits 2 seconds instead of 5 for services to close when shutting down.	ينتظر Windows ثانيتين بدلاً من خمس ثوانٍ لإغلاق الخدمات عند إيقاف التشغيل.
+Close frozen programs on shutdown	إغلاق البرامج المعلّقة عند الإيقاف
+Shutting down no longer waits on programs that stopped responding.	لا ينتظر إيقاف التشغيل البرامج التي توقفت عن الاستجابة.
+Turn off printing	إيقاف الطباعة
+Stops the Print Spooler service. Only if you never print: printers stop working until you turn it back on.	يوقف خدمة Print Spooler. فعّله فقط إن كنت لا تطبع أبداً، إذ تتوقف الطابعات حتى تعيد تشغيلها.
+Turn off OneDrive	إيقاف OneDrive
+OneDrive stops syncing and starting with Windows. Files already on the PC stay where they are.	يتوقف OneDrive عن المزامنة والبدء مع Windows، وتبقى الملفات الموجودة على الجهاز في مكانها.
+No Narrator shortcut	بلا اختصار الراوي
+Win+Ctrl+Enter no longer starts Narrator by accident.	لا يُشغّل Win+Ctrl+Enter الراوي عن طريق الخطأ.
+No Filter Keys and Toggle Keys prompts	بلا نوافذ مفاتيح التصفية والتبديل
+Holding Shift or pressing Num Lock for long no longer opens accessibility prompts in the middle of a game.	الضغط المطوّل على Shift أو Num Lock لا يفتح نوافذ إمكانية الوصول في منتصف اللعب.
+Turn off window animations	إيقاف حركات النوافذ
+Windows open, close and minimise at once, without zooming: the desktop feels quicker.	تُفتح النوافذ وتُغلق وتُصغَّر فوراً دون حركة تكبير، فيبدو سطح المكتب أسرع.
+Turn off taskbar animations	إيقاف حركات شريط المهام
+Taskbar buttons appear and change without animating.	تظهر أزرار شريط المهام وتتغير دون حركة.
+Turn off Peek	إيقاف النظرة الخاطفة
+Pointing at the corner of the taskbar no longer turns every window see-through.	الإشارة إلى زاوية شريط المهام لا تجعل جميع النوافذ شفافة.
+Hide Chat (Windows 11)	إخفاء الدردشة (Windows 11)
+Removes the Teams Chat button from the taskbar.	يزيل زر دردشة Teams من شريط المهام.
+Hide the Copilot button	إخفاء زر Copilot
+Removes the Copilot button from the taskbar.	يزيل زر Copilot من شريط المهام.
+Hide People (Windows 10)	إخفاء الأشخاص (Windows 10)
+Removes the People button from the taskbar.	يزيل زر الأشخاص من شريط المهام.
+More pins in Start (Windows 11)	تثبيتات أكثر في قائمة ابدأ (Windows 11)
+Start shows more pinned apps and fewer recommendations.	تعرض قائمة ابدأ تطبيقات مثبّتة أكثر وتوصيات أقل.
+No recent files in Start	بلا ملفات حديثة في قائمة ابدأ
+Start and Jump Lists stop showing the files you opened lately.	تتوقف قائمة ابدأ وقوائم الانتقال عن عرض الملفات التي فتحتها مؤخراً.
+No "Recently added" in Start	بلا «المضافة حديثاً» في قائمة ابدأ
+Start stops listing the apps you installed lately.	تتوقف قائمة ابدأ عن عرض التطبيقات المثبّتة حديثاً.
+This PC on the desktop	«هذا الكمبيوتر» على سطح المكتب
+Puts the This PC icon on the desktop, for your drives in one click.	يضع أيقونة «هذا الكمبيوتر» على سطح المكتب للوصول إلى أقراصك بنقرة واحدة.
+Compact view (Windows 11)	العرض المضغوط (Windows 11)
+Explorer lists files closer together, as in Windows 10: more files on the screen.	يعرض المستكشف الملفات متقاربة كما في Windows 10، فيتسع لعدد أكبر منها.
+Check boxes to select files	مربعات اختيار لتحديد الملفات
+A check box beside each file makes picking several easy, with a mouse or a touch screen.	مربع اختيار بجانب كل ملف يسهّل تحديد عدة ملفات بالماوس أو بشاشة اللمس.
+Folders in their own process	المجلدات في عملية مستقلة
+Explorer windows run apart from the taskbar: if one freezes, the taskbar and desktop keep working.	تعمل نوافذ المستكشف بمعزل عن شريط المهام، فإن تعلّقت إحداها بقي شريط المهام وسطح المكتب يعملان.
+No tips on the lock screen	بلا نصائح على شاشة القفل
+The lock screen shows only your picture, without facts, tips and ads.	تعرض شاشة القفل صورتك فقط، دون معلومات ونصائح وإعلانات.
+No Windows tips	بلا تلميحات Windows
+Windows stops popping up tips and tricks as you use it.	يتوقف Windows عن إظهار التلميحات والحيل أثناء استخدامه.
+No notifications on the lock screen	بلا إشعارات على شاشة القفل
+Messages and alerts don't show while the PC is locked, so passers-by can't read them.	لا تظهر الرسائل والتنبيهات والجهاز مقفل، فلا يقرؤها المارّون.
+No apps installed on their own	بلا تطبيقات تُثبَّت تلقائياً
+Windows stops installing promoted apps and games (the ones that appear in Start by themselves).	يتوقف Windows عن تثبيت التطبيقات والألعاب الترويجية التي تظهر في قائمة ابدأ من تلقاء نفسها.
+Turn off Windows Spotlight	إيقاف Windows Spotlight
+No rotating Bing pictures and their links on the lock screen and desktop.	بلا صور Bing المتغيرة وروابطها على شاشة القفل وسطح المكتب.
+Turn off Windows Ink Workspace	إيقاف مساحة عمل Windows Ink
+Removes the pen workspace and its suggestions, for PCs without a pen.	يزيل مساحة عمل القلم واقتراحاتها، للأجهزة التي لا تستخدم قلماً.
+{} h {} min	{} س {} د
+{} GB free of {}	{} GB متاحة من أصل {} GB

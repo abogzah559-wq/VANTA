@@ -21,6 +21,7 @@ const AURA_EFFECTS: [(&str, &str); 4] = [
     ("spectrum_cycle", "Colour cycle"),
 ];
 
+#[cfg(test)]
 pub(super) fn effect_name(effect: Option<&str>) -> &'static str {
     match effect {
         None => "Unchanged",

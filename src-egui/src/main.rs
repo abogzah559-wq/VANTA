@@ -91,6 +91,8 @@ struct TztRigApp {
     capture_panel: app::capture_panel::CapturePanel,
     /// The on-screen notice.
     toast: app::toast::Toast,
+    /// The picture-background darkening shown, and a change waiting.
+    picture_dim: (Option<f32>, Option<(f32, std::time::Instant)>),
     /// The island (the notch that opens), once the overlay first shows it.
     island: Option<tzt_rig::island::Island>,
     /// Font-atlas rebuilds after a minimize.
@@ -106,6 +108,39 @@ struct TztRigApp {
 }
 
 impl TztRigApp {
+    /// Darkens the picture background when its setting changes (after the
+    /// slider settles), on a thread of its own. The first frame only
+    /// records the level already shown.
+    fn update_picture_dim(&mut self, dim: f32, video: bool) {
+        let dim = if video {
+            self.picture_dim.0.unwrap_or(dim)
+        } else {
+            dim
+        };
+        let Some(shown) = self.picture_dim.0 else {
+            self.picture_dim.0 = Some(dim);
+            return;
+        };
+        if (shown - dim).abs() < 0.005 {
+            self.picture_dim.1 = None;
+            return;
+        }
+        match self.picture_dim.1 {
+            Some((want, since)) if (want - dim).abs() < 0.005 => {
+                if since.elapsed() >= std::time::Duration::from_millis(700) {
+                    self.picture_dim = (Some(dim), None);
+                    let dir = self.dir.clone();
+                    std::thread::spawn(move || {
+                        if let Err(e) = tzt_rig::picture_dim::apply(&dir, dim) {
+                            tzt_core::debug::log_warn(&dir, &format!("picture dim: {e}"));
+                        }
+                    });
+                }
+            }
+            _ => self.picture_dim.1 = Some((dim, std::time::Instant::now())),
+        }
+    }
+
     // 23: everything main() sets up before the window exists, handed over once.
     // An `AppInit` struct would only rename the list (#680, left as is).
     #[allow(clippy::too_many_arguments)]
@@ -219,6 +254,7 @@ impl TztRigApp {
             tray_card,
             capture_panel: Default::default(),
             toast: Default::default(),
+            picture_dim: (None, None),
             island: None,
             font_atlas: FontAtlasRefresh {
                 stale: false,
@@ -593,7 +629,20 @@ impl eframe::App for TztRigApp {
         // Global hotkeys — drained here, before `render_overlay_viewport`
         // below, so a keypress takes effect the same frame it's noticed
         // instead of one frame late.
-        tzt_rig::tweaks::set_volume_wheel(self.current_settings.lock_safe().tweak_volume_wheel);
+        let (wheel, alt_drag, wheel_opacity, taskbar, dim, video) = {
+            let s = self.current_settings.lock_safe();
+            (
+                s.tweak_volume_wheel,
+                s.tweak_alt_drag,
+                s.tweak_wheel_opacity,
+                s.taskbar_style.clone(),
+                s.picture_dim as f32,
+                s.video_wallpaper_enabled,
+            )
+        };
+        tzt_rig::tweaks::set_mouse(wheel, alt_drag, wheel_opacity);
+        tzt_rig::tweaks::set_taskbar(&taskbar);
+        self.update_picture_dim(dim, video);
         let capture = |r| {
             if let Some(link) = tzt_rig::capture_link::get() {
                 link.request(r);
@@ -781,6 +830,18 @@ impl TztRigApp {
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 fn main() {
+    // The elevated helper for tweaks and the Game Optimizer: does the one
+    // job in the request file and exits, before anything else starts.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--tweaks") {
+        let dir = app_data_dir();
+        #[cfg(windows)]
+        tzt_rig::tweaks_runner::lower_priority();
+        let code = args.get(i + 1).map_or(2, |f| {
+            tzt_core::tweaks::run_request(&dir, std::path::Path::new(f))
+        });
+        std::process::exit(code);
+    }
     // If another instance is already running, focus it and exit instead of
     // starting a second one.
     #[cfg(windows)]

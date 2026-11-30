@@ -34,7 +34,7 @@ const PCT_LABEL_W: f32 = 40.0;
 /// The whole width [`slider_pct`] takes in a row (its 6 px row spacing
 /// included) — a control under it, like a [`meter`], lines up with it.
 pub const SLIDER_PCT_W: f32 = SLIDER_W + PCT_LABEL_W + 6.0;
-const CARD_RADIUS: u8 = 10;
+const CARD_RADIUS: u8 = 12;
 
 // Semantic alert colours — independent of light/dark mode.
 pub const C_WARN: Color32 = Color32::from_rgb(255, 180, 30);
@@ -154,10 +154,10 @@ pub fn page_header(ui: &mut Ui, dc: &DialogColors, title: &str, subtitle: &str) 
         return;
     }
     ui.with_layout(text_layout(), |ui| {
-        ui.label(RichText::new(title).size(18.0).strong().color(dc.title));
+        ui.label(RichText::new(title).size(22.0).strong().color(dc.title));
         if !subtitle.is_empty() {
-            ui.add_space(2.0);
-            ui.label(RichText::new(subtitle).size(12.0).color(dc.muted));
+            ui.add_space(4.0);
+            ui.label(RichText::new(subtitle).size(12.5).color(dc.muted));
         }
     });
     ui.add_space(14.0);
@@ -191,7 +191,7 @@ pub fn group(
         ui.add_space(2.0);
         row(ui, |ui| {
             ui.add_space(4.0);
-            ui.label(RichText::new(header).size(12.0).strong().color(dc.label));
+            ui.label(RichText::new(header).size(12.5).strong().color(dc.muted));
         });
         ui.add_space(4.0);
     }
@@ -203,10 +203,9 @@ pub fn group(
     });
     if let Some(footer) = footer {
         ui.add_space(4.0);
-        row(ui, |ui| {
-            ui.add_space(4.0);
-            footnote(ui, dc, footer);
-        });
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(4, 0))
+            .show(ui, |ui| footnote(ui, dc, footer));
     }
     ui.add_space(16.0);
 }
@@ -943,12 +942,30 @@ pub fn nav_item(
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        if selected {
-            p.rect_filled(rect, CornerRadius::same(7), dc.tab_active);
-        } else if resp.hovered() {
-            p.rect_filled(rect, CornerRadius::same(7), dc.inner);
-        }
         let rtl = rtl();
+        if selected {
+            // A soft wash of the brand colour and a short bar at the
+            // reading side: chosen, without shouting.
+            p.rect_filled(
+                rect,
+                CornerRadius::same(8),
+                dc.tab_active.gamma_multiply(0.20),
+            );
+            let x = if rtl {
+                rect.right() - 1.5
+            } else {
+                rect.left() + 1.5
+            };
+            p.line_segment(
+                [
+                    pos2(x, rect.center().y - 8.0),
+                    pos2(x, rect.center().y + 8.0),
+                ],
+                Stroke::new(3.0, dc.tab_active),
+            );
+        } else if resp.hovered() {
+            p.rect_filled(rect, CornerRadius::same(8), dc.inner);
+        }
         let badge_x = if rtl {
             rect.right() - 20.0
         } else {
@@ -956,11 +973,7 @@ pub fn nav_item(
         };
         let badge = Rect::from_center_size(pos2(badge_x, rect.center().y), vec2(22.0, 22.0));
         icon_badge(p, badge, icon);
-        let color = if selected {
-            dc.tab_active_text
-        } else {
-            dc.title
-        };
+        let color = if selected { dc.title } else { dc.text };
         let (at, anchor) = if rtl {
             (
                 pos2(rect.right() - 40.0, rect.center().y),
@@ -1311,6 +1324,8 @@ pub enum Icon {
     Rules,
     /// A camera with its record light: the capture.
     Capture,
+    /// A wrench: the tweaks.
+    Tweaks,
     More,
     Plus,
     Chevron,
@@ -1339,6 +1354,7 @@ impl Icon {
             Icon::Display => Color32::from_rgb(0, 122, 255),
             Icon::Rules => Color32::from_rgb(255, 159, 10),
             Icon::Capture => Color32::from_rgb(52, 199, 89),
+            Icon::Tweaks => Color32::from_rgb(94, 92, 230),
             Icon::More | Icon::Plus | Icon::Chevron | Icon::Close => {
                 Color32::from_rgb(142, 142, 147)
             }
@@ -1395,6 +1411,18 @@ pub fn paint_glyph(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 at(-0.27, -0.2),
             ]));
             p.circle_filled(at(0.0, 0.36), s * 0.08, color);
+        }
+        Icon::Tweaks => {
+            // Three sliders: settings to tune.
+            for (i, x) in [(-0.3f32, -0.15f32), (0.0, 0.2), (0.3, -0.05)]
+                .iter()
+                .enumerate()
+            {
+                let y = -0.3 + i as f32 * 0.3;
+                p.line_segment([at(-0.4, y), at(0.4, y)], stroke);
+                p.circle_filled(at(x.1 * 1.6, y), s * 0.09, color);
+                let _ = x.0;
+            }
         }
         Icon::Capture => {
             // A video camera: the body and its lens, with the record dot.

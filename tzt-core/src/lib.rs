@@ -16,4 +16,5 @@ pub mod settings;
 pub mod shortcut;
 pub mod spectrum;
 pub mod stats;
+pub mod tweaks;
 pub mod wallpaper_engine;

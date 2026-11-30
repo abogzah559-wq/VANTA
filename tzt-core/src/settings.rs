@@ -408,6 +408,9 @@ pub struct Settings {
     /// JPEG background at 85 %, which blurs fine detail and bands gradients.
     #[serde(default = "default_true")]
     pub wallpaper_full_quality: bool,
+    /// A picture background shown darker by this much (0–0.8).
+    #[serde(default)]
+    pub picture_dim: f64,
     /// The island: the notch at the top centre opens to show the music,
     /// the volume and saved clips, and quick actions under the pointer.
     #[serde(default = "default_true")]
@@ -415,6 +418,15 @@ pub struct Settings {
     /// The mouse wheel over the taskbar changes the volume.
     #[serde(default = "default_true")]
     pub tweak_volume_wheel: bool,
+    /// The taskbar's look: "normal", "clear", "blur" or "acrylic".
+    #[serde(default = "default_taskbar_style")]
+    pub taskbar_style: String,
+    /// Alt + drag moves a window from anywhere in it.
+    #[serde(default)]
+    pub tweak_alt_drag: bool,
+    /// Ctrl + Shift + wheel over a window changes how see-through it is.
+    #[serde(default)]
+    pub tweak_wheel_opacity: bool,
     /// Instant replay: the last `capture_seconds` are kept, ready to save.
     #[serde(default)]
     pub capture_replay: bool,
@@ -584,6 +596,10 @@ fn default_overlay_text_color() -> [u8; 3] {
     [255, 255, 255]
 }
 
+fn default_taskbar_style() -> String {
+    "normal".to_string()
+}
+
 fn default_one() -> f32 {
     1.0
 }
@@ -729,8 +745,12 @@ impl Default for Settings {
             video_wallpaper_pause_battery: true,
             video_wallpaper_dim: 0.0,
             wallpaper_full_quality: true,
+            picture_dim: 0.0,
             island_enabled: true,
             tweak_volume_wheel: true,
+            taskbar_style: default_taskbar_style(),
+            tweak_alt_drag: false,
+            tweak_wheel_opacity: false,
             capture_replay: false,
             capture_seconds: default_capture_seconds(),
             capture_fps: default_capture_fps(),

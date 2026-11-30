@@ -1,20 +1,37 @@
-//! Small Windows tweaks, done from outside (nothing is injected into
-//! Explorer or any other program): the mouse wheel over the taskbar changes
-//! the volume, and a shortcut keeps any window on top of the others.
+//! Windows tweaks done from outside, with nothing injected into Explorer or
+//! any other program: the taskbar's look (clear, blurred or acrylic), the
+//! mouse wheel over the taskbar for the volume, Alt + drag to move a
+//! window, Ctrl + Shift + wheel to make a window see-through, and a key to
+//! keep a window on top.
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod win {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetAncestor, GetClassNameW, GetMessageW, GetWindowLongW, SetWindowPos,
-        SetWindowsHookExW, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST,
-        MSG, MSLLHOOKSTRUCT, SWP_NOMOVE, SWP_NOSIZE, WH_MOUSE_LL, WM_MOUSEWHEEL, WS_EX_TOPMOST,
+    use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
+    use std::sync::Mutex;
+    use windows::core::s;
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_SHIFT,
     };
+    use windows::Win32::UI::WindowsAndMessaging::*;
 
-    /// The wheel over the taskbar sets the volume (read by the hook).
+    /// What the mouse hook does (read by the hook itself).
     static VOLUME_WHEEL: AtomicBool = AtomicBool::new(false);
+    static ALT_DRAG: AtomicBool = AtomicBool::new(false);
+    static WHEEL_OPACITY: AtomicBool = AtomicBool::new(false);
+    /// The window being moved with Alt + drag (0 = none).
+    static DRAGGING: AtomicIsize = AtomicIsize::new(0);
+    static DRAG_FROM: Mutex<(POINT, RECT)> = Mutex::new((
+        POINT { x: 0, y: 0 },
+        RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+    ));
 
     fn class_of(hwnd: HWND) -> String {
         let mut buf = [0u16; 64];
@@ -23,39 +40,133 @@ mod win {
         String::from_utf16_lossy(&buf[..n.max(0) as usize])
     }
 
-    fn over_taskbar(pt: POINT) -> bool {
+    fn root_at(pt: POINT) -> HWND {
         // SAFETY: plain window queries.
-        let root = unsafe { GetAncestor(WindowFromPoint(pt), GA_ROOT) };
+        unsafe { GetAncestor(WindowFromPoint(pt), GA_ROOT) }
+    }
+
+    fn is_shell(hwnd: HWND) -> bool {
         matches!(
-            class_of(root).as_str(),
-            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            class_of(hwnd).as_str(),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
         )
     }
 
+    fn down(vk: u16) -> bool {
+        // SAFETY: no arguments to check.
+        unsafe { GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000 != 0 }
+    }
+
     unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        if code >= 0 && wparam.0 as u32 == WM_MOUSEWHEEL && VOLUME_WHEEL.load(Ordering::Relaxed) {
+        if code >= 0 {
             // SAFETY: for WH_MOUSE_LL, lparam points at an MSLLHOOKSTRUCT.
             let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-            if over_taskbar(info.pt) {
-                let delta = ((info.mouseData >> 16) & 0xFFFF) as u16 as i16;
-                let step = f32::from(delta) / 120.0 * 0.02;
-                // Off the hook's thread: the hook must return at once.
-                std::thread::spawn(move || tzt_core::microphone::nudge_speakers(step));
-                return LRESULT(1);
+            let msg = wparam.0 as u32;
+            if let Some(r) = handle(msg, info) {
+                return r;
             }
         }
         // SAFETY: passes the event on, as every hook must.
         unsafe { CallNextHookEx(None, code, wparam, lparam) }
     }
 
-    pub fn set_volume_wheel(on: bool) {
+    fn handle(msg: u32, info: &MSLLHOOKSTRUCT) -> Option<LRESULT> {
+        let swallow = Some(LRESULT(1));
+        match msg {
+            WM_MOUSEWHEEL => {
+                let delta = f32::from(((info.mouseData >> 16) & 0xFFFF) as u16 as i16) / 120.0;
+                let root = root_at(info.pt);
+                if VOLUME_WHEEL.load(Ordering::Relaxed)
+                    && matches!(
+                        class_of(root).as_str(),
+                        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+                    )
+                {
+                    // Off the hook's thread: the hook must return at once.
+                    std::thread::spawn(move || tzt_core::microphone::nudge_speakers(delta * 0.02));
+                    return swallow;
+                }
+                if WHEEL_OPACITY.load(Ordering::Relaxed)
+                    && down(VK_CONTROL.0)
+                    && down(VK_SHIFT.0)
+                    && !is_shell(root)
+                {
+                    change_opacity(root, delta);
+                    return swallow;
+                }
+                None
+            }
+            WM_LBUTTONDOWN if ALT_DRAG.load(Ordering::Relaxed) && down(VK_MENU.0) => {
+                let root = root_at(info.pt);
+                // SAFETY: plain window queries.
+                let skip = is_shell(root) || unsafe { IsZoomed(root).as_bool() };
+                if skip {
+                    return None;
+                }
+                let mut rect = RECT::default();
+                // SAFETY: a valid RECT to fill.
+                if unsafe { GetWindowRect(root, &mut rect) }.is_err() {
+                    return None;
+                }
+                *DRAG_FROM.lock().unwrap_or_else(|e| e.into_inner()) = (info.pt, rect);
+                DRAGGING.store(root.0 as isize, Ordering::Relaxed);
+                swallow
+            }
+            WM_MOUSEMOVE => {
+                let h = DRAGGING.load(Ordering::Relaxed);
+                if h != 0 {
+                    let (from, rect) = *DRAG_FROM.lock().unwrap_or_else(|e| e.into_inner());
+                    let x = rect.left + info.pt.x - from.x;
+                    let y = rect.top + info.pt.y - from.y;
+                    // SAFETY: a window from WindowFromPoint; no resize.
+                    unsafe {
+                        let _ = SetWindowPos(
+                            HWND(h as *mut _),
+                            None,
+                            x,
+                            y,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                }
+                None
+            }
+            WM_LBUTTONUP if DRAGGING.swap(0, Ordering::Relaxed) != 0 => swallow,
+            _ => None,
+        }
+    }
+
+    /// One wheel notch: 10 % more or less see-through (never under 20 %).
+    fn change_opacity(hwnd: HWND, delta: f32) {
+        // SAFETY: plain window calls on a top-level window.
+        unsafe {
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let mut alpha = 255u8;
+            if ex & WS_EX_LAYERED.0 != 0 {
+                let mut a = 0u8;
+                let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+                if GetLayeredWindowAttributes(hwnd, None, Some(&mut a), Some(&mut flags)).is_ok()
+                    && flags.0 & LWA_ALPHA.0 != 0
+                {
+                    alpha = a;
+                }
+            } else {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED.0) as i32);
+            }
+            let next = (f32::from(alpha) + delta * 25.5).clamp(51.0, 255.0) as u8;
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), next, LWA_ALPHA);
+        }
+    }
+
+    fn ensure_hook() {
         static STARTED: AtomicBool = AtomicBool::new(false);
-        VOLUME_WHEEL.store(on, Ordering::Relaxed);
-        if !on || STARTED.swap(true, Ordering::AcqRel) {
+        if STARTED.swap(true, Ordering::AcqRel) {
             return;
         }
         let _ = std::thread::Builder::new()
-            .name("taskbar-wheel".into())
+            .name("mouse-tweaks".into())
             .spawn(|| {
                 // SAFETY: a low-level hook needs this thread's message loop,
                 // which runs below for the life of the app.
@@ -69,12 +180,20 @@ mod win {
             });
     }
 
+    pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool) {
+        VOLUME_WHEEL.store(volume_wheel, Ordering::Relaxed);
+        ALT_DRAG.store(alt_drag, Ordering::Relaxed);
+        WHEEL_OPACITY.store(wheel_opacity, Ordering::Relaxed);
+        if volume_wheel || alt_drag || wheel_opacity {
+            ensure_hook();
+        }
+    }
+
     /// Keeps the window in front on top of the others, or lets it go.
-    /// Returns whether it is on top now.
     pub fn toggle_on_top() -> Option<bool> {
         // SAFETY: plain window calls on the foreground window.
         unsafe {
-            let hwnd = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+            let hwnd = GetForegroundWindow();
             if hwnd.is_invalid() {
                 return None;
             }
@@ -84,14 +203,144 @@ mod win {
             Some(on)
         }
     }
+
+    // ── The taskbar's look ──────────────────────────────────────────────
+
+    #[repr(C)]
+    struct Accent {
+        state: u32,
+        flags: u32,
+        color: u32,
+        animation: u32,
+    }
+
+    #[repr(C)]
+    struct CompositionData {
+        attribute: u32,
+        data: *mut Accent,
+        size: usize,
+    }
+
+    type SetWca = unsafe extern "system" fn(HWND, *mut CompositionData) -> i32;
+
+    /// 0 normal, 1 clear, 2 blur, 3 acrylic.
+    static STYLE: AtomicU8 = AtomicU8::new(0);
+
+    fn accent_for(style: u8) -> Accent {
+        let (state, color) = match style {
+            1 => (2, 0x0000_0000), // transparent gradient, fully clear
+            2 => (3, 0x0000_0000), // blur behind
+            3 => (4, 0x1000_0000), // acrylic, lightly tinted
+            _ => (0, 0),
+        };
+        Accent {
+            state,
+            flags: 2,
+            color,
+            animation: 0,
+        }
+    }
+
+    fn set_accent(f: SetWca, hwnd: HWND, style: u8) {
+        let mut accent = accent_for(style);
+        let mut data = CompositionData {
+            attribute: 19, // WCA_ACCENT_POLICY
+            data: &mut accent,
+            size: std::mem::size_of::<Accent>(),
+        };
+        // SAFETY: the documented-by-use layout of WINDOWCOMPOSITIONATTRIBDATA;
+        // both structs live for the call.
+        unsafe {
+            f(hwnd, &mut data);
+        }
+    }
+
+    fn taskbars() -> Vec<HWND> {
+        let mut out = Vec::new();
+        // SAFETY: class names are NUL-terminated literals.
+        unsafe {
+            if let Ok(h) = FindWindowA(s!("Shell_TrayWnd"), None) {
+                out.push(h);
+            }
+            let mut after: Option<HWND> = None;
+            while let Ok(h) = FindWindowExA(None, after, s!("Shell_SecondaryTrayWnd"), None) {
+                out.push(h);
+                after = Some(h);
+            }
+        }
+        out
+    }
+
+    pub fn set_taskbar(style: &str) {
+        static STARTED: AtomicBool = AtomicBool::new(false);
+        let code = match style {
+            "clear" => 1,
+            "blur" => 2,
+            "acrylic" => 3,
+            _ => 0,
+        };
+        let before = STYLE.swap(code, Ordering::Relaxed);
+        if before != code && code == 0 {
+            // Back to Windows' own look once.
+            if let Some(f) = load() {
+                for h in taskbars() {
+                    set_accent(f, h, 0);
+                }
+            }
+        }
+        if code == 0 || STARTED.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let _ = std::thread::Builder::new()
+            .name("taskbar-look".into())
+            .spawn(|| {
+                let Some(f) = load() else { return };
+                // Windows redraws its own look when Start or a menu opens:
+                // the chosen one is put back a few times a second.
+                loop {
+                    let style = STYLE.load(Ordering::Relaxed);
+                    if style != 0 {
+                        for h in taskbars() {
+                            set_accent(f, h, style);
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(if style != 0 {
+                        150
+                    } else {
+                        1000
+                    }));
+                }
+            });
+    }
+
+    fn load() -> Option<SetWca> {
+        // SAFETY: user32 is loaded in every GUI process; the export's
+        // signature is the one Windows has used since Windows 7.
+        unsafe {
+            let user32 = GetModuleHandleA(s!("user32.dll")).ok()?;
+            let p = GetProcAddress(user32, s!("SetWindowCompositionAttribute"))?;
+            Some(std::mem::transmute::<
+                unsafe extern "system" fn() -> isize,
+                SetWca,
+            >(p))
+        }
+    }
 }
 
-/// Turns the taskbar volume wheel on or off.
-pub fn set_volume_wheel(on: bool) {
+/// Sets what the mouse hook does (it starts once anything needs it).
+pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool) {
     #[cfg(windows)]
-    win::set_volume_wheel(on);
+    win::set_mouse(volume_wheel, alt_drag, wheel_opacity);
     #[cfg(not(windows))]
-    let _ = on;
+    let _ = (volume_wheel, alt_drag, wheel_opacity);
+}
+
+/// Sets the taskbar's look ("normal", "clear", "blur", "acrylic").
+pub fn set_taskbar(style: &str) {
+    #[cfg(windows)]
+    win::set_taskbar(style);
+    #[cfg(not(windows))]
+    let _ = style;
 }
 
 /// Pins the window in front on top (or unpins it); `None` when there is

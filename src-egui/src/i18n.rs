@@ -254,6 +254,29 @@ mod tests {
     }
 
     #[test]
+    fn every_tweak_has_arabic() {
+        let table = parse(AR);
+        let mut missing = Vec::new();
+        for t in tzt_core::tweaks::catalog::all() {
+            for text in [t.title, t.what] {
+                if !table.contains_key(text) {
+                    missing.push(text);
+                }
+            }
+        }
+        for g in tzt_core::tweaks::Group::ALL {
+            if !table.contains_key(g.title()) {
+                missing.push(g.title());
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "missing in ar.txt:\n{}",
+            missing.join("\n")
+        );
+    }
+
+    #[test]
     fn every_entry_keeps_its_placeholders() {
         for (en, ar) in parse(AR) {
             assert_eq!(

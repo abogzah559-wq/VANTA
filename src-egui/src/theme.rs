@@ -382,6 +382,10 @@ fn draw_accent_line(painter: &egui::Painter, rect: egui::Rect, accent: Color32, 
 
 // ── Dialog colour theme ───────────────────────────────────────────────────────
 
+/// 3zT's own colour: a calm violet, used for what is on or chosen.
+pub const BRAND_DARK: Color32 = Color32::from_rgb(124, 108, 255);
+pub const BRAND_LIGHT: Color32 = Color32::from_rgb(92, 74, 236);
+
 /// Colour palette for dialog windows (Settings, About, Status, Updater).
 /// Two factory functions cover the two cases: `dark()` for the existing
 /// dark palette and `light()` for OS light-mode.  Pass `&DialogColors` to
@@ -418,52 +422,52 @@ impl DialogColors {
     pub fn dark() -> Self {
         Self {
             is_dark: true,
-            bg: Color32::from_gray(38),
-            card: Color32::from_gray(27),
-            card_border: Color32::from_gray(55),
-            inner: Color32::from_gray(33),
-            inset: Color32::from_gray(22),
-            text: Color32::from_rgb(155, 180, 210),
-            muted: Color32::from_gray(115),
-            label: Color32::from_gray(140),
-            title: Color32::from_rgb(210, 220, 235),
-            link: Color32::from_rgb(80, 160, 220),
-            item: Color32::from_gray(162),
-            item_hash: Color32::from_rgb(86, 142, 188),
-            toggle_on: Color32::from_rgb(0, 188, 212),
-            toggle_off: Color32::from_gray(55),
-            tab_active: Color32::from_rgb(0, 188, 212),
-            tab_active_text: Color32::from_gray(15),
-            btn_sec_fill: Color32::from_gray(52),
-            btn_sec_hover: Color32::from_gray(65),
-            btn_sec_border: Color32::from_gray(88),
-            btn_sec_text: C_TEXT,
+            bg: Color32::from_rgb(20, 20, 24),
+            card: Color32::from_rgb(29, 29, 34),
+            card_border: Color32::from_rgb(44, 44, 52),
+            inner: Color32::from_rgb(35, 35, 41),
+            inset: Color32::from_rgb(15, 15, 18),
+            text: Color32::from_rgb(214, 214, 222),
+            muted: Color32::from_rgb(138, 138, 150),
+            label: Color32::from_rgb(158, 158, 170),
+            title: Color32::from_rgb(244, 244, 248),
+            link: BRAND_DARK,
+            item: Color32::from_rgb(176, 176, 186),
+            item_hash: Color32::from_rgb(150, 140, 255),
+            toggle_on: BRAND_DARK,
+            toggle_off: Color32::from_rgb(58, 58, 68),
+            tab_active: BRAND_DARK,
+            tab_active_text: Color32::WHITE,
+            btn_sec_fill: Color32::from_rgb(42, 42, 50),
+            btn_sec_hover: Color32::from_rgb(54, 54, 63),
+            btn_sec_border: Color32::from_rgb(64, 64, 75),
+            btn_sec_text: Color32::from_rgb(232, 232, 240),
         }
     }
 
     pub fn light() -> Self {
         Self {
             is_dark: false,
-            bg: Color32::from_gray(245),
-            card: Color32::from_gray(232),
-            card_border: Color32::from_gray(200),
-            inner: Color32::from_gray(220),
-            inset: Color32::from_gray(215),
-            text: Color32::from_rgb(30, 45, 70),
-            muted: Color32::from_gray(90),
-            label: Color32::from_gray(65),
-            title: Color32::from_rgb(15, 30, 55),
-            link: Color32::from_rgb(0, 90, 180),
-            item: Color32::from_gray(55),
-            item_hash: Color32::from_rgb(0, 90, 160),
-            toggle_on: Color32::from_rgb(0, 140, 180),
-            toggle_off: Color32::from_gray(185),
-            tab_active: Color32::from_rgb(0, 140, 180),
+            bg: Color32::from_rgb(244, 244, 247),
+            card: Color32::WHITE,
+            card_border: Color32::from_rgb(224, 224, 232),
+            inner: Color32::from_rgb(238, 238, 243),
+            inset: Color32::from_rgb(232, 232, 238),
+            text: Color32::from_rgb(40, 40, 50),
+            muted: Color32::from_rgb(110, 110, 124),
+            label: Color32::from_rgb(90, 90, 104),
+            title: Color32::from_rgb(16, 16, 24),
+            link: BRAND_LIGHT,
+            item: Color32::from_rgb(60, 60, 72),
+            item_hash: BRAND_LIGHT,
+            toggle_on: BRAND_LIGHT,
+            toggle_off: Color32::from_rgb(200, 200, 210),
+            tab_active: BRAND_LIGHT,
             tab_active_text: Color32::WHITE,
-            btn_sec_fill: Color32::from_gray(215),
-            btn_sec_hover: Color32::from_gray(200),
-            btn_sec_border: Color32::from_gray(160),
-            btn_sec_text: Color32::from_rgb(30, 45, 70),
+            btn_sec_fill: Color32::from_rgb(236, 236, 242),
+            btn_sec_hover: Color32::from_rgb(226, 226, 234),
+            btn_sec_border: Color32::from_rgb(208, 208, 218),
+            btn_sec_text: Color32::from_rgb(30, 30, 40),
         }
     }
 
@@ -481,6 +485,26 @@ impl DialogColors {
         };
         // Keep popups/combo-box drops solid and matching the dialog surface.
         vis.window_fill = self.bg;
+        vis.panel_fill = self.bg;
+        vis.extreme_bg_color = self.inset;
+        vis.window_stroke = Stroke::new(1.0, self.card_border);
+        vis.window_corner_radius = CornerRadius::same(12);
+        vis.menu_corner_radius = CornerRadius::same(10);
+        vis.selection.bg_fill = self.toggle_on.gamma_multiply(0.45);
+        vis.selection.stroke = Stroke::new(1.0, self.toggle_on);
+        vis.hyperlink_color = self.link;
+        for w in [
+            &mut vis.widgets.inactive,
+            &mut vis.widgets.hovered,
+            &mut vis.widgets.active,
+            &mut vis.widgets.open,
+        ] {
+            w.corner_radius = CornerRadius::same(8);
+        }
+        vis.widgets.inactive.weak_bg_fill = self.btn_sec_fill;
+        vis.widgets.inactive.bg_fill = self.btn_sec_fill;
+        vis.widgets.hovered.weak_bg_fill = self.btn_sec_hover;
+        vis.widgets.hovered.bg_fill = self.btn_sec_hover;
         ctx.set_visuals(vis);
     }
 }
@@ -530,14 +554,14 @@ pub fn apply_dashboard_fonts(ctx: &egui::Context) {
 // action sits on the far right and secondary actions are to its left.  Add
 // `ui.separator()` immediately before the button row.
 
-const DBTN_PRIMARY: Color32 = Color32::from_rgb(0, 120, 212);
-const DBTN_PRIMARY_HOV: Color32 = Color32::from_rgb(26, 134, 219);
-const DBTN_PRIMARY_ACT: Color32 = Color32::from_rgb(0, 108, 190);
-const DBTN_PRIMARY_BORDER: Color32 = Color32::from_rgb(0, 90, 170);
+const DBTN_PRIMARY: Color32 = Color32::from_rgb(112, 94, 250);
+const DBTN_PRIMARY_HOV: Color32 = Color32::from_rgb(128, 112, 255);
+const DBTN_PRIMARY_ACT: Color32 = Color32::from_rgb(96, 78, 232);
+const DBTN_PRIMARY_BORDER: Color32 = Color32::from_rgb(96, 78, 232);
 const DBTN_SEC_ACT_DARKEN: u8 = 10; // how much to darken fill for active state
                                     // As tall as every other control in a dialog row (ui_kit::CONTROL_H).
 const DBTN_MIN_SIZE: Vec2 = Vec2::new(90.0, 28.0);
-const DBTN_RADIUS: u8 = 4;
+const DBTN_RADIUS: u8 = 8;
 
 fn with_btn_visuals<R>(
     ui: &mut Ui,
@@ -567,7 +591,7 @@ fn with_btn_visuals<R>(
     .inner
 }
 
-/// Windows 11-style primary button (blue `#0078D4`, white text, hover `#1A86DB`).
+/// The main button: 3zT violet with white text.
 pub fn dialog_btn_primary(ui: &mut Ui, label: &str) -> egui::Response {
     with_btn_visuals(
         ui,
