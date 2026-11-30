@@ -110,6 +110,10 @@ pub struct Options {
     pub quality: f64,
     pub max_height: u32,
     pub sound: bool,
+    /// The microphone mixed in at this gain (0 = off).
+    pub mic: f32,
+    /// The mouse pointer drawn into the video.
+    pub cursor: bool,
     /// Where clips, recordings and screenshots go.
     pub folder: PathBuf,
     /// Where the replay is kept; `None` = in memory.
@@ -125,6 +129,8 @@ impl Default for Options {
             quality: 0.1,
             max_height: 0,
             sound: true,
+            mic: 1.0,
+            cursor: true,
             folder: PathBuf::from("."),
             buffer: None,
         }
@@ -146,6 +152,10 @@ impl Options {
             self.max_height.to_string(),
             "--sound".into(),
             u8::from(self.sound).to_string(),
+            "--mic".into(),
+            self.mic.to_string(),
+            "--cursor".into(),
+            u8::from(self.cursor).to_string(),
             "--folder".into(),
             self.folder.display().to_string(),
         ];
@@ -168,6 +178,8 @@ impl Options {
                 "--quality" => o.quality = v.parse().unwrap_or(0.1),
                 "--max-height" => o.max_height = v.parse().unwrap_or(0),
                 "--sound" => o.sound = v != "0",
+                "--mic" => o.mic = v.parse().unwrap_or(1.0),
+                "--cursor" => o.cursor = v != "0",
                 "--folder" => o.folder = PathBuf::from(v),
                 "--buffer" => o.buffer = Some(PathBuf::from(v)),
                 _ => {}
@@ -223,6 +235,8 @@ mod tests {
             quality: 0.15,
             max_height: 1080,
             sound: false,
+            mic: 0.5,
+            cursor: false,
             folder: PathBuf::from(r"C:\Videos\3zT Rig"),
             buffer: Some(PathBuf::from(r"C:\Temp\buf")),
         };

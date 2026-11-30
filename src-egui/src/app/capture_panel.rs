@@ -141,6 +141,18 @@ impl TztRigApp {
         let mut open_app = false;
         ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(ID), builder, |ui, _| {
             let vctx = ui.ctx().clone();
+            // Placed in real pixels: a logical position lands on the wrong
+            // screen when screens are scaled differently.
+            #[cfg(windows)]
+            if self.capture_panel.frames <= 3 {
+                let k = vctx.pixels_per_point();
+                let hwnd = tzt_rig::win_opacity::find_hwnd(TITLE);
+                tzt_rig::win_opacity::move_window(
+                    hwnd,
+                    (screen[0] + (screen[2] - SIZE[0] * k) / 2.0).round() as i32,
+                    (screen[1] + screen[3] * 0.18).round() as i32,
+                );
+            }
             if self.capture_panel.frames == 2 {
                 vctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }

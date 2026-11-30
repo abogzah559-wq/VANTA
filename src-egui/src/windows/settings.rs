@@ -559,8 +559,8 @@ const OVERLAY_PRESETS: &[OverlayPreset] = &[
 ];
 
 /// The shape gallery: a small picture of each shape under a screen edge.
-/// Picking a shape that hangs from the edge moves the overlay to the top
-/// centre if it was in a corner.
+/// Any shape goes in any place; one that hangs from the edge needs an edge,
+/// so picking it while the overlay is moved freely puts it at the top.
 fn shape_gallery(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings) {
     use crate::overlay::{paint_shape_preview, Shape};
     const TILE: egui::Vec2 = egui::vec2(92.0, 70.0);
@@ -633,7 +633,7 @@ fn shape_gallery(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Set
             {
                 draft.overlay_background = true;
                 draft.overlay_shape = shape.key().to_owned();
-                if shape.attached() && !draft.overlay_anchor.ends_with("-center") {
+                if shape.attached() && draft.overlay_anchor == "free" {
                     draft.overlay_anchor = "top-center".into();
                 }
             }
@@ -1007,7 +1007,7 @@ fn overlay_page(
                     );
                 });
             }
-            if draft.overlay_shape == "notch" && draft.overlay_anchor.ends_with("-center") {
+            if draft.overlay_shape == "notch" && draft.overlay_anchor != "free" {
                 g.row(
                     "Flare",
                     Some("How softly the notch joins the screen edge"),

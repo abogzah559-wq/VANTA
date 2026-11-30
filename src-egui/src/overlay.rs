@@ -601,6 +601,9 @@ pub struct OverlayLook {
     /// Placed at the top or bottom centre, where shapes can attach to the
     /// screen edge.
     pub centered: bool,
+    /// Placed against the top or bottom edge (any place but "free"): any
+    /// shape can hang from it there.
+    pub edge: bool,
     /// At the bottom edge instead of the top.
     pub from_bottom: bool,
     /// The text colour.
@@ -624,6 +627,7 @@ impl OverlayLook {
             outline: s.overlay_outline.then_some(accent),
             scale: s.overlay_scale.clamp(0.5, 2.0) as f32,
             centered: s.overlay_anchor.ends_with("-center"),
+            edge: s.overlay_anchor != "free",
             from_bottom: s.overlay_anchor.starts_with("bottom"),
             text: {
                 let [r, g, b] = s.overlay_text_color;
@@ -634,10 +638,10 @@ impl OverlayLook {
         }
     }
 
-    /// The shape as drawn: one attached to the screen edge needs a centre
-    /// place; in a corner it is drawn as a rounded card.
+    /// The shape as drawn: one attached to the screen edge needs an edge;
+    /// moved freely it is drawn as a rounded card.
     pub fn drawn_shape(&self) -> Shape {
-        if self.shape.attached() && !self.centered {
+        if self.shape.attached() && !self.edge {
             Shape::Rounded
         } else {
             self.shape
@@ -869,6 +873,7 @@ pub fn paint_shape_preview(
         outline: None,
         scale: 0.7,
         centered: true,
+        edge: true,
         from_bottom: false,
         text,
         bold: true,
@@ -1264,6 +1269,7 @@ mod tests {
             outline: None,
             scale: 1.0,
             centered: false,
+            edge: false,
             from_bottom: false,
             text: Color32::WHITE,
             bold: true,
@@ -1335,6 +1341,9 @@ mod tests {
         };
         assert_eq!(l.drawn_shape(), Shape::Rounded);
         assert_eq!(edge_space(&l), 0.0);
+        // In a corner it stays what was picked.
+        let corner = OverlayLook { edge: true, ..l };
+        assert_eq!(corner.drawn_shape(), Shape::Trapezoid);
     }
 
     #[test]

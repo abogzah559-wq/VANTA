@@ -202,6 +202,27 @@ impl TztRigApp {
         if needs_position {
             self.overlay.positioned = true;
         }
+        // A shape that hangs from the edge sits against it in a corner too.
+        let flush_edge = look.background && look.drawn_shape().attached() && anchor != "free";
+        let flush_y = |y: f32, h: f32, k: f32| {
+            if !flush_edge {
+                y
+            } else if look.from_bottom {
+                monitor[1] + monitor[3] - h * k
+            } else {
+                monitor[1]
+            }
+        };
+        let pos = pos.map(|[x, y]| {
+            [
+                x,
+                if anchor == "free" {
+                    y
+                } else {
+                    flush_y(y, size[1], 1.0)
+                },
+            ]
+        });
 
         // True per-pixel DComp transparency, without a CentralPanel wrapper.
         // Confirmed working (activation and live Scale-drag resize both stay
@@ -343,6 +364,38 @@ impl TztRigApp {
                         .send_viewport_cmd(egui::ViewportCommand::MousePassthrough(click_through));
                 }
 
+                // Monitors with different scaling make egui's logical
+                // position land on the wrong screen (it converts with the
+                // scale of the screen the window was on). The anchor is kept
+                // in real pixels on the chosen screen instead.
+                #[cfg(windows)]
+                if anchor != "free" {
+                    let vctx = child_ui.ctx();
+                    let k = vctx.pixels_per_point();
+                    let hwnd = win_opacity::find_hwnd("3zT Rig \u{2014} Overlay");
+                    // The window's real size in pixels, as Windows has it.
+                    let real = win_opacity::window_size(hwnd);
+                    if let (Some([hx, hy]), Some([rw, rh])) = (win_opacity::window_pos(hwnd), real)
+                    {
+                        let (rw, rh) = (rw as f32, rh as f32);
+                        let want = overlay_anchor_position(
+                            &anchor,
+                            margin * k,
+                            [rw, rh],
+                            monitor,
+                            [anchor_inset[0] * k, anchor_inset[1] * k],
+                        );
+                        let want = [want[0], flush_y(want[1], rh, 1.0)];
+                        let have = [hx as f32, hy as f32];
+                        if (want[0] - have[0]).abs() > 1.5 || (want[1] - have[1]).abs() > 1.5 {
+                            win_opacity::move_window(
+                                hwnd,
+                                want[0].round() as i32,
+                                want[1].round() as i32,
+                            );
+                        }
+                    }
+                }
                 let resp = draw_overlay(
                     child_ui, &th, latest, thresholds, &metrics, columns, &anchor, &look, grow,
                 );

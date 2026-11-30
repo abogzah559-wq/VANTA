@@ -129,6 +129,17 @@ pub fn window_size(hwnd: isize) -> Option<[i32; 2]> {
     ok.then_some([rect.right - rect.left, rect.bottom - rect.top])
 }
 
+/// A window's top-left corner in physical pixels, if it exists.
+pub fn window_pos(hwnd: isize) -> Option<[i32; 2]> {
+    if hwnd == 0 {
+        return None;
+    }
+    let mut rect = RECT::default();
+    // SAFETY: `rect` is a valid, writable RECT; user32 validates `hwnd`.
+    let ok = unsafe { GetWindowRect(as_hwnd(hwnd), &mut rect) }.is_ok();
+    ok.then_some([rect.left, rect.top])
+}
+
 /// Find the HWND of this process's top-level window with the given title.
 /// Returns 0 if not found. Other programs' windows don't count: the title
 /// match ignores case, and an editor or Explorer window showing a "3zt-rig"

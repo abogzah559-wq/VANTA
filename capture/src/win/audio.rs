@@ -4,8 +4,10 @@
 //! keep the sound in step with the video.
 
 use super::{fail, qpc_100ns};
+use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use windows::core::{Result, GUID};
 use windows::Win32::Media::Audio::*;
@@ -150,7 +152,142 @@ impl Aac {
 
 /// Runs the sound side until `stop`. `ready` gets the sample rate the
 /// encoder runs at.
-pub fn run(stop: &AtomicBool, ready: impl FnOnce(u32), mut sink: impl FnMut(Packet)) -> Result<()> {
+/// Linear resampling of interleaved stereo from `from` Hz to `to` Hz.
+fn resample(input: &[i16], from: u32, to: u32, out: &mut Vec<i16>) {
+    if from == to || input.len() < 4 {
+        out.extend_from_slice(input);
+        return;
+    }
+    let frames = input.len() / 2;
+    let n = (frames as u64 * u64::from(to) / u64::from(from)) as usize;
+    for i in 0..n {
+        let pos = i as f64 * f64::from(from) / f64::from(to);
+        let a = (pos as usize).min(frames - 1);
+        let b = (a + 1).min(frames - 1);
+        let t = pos - a as f64;
+        for c in 0..2 {
+            let v = f64::from(input[a * 2 + c]) * (1.0 - t) + f64::from(input[b * 2 + c]) * t;
+            out.push(v as i16);
+        }
+    }
+}
+
+/// The microphone, read on its own thread into a short queue of 16-bit
+/// stereo at `rate`, for mixing with what the PC plays.
+type MicQueue = Arc<Mutex<VecDeque<i16>>>;
+
+fn start_mic(stop: Arc<AtomicBool>, rate: u32) -> Option<MicQueue> {
+    let queue: MicQueue = Arc::new(Mutex::new(VecDeque::new()));
+    let q = Arc::clone(&queue);
+    let (ok_tx, ok_rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("capture-mic".into())
+        .spawn(move || {
+            // SAFETY: COM on this thread, and WASAPI on objects owned here;
+            // every buffer taken is released.
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(
+                    None,
+                    windows::Win32::System::Com::COINIT_MULTITHREADED,
+                );
+                let run = || -> Result<()> {
+                    let devices: IMMDeviceEnumerator =
+                        CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+                    let device = devices.GetDefaultAudioEndpoint(eCapture, eConsole)?;
+                    let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+                    let mix = client.GetMixFormat()?;
+                    let wf = *mix;
+                    let float = if wf.wFormatTag == 0xFFFE {
+                        {
+                            let ext = std::ptr::read_unaligned(mix.cast::<WAVEFORMATEXTENSIBLE>());
+                            let sub: GUID = ext.SubFormat;
+                            sub == IEEE_FLOAT
+                        }
+                    } else {
+                        wf.wFormatTag == 3
+                    };
+                    let fmt = Format {
+                        rate: wf.nSamplesPerSec,
+                        channels: usize::from(wf.nChannels),
+                        float,
+                        bits: wf.wBitsPerSample,
+                    };
+                    client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2_000_000, 0, mix, None)?;
+                    CoTaskMemFree(Some(mix.cast()));
+                    let capture: IAudioCaptureClient = client.GetService()?;
+                    client.Start()?;
+                    let _ = ok_tx.send(true);
+                    let mut raw = Vec::new();
+                    let mut conv = Vec::new();
+                    while !stop.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(10));
+                        while capture.GetNextPacketSize()? > 0 {
+                            let mut data = std::ptr::null_mut();
+                            let mut frames = 0u32;
+                            let mut flags = 0u32;
+                            capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
+                            raw.clear();
+                            if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null()
+                            {
+                                raw.resize(frames as usize * 2, 0);
+                            } else {
+                                let bytes =
+                                    frames as usize * fmt.channels * usize::from(fmt.bits / 8);
+                                to_stereo_i16(
+                                    &fmt,
+                                    std::slice::from_raw_parts(data, bytes),
+                                    frames as usize,
+                                    &mut raw,
+                                );
+                            }
+                            capture.ReleaseBuffer(frames)?;
+                            conv.clear();
+                            resample(&raw, fmt.rate, rate, &mut conv);
+                            let mut q = q.lock().unwrap_or_else(|e| e.into_inner());
+                            q.extend(conv.iter().copied());
+                            // Never more than half a second behind.
+                            let max = rate as usize; // 0.5 s of stereo samples
+                            while q.len() > max {
+                                q.pop_front();
+                            }
+                        }
+                    }
+                    let _ = client.Stop();
+                    Ok(())
+                };
+                if run().is_err() {
+                    let _ = ok_tx.send(false);
+                }
+            }
+        })
+        .ok()?;
+    ok_rx
+        .recv_timeout(Duration::from_secs(3))
+        .ok()
+        .filter(|ok| *ok)
+        .map(|_| queue)
+}
+
+/// Adds the microphone (at `gain`) into `pcm`, sample by sample.
+fn mix_in(pcm: &mut [i16], mic: &MicQueue, gain: f32) {
+    let mut q = mic.lock().unwrap_or_else(|e| e.into_inner());
+    // Keep the mic a little behind, so the queue never runs dry mid-block.
+    for s in pcm.iter_mut() {
+        let Some(m) = q.pop_front() else { break };
+        let v = f32::from(*s) + f32::from(m) * gain;
+        *s = v.clamp(-32768.0, 32767.0) as i16;
+    }
+}
+
+/// Runs the sound side until `stop`. `ready` gets the sample rate the
+/// encoder runs at. `mic` mixes the default microphone in at that gain.
+pub fn run(
+    stop: &Arc<AtomicBool>,
+    system: bool,
+    mic: Option<f32>,
+    ready: impl FnOnce(u32),
+    mut sink: impl FnMut(Packet),
+) -> Result<()> {
     // SAFETY: WASAPI set-up and the capture loop on objects owned here;
     // every buffer taken from the capture client is released.
     unsafe {
@@ -183,6 +320,8 @@ pub fn run(stop: &AtomicBool, ready: impl FnOnce(u32), mut sink: impl FnMut(Pack
         CoTaskMemFree(Some(mix.cast()));
         let capture: IAudioCaptureClient = client.GetService()?;
         let aac = Aac::new(fmt.rate).map_err(|e| fail(&format!("AAC encoder: {e}")))?;
+        let mic_queue =
+            mic.and_then(|gain| start_mic(Arc::clone(stop), fmt.rate).map(|q| (q, gain)));
         ready(fmt.rate);
         client.Start()?;
 
@@ -213,7 +352,7 @@ pub fn run(stop: &AtomicBool, ready: impl FnOnce(u32), mut sink: impl FnMut(Pack
                     pcm.resize(pcm.len() + 2 * (at - queued) as usize, 0);
                 }
                 let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
-                if silent || data.is_null() {
+                if silent || data.is_null() || !system {
                     pcm.resize(pcm.len() + 2 * frames as usize, 0);
                 } else {
                     let bytes = frames as usize * fmt.channels * usize::from(fmt.bits / 8);
@@ -232,6 +371,9 @@ pub fn run(stop: &AtomicBool, ready: impl FnOnce(u32), mut sink: impl FnMut(Pack
             // Whole blocks to the encoder.
             let whole = (pcm.len() / 2 / block) * block;
             if whole > 0 {
+                if let Some((q, gain)) = &mic_queue {
+                    mix_in(&mut pcm[..whole * 2], q, *gain);
+                }
                 aac.input(
                     &pcm[..whole * 2],
                     fed * 10_000_000 / rate,
@@ -270,6 +412,15 @@ mod tests {
         let mut out = Vec::new();
         to_stereo_i16(&fmt, &data, 1, &mut out);
         assert_eq!(out, vec![16383, -16383]);
+    }
+
+    #[test]
+    fn resampling_keeps_the_length_in_time() {
+        let input: Vec<i16> = (0..441 * 2).map(|i| (i / 2) as i16).collect();
+        let mut out = Vec::new();
+        resample(&input, 44_100, 48_000, &mut out);
+        assert_eq!(out.len(), 480 * 2);
+        assert_eq!(out[0], 0);
     }
 
     #[test]

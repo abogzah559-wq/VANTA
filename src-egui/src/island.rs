@@ -55,6 +55,8 @@ pub struct Island {
     last_saved: Option<Instant>,
     left_at: Option<Instant>,
     hovered: bool,
+    /// Play/pause just pressed: shown at once, before the player says so.
+    toggled_at: Option<(bool, Instant)>,
 }
 
 impl Island {
@@ -79,6 +81,7 @@ impl Island {
             last_saved: None,
             left_at: None,
             hovered: false,
+            toggled_at: None,
         }
     }
 
@@ -351,9 +354,16 @@ impl Island {
         dim: egui::Color32,
         controls: bool,
     ) {
-        let Some(now) = self.now.clone() else {
+        let Some(mut now) = self.now.clone() else {
             return;
         };
+        if let Some((expected, at)) = self.toggled_at {
+            if now.playing == expected || at.elapsed() > Duration::from_millis(1500) {
+                self.toggled_at = None;
+            } else {
+                now.playing = expected;
+            }
+        }
         let side = (area.height() - 4.0 * scale).clamp(16.0, 56.0 * scale);
         let art = egui::Rect::from_min_size(
             egui::pos2(area.left(), area.center().y - side / 2.0),
@@ -434,6 +444,10 @@ impl Island {
                 paint_glyph(painter, c, 6.0 * scale, glyph, text);
                 if resp.clicked() {
                     media::press(key);
+                    if key == MediaKey::PlayPause {
+                        self.toggled_at = Some((!now.playing, Instant::now()));
+                    }
+                    ui.ctx().request_repaint_after(Duration::from_millis(200));
                 }
             }
         }

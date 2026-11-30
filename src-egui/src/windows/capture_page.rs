@@ -363,6 +363,28 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
         g.row("Sound", Some("What the PC plays"), |ui| {
             ui_kit::toggle(ui, dc, &mut draft.capture_sound);
         });
+        g.row(
+            "Microphone",
+            Some("Your voice, mixed with the PC's sound"),
+            |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.capture_mic);
+            },
+        );
+        if draft.capture_mic {
+            g.row("Microphone level", None, |ui| {
+                ui.add(
+                    egui::Slider::new(&mut draft.capture_mic_volume, 0.1..=2.0)
+                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+                );
+            });
+        }
+        g.row(
+            "Mouse pointer",
+            Some("Shown in recordings and clips"),
+            |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.capture_cursor);
+            },
+        );
     });
 
     ui_kit::group(

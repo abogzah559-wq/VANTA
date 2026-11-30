@@ -432,6 +432,15 @@ pub struct Settings {
     /// What the PC plays is recorded with the picture.
     #[serde(default = "default_true")]
     pub capture_sound: bool,
+    /// The mouse pointer is recorded.
+    #[serde(default = "default_true")]
+    pub capture_cursor: bool,
+    /// The microphone is recorded with the PC's sound.
+    #[serde(default = "default_true")]
+    pub capture_mic: bool,
+    /// The microphone's level in recordings, 0.1–2.
+    #[serde(default = "default_one")]
+    pub capture_mic_volume: f32,
     /// Where clips and screenshots go; empty = Videos\3zT Rig.
     #[serde(default)]
     pub capture_folder: String,
@@ -573,6 +582,10 @@ fn default_overlay_flare() -> f32 {
 
 fn default_overlay_text_color() -> [u8; 3] {
     [255, 255, 255]
+}
+
+fn default_one() -> f32 {
+    1.0
 }
 
 fn default_capture_seconds() -> u32 {
@@ -724,6 +737,9 @@ impl Default for Settings {
             capture_quality: default_capture_quality(),
             capture_max_height: 0,
             capture_sound: true,
+            capture_cursor: true,
+            capture_mic: true,
+            capture_mic_volume: 1.0,
             capture_folder: String::new(),
             capture_in_memory: false,
             capture_monitor: 0,

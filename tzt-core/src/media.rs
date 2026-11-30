@@ -88,7 +88,7 @@ const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
 /// How long the thread keeps reading after the last [`Watcher::latest`].
 const IDLE: Duration = Duration::from_secs(5);
 
-const PERIOD: Duration = Duration::from_secs(1);
+const PERIOD: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 struct Shared {

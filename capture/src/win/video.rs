@@ -27,6 +27,8 @@ pub struct VideoOptions {
     pub bits_per_pixel: f64,
     /// Outputs taller than this are scaled down (0 = never).
     pub max_height: u32,
+    /// The mouse pointer drawn in (screen duplication leaves it out).
+    pub cursor: bool,
 }
 
 /// One encoded frame.
@@ -53,6 +55,12 @@ struct Screen {
     height: u32,
     /// The latest picture, kept between new frames.
     latest: ID3D11Texture2D,
+    /// The picture as encoded: the latest one with the pointer drawn on.
+    composed: ID3D11Texture2D,
+    /// The screen's top-left on the desktop, for the pointer's position.
+    origin: (i32, i32),
+    /// The last pointer's hot spot (the pointer, then its offset).
+    hotspot: Option<(isize, i32, i32)>,
 }
 
 impl Screen {
@@ -120,6 +128,28 @@ impl Screen {
                 DXGI_FORMAT_B8G8R8A8_UNORM,
                 D3D11_BIND_RENDER_TARGET.0 as u32 | D3D11_BIND_SHADER_RESOURCE.0 as u32,
             )?;
+            let composed = {
+                let desc = D3D11_TEXTURE2D_DESC {
+                    Width: width,
+                    Height: height,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32
+                        | D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                    CPUAccessFlags: 0,
+                    // GDI draws the pointer onto it.
+                    MiscFlags: D3D11_RESOURCE_MISC_GDI_COMPATIBLE.0 as u32,
+                };
+                let mut t = None;
+                device.CreateTexture2D(&desc, None, Some(&mut t))?;
+                t.ok_or_else(|| fail("no texture"))?
+            };
             let output: IDXGIOutput1 = output.cast()?;
             let mut screen = Self {
                 device,
@@ -129,6 +159,9 @@ impl Screen {
                 width,
                 height,
                 latest,
+                composed,
+                origin: (left, top),
+                hotspot: None,
             };
             screen.duplicate()?;
             Ok(screen)
@@ -179,6 +212,62 @@ impl Screen {
                 Ok(false)
             }
             Err(e) => Err(e),
+        }
+    }
+
+    /// The picture to encode: the latest one, with the pointer when asked.
+    fn compose(&mut self, cursor: bool) {
+        use windows::Win32::Graphics::Gdi::DeleteObject;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DrawIconEx, GetCursorInfo, GetIconInfo, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, ICONINFO,
+        };
+        // SAFETY: same-size textures of one device; the DC is released
+        // before the texture is used again; GDI bitmaps from GetIconInfo
+        // are deleted.
+        unsafe {
+            self.ctx.CopyResource(&self.composed, &self.latest);
+            if !cursor {
+                return;
+            }
+            let mut info = CURSORINFO {
+                cbSize: std::mem::size_of::<CURSORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetCursorInfo(&mut info).is_err() || info.flags.0 & CURSOR_SHOWING.0 == 0 {
+                return;
+            }
+            let id = info.hCursor.0 as isize;
+            let (hx, hy) = match self.hotspot {
+                Some((c, x, y)) if c == id => (x, y),
+                _ => {
+                    let mut ii = ICONINFO::default();
+                    let hs = if GetIconInfo(info.hCursor.into(), &mut ii).is_ok() {
+                        if !ii.hbmMask.is_invalid() {
+                            let _ = DeleteObject(ii.hbmMask.into());
+                        }
+                        if !ii.hbmColor.is_invalid() {
+                            let _ = DeleteObject(ii.hbmColor.into());
+                        }
+                        (ii.xHotspot as i32, ii.yHotspot as i32)
+                    } else {
+                        (0, 0)
+                    };
+                    self.hotspot = Some((id, hs.0, hs.1));
+                    hs
+                }
+            };
+            let x = info.ptScreenPos.x - self.origin.0 - hx;
+            let y = info.ptScreenPos.y - self.origin.1 - hy;
+            if x < -64 || y < -64 || x > self.width as i32 || y > self.height as i32 {
+                return;
+            }
+            let Ok(surface) = self.composed.cast::<IDXGISurface1>() else {
+                return;
+            };
+            if let Ok(hdc) = surface.GetDC(false) {
+                let _ = DrawIconEx(hdc, x, y, info.hCursor.into(), 0, 0, 0, None, DI_NORMAL);
+                let _ = surface.ReleaseDC(None);
+            }
         }
     }
 
@@ -304,7 +393,7 @@ impl Converter {
             };
             let mut input = None;
             vdev.CreateVideoProcessorInputView(
-                &screen.latest,
+                &screen.composed,
                 &enumerator,
                 &in_desc,
                 Some(&mut input),
@@ -668,6 +757,7 @@ pub fn run(
                     VideoRequest::KeyFrame => enc.force_key(),
                 }
             }
+            screen.compose(opts.cursor);
             let tex = conv.convert()?;
             enc.input(&tex, next, period)?;
             next += period;

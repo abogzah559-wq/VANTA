@@ -191,15 +191,20 @@ mod app {
 
         // Sound first, so the first clip already has it.
         let (sound_tx, sound_rx) = mpsc::channel::<bool>();
-        if opts.sound {
+        if opts.sound || opts.mic > 0.0 {
+            let opts_mic = opts.mic;
+            let opts_sound = opts.sound;
             let state = Arc::clone(&state);
             let stop = Arc::clone(&stop);
             std::thread::spawn(move || {
                 com();
                 let ready_tx = sound_tx.clone();
                 let s2 = Arc::clone(&state);
+                let mic = (opts_mic > 0.0).then_some(opts_mic);
                 let r = audio::run(
                     &stop,
+                    opts_sound,
+                    mic,
                     move |rate| {
                         s2.lock().unwrap_or_else(|e| e.into_inner()).audio = Some(AudioParams {
                             sample_rate: rate,
@@ -235,6 +240,7 @@ mod app {
                 fps: opts.fps,
                 bits_per_pixel: opts.quality,
                 max_height: opts.max_height,
+                cursor: opts.cursor,
             };
             std::thread::spawn(move || {
                 com();

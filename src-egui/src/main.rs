@@ -89,6 +89,8 @@ struct TztRigApp {
     tray_card: app::tray_card::TrayCard,
     /// The capture panel (Alt+Q).
     capture_panel: app::capture_panel::CapturePanel,
+    /// The on-screen notice.
+    toast: app::toast::Toast,
     /// The island (the notch that opens), once the overlay first shows it.
     island: Option<tzt_rig::island::Island>,
     /// Font-atlas rebuilds after a minimize.
@@ -216,6 +218,7 @@ impl TztRigApp {
             },
             tray_card,
             capture_panel: Default::default(),
+            toast: Default::default(),
             island: None,
             font_atlas: FontAtlasRefresh {
                 stale: false,
@@ -617,13 +620,14 @@ impl eframe::App for TztRigApp {
                 hotkey::HotkeyEvent::PinOnTop => {
                     #[cfg(windows)]
                     if let Some(on) = tzt_rig::tweaks::toggle_on_top() {
-                        let _ = tzt_rig::notify::send(
+                        tzt_rig::capture_link::show_notice(
                             tzt_rig::i18n::tr(if on {
                                 "Kept on top"
                             } else {
                                 "No longer on top"
                             }),
                             "",
+                            tzt_rig::capture_link::Notice::Done,
                         );
                     }
                 }
@@ -638,6 +642,7 @@ impl eframe::App for TztRigApp {
         // The overlay and the tray's hover card: windows of their own.
         self.render_overlay_viewport(ui.ctx());
         self.render_capture_panel(ui.ctx());
+        self.render_toast(ui.ctx());
         self.render_tray_card(ui.ctx());
 
         // Detect OS dark/light mode changes and refresh dialog colours accordingly.

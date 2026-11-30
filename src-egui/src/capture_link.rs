@@ -151,10 +151,43 @@ pub fn toast(e: &Event) {
         Event::Error(msg) => (tr("Capture"), msg.clone()),
         Event::Ready { .. } => return,
     };
-    #[cfg(windows)]
-    let _ = crate::notify::send(title, &message);
-    #[cfg(not(windows))]
-    let _ = (title, message);
+    let kind = match e {
+        Event::Error(_) => Notice::Problem,
+        Event::RecordingStarted(_) => Notice::Recording,
+        _ => Notice::Done,
+    };
+    show_notice(title, &message, kind);
+}
+
+/// What kind of on-screen notice: its colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notice {
+    Done,
+    Recording,
+    Problem,
+}
+
+/// One on-screen notice: title, line, kind, since when.
+pub type NoticeItem = (String, String, Notice, Instant);
+
+static NOTICES: Mutex<Vec<NoticeItem>> = Mutex::new(Vec::new());
+
+/// Queues a notice for the on-screen toast (it shows over games, where
+/// Windows' own notifications don't).
+pub fn show_notice(title: &str, message: &str, kind: Notice) {
+    let mut q = NOTICES.lock_safe();
+    q.retain(|n| n.3.elapsed() < Duration::from_secs(4));
+    q.push((title.to_owned(), message.to_owned(), kind, Instant::now()));
+    if q.len() > 3 {
+        q.remove(0);
+    }
+}
+
+/// The notices still showing (newest last).
+pub fn notices() -> Vec<NoticeItem> {
+    let mut q = NOTICES.lock_safe();
+    q.retain(|n| n.3.elapsed() < Duration::from_millis(3200));
+    q.clone()
 }
 
 /// Bits per pixel per frame for a quality name.
@@ -180,6 +213,12 @@ pub fn options(s: &settings::Settings, dir: &Path) -> Options {
         quality: quality_bpp(&s.capture_quality),
         max_height: s.capture_max_height,
         sound: s.capture_sound,
+        mic: if s.capture_mic {
+            s.capture_mic_volume.clamp(0.1, 2.0)
+        } else {
+            0.0
+        },
+        cursor: s.capture_cursor,
         folder,
         buffer: (!s.capture_in_memory).then(|| dir.join("replay")),
     }
