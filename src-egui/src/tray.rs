@@ -408,6 +408,9 @@ pub fn build_tray(
     // The patched tray-icon registers in notify-icon version 4, where the tip
     // is never shown as a tooltip; it only names the icon for screen readers.
     // Without a tip Windows 11 draws an empty tooltip box over the card (#359).
+    // Icons left by a copy that was ended without closing (a crash, Task
+    // Manager) stay in the tray until the mouse passes over them.
+    purge_dead_icons();
     let tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu.clone()))
         .with_icon(icon)
@@ -559,6 +562,63 @@ pub fn panel_initial_h(key: &str) -> f32 {
         _ => theme::PANEL_DATA_H + 16.0,
     }
 }
+
+/// Clears tray icons whose program is gone: Windows only drops them when
+/// the mouse moves over them, so a mouse move is sent across each part of
+/// the notification area (shown and overflow). Nothing is clicked.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn purge_dead_icons() {
+    use windows::core::w;
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, FindWindowW, GetClientRect, SendMessageW, WM_MOUSEMOVE,
+    };
+    fn sweep(toolbar: HWND) {
+        let mut r = RECT::default();
+        // SAFETY: plain queries and a mouse-move message to a shell toolbar.
+        unsafe {
+            if toolbar.is_invalid() || GetClientRect(toolbar, &mut r).is_err() {
+                return;
+            }
+            let mut y = 0;
+            while y < r.bottom {
+                let mut x = 0;
+                while x < r.right {
+                    let at = ((y as u32) << 16) | (x as u32 & 0xFFFF);
+                    SendMessageW(
+                        toolbar,
+                        WM_MOUSEMOVE,
+                        Some(WPARAM(0)),
+                        Some(LPARAM(at as isize)),
+                    );
+                    x += 8;
+                }
+                y += 8;
+            }
+        }
+    }
+    // SAFETY: class names are NUL-terminated literals.
+    unsafe {
+        if let Ok(tray) = FindWindowW(w!("Shell_TrayWnd"), None) {
+            if let Ok(notify) = FindWindowExW(Some(tray), None, w!("TrayNotifyWnd"), None) {
+                if let Ok(pager) = FindWindowExW(Some(notify), None, w!("SysPager"), None) {
+                    if let Ok(bar) = FindWindowExW(Some(pager), None, w!("ToolbarWindow32"), None) {
+                        sweep(bar);
+                    }
+                }
+            }
+        }
+        if let Ok(over) = FindWindowW(w!("NotifyIconOverflowWindow"), None) {
+            if let Ok(bar) = FindWindowExW(Some(over), None, w!("ToolbarWindow32"), None) {
+                sweep(bar);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn purge_dead_icons() {}
 
 #[cfg(test)]
 mod tests {

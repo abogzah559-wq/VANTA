@@ -241,7 +241,7 @@ mod win {
         }
     }
 
-    fn set_accent(f: SetWca, hwnd: HWND, style: u8) {
+    fn set_accent(f: SetWca, hwnd: HWND, style: u8) -> i32 {
         let mut accent = accent_for(style);
         let mut data = CompositionData {
             attribute: 19, // WCA_ACCENT_POLICY
@@ -250,9 +250,7 @@ mod win {
         };
         // SAFETY: the documented-by-use layout of WINDOWCOMPOSITIONATTRIBDATA;
         // both structs live for the call.
-        unsafe {
-            f(hwnd, &mut data);
-        }
+        unsafe { f(hwnd, &mut data) }
     }
 
     fn taskbars() -> Vec<HWND> {
@@ -284,7 +282,7 @@ mod win {
             // Back to Windows' own look once.
             if let Some(f) = load() {
                 for h in taskbars() {
-                    set_accent(f, h, 0);
+                    let _ = set_accent(f, h, 0);
                 }
             }
         }
@@ -301,7 +299,7 @@ mod win {
                     let style = STYLE.load(Ordering::Relaxed);
                     if style != 0 {
                         for h in taskbars() {
-                            set_accent(f, h, style);
+                            let _ = set_accent(f, h, style);
                         }
                     }
                     std::thread::sleep(std::time::Duration::from_millis(if style != 0 {
