@@ -179,6 +179,22 @@ fn lhm_temp_for_model(wmi_model: &str, disk_temps: &[(String, f64)]) -> Option<f
 
 // ── Logging helpers ───────────────────────────────────────────────────────────
 
+/// Copies NVML's readings into the GPU fields the sensor service would fill.
+fn fill_from_nvml(data: &mut lhm::LhmData, r: &tzt_core::nvml::NvmlReading) {
+    data.gpu_load = r.load;
+    data.gpu_temp = r.temp;
+    data.gpu_freq = r.freq;
+    data.gpu_mem_freq = r.mem_freq;
+    data.gpu_power = r.power;
+    data.total_gpu_power = r.power;
+    data.gpu_fan = r.fan;
+    data.vram_used = r.vram_used_mb;
+    data.vram_total = r.vram_total_mb;
+    if data.gpu_name.is_none() {
+        data.gpu_name.clone_from(&r.name);
+    }
+}
+
 fn poll_stats_to_log_payload(
     s: &PollStats,
     active_profile: Option<String>,
@@ -461,6 +477,18 @@ pub async fn poll_loop(
     // ...at most 10 times an hour, in case a reading flaps (#563).
     let mut gpu_shown_limit = debug::LineLimit::new(10, 3600);
     let media_watcher = tzt_core::media::Watcher::new();
+    let nvml = tzt_core::nvml::Nvml::load();
+    if let Some(n) = &nvml {
+        debug::append_debug_log(
+            &dir,
+            &format!(
+                "nvml: reading {}",
+                n.read()
+                    .and_then(|r| r.name)
+                    .unwrap_or_else(|| "an NVIDIA GPU".into())
+            ),
+        );
+    }
 
     loop {
         let light = mode.get() == PollMode::Light;
@@ -694,7 +722,7 @@ pub async fn poll_loop(
         };
 
         let pref = preferred_gpu.lock_safe().clone();
-        let lhm_data = lhm::fetch_lhm_pipe(&pipe, pref.as_deref(), &dir).await;
+        let mut lhm_data = lhm::fetch_lhm_pipe(&pipe, pref.as_deref(), &dir).await;
         let lhm_connected = lhm_data.is_some();
         lhm_process::track_lhm_connection_state(&dir, lhm_connected);
         if let Some(data) = &lhm_data {
@@ -713,6 +741,17 @@ pub async fn poll_loop(
                 }
             }
             gpu_shown = Some(now);
+        }
+        // No GPU numbers from the sensor service (not installed, still
+        // starting, or no reading for this GPU): NVIDIA's own library gives
+        // them without admin rights, from the first tick.
+        let service_gpu = lhm_data
+            .as_ref()
+            .is_some_and(|l| l.gpu_load.is_some() || l.gpu_temp.is_some());
+        if !service_gpu {
+            if let Some(reading) = nvml.as_ref().and_then(|n| n.read()) {
+                fill_from_nvml(lhm_data.get_or_insert_with(Default::default), &reading);
+            }
         }
 
         for drive in disk_drives.iter_mut() {

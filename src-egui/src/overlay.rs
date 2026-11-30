@@ -304,9 +304,9 @@ fn chip_value(m: &OverlayMetric, value: Option<f64>) -> String {
     match value {
         Some(v) if whole_number(m) => format!("{v:.0}{}", m.unit),
         Some(v) => format!("{v:.1}{}", m.unit),
-        // The unit tells two metrics with the same label apart (CPU % and
-        // CPU °C) even before they have a value.
-        None => format!("--{}", m.unit),
+        // Nothing to show yet (no game for FPS, no sensor for a
+        // temperature): the cell shows its label alone, never dashes.
+        None => String::new(),
     }
 }
 
@@ -720,8 +720,12 @@ pub fn draw_overlay(
                 let mut pieces =
                     vec![f.layout_no_wrap(g.label.to_owned(), font_id.clone(), label_color)];
                 for m in &g.metrics {
+                    let text = chip_value(m, (m.extract)(latest));
+                    if text.is_empty() {
+                        continue;
+                    }
                     pieces.push(f.layout_no_wrap(
-                        chip_value(m, (m.extract)(latest)),
+                        text,
                         font_id.clone(),
                         value_color(th, latest, thresholds, m, look),
                     ));
@@ -995,10 +999,10 @@ mod tests {
     fn frame_rates_show_as_whole_numbers() {
         let fps = find_metric("fps").unwrap();
         assert_eq!(chip_value(fps, Some(143.6)), "144");
-        assert_eq!(chip_value(fps, None), "--");
+        assert_eq!(chip_value(fps, None), "");
         let temp = find_metric("cpu_temp").unwrap();
         assert_eq!(chip_value(temp, Some(61.4)), "61°C");
-        assert_eq!(chip_value(temp, None), "--°C");
+        assert_eq!(chip_value(temp, None), "");
         let ram = find_metric("ram_used").unwrap();
         assert_eq!(chip_value(ram, Some(7.06)), "7.1 GB");
     }

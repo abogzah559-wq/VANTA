@@ -761,3 +761,4 @@ App	التطبيق
 The strip over your games: what it shows, where it sits and how it looks. Every change shows at once.	الشريط فوق ألعابك: وش يعرض، ووين مكانه، وكيف شكله. كل تغيير يظهر فوراً.
 When 3zT Rig warns you about heat, load or a low battery, and how.	متى ينبّهك 3zT Rig عن الحرارة أو الحمل أو البطارية الضعيفة، وكيف.
 Your desktop's background: a picture, a video or Wallpaper Engine.	خلفية سطح المكتب: صورة أو فيديو أو Wallpaper Engine.
+Waiting for the 3zT Rig service…	بانتظار خدمة 3zT Rig…

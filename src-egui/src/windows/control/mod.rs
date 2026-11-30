@@ -858,9 +858,10 @@ pub fn show(
                         }
                         ui.add_space(10.0);
                         ui.label(
-                            egui::RichText::new(format!(
+                            egui::RichText::new(crate::i18n::trf(
                                 "Unsaved changes to {}",
-                                active.map_or("this profile", |p| p.name.as_str())
+                                &[&active
+                                    .map_or(crate::i18n::tr("this profile"), |p| p.name.as_str())],
                             ))
                             .size(11.0)
                             .color(dc.muted),
