@@ -6,7 +6,7 @@ use eframe::egui;
 use tzt_core::{debug, settings};
 use tzt_rig::geometry::{guard_panel_position, monitor_rect_by_index, overlay_anchor_position};
 use tzt_rig::lock_ext::LockSafe;
-use tzt_rig::overlay::{content_inset, draw_overlay, estimate_window_size, OverlayLook, Shape};
+use tzt_rig::overlay::{content_inset, draw_overlay, estimate_window_size, OverlayLook};
 #[cfg(windows)]
 use tzt_rig::win_opacity;
 
@@ -79,10 +79,10 @@ impl TztRigApp {
             )
         };
         let opacity = look.opacity;
-        // A notch sits flush against the screen edge, whatever the margin.
-        let notch_flush = look.background
-            && look.shape == Shape::Notch
-            && (anchor == "top-center" || anchor == "bottom-center");
+        // At the top or bottom centre the window itself touches the screen
+        // edge: the shape decides how far in it is drawn (overlay::EDGE_GAP),
+        // and every shape keeps the numbers in the same place.
+        let notch_flush = look.background && look.centered;
         let margin = if notch_flush { 0.0 } else { margin };
         let measured = estimate_window_size(ctx, &metrics, columns, &look);
         let size = [measured.x, measured.y];

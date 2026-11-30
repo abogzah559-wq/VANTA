@@ -165,9 +165,11 @@ mod tests {
         // The updater compares the installer's subject with the running
         // app's for equality, so the whole string is pinned, not a part.
         let mut files = vec![pawnio_setup()];
-        // The installed app, on a machine that has it (not CI).
+        // The installed app, on a machine that has it (not CI) and when it
+        // is a release (a local build is signed with an untrusted
+        // certificate Windows doesn't verify).
         let installed = Path::new(r"C:\Program Files\3zT Rig\3zt-rig.exe");
-        if installed.exists() {
+        if installed.exists() && verified_signer_subject(installed).is_ok() {
             files.push(installed.to_path_buf());
         }
         for file in files {

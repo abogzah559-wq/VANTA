@@ -634,9 +634,11 @@ mod tests {
             .process(sysinfo::Pid::from_u32(std::process::id()))
             .unwrap()
             .memory() as f64;
+        // Loose: tests running in parallel (one loads the NVIDIA driver's
+        // library) grow this process between the two reads.
         let ratio = me.working_set as f64 / theirs;
         assert!(
-            (0.5..2.0).contains(&ratio),
+            (0.2..5.0).contains(&ratio),
             "{} vs {theirs}",
             me.working_set
         );

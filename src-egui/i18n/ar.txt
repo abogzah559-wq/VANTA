@@ -762,3 +762,20 @@ The strip over your games: what it shows, where it sits and how it looks. Every 
 When 3zT Rig warns you about heat, load or a low battery, and how.	متى ينبّهك 3zT Rig عن الحرارة أو الحمل أو البطارية الضعيفة، وكيف.
 Your desktop's background: a picture, a video or Wallpaper Engine.	خلفية سطح المكتب: صورة أو فيديو أو Wallpaper Engine.
 Waiting for the 3zT Rig service…	بانتظار خدمة 3zT Rig…
+Classic notch	نوتش كلاسيكي
+Trapezoid	شبه منحرف
+Island	جزيرة
+Squircle	مربع ناعم
+Glass	زجاجي
+The numbers stay in the same place whichever shape you pick	الأرقام تبقى في مكانها مهما غيّرت الشكل
+Processor	المعالج
+Idle	خامل
+Memory	الذاكرة
+In use by every app	المستخدم من كل البرامج
+Game	اللعبة
+The program in front	البرنامج في الواجهة
+Frame rate shows while a game is in front	يظهر عدد الإطارات عندما تكون اللعبة في الواجهة
+No game running	لا توجد لعبة قيد التشغيل
+Your PC right now, and what the active profile changes.	جهازك الآن، وما يغيّره الملف النشط.
+Fans, power, lighting and profiles appear once the 3zT Rig service is running. It is installed with the app.	تظهر المراوح والطاقة والإضاءة والملفات عند تشغيل خدمة 3zT Rig، وتُثبَّت مع البرنامج.
+Profile: {}	الملف: {}

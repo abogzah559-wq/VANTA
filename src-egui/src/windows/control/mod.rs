@@ -84,6 +84,8 @@ pub enum Page {
 pub struct SettingsLink<'a> {
     pub state: &'a Arc<std::sync::Mutex<crate::windows::settings::SettingsWindow>>,
     pub dcomp_available: bool,
+    /// The latest readings, for the Overview's live cards.
+    pub latest: &'a crate::PollStats,
 }
 
 /// The hardware pages: those that belong to a Control Center profile, with
@@ -977,6 +979,7 @@ pub fn show(
                         saved_aura.as_ref(),
                         ui_state,
                         &look_link.settings.lock_safe().app_rules.clone(),
+                        settings_link.latest,
                     ),
                     Page::Overlay => {
                         profile_look::overlay_page(

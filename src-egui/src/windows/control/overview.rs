@@ -73,8 +73,164 @@ fn lighting_summary(aura: Option<&AuraPart>) -> (String, Option<egui::Color32>) 
     }
 }
 
+/// One live reading card: a name, a big number, a line under it and a bar.
+struct Live<'a> {
+    title: &'a str,
+    detail: &'a str,
+    value: String,
+    sub: String,
+    /// 0..=1 fill of the bar; `None` hides it.
+    fill: Option<f32>,
+    color: egui::Color32,
+}
+
+fn live_card(ui: &mut egui::Ui, dc: &DialogColors, card: &Live<'_>, width: f32) {
+    egui::Frame::NONE
+        .fill(dc.card)
+        .stroke(egui::Stroke::new(1.0, dc.card_border))
+        .corner_radius(egui::CornerRadius::same(14))
+        .inner_margin(egui::Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.set_width(width - 28.0);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(
+                egui::RichText::new(card.title)
+                    .size(12.0)
+                    .strong()
+                    .color(dc.muted),
+            );
+            ui.label(
+                egui::RichText::new(&card.value)
+                    .size(28.0)
+                    .strong()
+                    .color(dc.title),
+            );
+            ui.label(egui::RichText::new(&card.sub).size(11.5).color(dc.text));
+            ui.add_space(6.0);
+            let (bar, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(bar, egui::CornerRadius::same(2), dc.inset);
+            if let Some(f) = card.fill {
+                let mut filled = bar;
+                let w = bar.width() * f.clamp(0.0, 1.0);
+                if ui.layout().prefer_right_to_left() {
+                    filled.min.x = bar.max.x - w;
+                } else {
+                    filled.max.x = bar.min.x + w;
+                }
+                ui.painter()
+                    .rect_filled(filled, egui::CornerRadius::same(2), card.color);
+            }
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(egui::RichText::new(card.detail).size(10.5).color(dc.muted))
+                    .truncate(),
+            );
+        });
+}
+
+/// What the PC is doing right now: processor, graphics card, memory and
+/// the game in front. Read by the app itself, so it shows from the first
+/// second, with or without the hardware service.
+pub(super) fn live_readings(ui: &mut egui::Ui, dc: &DialogColors, s: &crate::PollStats) {
+    use crate::i18n::tr;
+    use crate::tempcolor::{color_ok, temp_color};
+    let temp = |t: Option<f64>| t.map(|t| format!("{t:.0}°C"));
+    let join = |parts: Vec<Option<String>>| {
+        parts
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("  ·  ")
+    };
+    let cpu = Live {
+        title: tr("Processor"),
+        detail: &s.cpu_model,
+        value: format!("{}%", s.cpu_load),
+        sub: join(vec![
+            temp(s.cpu_temp),
+            (s.cpu_freq_mhz > 0.0).then(|| format!("{:.1} GHz", s.cpu_freq_mhz / 1000.0)),
+            s.cpu_power.map(|w| format!("{w:.0} W")),
+        ]),
+        fill: Some(f32::from(s.cpu_load) / 100.0),
+        color: if s.cpu_temp.is_some() {
+            temp_color(s.cpu_temp, 80, 90)
+        } else {
+            color_ok()
+        },
+    };
+    let gpu = Live {
+        title: tr("Graphics card"),
+        detail: &s.gpu_name,
+        value: s
+            .gpu_load
+            .map_or_else(|| tr("Idle").to_owned(), |l| format!("{l:.0}%")),
+        sub: join(vec![
+            temp(s.gpu_temp),
+            s.gpu_freq_mhz.map(|f| format!("{f:.0} MHz")),
+            s.gpu_power.map(|w| format!("{w:.0} W")),
+        ]),
+        fill: s.gpu_load.map(|l| l as f32 / 100.0),
+        color: if s.gpu_temp.is_some() {
+            temp_color(s.gpu_temp, 80, 88)
+        } else {
+            color_ok()
+        },
+    };
+    let gb = |b: u64| b as f64 / 1_073_741_824.0;
+    let ram_pct = if s.ram_total > 0 {
+        s.ram_used as f64 / s.ram_total as f64
+    } else {
+        0.0
+    };
+    let ram = Live {
+        title: tr("Memory"),
+        detail: tr("In use by every app"),
+        value: format!("{:.0}%", ram_pct * 100.0),
+        sub: format!("{:.1} / {:.0} GB", gb(s.ram_used), gb(s.ram_total)),
+        fill: Some(ram_pct as f32),
+        color: color_ok(),
+    };
+    let game = match s.fps {
+        Some(fps) => Live {
+            title: tr("Game"),
+            detail: tr("The program in front"),
+            value: format!("{fps:.0} FPS"),
+            sub: join(vec![
+                s.fps_low.map(|l| format!("1% {l:.0}")),
+                s.frame_ms.map(|m| format!("{m:.1} ms")),
+            ]),
+            fill: Some((fps / 240.0).min(1.0)),
+            color: color_ok(),
+        },
+        None => Live {
+            title: tr("Game"),
+            detail: tr("Frame rate shows while a game is in front"),
+            value: "FPS".to_owned(),
+            sub: tr("No game running").to_owned(),
+            fill: None,
+            color: color_ok(),
+        },
+    };
+    let gap = 10.0;
+    let cards = [cpu, gpu, ram, game];
+    let per_row = if ui.available_width() > 640.0 { 4 } else { 2 };
+    let width = ((ui.available_width() - gap * (per_row as f32 - 1.0)) / per_row as f32).floor();
+    for row in cards.chunks(per_row) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for card in row {
+                live_card(ui, dc, card, width);
+            }
+        });
+        ui.add_space(gap);
+    }
+}
+
 /// The profile at a glance: a tile per page with what it does; a click
 /// opens the page.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn overview_page(
     ui: &mut egui::Ui,
     dc: &DialogColors,
@@ -88,26 +244,48 @@ pub(super) fn overview_page(
     aura: Option<&AuraPart>,
     ui_state: &mut ControlUi,
     rules: &[tzt_core::profile_rules::AppRule],
+    latest: &crate::PollStats,
 ) {
+    ui_kit::page_header(
+        ui,
+        dc,
+        "Overview",
+        "Your PC right now, and what the active profile changes.",
+    );
+    live_readings(ui, dc, latest);
     let Some(profile) = active else {
-        ui_kit::page_header(ui, dc, "Overview", "");
         // Refused or another version is explained above; only a real wait
         // says "waiting".
         if connection_problem(control).is_none() {
+            ui.add_space(6.0);
             ui.label(
                 egui::RichText::new(crate::problems::WAITING_FOR_SERVICE)
                     .size(12.0)
                     .color(dc.muted),
             );
+            ui.label(
+                egui::RichText::new(
+                    "Fans, power, lighting and profiles appear once the 3zT Rig service is running. It is installed with the app.",
+                )
+                .size(11.5)
+                .color(dc.muted),
+            );
         }
         return;
     };
-    ui_kit::page_header(
-        ui,
-        dc,
-        &profile.name,
-        "Everything this profile changes. Click a tile to change it.",
+    ui.add_space(6.0);
+    ui.label(
+        egui::RichText::new(crate::i18n::trf("Profile: {}", &[&profile.name]))
+            .size(15.0)
+            .strong()
+            .color(dc.title),
     );
+    ui.label(
+        egui::RichText::new("Everything this profile changes. Click a tile to change it.")
+            .size(11.5)
+            .color(dc.muted),
+    );
+    ui.add_space(8.0);
     let Some(look) = ui_state.look.current().cloned() else {
         return;
     };

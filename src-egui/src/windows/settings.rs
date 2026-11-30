@@ -495,6 +495,24 @@ const OVERLAY_PRESETS: &[OverlayPreset] = &[
         d.overlay_anchor = "top-center".into();
         d.overlay_columns = 0;
     }),
+    ("Island", |d| {
+        d.overlay_background = true;
+        d.overlay_shape = "pill".into();
+        d.overlay_color = [0, 0, 0];
+        d.overlay_opacity = 1.0;
+        d.overlay_anchor = "top-center".into();
+        d.overlay_columns = 0;
+    }),
+    ("Glass", |d| {
+        d.overlay_background = true;
+        d.overlay_shape = "squircle".into();
+        d.overlay_color = [18, 20, 26];
+        d.overlay_opacity = 0.55;
+        d.overlay_radius = 10.0;
+        d.overlay_outline = false;
+        d.overlay_anchor = "top-center".into();
+        d.overlay_columns = 0;
+    }),
     ("Corner card", |d| {
         d.overlay_background = true;
         d.overlay_shape = "rounded".into();
@@ -504,21 +522,89 @@ const OVERLAY_PRESETS: &[OverlayPreset] = &[
         d.overlay_anchor = "top-left".into();
         d.overlay_columns = 1;
     }),
-    ("Pill", |d| {
-        d.overlay_background = true;
-        d.overlay_shape = "pill".into();
-        d.overlay_color = [0, 0, 0];
-        d.overlay_opacity = 0.6;
-        d.overlay_anchor = "top-center".into();
-        d.overlay_margin = 12;
-        d.overlay_columns = 0;
-    }),
     ("Minimal", |d| {
         d.overlay_background = false;
         d.overlay_anchor = "top-right".into();
         d.overlay_columns = 1;
     }),
 ];
+
+/// The shape gallery: a small picture of each shape under a screen edge.
+/// Picking a shape that hangs from the edge moves the overlay to the top
+/// centre if it was in a corner.
+fn shape_gallery(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings) {
+    use crate::overlay::{paint_shape_preview, Shape};
+    const TILE: egui::Vec2 = egui::vec2(92.0, 70.0);
+    let current = Shape::from_key(&draft.overlay_shape);
+    let accent = dc.toggle_on;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+        for shape in Shape::ALL {
+            let (rect, resp) = ui.allocate_exact_size(TILE, egui::Sense::click());
+            let selected = shape == current;
+            let hovered = resp.hovered();
+            let p = ui.painter_at(rect.expand(1.0));
+            let t = ui
+                .ctx()
+                .animate_bool(resp.id.with("sel"), selected || hovered);
+            p.rect_filled(rect, egui::CornerRadius::same(10), dc.inner);
+            // The "screen": a soft gradient-like panel with its edge on top.
+            let screen = egui::Rect::from_min_size(
+                rect.min + egui::vec2(8.0, 8.0),
+                egui::vec2(rect.width() - 16.0, 34.0),
+            );
+            p.rect_filled(
+                screen,
+                egui::CornerRadius {
+                    nw: 4,
+                    ne: 4,
+                    sw: 2,
+                    se: 2,
+                },
+                if dc.is_dark {
+                    egui::Color32::from_rgb(58, 66, 84)
+                } else {
+                    egui::Color32::from_rgb(150, 170, 200)
+                },
+            );
+            paint_shape_preview(
+                &p,
+                screen,
+                shape,
+                egui::Color32::BLACK,
+                egui::Color32::WHITE,
+            );
+            p.text(
+                egui::pos2(rect.center().x, rect.bottom() - 13.0),
+                egui::Align2::CENTER_CENTER,
+                crate::i18n::tr(shape.label()),
+                egui::FontId::proportional(11.5),
+                if selected { dc.text } else { dc.muted },
+            );
+            let border = if selected {
+                egui::Stroke::new(2.0, accent)
+            } else {
+                egui::Stroke::new(1.0, dc.card_border.gamma_multiply(0.6 + 0.4 * t))
+            };
+            p.rect_stroke(
+                rect,
+                egui::CornerRadius::same(10),
+                border,
+                egui::StrokeKind::Inside,
+            );
+            if resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                draft.overlay_background = true;
+                draft.overlay_shape = shape.key().to_owned();
+                if shape.attached() && !draft.overlay_anchor.ends_with("-center") {
+                    draft.overlay_anchor = "top-center".into();
+                }
+            }
+        }
+    });
+}
 
 fn anchor_label(anchor: &str) -> &'static str {
     match anchor {
@@ -783,6 +869,19 @@ fn overlay_page(
             });
         },
     );
+    ui_kit::group(
+        ui,
+        dc,
+        Some("Shape"),
+        Some("The numbers stay in the same place whichever shape you pick"),
+        |g| {
+            g.block(|ui| {
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| shape_gallery(ui, dc, draft));
+            });
+        },
+    );
     ui_kit::group(ui, dc, Some("Position"), None, |g| {
         g.row("Place", None, |ui| {
             ui_kit::dropdown(
@@ -826,9 +925,8 @@ fn overlay_page(
                 });
             });
         }
-        let flush = draft.overlay_background
-            && draft.overlay_shape == "notch"
-            && draft.overlay_anchor.ends_with("-center");
+        // At the top or bottom centre the shape sets the distance itself.
+        let flush = draft.overlay_background && draft.overlay_anchor.ends_with("-center");
         if draft.overlay_anchor != "free" && !flush {
             g.row("Distance from the edge", None, |ui| {
                 ui.add_sized(
@@ -861,26 +959,10 @@ fn overlay_page(
             ui_kit::toggle(ui, dc, &mut draft.overlay_background);
         });
         if draft.overlay_background {
-            g.row("Shape", None, |ui| {
-                let mut shape = draft.overlay_shape.clone();
-                if ui_kit::segmented(
-                    ui,
-                    dc,
-                    &mut shape,
-                    &[
-                        ("notch".to_owned(), "Notch"),
-                        ("pill".to_owned(), "Pill"),
-                        ("rounded".to_owned(), "Rounded"),
-                        ("square".to_owned(), "Square"),
-                    ],
-                ) {
-                    draft.overlay_shape = shape;
-                }
-            });
             g.row("Colour", None, |ui| {
                 egui::color_picker::color_edit_button_srgb(ui, &mut draft.overlay_color);
             });
-            if draft.overlay_shape != "pill" && draft.overlay_shape != "square" {
+            if crate::overlay::Shape::from_key(&draft.overlay_shape).has_radius() {
                 g.row("Roundness", None, |ui| {
                     ui.spacing_mut().slider_width = 150.0;
                     ui.add(
@@ -890,7 +972,7 @@ fn overlay_page(
                     );
                 });
             }
-            if draft.overlay_shape == "notch" {
+            if draft.overlay_shape == "notch" && draft.overlay_anchor.ends_with("-center") {
                 g.row(
                     "Flare",
                     Some("How softly the notch joins the screen edge"),

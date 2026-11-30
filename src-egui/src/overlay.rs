@@ -458,12 +458,9 @@ fn value_color(
 /// px at the given `scale` — `[0.0, 0.0]` when `background` is off. Shared
 /// by [`estimate_window_size`] (adds this to the content size to get the
 /// window size) and `overlay_anchor_position` (subtracts it back out of the
-/// window's outer-edge placement) so that an anchored overlay's *content* —
-/// not the window's outer edge — stays at a fixed on-screen distance from
-/// the monitor edge regardless of whether Background is enabled. Without
-/// this shared source of truth, toggling Background visibly shifted the
-/// text inward by the card's padding instead of just adding a card behind
-/// it in place.
+/// window's outer-edge placement) so that an anchored overlay's *content*
+/// stays at a fixed on-screen distance from the monitor edge whether or not
+/// Background is on.
 pub fn content_inset(look: &OverlayLook) -> egui::Vec2 {
     if look.background {
         egui::vec2(
@@ -475,11 +472,31 @@ pub fn content_inset(look: &OverlayLook) -> egui::Vec2 {
     }
 }
 
+/// Space between the screen edge and a floating shape at the top or bottom
+/// centre. Every shape there keeps its text the same distance from the
+/// edge: a floating shape sits this far in, a shape attached to the edge
+/// grows by it. Changing the shape never moves the numbers.
+const EDGE_GAP: f32 = 6.0;
+
+/// The extra window height at the screen edge (see [`EDGE_GAP`]).
+pub fn edge_space(look: &OverlayLook) -> f32 {
+    if look.background && look.centered {
+        (EDGE_GAP * look.scale.max(0.1)).round()
+    } else {
+        0.0
+    }
+}
+
 /// The background's padding beside the text, inside its rounded ends.
 fn pad_x(look: &OverlayLook) -> f32 {
     let sc = look.scale.max(0.1);
-    match look.shape {
-        Shape::Notch | Shape::Rounded => (FRAME_MARGIN_X + look.radius * 0.35) * sc,
+    match look.drawn_shape() {
+        Shape::Notch | Shape::Classic | Shape::Rounded => {
+            (FRAME_MARGIN_X + look.radius * 0.35) * sc
+        }
+        Shape::Squircle => (FRAME_MARGIN_X + look.radius * 0.5) * sc,
+        // The slanted sides need room of their own.
+        Shape::Trapezoid => (FRAME_MARGIN_X + CHIP_FONT_SIZE * 0.9) * sc,
         // Half the height goes to the round end.
         Shape::Pill => (FRAME_MARGIN_X + CHIP_FONT_SIZE * 0.6) * sc,
         Shape::Square => FRAME_MARGIN_X * sc,
@@ -489,23 +506,82 @@ fn pad_x(look: &OverlayLook) -> f32 {
 /// The background's shape (`Settings::overlay_shape`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// Flat against the screen edge, rounded on the other side, and flaring
-    /// into the edge at both ends — like a phone's notch.
+    /// Attached to the screen edge, rounded on the other side, and flaring
+    /// into the edge at both ends, like a laptop's notch.
     Notch,
-    /// Fully rounded ends.
+    /// Attached to the screen edge with rounded outer corners and straight
+    /// sides, like a phone's notch.
+    Classic,
+    /// Attached to the screen edge, narrowing away from it.
+    Trapezoid,
+    /// A floating capsule with fully round ends, like a phone's island.
     Pill,
+    /// A floating card with smooth, continuous corners.
+    Squircle,
+    /// A floating card with round corners.
     Rounded,
     Square,
 }
 
 impl Shape {
+    /// Every shape, in the order the picker shows them.
+    pub const ALL: [Shape; 7] = [
+        Shape::Notch,
+        Shape::Classic,
+        Shape::Trapezoid,
+        Shape::Pill,
+        Shape::Squircle,
+        Shape::Rounded,
+        Shape::Square,
+    ];
+
     pub fn from_key(key: &str) -> Self {
         match key {
-            "pill" => Self::Pill,
+            "classic" => Self::Classic,
+            "trapezoid" => Self::Trapezoid,
+            "pill" | "island" => Self::Pill,
+            "squircle" => Self::Squircle,
             "rounded" => Self::Rounded,
             "square" => Self::Square,
             _ => Self::Notch,
         }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Notch => "notch",
+            Self::Classic => "classic",
+            Self::Trapezoid => "trapezoid",
+            Self::Pill => "pill",
+            Self::Squircle => "squircle",
+            Self::Rounded => "rounded",
+            Self::Square => "square",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Notch => "Notch",
+            Self::Classic => "Classic notch",
+            Self::Trapezoid => "Trapezoid",
+            Self::Pill => "Island",
+            Self::Squircle => "Squircle",
+            Self::Rounded => "Rounded",
+            Self::Square => "Square",
+        }
+    }
+
+    /// Shapes that hang from the screen edge (top or bottom centre only).
+    pub fn attached(self) -> bool {
+        matches!(self, Self::Notch | Self::Classic | Self::Trapezoid)
+    }
+
+    /// Whether the Roundness setting changes this shape.
+    pub fn has_radius(self) -> bool {
+        matches!(
+            self,
+            Self::Notch | Self::Classic | Self::Squircle | Self::Rounded
+        )
     }
 }
 
@@ -522,7 +598,10 @@ pub struct OverlayLook {
     /// Outline in this colour, if any.
     pub outline: Option<Color32>,
     pub scale: f32,
-    /// The notch hangs from the bottom edge instead of the top.
+    /// Placed at the top or bottom centre, where shapes can attach to the
+    /// screen edge.
+    pub centered: bool,
+    /// At the bottom edge instead of the top.
     pub from_bottom: bool,
     /// The text colour.
     pub text: Color32,
@@ -544,6 +623,7 @@ impl OverlayLook {
             flare: s.overlay_flare.clamp(0.0, 30.0),
             outline: s.overlay_outline.then_some(accent),
             scale: s.overlay_scale.clamp(0.5, 2.0) as f32,
+            centered: s.overlay_anchor.ends_with("-center"),
             from_bottom: s.overlay_anchor.starts_with("bottom"),
             text: {
                 let [r, g, b] = s.overlay_text_color;
@@ -554,9 +634,19 @@ impl OverlayLook {
         }
     }
 
-    /// The flare is only drawn on a notch with a background.
+    /// The shape as drawn: one attached to the screen edge needs a centre
+    /// place; in a corner it is drawn as a rounded card.
+    pub fn drawn_shape(&self) -> Shape {
+        if self.shape.attached() && !self.centered {
+            Shape::Rounded
+        } else {
+            self.shape
+        }
+    }
+
+    /// The flare is only drawn on an attached notch with a background.
     fn flare_px(&self) -> f32 {
-        if self.background && self.shape == Shape::Notch {
+        if self.background && self.drawn_shape() == Shape::Notch {
             (self.flare * self.scale.max(0.1)).round()
         } else {
             0.0
@@ -564,7 +654,100 @@ impl OverlayLook {
     }
 }
 
-/// Paints the background into `rect` (the whole overlay window).
+/// Points along a rounded corner: a quarter turn around `center` from
+/// `from` radians, `r` out. `smooth` bends it into a continuous
+/// (superellipse) curve instead of a circle's.
+fn corner(out: &mut Vec<egui::Pos2>, center: egui::Pos2, r: f32, from: f32, smooth: bool) {
+    const STEPS: usize = 10;
+    for i in 0..=STEPS {
+        let a = from + i as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2;
+        let (s, c) = a.sin_cos();
+        let (x, y) = if smooth {
+            // |x|^n + |y|^n = 1 with n = 5: flatter sides, softer shoulder.
+            const E: f32 = 2.0 / 5.0;
+            (c.signum() * c.abs().powf(E), s.signum() * s.abs().powf(E))
+        } else {
+            (c, s)
+        };
+        out.push(egui::pos2(center.x + r * x, center.y + r * y));
+    }
+}
+
+/// The outline of a rect with its own radius at each corner (nw, ne, se,
+/// sw), clockwise from the top-left, as a convex polygon.
+fn rounded_outline(rect: egui::Rect, radii: [f32; 4], smooth: bool) -> Vec<egui::Pos2> {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let [nw, ne, se, sw] = radii;
+    let mut pts = Vec::with_capacity(48);
+    corner(
+        &mut pts,
+        egui::pos2(rect.left() + nw, rect.top() + nw),
+        nw,
+        PI,
+        smooth,
+    );
+    corner(
+        &mut pts,
+        egui::pos2(rect.right() - ne, rect.top() + ne),
+        ne,
+        PI + FRAC_PI_2,
+        smooth,
+    );
+    corner(
+        &mut pts,
+        egui::pos2(rect.right() - se, rect.bottom() - se),
+        se,
+        0.0,
+        smooth,
+    );
+    corner(
+        &mut pts,
+        egui::pos2(rect.left() + sw, rect.bottom() - sw),
+        sw,
+        FRAC_PI_2,
+        smooth,
+    );
+    pts.dedup_by(|a, b| a.distance(*b) < 0.01);
+    pts
+}
+
+/// A trapezoid with its long side on the screen edge, the far corners
+/// gently rounded.
+fn trapezoid_outline(rect: egui::Rect, from_bottom: bool, r: f32) -> Vec<egui::Pos2> {
+    let slant = (rect.height() * 0.55).min(rect.width() / 4.0);
+    let (edge_y, far_y) = if from_bottom {
+        (rect.bottom(), rect.top())
+    } else {
+        (rect.top(), rect.bottom())
+    };
+    let r = r.min(slant);
+    // The far corners, each cut by `r` along both of its sides.
+    let far_l = egui::pos2(rect.left() + slant, far_y);
+    let far_r = egui::pos2(rect.right() - slant, far_y);
+    let edge_l = egui::pos2(rect.left(), edge_y);
+    let edge_r = egui::pos2(rect.right(), edge_y);
+    let mut pts = vec![edge_l];
+    for (c, prev, next) in [(far_l, edge_l, far_r), (far_r, far_l, edge_r)] {
+        let a = c + (prev - c).normalized() * r;
+        let b = c + (next - c).normalized() * r;
+        // A quadratic curve through the corner.
+        for i in 0..=8 {
+            let t = i as f32 / 8.0;
+            let p = a.to_vec2() * (1.0 - t) * (1.0 - t)
+                + c.to_vec2() * 2.0 * t * (1.0 - t)
+                + b.to_vec2() * t * t;
+            pts.push(p.to_pos2());
+        }
+    }
+    pts.push(edge_r);
+    if from_bottom {
+        pts.reverse();
+    }
+    pts
+}
+
+/// Paints the background into `rect` (the shape's own rect, flare
+/// included).
 fn paint_background(painter: &egui::Painter, rect: egui::Rect, look: &OverlayLook, alert: bool) {
     use egui::epaint::{Mesh, PathShape, PathStroke};
     let fill = theme::premul(look.color, look.opacity);
@@ -574,27 +757,28 @@ fn paint_background(painter: &egui::Painter, rect: egui::Rect, look: &OverlayLoo
         egui::pos2(rect.left() + flare, rect.top()),
         egui::pos2(rect.right() - flare, rect.bottom()),
     );
-    let r = (look.radius * sc)
-        .min(body.height() / 2.0)
-        .min(body.width() / 2.0);
-    let radius = match look.shape {
-        Shape::Notch if look.from_bottom => CornerRadius {
-            nw: r as u8,
-            ne: r as u8,
-            sw: 0,
-            se: 0,
-        },
-        Shape::Notch => CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: r as u8,
-            se: r as u8,
-        },
-        Shape::Pill => CornerRadius::same((body.height() / 2.0).round() as u8),
-        Shape::Rounded => CornerRadius::same(r as u8),
-        Shape::Square => CornerRadius::ZERO,
+    let half = body.height() / 2.0;
+    let r = (look.radius * sc).min(half).min(body.width() / 2.0);
+    let shape = look.drawn_shape();
+    let outline_pts = match shape {
+        Shape::Notch | Shape::Classic if look.from_bottom => {
+            rounded_outline(body, [r, r, 0.0, 0.0], false)
+        }
+        Shape::Notch | Shape::Classic => rounded_outline(body, [0.0, 0.0, r, r], false),
+        Shape::Trapezoid => trapezoid_outline(body, look.from_bottom, r.max(3.0 * sc)),
+        Shape::Pill => rounded_outline(body, [half; 4], false),
+        Shape::Squircle => {
+            let r = (look.radius * sc * 1.6).min(half);
+            rounded_outline(body, [r; 4], true)
+        }
+        Shape::Rounded => rounded_outline(body, [r; 4], false),
+        Shape::Square => rounded_outline(body, [0.0; 4], false),
     };
-    painter.rect_filled(body, radius, fill);
+    painter.add(egui::Shape::convex_polygon(
+        outline_pts.clone(),
+        fill,
+        Stroke::NONE,
+    ));
 
     // The flare: a concave quarter circle on each side joining the notch to
     // the screen edge, drawn as a triangle fan from the corner it fills.
@@ -642,11 +826,73 @@ fn paint_background(painter: &egui::Painter, rect: egui::Rect, look: &OverlayLoo
         look.outline
     };
     if let Some(color) = outline {
-        painter.rect_stroke(
-            body.shrink(0.5),
-            radius,
-            Stroke::new(1.0, color.gamma_multiply(0.9)),
-            egui::StrokeKind::Inside,
+        let stroke = Stroke::new(1.0, color.gamma_multiply(0.9));
+        if shape.attached() {
+            // No line along the screen edge itself.
+            let edge_y = if look.from_bottom {
+                body.bottom()
+            } else {
+                body.top()
+            };
+            let open: Vec<egui::Pos2> = outline_pts
+                .into_iter()
+                .filter(|p| (p.y - edge_y).abs() > 0.5)
+                .collect();
+            painter.add(PathShape::line(open, stroke));
+        } else {
+            painter.add(PathShape::closed_line(outline_pts, stroke));
+        }
+    }
+}
+
+/// Draws a small picture of `shape` into `rect`, for the shape picker: the
+/// screen edge along the top and the shape hanging from or floating below it.
+pub fn paint_shape_preview(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    shape: Shape,
+    fill: Color32,
+    text: Color32,
+) {
+    let look = OverlayLook {
+        background: true,
+        shape,
+        color: fill,
+        opacity: 1.0,
+        radius: 12.0,
+        flare: 7.0,
+        outline: None,
+        scale: 0.7,
+        centered: true,
+        from_bottom: false,
+        text,
+        bold: true,
+        state_colors: false,
+    };
+    let inset = content_inset(&look);
+    let gap = edge_space(&look);
+    let text_w = rect.width() * 0.42;
+    let text_h = 8.0;
+    let w = text_w + 2.0 * inset.x;
+    let h = text_h + 2.0 * inset.y + gap;
+    let left = rect.center().x - w / 2.0;
+    let shape_rect = if shape.attached() {
+        egui::Rect::from_min_size(egui::pos2(left, rect.top()), egui::vec2(w, h))
+    } else {
+        egui::Rect::from_min_size(egui::pos2(left, rect.top() + gap), egui::vec2(w, h - gap))
+    };
+    paint_background(painter, shape_rect, &look, false);
+    // Two "values" as rounded bars where the numbers would be.
+    let ty = rect.top() + gap + inset.y;
+    let tl = rect.center().x - text_w / 2.0;
+    for (x, bw) in [(0.0, 0.42), (0.55, 0.45)] {
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                egui::pos2(tl + text_w * x, ty + 1.0),
+                egui::vec2(text_w * bw, text_h - 2.0),
+            ),
+            CornerRadius::same(2),
+            text.gamma_multiply(0.85),
         );
     }
 }
@@ -673,7 +919,7 @@ pub fn estimate_window_size(
         });
         block_size(&widths, columns, line_h, font_id.size)
     };
-    (content + 2.0 * content_inset(look)).ceil()
+    (content + 2.0 * content_inset(look) + egui::vec2(0.0, edge_space(look))).ceil()
 }
 
 /// Result of drawing one overlay frame: the drawn rect and the drag
@@ -752,11 +998,12 @@ pub fn draw_overlay(
     // The background's size follows the text, eased so a value gaining a
     // digit doesn't make it jump.
     let inset = content_inset(look);
+    let gap = edge_space(look);
     let target_w = (block.x + 2.0 * inset.x).min(area.width());
     let bg_w = ui
         .ctx()
         .animate_value_with_time(ui.scope_id().with("overlay_bg_w"), target_w, 0.12);
-    let bg_h = (block.y + 2.0 * inset.y).min(area.height());
+    let text_h = block.y + 2.0 * inset.y;
     let x = if anchor.contains("right") {
         area.right() - bg_w
     } else if anchor.contains("center") || anchor == "free" {
@@ -764,15 +1011,26 @@ pub fn draw_overlay(
     } else {
         area.left()
     };
-    let y = if anchor.starts_with("bottom") {
-        area.bottom() - bg_h
+    // The text sits `gap` in from the screen edge whatever the shape: an
+    // attached shape covers the gap, a floating one leaves it clear.
+    let attached = look.drawn_shape().attached() && look.background;
+    let (bg_top, bg_h) = if look.from_bottom {
+        let bottom = area.bottom() - if attached { 0.0 } else { gap };
+        let h = text_h + if attached { gap } else { 0.0 };
+        (bottom - h, h)
     } else {
-        area.top()
+        let top = area.top() + if attached { 0.0 } else { gap };
+        (top, text_h + if attached { gap } else { 0.0 })
     };
     let bg = egui::Rect::from_min_size(
-        egui::pos2(x.round(), y.round()),
-        egui::vec2(bg_w.round(), bg_h),
+        egui::pos2(x.round(), bg_top.round()),
+        egui::vec2(bg_w.round(), bg_h.min(area.height())),
     );
+    let text_top = if look.from_bottom {
+        area.bottom() - gap - inset.y - block.y
+    } else {
+        area.top() + gap + inset.y
+    };
 
     if look.background {
         // A value past its critical level edges the background in red.
@@ -786,7 +1044,7 @@ pub fn draw_overlay(
     // The text, centred in the background.
     let painter = ui.painter();
     let left = (bg.center().x - block.x / 2.0).round();
-    let mut top = (bg.center().y - block.y / 2.0).round();
+    let mut top = text_top.round();
     for row in cells.chunks(col_w.len().max(1)) {
         let mut cx = left;
         for (c, cell) in row.iter().enumerate() {
@@ -969,6 +1227,7 @@ mod tests {
             flare: 0.0,
             outline: None,
             scale: 1.0,
+            centered: false,
             from_bottom: false,
             text: Color32::WHITE,
             bold: true,
@@ -980,7 +1239,11 @@ mod tests {
     fn a_notch_is_wider_by_its_flare() {
         let ctx = ctx_with_fonts();
         let m = vec!["cpu_load".to_string()];
-        let rounded = estimate_window_size(&ctx, &m, 0, &look(true));
+        let centered = OverlayLook {
+            centered: true,
+            ..look(true)
+        };
+        let rounded = estimate_window_size(&ctx, &m, 0, &centered);
         let notch = estimate_window_size(
             &ctx,
             &m,
@@ -988,11 +1251,68 @@ mod tests {
             &OverlayLook {
                 shape: Shape::Notch,
                 flare: 10.0,
-                ..look(true)
+                ..centered
             },
         );
         assert!(notch.x >= rounded.x + 20.0, "{notch:?} vs {rounded:?}");
         assert_eq!(notch.y, rounded.y);
+    }
+
+    #[test]
+    fn every_shape_keeps_the_same_height_at_the_top_centre() {
+        // Changing the shape must never move the numbers up or down.
+        let ctx = ctx_with_fonts();
+        let m = vec!["fps".to_string(), "cpu_load".to_string()];
+        let heights: Vec<f32> = Shape::ALL
+            .iter()
+            .map(|&shape| {
+                estimate_window_size(
+                    &ctx,
+                    &m,
+                    0,
+                    &OverlayLook {
+                        shape,
+                        centered: true,
+                        ..look(true)
+                    },
+                )
+                .y
+            })
+            .collect();
+        assert!(heights.windows(2).all(|w| w[0] == w[1]), "{heights:?}");
+    }
+
+    #[test]
+    fn shape_keys_round_trip() {
+        for shape in Shape::ALL {
+            assert_eq!(Shape::from_key(shape.key()), shape);
+        }
+        assert_eq!(Shape::from_key("island"), Shape::Pill);
+        assert_eq!(Shape::from_key("nonsense"), Shape::Notch);
+    }
+
+    #[test]
+    fn an_attached_shape_in_a_corner_is_a_card() {
+        let l = OverlayLook {
+            shape: Shape::Trapezoid,
+            ..look(true)
+        };
+        assert_eq!(l.drawn_shape(), Shape::Rounded);
+        assert_eq!(edge_space(&l), 0.0);
+    }
+
+    #[test]
+    fn outlines_are_closed_and_inside_their_rect() {
+        let r = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(120.0, 24.0));
+        for smooth in [false, true] {
+            let pts = rounded_outline(r, [8.0; 4], smooth);
+            assert!(pts.len() > 8);
+            assert!(pts.iter().all(|p| r.expand(0.01).contains(*p)), "{pts:?}");
+        }
+        for from_bottom in [false, true] {
+            let pts = trapezoid_outline(r, from_bottom, 4.0);
+            assert!(pts.iter().all(|p| r.expand(0.01).contains(*p)));
+        }
     }
 
     #[test]

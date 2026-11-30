@@ -171,6 +171,7 @@ impl TztRigApp {
             let settings_link = windows::control::SettingsLink {
                 state: &self.dialogs.settings_win,
                 dcomp_available: self.dcomp_available,
+                latest: &self.runtime.latest,
             };
             let look_link = windows::profile_look::LookLink {
                 settings: &self.current_settings,
