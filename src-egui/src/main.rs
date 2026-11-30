@@ -89,6 +89,8 @@ struct TztRigApp {
     tray_card: app::tray_card::TrayCard,
     /// The capture panel (Alt+Q).
     capture_panel: app::capture_panel::CapturePanel,
+    /// The island (the notch that opens), once the overlay first shows it.
+    island: Option<tzt_rig::island::Island>,
     /// Font-atlas rebuilds after a minimize.
     font_atlas: FontAtlasRefresh,
     /// Shared with `SettingsWindow`; set by a startup background thread.
@@ -214,6 +216,7 @@ impl TztRigApp {
             },
             tray_card,
             capture_panel: Default::default(),
+            island: None,
             font_atlas: FontAtlasRefresh {
                 stale: false,
                 rebuilt_at: Instant::now(),
@@ -587,6 +590,7 @@ impl eframe::App for TztRigApp {
         // Global hotkeys — drained here, before `render_overlay_viewport`
         // below, so a keypress takes effect the same frame it's noticed
         // instead of one frame late.
+        tzt_rig::tweaks::set_volume_wheel(self.current_settings.lock_safe().tweak_volume_wheel);
         let capture = |r| {
             if let Some(link) = tzt_rig::capture_link::get() {
                 link.request(r);
@@ -609,6 +613,19 @@ impl eframe::App for TztRigApp {
                 hotkey::HotkeyEvent::RecordVideo => capture(tzt_rig::capture_link::Request::Record),
                 hotkey::HotkeyEvent::Screenshot => {
                     capture(tzt_rig::capture_link::Request::Screenshot)
+                }
+                hotkey::HotkeyEvent::PinOnTop => {
+                    #[cfg(windows)]
+                    if let Some(on) = tzt_rig::tweaks::toggle_on_top() {
+                        let _ = tzt_rig::notify::send(
+                            tzt_rig::i18n::tr(if on {
+                                "Kept on top"
+                            } else {
+                                "No longer on top"
+                            }),
+                            "",
+                        );
+                    }
                 }
                 // The tray menu's actions (#594): exactly what its row does.
                 other => {

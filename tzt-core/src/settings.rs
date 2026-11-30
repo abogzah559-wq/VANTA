@@ -408,6 +408,13 @@ pub struct Settings {
     /// JPEG background at 85 %, which blurs fine detail and bands gradients.
     #[serde(default = "default_true")]
     pub wallpaper_full_quality: bool,
+    /// The island: the notch at the top centre opens to show the music,
+    /// the volume and saved clips, and quick actions under the pointer.
+    #[serde(default = "default_true")]
+    pub island_enabled: bool,
+    /// The mouse wheel over the taskbar changes the volume.
+    #[serde(default = "default_true")]
+    pub tweak_volume_wheel: bool,
     /// Instant replay: the last `capture_seconds` are kept, ready to save.
     #[serde(default)]
     pub capture_replay: bool,
@@ -709,6 +716,8 @@ impl Default for Settings {
             video_wallpaper_pause_battery: true,
             video_wallpaper_dim: 0.0,
             wallpaper_full_quality: true,
+            island_enabled: true,
+            tweak_volume_wheel: true,
             capture_replay: false,
             capture_seconds: default_capture_seconds(),
             capture_fps: default_capture_fps(),

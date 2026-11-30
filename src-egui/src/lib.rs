@@ -20,6 +20,7 @@ pub mod gpu_process;
 #[cfg(windows)]
 pub mod hotkey;
 pub mod i18n;
+pub mod island;
 pub mod lock_ext;
 pub mod menu_icons;
 #[cfg(windows)]
@@ -37,6 +38,7 @@ pub mod tempcolor;
 mod test_win;
 pub mod theme;
 pub mod tray;
+pub mod tweaks;
 pub mod update_check;
 pub mod update_flow;
 pub mod video_supervisor;

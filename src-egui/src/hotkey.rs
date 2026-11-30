@@ -64,6 +64,7 @@ pub enum HotkeyEvent {
     SaveReplay,
     RecordVideo,
     Screenshot,
+    PinOnTop,
 }
 
 impl HotkeyEvent {
@@ -86,7 +87,8 @@ impl HotkeyEvent {
             | HotkeyEvent::CapturePanel
             | HotkeyEvent::SaveReplay
             | HotkeyEvent::RecordVideo
-            | HotkeyEvent::Screenshot => None,
+            | HotkeyEvent::Screenshot
+            | HotkeyEvent::PinOnTop => None,
         }
     }
 }
@@ -117,6 +119,7 @@ fn bindings(shortcuts: &Shortcuts) -> Vec<Binding> {
         (20, shortcuts.save_replay, HotkeyEvent::SaveReplay),
         (21, shortcuts.record_video, HotkeyEvent::RecordVideo),
         (22, shortcuts.screenshot, HotkeyEvent::Screenshot),
+        (23, shortcuts.pin_on_top, HotkeyEvent::PinOnTop),
     ];
     let profiles = (0..PROFILE_SHORTCUTS).map(|i| {
         (
@@ -149,6 +152,7 @@ fn purpose(event: HotkeyEvent) -> String {
         HotkeyEvent::SaveReplay => "save the instant replay".to_owned(),
         HotkeyEvent::RecordVideo => "start or stop a video recording".to_owned(),
         HotkeyEvent::Screenshot => "take a screenshot".to_owned(),
+        HotkeyEvent::PinOnTop => "keep a window on top".to_owned(),
     }
 }
 
@@ -590,6 +594,7 @@ mod tests {
             (Action::SaveReplay, HotkeyEvent::SaveReplay, None),
             (Action::RecordVideo, HotkeyEvent::RecordVideo, None),
             (Action::Screenshot, HotkeyEvent::Screenshot, None),
+            (Action::PinOnTop, HotkeyEvent::PinOnTop, None),
         ];
         assert_eq!(expected.len(), SINGLE_ACTIONS.len());
         let mut ids = Vec::new();
@@ -630,6 +635,7 @@ mod tests {
                 HotkeyEvent::SaveReplay,
                 HotkeyEvent::RecordVideo,
                 HotkeyEvent::Screenshot,
+                HotkeyEvent::PinOnTop,
             ]
         );
         shortcuts.profiles = Some(Mods::ALT_SHIFT);

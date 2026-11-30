@@ -321,6 +321,15 @@ fn general_page(
         "General",
         "Start-up, updates, the header, the microphone and recordings.",
     );
+    ui_kit::group(ui, dc, Some("Windows"), None, |g| {
+        g.row(
+            "Volume on the taskbar",
+            Some("Scroll the mouse wheel over the taskbar to turn the volume up or down"),
+            |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.tweak_volume_wheel);
+            },
+        );
+    });
     ui_kit::group(ui, dc, None, None, |g| {
         g.row(
             "Start with Windows",
@@ -1072,6 +1081,13 @@ fn overlay_page(
                     ui_kit::toggle(ui, dc, &mut draft.overlay_hide_from_capture);
                 },
             );
+            g.row(
+                "Island",
+                Some("At the top centre the notch opens: what's playing with its controls, the volume as it changes, saved clips, and quick actions when you point at it"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.island_enabled);
+                },
+            );
         },
     );
     ui_kit::group(ui, dc, None, None, |g| {
@@ -1232,6 +1248,14 @@ const SHORTCUT_GROUPS: &[(&str, &[ShortcutRow])] = &[
                 "Saves the screen as a picture",
             ),
         ],
+    ),
+    (
+        "Windows",
+        &[(
+            Action::PinOnTop,
+            "Keep a window on top",
+            "The window in front stays above the others; press again to let it go",
+        )],
     ),
     (
         "Overlay",

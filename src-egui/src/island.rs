@@ -1,0 +1,552 @@
+//! The island: the notch at the top of the screen opens, like a phone's
+//! island, to show what is going on — what is playing (with its controls),
+//! the volume as it changes, a clip or screenshot just saved — and, under
+//! the pointer, a few quick actions. It closes again by itself.
+//!
+//! Two small threads feed it: one checks where the pointer is (so the
+//! click-through overlay knows it is being pointed at) and one watches the
+//! speakers' volume. Both only ask for a repaint when something changes.
+
+use crate::capture_link::{self, Request};
+use crate::i18n::tr;
+use crate::lock_ext::LockSafe;
+use eframe::egui;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tzt_core::media::{self, MediaKey, NowPlaying};
+
+/// How long a passing event keeps the island open.
+const VOLUME_FOR: Duration = Duration::from_millis(1800);
+const TRACK_FOR: Duration = Duration::from_millis(3500);
+const SAVED_FOR: Duration = Duration::from_millis(3000);
+/// The pointer must be away this long before the island closes.
+const LEAVE_AFTER: Duration = Duration::from_millis(350);
+
+/// What the threads share with the drawing.
+#[derive(Default)]
+pub struct Shared {
+    /// Where pointing opens the island, in screen pixels (left, top,
+    /// right, bottom); `None` while it can't open.
+    zone: Mutex<Option<[i32; 4]>>,
+    /// The pointer is in the zone.
+    hover: AtomicBool,
+    /// The speakers' volume and mute, and when they last changed.
+    volume: Mutex<Option<(f32, bool, Instant)>>,
+}
+
+/// Something passing that opens the island for a moment.
+#[derive(Debug, Clone, PartialEq)]
+enum Activity {
+    Volume,
+    Track,
+    Saved(Request),
+}
+
+/// The island's state between frames.
+pub struct Island {
+    shared: Arc<Shared>,
+    media: media::Watcher,
+    now: Option<NowPlaying>,
+    cover: Option<(u64, egui::TextureHandle)>,
+    activity: Option<(Activity, Instant)>,
+    last_track: Option<String>,
+    last_volume: Option<Instant>,
+    last_saved: Option<Instant>,
+    left_at: Option<Instant>,
+    hovered: bool,
+}
+
+impl Island {
+    /// Starts the island's two watcher threads.
+    pub fn new(ctx: &egui::Context) -> Self {
+        let shared = Arc::new(Shared::default());
+        #[cfg(windows)]
+        {
+            spawn_pointer(Arc::clone(&shared), ctx.clone());
+            spawn_volume(Arc::clone(&shared), ctx.clone());
+        }
+        #[cfg(not(windows))]
+        let _ = ctx;
+        Self {
+            shared,
+            media: media::Watcher::new(),
+            now: None,
+            cover: None,
+            activity: None,
+            last_track: None,
+            last_volume: None,
+            last_saved: None,
+            left_at: None,
+            hovered: false,
+        }
+    }
+
+    /// Sets where pointing opens it (screen pixels), or `None`.
+    pub fn set_zone(&self, zone: Option<[i32; 4]>) {
+        *self.shared.zone.lock_safe() = zone;
+    }
+
+    /// The pointer is over it (or was a moment ago).
+    pub fn hovered(&self) -> bool {
+        self.hovered
+    }
+
+    /// Updates what the island shows; returns how open it should be: its
+    /// width and the height under the numbers, in points at scale 1
+    /// (zero = closed). `games` is false while a game fills the screen:
+    /// then only saves open it, never the pointer or the music.
+    pub fn update(&mut self, ctx: &egui::Context, calm: bool) -> egui::Vec2 {
+        let now = Instant::now();
+        // Pointer: opens at once, closes a moment after it leaves.
+        if self.shared.hover.load(Ordering::Relaxed) && calm {
+            self.hovered = true;
+            self.left_at = None;
+        } else if self.hovered {
+            let left = *self.left_at.get_or_insert(now);
+            if now - left > LEAVE_AFTER {
+                self.hovered = false;
+                self.left_at = None;
+            } else {
+                ctx.request_repaint_after(LEAVE_AFTER);
+            }
+        }
+
+        // Music: a new track opens it for a moment.
+        self.now = self.media.latest();
+        let title = self
+            .now
+            .as_ref()
+            .filter(|n| n.playing)
+            .map(|n| n.track.title.clone());
+        if title.is_some() && title != self.last_track && self.last_track.is_some() && calm {
+            self.activity = Some((Activity::Track, now));
+        }
+        if title.is_some() {
+            self.last_track = title;
+        }
+
+        // Volume.
+        let volume = *self.shared.volume.lock_safe();
+        if let Some((_, _, at)) = volume {
+            if self.last_volume.is_some_and(|l| l != at) && calm {
+                self.activity = Some((Activity::Volume, now));
+            }
+            self.last_volume = Some(at);
+        }
+
+        // A clip, recording or screenshot just saved.
+        if let Some(last) = capture_link::get().and_then(|l| l.status().last) {
+            if self.last_saved.is_some_and(|l| l != last.at) {
+                self.activity = Some((Activity::Saved(last.kind), now));
+            }
+            self.last_saved = Some(last.at);
+        }
+
+        if let Some((kind, at)) = &self.activity {
+            let lasts = match kind {
+                Activity::Volume => VOLUME_FOR,
+                Activity::Track => TRACK_FOR,
+                Activity::Saved(_) => SAVED_FOR,
+            };
+            if now - *at > lasts {
+                self.activity = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+        }
+        // While music plays the cover and title are read once a second.
+        if self.hovered {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+
+        if self.hovered {
+            egui::vec2(380.0, if self.now.is_some() { 96.0 } else { 70.0 })
+        } else {
+            match &self.activity {
+                Some((Activity::Track, _)) => egui::vec2(340.0, 58.0),
+                Some(_) => egui::vec2(300.0, 40.0),
+                None => egui::Vec2::ZERO,
+            }
+        }
+    }
+
+    fn cover_texture(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
+        let cover = self.now.as_ref()?.cover.as_ref()?;
+        if self.cover.as_ref().map(|(id, _)| *id) != Some(cover.id) {
+            let img = image::load_from_memory(&cover.bytes).ok()?;
+            let img = img.thumbnail(128, 128).to_rgba8();
+            let size = [img.width() as usize, img.height() as usize];
+            let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+            let tex = ctx.load_texture("island-cover", color, egui::TextureOptions::LINEAR);
+            self.cover = Some((cover.id, tex));
+        }
+        self.cover.as_ref().map(|(_, t)| t.id())
+    }
+
+    /// Draws what the island shows into `body` (the room under the
+    /// numbers), faded in by `open` (0–1).
+    pub fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        body: egui::Rect,
+        open: f32,
+        scale: f32,
+        text: egui::Color32,
+    ) {
+        if open < 0.35 || body.height() < 8.0 {
+            return;
+        }
+        let fade = ((open - 0.35) / 0.65).clamp(0.0, 1.0);
+        let text = text.gamma_multiply(fade);
+        let dim = egui::Color32::from_gray(170).gamma_multiply(fade);
+        let pad = 12.0 * scale;
+        let inner = body.shrink2(egui::vec2(pad, 4.0 * scale));
+        let painter = ui.painter_at(body);
+        let font = |s: f32| egui::FontId::proportional(s * scale);
+
+        if !self.hovered {
+            match self.activity.clone() {
+                Some((Activity::Volume, _)) => {
+                    let (level, muted, _) =
+                        (*self.shared.volume.lock_safe()).unwrap_or((0.0, false, Instant::now()));
+                    let y = inner.center().y;
+                    let label = if muted {
+                        tr("Muted").to_owned()
+                    } else {
+                        format!("{:.0}%", level * 100.0)
+                    };
+                    paint_glyph(
+                        &painter,
+                        egui::pos2(inner.left() + 8.0 * scale, y),
+                        6.0 * scale,
+                        Glyph::Speaker,
+                        text,
+                    );
+                    let bar = egui::Rect::from_min_max(
+                        egui::pos2(inner.left() + 26.0 * scale, y - 3.0 * scale),
+                        egui::pos2(inner.right() - 46.0 * scale, y + 3.0 * scale),
+                    );
+                    painter.rect_filled(
+                        bar,
+                        egui::CornerRadius::same(3),
+                        egui::Color32::from_gray(60).gamma_multiply(fade),
+                    );
+                    let mut filled = bar;
+                    filled.max.x = bar.min.x + bar.width() * if muted { 0.0 } else { level };
+                    painter.rect_filled(filled, egui::CornerRadius::same(3), text);
+                    painter.text(
+                        egui::pos2(inner.right(), y),
+                        egui::Align2::RIGHT_CENTER,
+                        label,
+                        font(12.0),
+                        text,
+                    );
+                }
+                Some((Activity::Saved(kind), _)) => {
+                    let what = match kind {
+                        Request::SaveReplay => tr("Clip saved"),
+                        Request::Record => tr("Recording saved"),
+                        Request::Screenshot => tr("Screenshot saved"),
+                    };
+                    painter.circle_filled(
+                        egui::pos2(inner.left() + 7.0 * scale, inner.center().y),
+                        7.0 * scale,
+                        egui::Color32::from_rgb(52, 199, 89).gamma_multiply(fade),
+                    );
+                    painter.text(
+                        egui::pos2(inner.left() + 22.0 * scale, inner.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        what,
+                        font(13.0),
+                        text,
+                    );
+                }
+                Some((Activity::Track, _)) => {
+                    self.draw_track(ui, &painter, inner, scale, text, dim, false);
+                }
+                None => {}
+            }
+            return;
+        }
+
+        // Pointed at: the music (or the time) and the quick actions.
+        let top = egui::Rect::from_min_max(
+            inner.min,
+            egui::pos2(inner.right(), inner.bottom() - 30.0 * scale),
+        );
+        if self.now.is_some() {
+            self.draw_track(ui, &painter, top, scale, text, dim, true);
+        } else {
+            let clock = chrono::Local::now().format("%H:%M").to_string();
+            painter.text(
+                top.left_center(),
+                egui::Align2::LEFT_CENTER,
+                clock,
+                font(22.0),
+                text,
+            );
+            painter.text(
+                top.right_center(),
+                egui::Align2::RIGHT_CENTER,
+                tr("Nothing playing"),
+                font(12.0),
+                dim,
+            );
+        }
+        // Quick actions along the bottom.
+        let row = egui::Rect::from_min_max(
+            egui::pos2(inner.left(), inner.bottom() - 26.0 * scale),
+            inner.max,
+        );
+        let actions: [(&str, Request); 3] = [
+            ("Save the replay", Request::SaveReplay),
+            ("Record", Request::Record),
+            ("Screenshot", Request::Screenshot),
+        ];
+        let w = (row.width() - 2.0 * 6.0 * scale) / 3.0;
+        for (i, (label, req)) in actions.into_iter().enumerate() {
+            let r = egui::Rect::from_min_size(
+                egui::pos2(row.left() + i as f32 * (w + 6.0 * scale), row.top()),
+                egui::vec2(w, row.height()),
+            );
+            let resp = ui.interact(
+                r,
+                ui.scope_id().with(("island-act", i)),
+                egui::Sense::click(),
+            );
+            let fill = if resp.hovered() {
+                egui::Color32::from_gray(58)
+            } else {
+                egui::Color32::from_gray(36)
+            };
+            painter.rect_filled(
+                r,
+                egui::CornerRadius::same((r.height() / 2.0) as u8),
+                fill.gamma_multiply(fade),
+            );
+            painter.text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                tr(label),
+                font(11.5),
+                text,
+            );
+            if resp.clicked() {
+                if let Some(l) = capture_link::get() {
+                    l.request(req);
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_track(
+        &mut self,
+        ui: &mut egui::Ui,
+        painter: &egui::Painter,
+        area: egui::Rect,
+        scale: f32,
+        text: egui::Color32,
+        dim: egui::Color32,
+        controls: bool,
+    ) {
+        let Some(now) = self.now.clone() else {
+            return;
+        };
+        let side = (area.height() - 4.0 * scale).clamp(16.0, 56.0 * scale);
+        let art = egui::Rect::from_min_size(
+            egui::pos2(area.left(), area.center().y - side / 2.0),
+            egui::vec2(side, side),
+        );
+        match self.cover_texture(ui.ctx()) {
+            Some(tex) => {
+                egui::Image::new(egui::load::SizedTexture::new(tex, art.size()))
+                    .corner_radius(egui::CornerRadius::same((8.0 * scale) as u8))
+                    .paint_at(ui, art);
+            }
+            None => {
+                painter.rect_filled(
+                    art,
+                    egui::CornerRadius::same((8.0 * scale) as u8),
+                    egui::Color32::from_gray(48),
+                );
+                paint_glyph(painter, art.center(), art.width() * 0.22, Glyph::Play, text);
+            }
+        }
+        let buttons_w = if controls { 96.0 * scale } else { 0.0 };
+        let text_left = art.right() + 10.0 * scale;
+        let text_w = (area.right() - buttons_w - text_left).max(20.0);
+        let clip = egui::Rect::from_min_size(
+            egui::pos2(text_left, area.top()),
+            egui::vec2(text_w, area.height()),
+        );
+        let p = painter.with_clip_rect(clip);
+        let one = |s: &str, size: f32, color: egui::Color32| {
+            painter.layout_no_wrap(
+                s.to_owned(),
+                egui::FontId::proportional(size * scale),
+                color,
+            )
+        };
+        let t = one(&now.track.title, 13.5, text);
+        let a = one(&now.track.artist, 11.5, dim);
+        let total = t.size().y
+            + if now.track.artist.is_empty() {
+                0.0
+            } else {
+                a.size().y + 2.0
+            };
+        let mut y = area.center().y - total / 2.0;
+        p.galley(egui::pos2(text_left, y), t.clone(), text);
+        y += t.size().y + 2.0;
+        if !now.track.artist.is_empty() {
+            p.galley(egui::pos2(text_left, y), a, dim);
+        }
+        if controls {
+            let keys = [
+                (Glyph::Previous, MediaKey::Previous),
+                (
+                    if now.playing {
+                        Glyph::Pause
+                    } else {
+                        Glyph::Play
+                    },
+                    MediaKey::PlayPause,
+                ),
+                (Glyph::Next, MediaKey::Next),
+            ];
+            let bw = 30.0 * scale;
+            for (i, (glyph, key)) in keys.into_iter().enumerate() {
+                let c = egui::pos2(
+                    area.right() - buttons_w + bw / 2.0 + i as f32 * bw + 3.0 * scale,
+                    area.center().y,
+                );
+                let r = egui::Rect::from_center_size(c, egui::vec2(bw - 2.0, bw - 2.0));
+                let resp = ui.interact(
+                    r,
+                    ui.scope_id().with(("island-media", i)),
+                    egui::Sense::click(),
+                );
+                if resp.hovered() {
+                    painter.circle_filled(c, bw / 2.0 - 1.0, egui::Color32::from_gray(52));
+                }
+                paint_glyph(painter, c, 6.0 * scale, glyph, text);
+                if resp.clicked() {
+                    media::press(key);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Glyph {
+    Play,
+    Pause,
+    Next,
+    Previous,
+    Speaker,
+}
+
+/// Player and speaker glyphs, painted (the app's fonts have none).
+fn paint_glyph(p: &egui::Painter, c: egui::Pos2, r: f32, g: Glyph, color: egui::Color32) {
+    let tri = |pts: Vec<egui::Pos2>| egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE);
+    let at = |x: f32, y: f32| c + egui::vec2(x * r, y * r);
+    match g {
+        Glyph::Play => {
+            p.add(tri(vec![at(-0.7, -1.0), at(1.0, 0.0), at(-0.7, 1.0)]));
+        }
+        Glyph::Pause => {
+            for x in [-0.55, 0.55] {
+                p.rect_filled(
+                    egui::Rect::from_center_size(at(x, 0.0), egui::vec2(r * 0.5, r * 1.9)),
+                    egui::CornerRadius::same(1),
+                    color,
+                );
+            }
+        }
+        Glyph::Next | Glyph::Previous => {
+            let d = if matches!(g, Glyph::Next) { 1.0 } else { -1.0 };
+            p.add(tri(vec![at(-d, -0.9), at(0.1 * d, 0.0), at(-d, 0.9)]));
+            p.add(tri(vec![
+                at(-0.1 * d, -0.9),
+                at(1.0 * d, 0.0),
+                at(-0.1 * d, 0.9),
+            ]));
+            p.rect_filled(
+                egui::Rect::from_center_size(at(1.1 * d, 0.0), egui::vec2(r * 0.25, r * 1.8)),
+                egui::CornerRadius::ZERO,
+                color,
+            );
+        }
+        Glyph::Speaker => {
+            p.rect_filled(
+                egui::Rect::from_min_max(at(-1.0, -0.4), at(-0.4, 0.4)),
+                egui::CornerRadius::ZERO,
+                color,
+            );
+            p.add(tri(vec![
+                at(-0.5, -0.4),
+                at(0.3, -1.0),
+                at(0.3, 1.0),
+                at(-0.5, 0.4),
+            ]));
+            p.add(egui::Shape::line(
+                (0..=8)
+                    .map(|i| {
+                        let a = -0.8 + 1.6 * i as f32 / 8.0;
+                        at(0.6 + 0.6 * a.cos(), 0.9 * a.sin())
+                    })
+                    .collect(),
+                egui::Stroke::new(r * 0.22, color),
+            ));
+        }
+    }
+}
+
+/// Watches the pointer: sets `hover` when it is in the zone.
+#[cfg(windows)]
+fn spawn_pointer(shared: Arc<Shared>, ctx: egui::Context) {
+    let _ = std::thread::Builder::new()
+        .name("island-pointer".into())
+        .spawn(move || loop {
+            let zone = *shared.zone.lock_safe();
+            let inside = match (zone, crate::win_opacity::cursor_position()) {
+                (Some([l, t, r, b]), Some([x, y])) => x >= l && x < r && y >= t && y < b,
+                _ => false,
+            };
+            if shared.hover.swap(inside, Ordering::Relaxed) != inside {
+                ctx.request_repaint();
+            }
+            // Quicker while the island could open, slower when it can't.
+            std::thread::sleep(Duration::from_millis(if zone.is_some() { 60 } else { 400 }));
+        });
+}
+
+/// Watches the speakers' volume: a change is stamped with its time.
+#[cfg(windows)]
+fn spawn_volume(shared: Arc<Shared>, ctx: egui::Context) {
+    let _ = std::thread::Builder::new()
+        .name("island-volume".into())
+        .spawn(move || {
+            let mut before: Option<(f32, bool)> = None;
+            loop {
+                if shared.zone.lock_safe().is_some() {
+                    if let Some(now) = tzt_core::microphone::speakers() {
+                        let changed =
+                            before.is_some_and(|(l, m)| (l - now.0).abs() > 0.004 || m != now.1);
+                        let first = before.is_none();
+                        before = Some(now);
+                        if changed || first {
+                            *shared.volume.lock_safe() = Some((now.0, now.1, Instant::now()));
+                            if changed {
+                                ctx.request_repaint();
+                            }
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+}

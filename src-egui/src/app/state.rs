@@ -129,6 +129,8 @@ pub(crate) struct OverlayState {
     /// visibly shift the content by the new padding instead of leaving it
     /// in place.
     pub(crate) last_content_inset: Option<[f32; 2]>,
+    /// The island's last open size (kept while it closes).
+    pub(crate) island_size: eframe::egui::Vec2,
     /// Last overlay content size seen, used to detect the very first size
     /// after each activation — only that first size gets the full DComp
     /// hide/burst treatment (`dcomp.start()`); later resizes (e.g.
@@ -155,6 +157,7 @@ impl OverlayState {
             dcomp: DcompRevealBurst::default(),
             positioned: false,
             last_content_inset: None,
+            island_size: eframe::egui::Vec2::ZERO,
             last_size: None,
             position: s.overlay_position.map(|p| [p[0] as f32, p[1] as f32]),
             position_dirty: false,

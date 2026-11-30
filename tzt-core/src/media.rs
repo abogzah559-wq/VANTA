@@ -180,6 +180,22 @@ fn run(shared: &Shared) {
     }
 }
 
+/// A button on the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKey {
+    PlayPause,
+    Next,
+    Previous,
+}
+
+/// Presses `key` on the current media session, on a thread of its own (a
+/// player that hangs never holds up the caller).
+pub fn press(key: MediaKey) {
+    let _ = std::thread::Builder::new()
+        .name("media-key".into())
+        .spawn(move || win::press(key));
+}
+
 fn next_cover_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -233,6 +249,21 @@ mod win {
         }
     }
 
+    /// Presses a player button on the current session.
+    pub fn press(key: super::MediaKey) {
+        let run = || -> windows::core::Result<()> {
+            let manager = Manager::RequestAsync()?.join()?;
+            let session = manager.GetCurrentSession()?;
+            let _ = match key {
+                super::MediaKey::PlayPause => session.TryTogglePlayPauseAsync()?.join()?,
+                super::MediaKey::Next => session.TrySkipNextAsync()?.join()?,
+                super::MediaKey::Previous => session.TrySkipPreviousAsync()?.join()?,
+            };
+            Ok(())
+        };
+        let _ = run();
+    }
+
     /// The session's cover picture, or `None` when it has none (yet).
     pub fn cover(session: &Session) -> Option<Arc<[u8]>> {
         let read = || -> windows::core::Result<Option<Arc<[u8]>>> {
@@ -274,6 +305,8 @@ mod win {
     pub fn cover(_: &Session) -> Option<Arc<[u8]>> {
         None
     }
+
+    pub fn press(_: super::MediaKey) {}
 }
 
 #[cfg(test)]

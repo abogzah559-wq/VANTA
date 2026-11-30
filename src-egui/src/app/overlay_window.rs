@@ -62,11 +62,14 @@ impl TztRigApp {
             debug::log_debug(&self.dir, "overlay: hiding");
         }
         if !want {
+            if let Some(island) = &self.island {
+                island.set_zone(None);
+            }
             return;
         }
 
         let accent = self.runtime.app_theme.accent;
-        let (metrics, columns, anchor, margin, look, monitor_index, hide_from_capture) = {
+        let (metrics, columns, anchor, margin, look, monitor_index, hide_from_capture, island_on) = {
             let s = self.current_settings.lock_safe();
             (
                 s.overlay_metrics.clone(),
@@ -76,8 +79,32 @@ impl TztRigApp {
                 OverlayLook::from_settings(&s, accent),
                 s.overlay_monitor,
                 s.overlay_hide_from_capture,
+                s.island_enabled,
             )
         };
+        // The island: a notch at the top centre that opens.
+        let island_on = island_on && look.background && look.centered && !look.from_bottom;
+        #[cfg(windows)]
+        let calm = !tzt_rig::game_window::foreground_is_fullscreen();
+        #[cfg(not(windows))]
+        let calm = true;
+        let sc = look.scale.max(0.1);
+        let island_target = if island_on {
+            self.island
+                .get_or_insert_with(|| tzt_rig::island::Island::new(ctx))
+                .update(ctx, calm)
+        } else {
+            egui::Vec2::ZERO
+        };
+        if island_target.y > 0.0 {
+            self.overlay.island_size = island_target;
+        }
+        let island_open = ctx.animate_value_with_time(
+            egui::Id::unique("island_open"),
+            if island_target.y > 0.0 { 1.0 } else { 0.0 },
+            0.22,
+        );
+        let island_hovered = island_on && self.island.as_ref().is_some_and(|i| i.hovered());
         let opacity = look.opacity;
         // At the top or bottom centre the window itself touches the screen
         // edge: the shape decides how far in it is drawn (overlay::EDGE_GAP),
@@ -85,7 +112,18 @@ impl TztRigApp {
         let notch_flush = look.background && look.centered;
         let margin = if notch_flush { 0.0 } else { margin };
         let measured = estimate_window_size(ctx, &metrics, columns, &look);
-        let size = [measured.x, measured.y];
+        // With the island the window has room for it open; the room is
+        // clear and lets clicks through while it is closed.
+        let size = if island_on {
+            [
+                measured
+                    .x
+                    .max((400.0 * sc + 2.0 * content_inset(&look).x).ceil()),
+                measured.y + (110.0 * sc).ceil(),
+            ]
+        } else {
+            [measured.x, measured.y]
+        };
         if self.overlay.last_size != Some(size) {
             // Only the very first size (right after activation,
             // self.overlay.last_size still None) gets the full hide/burst
@@ -194,8 +232,19 @@ impl TztRigApp {
         let th = self.runtime.app_theme;
         let latest = &self.runtime.latest;
         let thresholds = &self.runtime.thresholds;
-        let click_through = self.overlay.click_through;
+        // Pointed at, the island takes clicks; otherwise as set.
+        let click_through = self.overlay.click_through && !island_hovered;
         let dcomp_available = self.dcomp_available;
+        let grow = egui::vec2(
+            self.overlay.island_size.x * sc * island_open,
+            self.overlay.island_size.y * sc * island_open,
+        );
+        let mut island = if island_on {
+            self.island.as_mut()
+        } else {
+            None
+        };
+        let mut zone: Option<[i32; 4]> = None;
         // The overlay's own hwnd stays hidden (`with_visible(false)`) for
         // most of the reveal burst below — invalidating a hidden window
         // doesn't reliably queue a dispatched WM_PAINT the way it does for a
@@ -295,8 +344,33 @@ impl TztRigApp {
                 }
 
                 let resp = draw_overlay(
-                    child_ui, &th, latest, thresholds, &metrics, columns, &anchor, &look,
+                    child_ui, &th, latest, thresholds, &metrics, columns, &anchor, &look, grow,
                 );
+                if let Some(island) = island.as_deref_mut() {
+                    if let Some(body) = resp.body {
+                        island.draw(child_ui, body, island_open, sc, look.text);
+                    }
+                    // Where pointing opens it, in screen pixels: the notch,
+                    // and once open all of it with a little room around.
+                    let vctx = child_ui.ctx();
+                    if let Some(outer) = vctx.input(|i| i.viewport().outer_rect) {
+                        let ppp = vctx.pixels_per_point();
+                        let r = if island_hovered {
+                            resp.rect.expand(14.0)
+                        } else {
+                            resp.rect.expand2(egui::vec2(2.0, 0.0))
+                        };
+                        let r = r.translate(outer.min.to_vec2());
+                        zone = calm.then(|| {
+                            [
+                                (r.left() * ppp) as i32,
+                                (r.top() * ppp) as i32 - 2,
+                                (r.right() * ppp) as i32,
+                                (r.bottom() * ppp) as i32,
+                            ]
+                        });
+                    }
+                }
 
                 // Always draggable when unlocked, regardless of the configured
                 // anchor — matching every other draggable element in this app
@@ -331,6 +405,9 @@ impl TztRigApp {
             },
         );
 
+        if let Some(island) = &self.island {
+            island.set_zone(if island_on { zone } else { None });
+        }
         self.overlay.last_applied_click_through = applied_click_through;
         self.overlay.capture_excluded = capture_excluded;
         if let Some(pos) = drag_pos {

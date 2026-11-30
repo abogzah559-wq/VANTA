@@ -50,6 +50,17 @@ pub fn current(device: Option<&str>) -> Option<Microphone> {
     .flatten()
 }
 
+/// The speakers' volume (0–1) and mute: the default output's, the one the
+/// volume keys change. `None` without an output.
+pub fn speakers() -> Option<(f32, bool)> {
+    win::speakers()
+}
+
+/// Moves the speakers' volume by `step` (−1…1), unmuting on the way up.
+pub fn nudge_speakers(step: f32) {
+    win::nudge_speakers(step);
+}
+
 /// Sets the microphone's mute and reads it back. The error names the step
 /// that failed, for the log.
 pub fn set_muted(device: Option<&str>, muted: bool) -> Result<Microphone, String> {
@@ -179,7 +190,7 @@ mod win {
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
     use windows::Win32::Media::Audio::{
-        eCapture, eCommunications, IAudioClient, IMMDevice, IMMDeviceEnumerator,
+        eCapture, eCommunications, eConsole, eRender, IAudioClient, IMMDevice, IMMDeviceEnumerator,
         MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED, DEVICE_STATE_ACTIVE,
     };
     use windows::Win32::System::Com::{
@@ -285,6 +296,49 @@ mod win {
                 })
                 .collect()
         })
+    }
+
+    /// The default output's volume and mute.
+    pub fn speakers() -> Option<(f32, bool)> {
+        with_enumerator(|enumerator| {
+            // SAFETY: `enumerator` is live for the closure.
+            let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
+            // SAFETY: `device` is a live endpoint.
+            let volume: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None) }.ok()?;
+            // SAFETY: `volume` is live.
+            let level = unsafe { volume.GetMasterVolumeLevelScalar() }.ok()?;
+            // SAFETY: `volume` is live.
+            let muted = unsafe { volume.GetMute() }.ok()?.as_bool();
+            Some((level, muted))
+        })
+        .ok()
+        .flatten()
+    }
+
+    pub fn nudge_speakers(step: f32) {
+        let _ = with_enumerator(|enumerator| {
+            // SAFETY: `enumerator` is live for the closure.
+            let Ok(device) = (unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) })
+            else {
+                return;
+            };
+            // SAFETY: `device` is a live endpoint.
+            let Ok(volume) = (unsafe { device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) })
+            else {
+                return;
+            };
+            // SAFETY: `volume` is live; the level is kept within 0–1; a
+            // null event-context GUID is allowed.
+            unsafe {
+                if let Ok(level) = volume.GetMasterVolumeLevelScalar() {
+                    let next = (level + step).clamp(0.0, 1.0);
+                    let _ = volume.SetMasterVolumeLevelScalar(next, std::ptr::null());
+                    if step > 0.0 {
+                        let _ = volume.SetMute(false, std::ptr::null());
+                    }
+                }
+            }
+        });
     }
 
     pub fn muted(device: &IMMDevice) -> Option<bool> {
@@ -417,6 +471,10 @@ mod win {
     pub fn list() -> Result<Vec<Device>, String> {
         Ok(Vec::new())
     }
+    pub fn speakers() -> Option<(f32, bool)> {
+        None
+    }
+    pub fn nudge_speakers(_: f32) {}
     pub fn muted(_: &Endpoint) -> Option<bool> {
         None
     }

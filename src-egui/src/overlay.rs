@@ -933,6 +933,9 @@ pub fn estimate_window_size(
 pub struct OverlayResponse {
     pub rect: egui::Rect,
     pub response: egui::Response,
+    /// The room under the numbers while the island is open (see `grow`),
+    /// for its content.
+    pub body: Option<egui::Rect>,
 }
 
 /// Draws the overlay into the whole of `ui` (its own window): the text
@@ -949,7 +952,21 @@ pub fn draw_overlay(
     columns: usize,
     anchor: &str,
     look: &OverlayLook,
+    grow: egui::Vec2,
 ) -> OverlayResponse {
+    // The island (a notch at the top that opens on hover): the background
+    // grows to at least `grow.x` wide and `grow.y` taller, with rounder
+    // corners as it opens.
+    let opened;
+    let look = if grow.y > 0.5 {
+        opened = OverlayLook {
+            radius: look.radius + (grow.y / 5.0).min(12.0),
+            ..*look
+        };
+        &opened
+    } else {
+        look
+    };
     let sc = look.scale.max(0.1);
     let selected: Vec<&OverlayMetric> = metrics.iter().filter_map(|k| find_metric(k)).collect();
     let area = ui.available_rect_before_wrap();
@@ -1004,10 +1021,13 @@ pub fn draw_overlay(
     // digit doesn't make it jump.
     let inset = content_inset(look);
     let gap = edge_space(look);
-    let target_w = (block.x + 2.0 * inset.x).min(area.width());
-    let bg_w = ui
-        .ctx()
-        .animate_value_with_time(ui.scope_id().with("overlay_bg_w"), target_w, 0.12);
+    let text_w = block.x + 2.0 * inset.x;
+    let eased_w = ui.ctx().animate_value_with_time(
+        ui.scope_id().with("overlay_bg_w"),
+        text_w.min(area.width()),
+        0.12,
+    );
+    let bg_w = eased_w.max(grow.x).min(area.width());
     let text_h = block.y + 2.0 * inset.y;
     let x = if anchor.contains("right") {
         area.right() - bg_w
@@ -1025,7 +1045,7 @@ pub fn draw_overlay(
         (bottom - h, h)
     } else {
         let top = area.top() + if attached { 0.0 } else { gap };
-        (top, text_h + if attached { gap } else { 0.0 })
+        (top, text_h + if attached { gap } else { 0.0 } + grow.y)
     };
     let bg = egui::Rect::from_min_size(
         egui::pos2(x.round(), bg_top.round()),
@@ -1064,10 +1084,21 @@ pub fn draw_overlay(
         top += line_h + row_gap;
     }
 
+    let body = (grow.y > 0.5 && !look.from_bottom).then(|| {
+        let flare = look.flare_px();
+        egui::Rect::from_min_max(
+            egui::pos2(bg.left() + flare, text_top + block.y + inset.y),
+            egui::pos2(bg.right() - flare, bg.bottom()),
+        )
+    });
     let drag_id = ui.scope_id().with("overlay_drag_sense");
     let response = ui.interact(bg, drag_id, egui::Sense::drag());
     ui.allocate_rect(area, egui::Sense::hover());
-    OverlayResponse { rect: bg, response }
+    OverlayResponse {
+        rect: bg,
+        response,
+        body,
+    }
 }
 
 #[cfg(test)]

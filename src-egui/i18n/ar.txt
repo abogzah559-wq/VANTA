@@ -850,3 +850,16 @@ open the capture panel	فتح لوحة التصوير
 save the instant replay	حفظ الإعادة الفورية
 start or stop a video recording	بدء تسجيل الفيديو أو إيقافه
 take a screenshot	التقاط صورة للشاشة
+Island	الجزيرة
+At the top centre the notch opens: what's playing with its controls, the volume as it changes, saved clips, and quick actions when you point at it	في أعلى المنتصف تنفتح النوتش: ما يُشغَّل مع أزرار التحكم، والصوت عند تغييره، والمقاطع المحفوظة، وأزرار سريعة عند الإشارة إليها
+Muted	مكتوم
+Nothing playing	لا شيء يُشغَّل
+Windows	ويندوز
+Volume on the taskbar	الصوت من شريط المهام
+Scroll the mouse wheel over the taskbar to turn the volume up or down	حرّك عجلة الماوس فوق شريط المهام لرفع الصوت أو خفضه
+Keep a window on top	إبقاء النافذة في المقدمة
+The window in front stays above the others; press again to let it go	تبقى النافذة الحالية فوق النوافذ الأخرى، واضغط مرة ثانية لإلغاء ذلك
+Kept on top	صارت في المقدمة دائماً
+No longer on top	لم تعد في المقدمة
+keeps a window on top	يبقي النافذة في المقدمة
+keep a window on top	إبقاء النافذة في المقدمة
