@@ -76,7 +76,8 @@ fn ultimate_on() -> Option<bool> {
 }
 
 fn hibernate_off() -> Option<bool> {
-    Some(!std::path::Path::new(r"C:\hiberfil.sys").exists())
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    Some(!std::path::Path::new(&format!(r"{drive}\hiberfil.sys")).exists())
 }
 
 pub fn all() -> Vec<Tweak> {

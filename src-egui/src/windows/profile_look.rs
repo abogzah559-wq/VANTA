@@ -380,7 +380,7 @@ fn wallpaper_engine_missing(ui: &mut egui::Ui, dc: &DialogColors) {
             |ui| {
                 if theme::dialog_btn_secondary(ui, "Get it on Steam", dc).clicked() {
                     // explorer hands steam:// to Steam and https:// to the browser.
-                    let _ = std::process::Command::new("explorer")
+                    let _ = std::process::Command::new(tzt_core::tweaks::system_tool("explorer"))
                         .arg(wallpaper_engine::store_link())
                         .spawn();
                 }

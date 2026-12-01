@@ -786,7 +786,7 @@ mod tests {
     fn the_name_and_icon_are_the_ones_windows_reports() {
         use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXICON, SM_CYICON};
         let path = notepad();
-        let out = std::process::Command::new("powershell")
+        let out = std::process::Command::new(tzt_core::tweaks::system_tool("powershell"))
             .args([
                 "-NoProfile",
                 "-Command",

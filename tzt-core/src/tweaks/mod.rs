@@ -308,8 +308,46 @@ pub fn run_request(dir: &Path, request_file: &Path) -> i32 {
 /// Restarts Explorer (for taskbar and Explorer tweaks).
 pub fn restart_explorer() {
     let _ = sys::run(&["taskkill", "/F", "/IM", "explorer.exe"]);
-    std::thread::sleep(std::time::Duration::from_millis(800));
-    let _ = std::process::Command::new("explorer.exe").spawn();
+    wait_for_explorer();
+}
+
+/// The full path of one of Windows' own programs ("explorer.exe",
+/// "powershell", "schtasks"…), so a program with the same name somewhere
+/// else on the PATH can never run in its place — this matters most when
+/// 3zT Rig runs as administrator. A name with a folder in it is kept.
+pub fn system_tool(name: &str) -> std::path::PathBuf {
+    if name.contains(['\\', '/']) {
+        return std::path::PathBuf::from(name);
+    }
+    let windir = std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+    let file = if std::path::Path::new(name).extension().is_some() {
+        name.to_owned()
+    } else {
+        format!("{name}.exe")
+    };
+    match file.to_lowercase().as_str() {
+        "explorer.exe" => windir.join(file),
+        "powershell.exe" => windir.join(r"System32\WindowsPowerShell\v1.0").join(file),
+        _ => windir.join("System32").join(file),
+    }
+}
+
+/// Windows starts its shell again by itself once Explorer is ended. Only
+/// if it hasn't after a few seconds is it started here — as a normal user,
+/// never with this program's administrator rights.
+pub(crate) fn wait_for_explorer() {
+    for _ in 0..16 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if sys::output(&["tasklist", "/FI", "IMAGENAME eq explorer.exe", "/NH"])
+            .is_some_and(|o| o.to_lowercase().contains("explorer.exe"))
+        {
+            return;
+        }
+    }
+    let explorer = system_tool("explorer.exe");
+    let _ = sys::run(&["runas", "/trustlevel:0x20000", &explorer.to_string_lossy()]);
 }
 
 #[cfg(windows)]
@@ -466,7 +504,7 @@ pub(crate) mod sys {
         let Some((prog, args)) = cmd.split_first() else {
             return Ok(());
         };
-        let status = std::process::Command::new(prog)
+        let status = std::process::Command::new(super::system_tool(prog))
             .args(args)
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .stdout(std::process::Stdio::null())
@@ -484,7 +522,7 @@ pub(crate) mod sys {
     pub fn output(cmd: &[&str]) -> Option<String> {
         use std::os::windows::process::CommandExt;
         let (prog, args) = cmd.split_first()?;
-        let out = std::process::Command::new(prog)
+        let out = std::process::Command::new(super::system_tool(prog))
             .args(args)
             .creation_flags(0x0800_0000)
             .output()
@@ -521,6 +559,25 @@ pub(crate) mod sys {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_tools_are_found_by_full_path() {
+        let t = super::system_tool("schtasks")
+            .to_string_lossy()
+            .to_lowercase();
+        assert!(t.ends_with(r"system32\schtasks.exe"), "{t}");
+        let e = super::system_tool("explorer.exe")
+            .to_string_lossy()
+            .to_lowercase();
+        assert!(
+            e.ends_with(r"windows\explorer.exe") && !e.contains("system32"),
+            "{e}"
+        );
+        let p = super::system_tool("powershell")
+            .to_string_lossy()
+            .to_lowercase();
+        assert!(p.ends_with(r"v1.0\powershell.exe"), "{p}");
+    }
+
     use super::*;
 
     #[test]

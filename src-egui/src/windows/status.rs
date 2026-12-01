@@ -778,7 +778,7 @@ fn collect_and_open_diagnostics_impl(
         .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     // Open the containing folder with the zip selected.
-    let _ = Command::new("explorer.exe")
+    let _ = Command::new(tzt_core::tweaks::system_tool("explorer.exe"))
         .args(["/select,", &out_path.display().to_string()])
         .spawn();
 
@@ -1042,7 +1042,7 @@ pub fn show(
         );
     }
     if action_open_folder {
-        let _ = std::process::Command::new("explorer")
+        let _ = std::process::Command::new(tzt_core::tweaks::system_tool("explorer"))
             .arg(dir.as_ref())
             .spawn();
     }

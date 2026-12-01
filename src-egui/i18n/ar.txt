@@ -1251,3 +1251,5 @@ Pictures and videos are chosen per screen in each profile's Desktop page. Here: 
 Video from before	الفيديو السابق
 Play it	تشغيله
 Pictures and videos alike; keeps desktop icons easy to read	للصور والفيديو معاً، ويُبقي أيقونات سطح المكتب واضحة
+Deletes the log files Windows, crash reports and the temporary folders keep	يحذف ملفات السجل التي يحتفظ بها Windows وتقارير الأعطال والمجلدات المؤقتة
+Log files are records of what happened, kept for finding problems. Only those in Windows' log, temporary and crash-report folders are deleted, never a program's own, so nothing you use loses its history.	ملفات السجل (‎.log) سجلات لما حدث تُحفظ لتشخيص المشكلات. تُحذف فقط الموجودة في مجلدات سجلات Windows والمجلدات المؤقتة وتقارير الأعطال، ولا يُمس سجل أي برنامج، فلا يفقد أي شيء تستخدمه تاريخه.

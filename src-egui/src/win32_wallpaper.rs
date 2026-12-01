@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn a_process_is_alive_until_it_has_exited() {
         assert!(process_alive(std::process::id()));
-        let mut child = std::process::Command::new("cmd")
+        let mut child = std::process::Command::new(tzt_core::tweaks::system_tool("cmd"))
             .args(["/C", "exit 0"])
             .spawn()
             .expect("cmd starts");

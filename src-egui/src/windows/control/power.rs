@@ -132,7 +132,7 @@ pub(super) fn power_tab(
 /// plans are created and edited; the Settings app only picks a mode. Runs
 /// in the user's session from the app, not the service.
 fn open_power_options() {
-    let _ = std::process::Command::new("control.exe")
+    let _ = std::process::Command::new(tzt_core::tweaks::system_tool("control.exe"))
         .arg("powercfg.cpl")
         .spawn();
 }

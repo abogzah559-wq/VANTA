@@ -62,8 +62,32 @@ fn empty_dir(dir: &Path, p: &mut Progress<'_>) {
     }
 }
 
+/// The folders whose `.log` files are cleared: the temporary folders and
+/// the places Windows and crash reports keep logs — not the whole drive,
+/// so no program's own records are lost.
+fn log_folders() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let windir = env_path("SystemRoot").unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    out.push(windir.join("Temp"));
+    out.push(windir.join("Logs"));
+    out.push(windir.join("Panther"));
+    out.push(windir.join(r"SoftwareDistribution\DataStore\Logs"));
+    if let Some(t) = env_path("TEMP") {
+        out.push(t);
+    }
+    if let Some(local) = env_path("LOCALAPPDATA") {
+        out.push(local.join("CrashDumps"));
+        out.push(local.join(r"Microsoft\Windows\WER"));
+    }
+    if let Some(data) = env_path("ProgramData") {
+        out.push(data.join(r"Microsoft\Windows\WER"));
+        out.push(data.join(r"NVIDIA Corporation\NvTelemetry"));
+    }
+    out
+}
+
 /// Every `.log` file under `root`, deleted as it is found. Links and
-/// junctions are not followed (no loops, nothing outside the drive).
+/// junctions are not followed (no loops, nothing outside the folder).
 fn delete_logs(root: &Path, p: &mut Progress<'_>) {
     let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -115,7 +139,9 @@ pub fn deep_clean(progress_file: &Path) {
         empty_dir(&local.join(r"NVIDIA\GLCache"), &mut p);
     }
     p.set("logs");
-    delete_logs(Path::new(r"C:\"), &mut p);
+    for folder in log_folders() {
+        delete_logs(&folder, &mut p);
+    }
     p.set("icons");
     rebuild_icon_cache();
     p.set("done");
@@ -126,6 +152,7 @@ pub fn deep_clean(progress_file: &Path) {
 fn rebuild_icon_cache() {
     let _ = super::sys::run(&["taskkill", "/F", "/IM", "explorer.exe"]);
     std::thread::sleep(std::time::Duration::from_millis(600));
+    // The cache is deleted while Explorer is down; Windows starts it again.
     if let Some(local) = env_path("LOCALAPPDATA") {
         let _ = std::fs::remove_file(local.join("IconCache.db"));
         if let Ok(entries) = std::fs::read_dir(local.join(r"Microsoft\Windows\Explorer")) {
@@ -137,7 +164,7 @@ fn rebuild_icon_cache() {
             }
         }
     }
-    let _ = std::process::Command::new("explorer.exe").spawn();
+    super::wait_for_explorer();
 }
 
 /// Windows Defender's real-time protection on, as the optimizer leaves it.

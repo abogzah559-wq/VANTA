@@ -72,6 +72,16 @@ pub fn is_elevated() -> bool {
     })
 }
 
+/// The arguments a start may pass on to the elevated copy.
+fn safe_arg(a: &str) -> bool {
+    a == "--background"
+        || a.strip_prefix("--just-updated=").is_some_and(|v| {
+            !v.is_empty()
+                && v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        })
+}
+
 fn is_local_build(exe: &Path) -> bool {
     exe.components()
         .any(|c| c.as_os_str().eq_ignore_ascii_case("target"))
@@ -146,7 +156,7 @@ mod win {
     }
 
     fn schtasks(args: &[&str]) -> bool {
-        Command::new("schtasks")
+        Command::new(tzt_core::tweaks::system_tool("schtasks"))
             .args(args)
             .creation_flags(NO_WINDOW)
             .output()
@@ -178,7 +188,7 @@ mod win {
 
     /// The task's program, when it exists.
     fn task_program() -> Option<String> {
-        let out = Command::new("schtasks")
+        let out = Command::new(tzt_core::tweaks::system_tool("schtasks"))
             .args(["/Query", "/TN", TASK, "/XML"])
             .creation_flags(NO_WINDOW)
             .output()
@@ -243,7 +253,10 @@ mod win {
                 let saved = std::fs::read_to_string(args_file(dir)).unwrap_or_default();
                 let _ = std::fs::remove_file(args_file(dir));
                 args.retain(|a| a != FROM_TASK);
-                args.extend(saved.lines().filter(|l| !l.is_empty()).map(str::to_owned));
+                // Only what a start can ask for by itself: the file is
+                // writable without administrator rights, so nothing in it
+                // may reach the elevated helpers (`--tweaks`, the task).
+                args.extend(saved.lines().filter(|l| safe_arg(l)).map(str::to_owned));
             }
             // Keep the task pointing at this copy (a moved install, an update).
             let here = exe.to_string_lossy().to_string();
@@ -284,6 +297,16 @@ mod tests {
             .map(|s| s.to_string())
             .collect();
         assert_eq!(user_args(&args), vec!["--background".to_string()]);
+    }
+
+    #[test]
+    fn only_harmless_arguments_pass_to_the_elevated_copy() {
+        assert!(safe_arg("--background"));
+        assert!(safe_arg("--just-updated=1.6.0"));
+        assert!(!safe_arg("--tweaks"));
+        assert!(!safe_arg(r"C:\x\request.json"));
+        assert!(!safe_arg("--register-task"));
+        assert!(!safe_arg("--just-updated=1.0;calc"));
     }
 
     #[test]

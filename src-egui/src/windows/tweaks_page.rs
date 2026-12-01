@@ -266,10 +266,10 @@ pub fn page(
                                 "Empties the temporary folders (yours and Windows')",
                                 "Empties Prefetch, Windows' record of how programs start",
                                 "Empties the NVIDIA graphics card's shader cache (it rebuilds on its own)",
-                                "Deletes every .log file on drive C",
+                                "Deletes the log files Windows, crash reports and the temporary folders keep",
                                 "Rebuilds the desktop icon cache (Explorer restarts for a moment)",
                             ],
-                            Some("Log files are records programs keep; some programs and Windows use them to show their history or report problems. Deleting all of them is what the original script does."),
+                            Some("Log files are records of what happened, kept for finding problems. Only those in Windows' log, temporary and crash-report folders are deleted, never a program's own, so nothing you use loses its history."),
                             "Apply now",
                             Some(&current),
                             dir,
@@ -318,7 +318,7 @@ pub fn page(
                                     .color(dc.title),
                                 );
                                 if theme::dialog_btn_primary(ui, tr("Restart now")).clicked() {
-                                    let _ = std::process::Command::new("shutdown")
+                                    let _ = std::process::Command::new(tzt_core::tweaks::system_tool("shutdown"))
                                         .args(["/r", "/t", "5"])
                                         .spawn();
                                 }

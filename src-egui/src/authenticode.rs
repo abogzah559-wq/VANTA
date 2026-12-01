@@ -150,7 +150,7 @@ mod tests {
             "(Get-AuthenticodeSignature -LiteralPath '{}').SignerCertificate.SubjectName.Decode('None')",
             path.canonicalize().unwrap().display()
         );
-        let out = std::process::Command::new("powershell")
+        let out = std::process::Command::new(tzt_core::tweaks::system_tool("powershell"))
             // Inherited from a PowerShell 7 shell, it keeps Windows
             // PowerShell from loading its own modules.
             .env_remove("PSModulePath")

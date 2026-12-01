@@ -747,7 +747,7 @@ pub fn show(
     if let Some(id) = actions.reveal {
         if let Some(meta) = st.sessions.iter().find(|s| s.id == id) {
             let path = logging::session_file_path(dir, meta);
-            let _ = Command::new("explorer")
+            let _ = Command::new(tzt_core::tweaks::system_tool("explorer"))
                 .args(["/select,", &path.display().to_string()])
                 .spawn();
         }
