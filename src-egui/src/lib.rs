@@ -33,6 +33,7 @@ pub mod poll;
 pub mod problems;
 pub mod ring;
 pub mod runtime;
+pub mod screen_color;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod spark;

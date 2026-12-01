@@ -31,6 +31,7 @@ pub(crate) struct Toast {
     excluded: bool,
     /// Where the window was put, in real pixels.
     placed: Option<(i32, i32)>,
+    reveal: super::popup::Reveal,
 }
 
 /// Eases in fast and settles softly, with the slightest overshoot.
@@ -81,7 +82,12 @@ impl TztRigApp {
             }
             return;
         };
+        if !self.toast.shown {
+            self.toast.reveal.start(self.dcomp_available);
+        }
         self.toast.shown = true;
+        let dcomp = self.dcomp_available;
+        let main_hwnd = self.hwnd;
         let age = at.elapsed().as_secs_f32();
         // Every frame while it moves; a few times a second while it rests.
         if age < IN || age > SHOW - OUT - 0.05 {
@@ -101,10 +107,15 @@ impl TztRigApp {
             .with_active(false)
             .with_mouse_passthrough(true)
             .with_transparent(true)
-            .with_visible(true);
+            // No DWM frame behind a transparent window (third_party/egui-winit).
+            .with_has_shadow(false)
+            .with_visible(!self.toast.reveal.hidden());
         let toast = &mut self.toast;
         ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(ID), builder, |ui, _| {
             let vctx = ui.ctx().clone();
+            toast
+                .reveal
+                .tick(&vctx, TITLE, egui::Vec2::from(SIZE), dcomp, main_hwnd);
             #[cfg(windows)]
             {
                 let k = vctx.pixels_per_point();

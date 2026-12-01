@@ -302,7 +302,11 @@ mod tests {
             eprintln!("no WorkerW here: attach not tested");
             return;
         }
-        assert_eq!(parent_class(&w), "WorkerW");
+        // Windows 10 and early 11: the wallpaper WorkerW. Windows 11 24H2
+        // and later, before Explorer made that WorkerW: Progman itself,
+        // below the icons.
+        let parent = parent_class(&w);
+        assert!(parent == "WorkerW" || parent == "Progman", "{parent}");
         assert!(is_attached(w.raw()));
         // Same place on the screen as before.
         assert_eq!(w.rect(), before);

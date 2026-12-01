@@ -197,6 +197,7 @@ pub(crate) fn spawn_tray_event_thread(
     // checks the pointer itself each frame, since Leave doesn't arrive while
     // the menu is open.
     let card_watch = tray_anchor.clone();
+    let open_tx = tray_tx.clone();
     tray_icon::TrayIconEvent::set_event_handler(Some(move |event: tray_icon::TrayIconEvent| {
         use tray_icon::TrayIconEvent as E;
         match &event {
@@ -208,7 +209,20 @@ pub(crate) fn spawn_tray_event_thread(
                     rect.size.height as i32,
                 ]);
             }
-            E::Click { .. } | E::DoubleClick { .. } => {
+            E::Click {
+                button,
+                button_state,
+                ..
+            } => {
+                tray_anchor.lock_safe().suppressed = true;
+                // A left click opens the app; the right one shows the menu.
+                if *button == tray_icon::MouseButton::Left
+                    && *button_state == tray_icon::MouseButtonState::Up
+                {
+                    let _ = open_tx.send(TrayCmd::OpenControlCenter);
+                }
+            }
+            E::DoubleClick { .. } => {
                 tray_anchor.lock_safe().suppressed = true;
             }
             E::Leave { .. } => {

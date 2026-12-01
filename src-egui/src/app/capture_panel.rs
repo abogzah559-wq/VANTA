@@ -1,12 +1,18 @@
 //! The capture panel (Alt+X by default), laid out like the NVIDIA app's
-//! overlay: a tall panel that slides in from the side of the screen, with
-//! the gallery of the latest captures, recording, the instant replay, a
-//! screenshot, the microphone and the performance overlay. Esc, the
-//! shortcut again, or a click back in the game closes it.
+//! overlay: a tall panel on the left edge of the main screen with the
+//! gallery of the latest captures, recording, the instant replay, a
+//! screenshot, the screen's colour filters, the microphone and the
+//! performance overlay — and its own settings pages (shortcuts, overlay,
+//! notices, sound, video, files), which slide in inside the panel.
+//!
+//! Esc, the shortcut again, or a click back in the game closes it. The
+//! window is made hidden and shown only once it is truly see-through (see
+//! `app::popup`), so no blank frame ever shows.
 
 use crate::TztRigApp;
 use eframe::egui;
 use std::time::{Duration, Instant};
+use tzt_core::settings::Settings;
 use tzt_core::shortcut::Action;
 use tzt_rig::capture_link::{self, Request};
 use tzt_rig::gallery;
@@ -17,9 +23,57 @@ use tzt_rig::windows::capture_page::clock;
 const ID: &str = "capture-panel";
 const TITLE: &str = "3zT Rig \u{2014} Capture";
 const WIDTH: f32 = 400.0;
-const BG: egui::Color32 = egui::Color32::from_rgb(20, 20, 23);
-const LINE: egui::Color32 = egui::Color32::from_rgb(44, 44, 50);
-const SUB: egui::Color32 = egui::Color32::from_rgb(150, 150, 158);
+/// The panel: near-black graphite, as the NVIDIA app's.
+const BG: egui::Color32 = egui::Color32::from_rgb(22, 22, 25);
+const LINE: egui::Color32 = egui::Color32::from_rgb(46, 46, 52);
+const SUB: egui::Color32 = egui::Color32::from_rgb(150, 150, 160);
+const TEXT: egui::Color32 = egui::Color32::from_rgb(238, 238, 242);
+/// The brand's violet, for what is on.
+const ACCENT: egui::Color32 = egui::Color32::from_rgb(124, 108, 255);
+const RED: egui::Color32 = egui::Color32::from_rgb(255, 69, 58);
+const ROW_H: f32 = 60.0;
+const HEAD_H: f32 = 64.0;
+/// How long a page takes to slide in.
+const SLIDE: f32 = 0.2;
+
+/// The panel's pages: the main one and its settings.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+enum Page {
+    #[default]
+    Main,
+    Settings,
+    Shortcuts,
+    Overlay,
+    Notices,
+    Sound,
+    Video,
+    Files,
+    Filters,
+}
+
+impl Page {
+    fn title(self) -> &'static str {
+        match self {
+            Page::Main => "3zT Rig",
+            Page::Settings => "Settings",
+            Page::Shortcuts => "Shortcuts",
+            Page::Overlay => "Performance overlay",
+            Page::Notices => "Notifications",
+            Page::Sound => "Sound",
+            Page::Video => "Video capture",
+            Page::Files => "Files and disk space",
+            Page::Filters => "Game filters",
+        }
+    }
+
+    /// The page the back arrow goes to.
+    fn parent(self) -> Page {
+        match self {
+            Page::Main | Page::Settings | Page::Filters => Page::Main,
+            _ => Page::Settings,
+        }
+    }
+}
 
 /// Panel state.
 #[derive(Default)]
@@ -29,10 +83,20 @@ pub(crate) struct CapturePanel {
     frames: u32,
     focused_once: bool,
     opened_at: Option<Instant>,
+    page: Page,
+    /// When the page last changed, and which way it slid (+1 deeper).
+    page_at: Option<(Instant, f32)>,
     gallery: gallery::Shared,
+    /// The first gallery picture shown in the strip.
+    gallery_from: usize,
     /// The gallery's pictures as textures, matched to their files.
     pictures: Vec<(std::path::PathBuf, Option<egui::TextureHandle>)>,
+    reveal: super::popup::Reveal,
 }
+
+/// A setting changed from the panel: written now, or (a slider being
+/// dragged) only once it is let go.
+type Edit = (bool, Box<dyn Fn(&mut Settings)>);
 
 /// The panel's line icons, drawn so they match at every size.
 #[derive(Clone, Copy)]
@@ -47,8 +111,14 @@ enum Icon {
     Close,
     Play,
     Stop,
-    Save,
     Chevron,
+    Back,
+    Filter,
+    Folder,
+    Bell,
+    Keys,
+    Sound,
+    Video,
 }
 
 fn icon(p: &egui::Painter, c: egui::Pos2, r: f32, which: Icon, color: egui::Color32) {
@@ -142,20 +212,6 @@ fn icon(p: &egui::Painter, c: egui::Pos2, r: f32, which: Icon, color: egui::Colo
         Icon::Stop => {
             p.rect_filled(rect(1.1, 1.1), 2.0, color);
         }
-        Icon::Save => {
-            p.rect_stroke(rect(1.6, 1.6), 2.0, st, egui::StrokeKind::Middle);
-            p.rect_filled(
-                egui::Rect::from_center_size(at(0.0, 0.35), egui::vec2(0.9 * r, 0.6 * r)),
-                1.0,
-                color,
-            );
-            p.rect_stroke(
-                egui::Rect::from_center_size(at(0.05, -0.45), egui::vec2(0.8 * r, 0.5 * r)),
-                1.0,
-                st,
-                egui::StrokeKind::Middle,
-            );
-        }
         Icon::Chevron => {
             let d = if tzt_rig::windows::ui_kit::rtl() {
                 -1.0
@@ -165,80 +221,611 @@ fn icon(p: &egui::Painter, c: egui::Pos2, r: f32, which: Icon, color: egui::Colo
             p.line_segment([at(-0.25 * d, -0.55), at(0.3 * d, 0.0)], st);
             p.line_segment([at(0.3 * d, 0.0), at(-0.25 * d, 0.55)], st);
         }
+        Icon::Back => {
+            let d = if tzt_rig::windows::ui_kit::rtl() {
+                -1.0
+            } else {
+                1.0
+            };
+            p.line_segment([at(0.7 * d, 0.0), at(-0.7 * d, 0.0)], st);
+            p.line_segment([at(-0.7 * d, 0.0), at(-0.15 * d, -0.55)], st);
+            p.line_segment([at(-0.7 * d, 0.0), at(-0.15 * d, 0.55)], st);
+        }
+        Icon::Filter => {
+            p.circle_stroke(at(-0.25, -0.15), 0.5 * r, st);
+            p.circle_stroke(at(0.25, -0.15), 0.5 * r, st);
+            p.circle_stroke(at(0.0, 0.3), 0.5 * r, st);
+        }
+        Icon::Folder => {
+            p.add(egui::Shape::closed_line(
+                vec![
+                    at(-0.85, -0.6),
+                    at(-0.25, -0.6),
+                    at(-0.05, -0.4),
+                    at(0.85, -0.4),
+                    at(0.85, 0.65),
+                    at(-0.85, 0.65),
+                ],
+                st,
+            ));
+        }
+        Icon::Bell => {
+            let pts: Vec<_> = (0..=14)
+                .map(|i| {
+                    let a = std::f32::consts::PI * i as f32 / 14.0;
+                    at(-0.55 * a.cos(), -0.05 - 0.6 * a.sin())
+                })
+                .collect();
+            p.add(egui::Shape::line(pts, st));
+            p.line_segment([at(-0.55, -0.05), at(-0.7, 0.45)], st);
+            p.line_segment([at(0.55, -0.05), at(0.7, 0.45)], st);
+            p.line_segment([at(-0.7, 0.45), at(0.7, 0.45)], st);
+            p.circle_filled(at(0.0, 0.7), 0.14 * r, color);
+        }
+        Icon::Keys => {
+            p.rect_stroke(rect(1.8, 1.2), 2.0, st, egui::StrokeKind::Middle);
+            for (x, y) in [(-0.5, -0.2), (0.0, -0.2), (0.5, -0.2)] {
+                p.circle_filled(at(x, y), 0.09 * r, color);
+            }
+            p.line_segment([at(-0.45, 0.25), at(0.45, 0.25)], st);
+        }
+        Icon::Sound => {
+            p.add(egui::Shape::closed_line(
+                vec![
+                    at(-0.8, -0.25),
+                    at(-0.45, -0.25),
+                    at(-0.05, -0.65),
+                    at(-0.05, 0.65),
+                    at(-0.45, 0.25),
+                    at(-0.8, 0.25),
+                ],
+                st,
+            ));
+            for k in [0.35f32, 0.6] {
+                let pts: Vec<_> = (0..=10)
+                    .map(|i| {
+                        let a = -0.8 + 1.6 * i as f32 / 10.0;
+                        at(0.1 + k * a.cos(), k * a.sin())
+                    })
+                    .collect();
+                p.add(egui::Shape::line(pts, st));
+            }
+        }
+        Icon::Video => {
+            p.rect_stroke(
+                egui::Rect::from_center_size(at(-0.2, 0.0), egui::vec2(1.2 * r, 1.0 * r)),
+                2.0,
+                st,
+                egui::StrokeKind::Middle,
+            );
+            p.add(egui::Shape::closed_line(
+                vec![
+                    at(0.45, -0.2),
+                    at(0.85, -0.45),
+                    at(0.85, 0.45),
+                    at(0.45, 0.2),
+                ],
+                st,
+            ));
+        }
     }
+}
+
+/// What is on a row's far end.
+enum End {
+    Chevron,
+    Glyph(Icon, egui::Color32),
+    Switch(bool),
+    /// A value, with a chevron after it.
+    Value(String),
+    /// One of a few choices, between arrows.
+    Choice(String),
+    /// A running clock and a stop square (a recording).
+    Live(String),
+    Nothing,
+}
+
+fn side_x(r: egui::Rect, x: f32) -> f32 {
+    if tzt_rig::windows::ui_kit::rtl() {
+        r.right() - x
+    } else {
+        r.left() + x
+    }
+}
+
+fn far_x(r: egui::Rect, x: f32) -> f32 {
+    if tzt_rig::windows::ui_kit::rtl() {
+        r.left() + x
+    } else {
+        r.right() - x
+    }
+}
+
+fn near_align() -> egui::Align2 {
+    if tzt_rig::windows::ui_kit::rtl() {
+        egui::Align2::RIGHT_CENTER
+    } else {
+        egui::Align2::LEFT_CENTER
+    }
+}
+
+fn far_align() -> egui::Align2 {
+    if tzt_rig::windows::ui_kit::rtl() {
+        egui::Align2::LEFT_CENTER
+    } else {
+        egui::Align2::RIGHT_CENTER
+    }
+}
+
+/// Text cut to `width` with an ellipsis.
+fn fit(p: &egui::Painter, text: &str, font: &egui::FontId, width: f32) -> String {
+    let wide = |t: &str| p.layout_no_wrap(t.to_owned(), font.clone(), TEXT).size().x;
+    if wide(text) <= width {
+        return text.to_owned();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let t: String = chars.iter().collect::<String>() + "…";
+        if wide(&t) <= width {
+            return t;
+        }
+    }
+    String::new()
+}
+
+/// A switch, drawn at `c` (its centre).
+fn paint_switch(ui: &egui::Ui, id: egui::Id, c: egui::Pos2, on: bool) {
+    let t = ui.ctx().animate_bool_with_time(id, on, 0.14);
+    let r = egui::Rect::from_center_size(c, egui::vec2(40.0, 23.0));
+    let p = ui.painter();
+    let off = egui::Color32::from_gray(64);
+    p.rect_filled(r, 12.0, off.lerp_to_gamma(ACCENT, t));
+    let x = egui::lerp(r.left() + 11.5..=r.right() - 11.5, t);
+    p.circle_filled(
+        egui::pos2(x, c.y + 1.0),
+        9.0,
+        egui::Color32::from_black_alpha(60),
+    );
+    p.circle_filled(egui::pos2(x, c.y), 9.0, egui::Color32::WHITE);
 }
 
 /// One row: icon, title, a line under it, and what is on its end. The
 /// whole row is the button.
-fn row(
-    ui: &mut egui::Ui,
-    which: Icon,
-    title: &str,
-    line: &str,
-    end: Icon,
-    end_color: egui::Color32,
-) -> egui::Response {
-    let rtl = tzt_rig::windows::ui_kit::rtl();
+fn row(ui: &mut egui::Ui, which: Option<Icon>, title: &str, sub: &str, end: End) -> egui::Response {
+    let h = if sub.is_empty() { 50.0 } else { ROW_H };
     let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 62.0), egui::Sense::click());
-    let hover = ui.ctx().animate_bool(resp.id, resp.hovered());
-    let p = ui.painter();
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::click());
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(resp.id, resp.hovered(), 0.1);
+    let p = ui.painter().clone();
     if hover > 0.0 {
         p.rect_filled(
-            rect,
-            0.0,
-            egui::Color32::from_white_alpha((14.0 * hover) as u8),
+            rect.shrink2(egui::vec2(8.0, 2.0)),
+            10.0,
+            egui::Color32::from_white_alpha((13.0 * hover) as u8),
         );
     }
-    let side = |x: f32| {
-        if rtl {
-            rect.right() - x
-        } else {
-            rect.left() + x
-        }
-    };
-    let far = |x: f32| {
-        if rtl {
-            rect.left() + x
-        } else {
-            rect.right() - x
-        }
-    };
-    let white = egui::Color32::from_gray(236);
-    icon(
-        p,
-        egui::pos2(side(30.0), rect.center().y),
-        10.0,
-        which,
-        white,
-    );
-    let align = if rtl {
-        egui::Align2::RIGHT_CENTER
+    let text_x = if let Some(which) = which {
+        icon(
+            &p,
+            egui::pos2(side_x(rect, 32.0), rect.center().y),
+            10.0,
+            which,
+            TEXT,
+        );
+        side_x(rect, 60.0)
     } else {
-        egui::Align2::LEFT_CENTER
+        side_x(rect, 24.0)
+    };
+    // Room the end takes.
+    let end_w = match &end {
+        End::Nothing => 0.0,
+        End::Chevron | End::Glyph(..) => 44.0,
+        End::Switch(_) => 66.0,
+        End::Value(_) | End::Choice(_) => 150.0,
+        End::Live(_) => 110.0,
+    };
+    let indent = if tzt_rig::windows::ui_kit::rtl() {
+        rect.right() - text_x
+    } else {
+        text_x - rect.left()
+    };
+    let room = rect.width() - indent - end_w - 8.0;
+    let title_font = tzt_rig::fonts::medium(14.5);
+    let sub_font = egui::FontId::proportional(12.0);
+    let (ty, sy) = if sub.is_empty() {
+        (rect.center().y, 0.0)
+    } else {
+        (rect.center().y - 9.0, rect.center().y + 11.0)
     };
     p.text(
-        egui::pos2(side(58.0), rect.center().y - 10.0),
-        align,
-        tr(title),
-        egui::FontId::proportional(15.0),
-        white,
+        egui::pos2(text_x, ty),
+        near_align(),
+        fit(&p, tr(title), &title_font, room),
+        title_font,
+        TEXT,
     );
-    p.text(
-        egui::pos2(side(58.0), rect.center().y + 11.0),
-        align,
-        line,
-        egui::FontId::proportional(12.0),
+    if !sub.is_empty() {
+        p.text(
+            egui::pos2(text_x, sy),
+            near_align(),
+            fit(&p, sub, &sub_font, room),
+            sub_font,
+            SUB,
+        );
+    }
+    let ex = far_x(rect, 30.0);
+    let ec = egui::pos2(ex, rect.center().y);
+    match end {
+        End::Nothing => {}
+        End::Chevron => icon(&p, ec, 7.0, Icon::Chevron, SUB),
+        End::Glyph(g, color) => icon(&p, ec, 9.0, g, color),
+        End::Switch(on) => {
+            let c = egui::pos2(far_x(rect, 40.0), rect.center().y);
+            paint_switch(ui, resp.id.with("switch"), c, on);
+        }
+        End::Value(v) => {
+            icon(&p, ec, 6.0, Icon::Chevron, SUB);
+            p.text(
+                egui::pos2(far_x(rect, 46.0), rect.center().y),
+                far_align(),
+                v,
+                egui::FontId::proportional(12.5),
+                SUB,
+            );
+        }
+        End::Choice(v) => {
+            p.text(
+                egui::pos2(far_x(rect, 24.0), rect.center().y),
+                far_align(),
+                v,
+                tzt_rig::fonts::medium(13.0),
+                TEXT,
+            );
+        }
+        End::Live(t) => {
+            icon(&p, ec, 7.0, Icon::Stop, RED);
+            p.text(
+                egui::pos2(far_x(rect, 48.0), rect.center().y),
+                far_align(),
+                t,
+                tzt_rig::fonts::medium(13.0),
+                RED,
+            );
+        }
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A small caps-like label over a group of rows.
+fn section(ui: &mut egui::Ui, text: &str) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
+    ui.painter().text(
+        egui::pos2(side_x(rect, 24.0), rect.bottom() - 10.0),
+        near_align(),
+        tr(text),
+        tzt_rig::fonts::medium(12.0),
         SUB,
     );
-    icon(
-        p,
-        egui::pos2(far(28.0), rect.center().y),
-        8.0,
-        end,
-        end_color,
+}
+
+/// A thin line between groups.
+fn divider(ui: &mut egui::Ui) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 13.0), egui::Sense::hover());
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.left() + 20.0, rect.center().y),
+            egui::pos2(rect.right() - 20.0, rect.center().y),
+        ],
+        egui::Stroke::new(1.0, LINE),
     );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A note in small grey text.
+fn note(ui: &mut egui::Ui, text: &str) {
+    let w = ui.available_width() - 48.0;
+    let galley = ui
+        .painter()
+        .layout(text.to_owned(), egui::FontId::proportional(12.0), SUB, w);
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), galley.size().y + 14.0),
+        egui::Sense::hover(),
+    );
+    let x = if tzt_rig::windows::ui_kit::rtl() {
+        rect.right() - 24.0 - galley.size().x
+    } else {
+        rect.left() + 24.0
+    };
+    ui.painter()
+        .galley(egui::pos2(x, rect.top() + 6.0), galley, SUB);
+}
+
+/// A slider row: the title and its value above, the track below. Returns
+/// (changed, let go).
+fn slider(
+    ui: &mut egui::Ui,
+    title: &str,
+    value_text: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> (bool, bool) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 66.0), egui::Sense::hover());
+    let p = ui.painter().clone();
+    p.text(
+        egui::pos2(side_x(rect, 24.0), rect.top() + 16.0),
+        near_align(),
+        tr(title),
+        tzt_rig::fonts::medium(14.0),
+        TEXT,
+    );
+    p.text(
+        egui::pos2(far_x(rect, 24.0), rect.top() + 16.0),
+        far_align(),
+        value_text,
+        tzt_rig::fonts::medium(13.0),
+        SUB,
+    );
+    let track = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 24.0, rect.top() + 34.0),
+        egui::pos2(rect.right() - 24.0, rect.top() + 56.0),
+    );
+    let resp = ui.interact(
+        track,
+        ui.scope_id().with(("slider", title)),
+        egui::Sense::click_and_drag(),
+    );
+    let (lo, hi) = (*range.start(), *range.end());
+    let rtl = tzt_rig::windows::ui_kit::rtl();
+    let mut changed = false;
+    if resp.dragged() || resp.clicked() {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let mut t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+            if rtl {
+                t = 1.0 - t;
+            }
+            let v = lo + t * (hi - lo);
+            if (v - *value).abs() > f32::EPSILON {
+                *value = v;
+                changed = true;
+            }
+        }
+    }
+    let t = ((*value - lo) / (hi - lo)).clamp(0.0, 1.0);
+    let y = track.center().y;
+    let x = if rtl {
+        track.right() - t * track.width()
+    } else {
+        track.left() + t * track.width()
+    };
+    p.line_segment(
+        [egui::pos2(track.left(), y), egui::pos2(track.right(), y)],
+        egui::Stroke::new(4.0, egui::Color32::from_gray(58)),
+    );
+    let start = if rtl { track.right() } else { track.left() };
+    p.line_segment(
+        [egui::pos2(start, y), egui::pos2(x, y)],
+        egui::Stroke::new(4.0, ACCENT),
+    );
+    let grow = ui
+        .ctx()
+        .animate_bool_with_time(resp.id, resp.hovered() || resp.dragged(), 0.1);
+    p.circle_filled(
+        egui::pos2(x, y + 1.0),
+        9.0 + 2.0 * grow,
+        egui::Color32::from_black_alpha(70),
+    );
+    p.circle_filled(egui::pos2(x, y), 8.0 + 2.0 * grow, egui::Color32::WHITE);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    (changed, resp.drag_stopped() || resp.clicked())
+}
+
+/// One of a few choices, stepped with arrows on the row's end, as the
+/// NVIDIA app's microphone row. Returns the new index.
+fn choice(
+    ui: &mut egui::Ui,
+    which: Option<Icon>,
+    title: &str,
+    sub: &str,
+    options: &[&str],
+    at: usize,
+) -> Option<usize> {
+    let shown = format!("‹  {}  ›", tr(options.get(at).copied().unwrap_or("")));
+    let r = row(ui, which, title, sub, End::Choice(shown.clone()));
+    if r.clicked() && !options.is_empty() {
+        // The arrow on the near side goes back; anywhere else, forward.
+        // The near half of the value steps back; the far half forward.
+        let w = ui
+            .painter()
+            .layout_no_wrap(shown.clone(), tzt_rig::fonts::medium(13.0), TEXT)
+            .size()
+            .x;
+        let mid = far_x(r.rect, 24.0 + w / 2.0);
+        let back = r.interact_pointer_pos().is_some_and(|pos| {
+            if tzt_rig::windows::ui_kit::rtl() {
+                pos.x > mid
+            } else {
+                pos.x < mid
+            }
+        });
+        return Some(if back {
+            (at + options.len() - 1) % options.len()
+        } else {
+            (at + 1) % options.len()
+        });
+    }
+    None
+}
+
+/// The page's top: back arrow (or the name) and the close cross.
+/// Returns (back, close, settings).
+fn header(ui: &mut egui::Ui, page: Page) -> (bool, bool, bool) {
+    let (head, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), HEAD_H),
+        egui::Sense::hover(),
+    );
+    let p = ui.painter().clone();
+    let mut back = false;
+    let mut title_x = side_x(head, 24.0);
+    if page != Page::Main {
+        let r = egui::Rect::from_center_size(
+            egui::pos2(side_x(head, 30.0), head.center().y),
+            egui::vec2(34.0, 34.0),
+        );
+        let resp = ui.interact(r, ui.scope_id().with("back"), egui::Sense::click());
+        if resp.hovered() {
+            p.rect_filled(r, 8.0, egui::Color32::from_white_alpha(16));
+        }
+        icon(&p, r.center(), 8.0, Icon::Back, TEXT);
+        back = resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(tr("Back"))
+            .clicked();
+        title_x = side_x(head, 56.0);
+    }
+    let title_font = if page == Page::Main {
+        tzt_rig::fonts::heading(19.0)
+    } else {
+        tzt_rig::fonts::heading(17.0)
+    };
+    p.text(
+        egui::pos2(title_x, head.center().y),
+        near_align(),
+        tr(page.title()),
+        title_font,
+        TEXT,
+    );
+    let close_rect = egui::Rect::from_center_size(
+        egui::pos2(far_x(head, 30.0), head.center().y),
+        egui::vec2(34.0, 34.0),
+    );
+    let close_r = ui.interact(
+        close_rect,
+        ui.scope_id().with("close"),
+        egui::Sense::click(),
+    );
+    if close_r.hovered() {
+        p.rect_filled(close_rect, 8.0, egui::Color32::from_white_alpha(16));
+    }
+    icon(&p, close_rect.center(), 7.0, Icon::Close, TEXT);
+    let close = close_r
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tr("Close"))
+        .clicked();
+    let mut settings = false;
+    if page == Page::Main {
+        let gear_rect = close_rect.translate(egui::vec2(
+            if tzt_rig::windows::ui_kit::rtl() {
+                42.0
+            } else {
+                -42.0
+            },
+            0.0,
+        ));
+        let gear = ui.interact(gear_rect, ui.scope_id().with("gear"), egui::Sense::click());
+        if gear.hovered() {
+            p.rect_filled(gear_rect, 8.0, egui::Color32::from_white_alpha(16));
+        }
+        icon(&p, gear_rect.center(), 8.0, Icon::Gear, TEXT);
+        settings = gear
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(tr("Settings"))
+            .clicked();
+    }
+    p.line_segment(
+        [
+            egui::pos2(head.left(), head.bottom() - 0.5),
+            egui::pos2(head.right(), head.bottom() - 0.5),
+        ],
+        egui::Stroke::new(1.0, LINE),
+    );
+    (back, close, settings)
+}
+
+/// How a chord reads, or "Off".
+fn chord(s: &Settings, a: Action) -> String {
+    s.shortcuts
+        .get(a)
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| tr("Off").to_owned())
+}
+
+/// Free space on the drive holding `folder`, in GB.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn free_gb(folder: &std::path::Path) -> Option<f64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let mut probe = folder.to_path_buf();
+    while !probe.exists() {
+        probe = probe.parent()?.to_path_buf();
+    }
+    let wide: Vec<u16> = probe.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    // SAFETY: a NUL-terminated path of ours and an out value.
+    unsafe {
+        GetDiskFreeSpaceExW(
+            windows::core::PCWSTR(wide.as_ptr()),
+            Some(std::ptr::from_mut(&mut free)),
+            None,
+            None,
+        )
+        .ok()?;
+    }
+    Some(free as f64 / 1_073_741_824.0)
+}
+
+#[cfg(not(windows))]
+fn free_gb(_: &std::path::Path) -> Option<f64> {
+    None
+}
+
+/// What the panel's clicks ask the app to do, after the frame.
+#[derive(Default)]
+struct Asks {
+    close: bool,
+    go: Option<Page>,
+    open_app: bool,
+    toggle_stats: bool,
+    pick_folder: bool,
+}
+
+/// The replay lengths offered, seconds.
+const LENGTHS: [u32; 8] = [15, 30, 60, 120, 300, 600, 900, 1200];
+
+fn length_text(secs: u32) -> String {
+    if secs < 60 {
+        trf("{} seconds", &[&secs])
+    } else {
+        trf("{} minutes", &[&(secs / 60)])
+    }
+}
+
+/// The filter looks, as the settings name them.
+const LOOKS: [(&str, &str); 10] = [
+    ("none", "None"),
+    ("vivid", "Vivid"),
+    ("warm", "Warm"),
+    ("cool", "Cool"),
+    ("mono", "Black and white"),
+    ("sepia", "Old film"),
+    ("night", "Night"),
+    ("protan", "Colour blind: red"),
+    ("deutan", "Colour blind: green"),
+    ("tritan", "Colour blind: blue"),
+];
+
+fn look_name(key: &str) -> &'static str {
+    LOOKS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map_or("None", |(_, n)| n)
 }
 
 impl TztRigApp {
@@ -248,8 +835,12 @@ impl TztRigApp {
         p.frames = 0;
         p.focused_once = false;
         p.opened_at = Some(Instant::now());
+        p.page = Page::Main;
+        p.page_at = None;
+        p.gallery_from = 0;
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn render_capture_panel(&mut self, ctx: &egui::Context) {
         if !self.capture_panel.open {
             if self.capture_panel.frames > 0 {
@@ -264,51 +855,21 @@ impl TztRigApp {
             return;
         }
         self.capture_panel.frames += 1;
+        if self.capture_panel.frames == 1 {
+            self.capture_panel.reveal.start(self.dcomp_available);
+        }
         ctx.request_repaint_after(Duration::from_millis(250));
 
-        let (replay_on, seconds, keys) = {
-            let s = self.current_settings.lock_safe();
-            let key = |a| {
-                s.shortcuts
-                    .get(a)
-                    .map(|c| c.to_string())
-                    .unwrap_or_default()
-            };
-            (
-                s.capture_replay,
-                s.capture_seconds,
-                [
-                    key(Action::SaveReplay),
-                    key(Action::RecordVideo),
-                    key(Action::Screenshot),
-                    key(Action::CapturePanel),
-                ],
-            )
-        };
+        let s = self.current_settings.lock_safe().clone();
         let status = capture_link::get().map(|l| l.status()).unwrap_or_default();
-        let (folder, mic_on, mic_key, stats_key) = {
-            let s = self.current_settings.lock_safe();
-            let k = |a| {
-                s.shortcuts
-                    .get(a)
-                    .map(|c| c.to_string())
-                    .unwrap_or_default()
-            };
-            (
-                capture_link::options(&s, &self.dir).folder,
-                s.capture_mic,
-                k(Action::Microphone),
-                k(Action::Overlay),
-            )
-        };
+        let folder = capture_link::options(&s, &self.dir).folder;
         if self.capture_panel.frames == 1 {
-            gallery::refresh(folder.clone(), 8, &self.capture_panel.gallery, ctx.clone());
+            gallery::refresh(folder.clone(), 12, &self.capture_panel.gallery, ctx.clone());
             self.capture_panel.pictures.clear();
         }
-        // The whole height of the main screen, at its edge.
+        // The whole height of the main screen, at its left edge.
         let screen =
             tzt_rig::geometry::monitor_rect_by_index(0).unwrap_or([0.0, 0.0, 1920.0, 1080.0]);
-        let rtl = tzt_rig::windows::ui_kit::rtl();
         let builder = egui::ViewportBuilder::default()
             .with_title(TITLE)
             .with_inner_size([WIDTH, 800.0])
@@ -317,423 +878,952 @@ impl TztRigApp {
             .with_resizable(false)
             .with_taskbar(false)
             .with_transparent(true)
+            // No DWM frame behind a transparent window (third_party/egui-winit).
+            .with_has_shadow(false)
             .with_always_on_top()
             .with_active(true)
-            .with_visible(true);
+            .with_visible(!self.capture_panel.reveal.hidden());
 
-        let mut close = false;
-        let mut toggle_replay = false;
-        let mut toggle_mic = false;
-        let mut toggle_stats = false;
-        let mut open_app = false;
+        let dcomp = self.dcomp_available;
+        let main_hwnd = self.hwnd;
+        let mut asks = Asks::default();
+        let mut edits: Vec<Edit> = Vec::new();
+        let overlay_on = s.overlay_enabled;
         let panel = &mut self.capture_panel;
         let slide = panel
             .opened_at
             .map_or(1.0, |t| (t.elapsed().as_secs_f32() / 0.18).min(1.0));
         let slide = 1.0 - (1.0 - slide).powi(3);
-        if slide < 1.0 {
+        let page_t = panel
+            .page_at
+            .map_or(1.0, |(t, _)| (t.elapsed().as_secs_f32() / SLIDE).min(1.0));
+        if slide < 1.0 || page_t < 1.0 {
             ctx.request_repaint();
         }
         ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(ID), builder, |ui, _| {
             let vctx = ui.ctx().clone();
-            // Real pixels: the full height of the main screen, at its edge.
+            let k = vctx.pixels_per_point();
+            let height = screen[3] / k;
+            panel
+                .reveal
+                .tick(&vctx, TITLE, egui::vec2(WIDTH, height), dcomp, main_hwnd);
             #[cfg(windows)]
             if panel.frames <= 3 {
-                let k = vctx.pixels_per_point();
                 let hwnd = tzt_rig::win_opacity::find_hwnd(TITLE);
                 // Always the left edge, where the NVIDIA app has it.
-                let x = screen[0] as i32;
-                tzt_rig::win_opacity::move_window(hwnd, x, screen[1] as i32);
+                tzt_rig::win_opacity::move_window(hwnd, screen[0] as i32, screen[1] as i32);
                 if panel.frames == 1 {
                     vctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                        WIDTH,
-                        screen[3] / k,
+                        WIDTH, height,
                     )));
                     tzt_rig::game_window::exclude_from_capture(hwnd, true);
                 }
             }
-            if panel.frames == 2 {
+            if !panel.reveal.hidden() && !panel.focused_once {
                 vctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
             let focused = vctx.input(|i| i.viewport().focused).unwrap_or(false);
             if focused {
                 panel.focused_once = true;
             } else if panel.focused_once {
-                close = true;
+                asks.close = true;
             }
             if vctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                close = true;
+                if panel.page == Page::Main {
+                    asks.close = true;
+                } else {
+                    asks.go = Some(panel.page.parent());
+                }
             }
+
+            // The panel slides in from the left edge.
             let full = ui.max_rect();
-            let shift = -(1.0 - slide) * WIDTH;
-            let rect = full.translate(egui::vec2(shift, 0.0));
-            ui.painter()
-                .rect_filled(rect, 0.0, BG.gamma_multiply(slide.max(0.3)));
-            let edge_x = rect.right() - 0.5;
+            let rect = full.translate(egui::vec2(-(1.0 - slide) * WIDTH, 0.0));
+            ui.painter().rect_filled(rect, 0.0, BG);
             ui.painter().line_segment(
                 [
-                    egui::pos2(edge_x, rect.top()),
-                    egui::pos2(edge_x, rect.bottom()),
+                    egui::pos2(rect.right() - 0.5, rect.top()),
+                    egui::pos2(rect.right() - 0.5, rect.bottom()),
                 ],
                 egui::Stroke::new(1.0, LINE),
             );
-            let mut content = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            // A new page slides in from the side it lies on.
+            let dir = panel.page_at.map_or(1.0, |(_, d)| d);
+            let ease = 1.0 - (1.0 - page_t).powi(3);
+            let rtl = tzt_rig::windows::ui_kit::rtl();
+            let sign = if rtl { -1.0 } else { 1.0 };
+            let offset = (1.0 - ease) * 60.0 * dir * sign;
+            let mut content = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect.translate(egui::vec2(offset, 0.0)))
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            content.set_clip_rect(rect);
+            content.multiply_opacity(0.35 + 0.65 * ease);
             let ui = &mut content;
             ui.spacing_mut().item_spacing.y = 0.0;
 
-            // ── Header ──────────────────────────────────────────────
-            let (head, _) =
-                ui.allocate_exact_size(egui::vec2(rect.width(), 60.0), egui::Sense::hover());
-            let p = ui.painter().clone();
-            let side = |r: egui::Rect, x: f32| if rtl { r.right() - x } else { r.left() + x };
-            let far = |r: egui::Rect, x: f32| if rtl { r.left() + x } else { r.right() - x };
-            p.text(
-                egui::pos2(side(head, 22.0), head.center().y),
-                if rtl {
-                    egui::Align2::RIGHT_CENTER
-                } else {
-                    egui::Align2::LEFT_CENTER
-                },
-                "3zT Rig",
-                egui::FontId::proportional(18.0),
-                egui::Color32::WHITE,
-            );
-            let close_rect = egui::Rect::from_center_size(
-                egui::pos2(far(head, 26.0), head.center().y),
-                egui::vec2(32.0, 32.0),
-            );
-            let gear_rect = close_rect.translate(egui::vec2(if rtl { 40.0 } else { -40.0 }, 0.0));
-            let close_r = ui.interact(
-                close_rect,
-                ui.scope_id().with("close"),
-                egui::Sense::click(),
-            );
-            let gear_r = ui.interact(gear_rect, ui.scope_id().with("gear"), egui::Sense::click());
-            for (r, resp, which) in [
-                (close_rect, &close_r, Icon::Close),
-                (gear_rect, &gear_r, Icon::Gear),
-            ] {
-                if resp.hovered() {
-                    p.rect_filled(r, 6.0, egui::Color32::from_white_alpha(18));
-                }
-                icon(&p, r.center(), 8.0, which, egui::Color32::from_gray(220));
+            let (back, close, settings) = header(ui, panel.page);
+            if back {
+                asks.go = Some(panel.page.parent());
             }
-            if close_r.on_hover_text(tr("Close")).clicked() {
-                close = true;
+            if close {
+                asks.close = true;
             }
-            if gear_r.on_hover_text(tr("Capture settings")).clicked() {
-                open_app = true;
-                close = true;
+            if settings {
+                asks.go = Some(Page::Settings);
             }
-            p.line_segment(
-                [
-                    egui::pos2(rect.left(), head.bottom()),
-                    egui::pos2(rect.right(), head.bottom()),
-                ],
-                egui::Stroke::new(1.0, LINE),
-            );
-
-            // ── Gallery ─────────────────────────────────────────────
-            let count = panel
-                .gallery
-                .lock_safe()
-                .as_ref()
-                .map(|g| g.len())
-                .unwrap_or(0);
-            if row(
-                ui,
-                Icon::Gallery,
-                "Gallery",
-                &if count == 0 {
-                    tr("Open the folder").to_owned()
-                } else {
-                    trf("{} latest", &[&count])
-                },
-                Icon::Chevron,
-                SUB,
-            )
-            .clicked()
-            {
-                let _ = std::fs::create_dir_all(&folder);
-                capture_link::open_path(&folder);
-                close = true;
-            }
-            let items = panel.gallery.lock_safe().clone();
-            let (strip, _) =
-                ui.allocate_exact_size(egui::vec2(rect.width(), 92.0), egui::Sense::hover());
-            match items {
-                None => {
-                    ui.put(
-                        egui::Rect::from_center_size(strip.center(), egui::vec2(24.0, 24.0)),
-                        egui::Spinner::new(),
-                    );
-                }
-                Some(items) if items.is_empty() => {
-                    ui.painter().text(
-                        strip.center(),
-                        egui::Align2::CENTER_CENTER,
-                        tr("Nothing saved yet"),
-                        egui::FontId::proportional(12.5),
-                        SUB,
-                    );
-                }
-                Some(items) => {
-                    if panel.pictures.len() != items.len() {
-                        panel.pictures = items
-                            .iter()
-                            .enumerate()
-                            .map(|(n, it)| {
-                                let tex = it.picture.as_ref().map(|(px, w, h)| {
-                                    vctx.load_texture(
-                                        format!("gallery-{n}"),
-                                        egui::ColorImage::from_rgba_unmultiplied(
-                                            [*w as usize, *h as usize],
-                                            px,
-                                        ),
-                                        egui::TextureOptions::LINEAR,
-                                    )
-                                });
-                                (it.path.clone(), tex)
-                            })
-                            .collect();
-                    }
-                    let tw = 112.0;
-                    let th = 66.0;
-                    for (n, (it, (_, tex))) in items.iter().zip(&panel.pictures).take(3).enumerate()
-                    {
-                        let x = side(strip, 22.0 + n as f32 * (tw + 10.0));
-                        let x0 = if rtl { x - tw } else { x };
-                        let r = egui::Rect::from_min_size(
-                            egui::pos2(x0, strip.top() + 6.0),
-                            egui::vec2(tw, th),
-                        );
-                        let resp =
-                            ui.interact(r, ui.scope_id().with(("g", n)), egui::Sense::click());
-                        let p = ui.painter();
-                        p.rect_filled(r, 6.0, egui::Color32::from_gray(34));
-                        if let Some(t) = tex {
-                            // Cover the tile, keeping the picture's shape.
-                            let sz = t.size_vec2();
-                            let k = (tw / sz.x).max(th / sz.y);
-                            let show = egui::vec2(tw / (sz.x * k), th / (sz.y * k));
-                            let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), show);
-                            egui::Image::new(t).uv(uv).corner_radius(6).paint_at(ui, r);
-                        }
-                        if it.video {
-                            let c = r.center();
-                            ui.painter().circle_filled(
-                                c,
-                                13.0,
-                                egui::Color32::from_black_alpha(150),
-                            );
-                            icon(
-                                ui.painter(),
-                                c + egui::vec2(1.5, 0.0),
-                                6.0,
-                                Icon::Play,
-                                egui::Color32::WHITE,
-                            );
-                        }
-                        let time = chrono::DateTime::<chrono::Local>::from(it.modified)
-                            .format("%H:%M")
-                            .to_string();
-                        let label = egui::pos2(r.left() + 6.0, r.top() + 6.0);
-                        let g = ui.painter().layout_no_wrap(
-                            time,
-                            egui::FontId::proportional(10.5),
-                            egui::Color32::WHITE,
-                        );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                label - egui::vec2(3.0, 1.0),
-                                g.size() + egui::vec2(6.0, 2.0),
-                            ),
-                            3.0,
-                            egui::Color32::from_black_alpha(160),
-                        );
-                        ui.painter().galley(label, g, egui::Color32::WHITE);
-                        if resp.hovered() {
-                            ui.painter().rect_stroke(
-                                r,
-                                6.0,
-                                egui::Stroke::new(1.5, egui::Color32::from_gray(200)),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
-                        if resp
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            capture_link::open_path(&it.path);
-                            close = true;
-                        }
-                    }
-                }
-            }
-            let line = |ui: &mut egui::Ui| {
-                let y = ui.cursor().top();
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(rect.left() + 18.0, y),
-                        egui::pos2(rect.right() - 18.0, y),
-                    ],
-                    egui::Stroke::new(1.0, LINE),
-                );
-                ui.add_space(6.0);
-            };
-            line(ui);
-
-            // ── Record ──────────────────────────────────────────────
-            let link = capture_link::get();
-            let red = egui::Color32::from_rgb(255, 69, 58);
-            let rec_line = match &status.recording {
-                Some((_, t)) => trf("{} · Stop · {}", &[&keys[1], &clock(t.elapsed())]),
-                None => trf("{} · Start", &[&keys[1]]),
-            };
-            let recording = status.recording.is_some();
-            if row(
-                ui,
-                Icon::Record,
-                if recording { "Recording" } else { "Record" },
-                rec_line.trim_start_matches(" · "),
-                if recording { Icon::Stop } else { Icon::Play },
-                if recording { red } else { egui::Color32::WHITE },
-            )
-            .clicked()
-            {
-                if let Some(l) = link {
-                    l.request(Request::Record);
-                }
-                close = true;
-            }
-
-            // ── Instant replay ──────────────────────────────────────
-            let replay_line = if replay_on {
-                trf(
-                    "{} · Save the last {}",
-                    &[&keys[0], &clock(Duration::from_secs(u64::from(seconds)))],
-                )
-            } else {
-                tr("Off · click to turn it on").to_owned()
-            };
-            let r = row(
-                ui,
-                Icon::Replay,
-                "Instant replay",
-                replay_line.trim_start_matches(" · "),
-                if replay_on { Icon::Save } else { Icon::Chevron },
-                egui::Color32::WHITE,
-            );
-            if r.clicked() {
-                if replay_on {
-                    if let Some(l) = link {
-                        l.request(Request::SaveReplay);
-                    }
-                    close = true;
-                } else {
-                    toggle_replay = true;
-                }
-            }
-            r.context_menu(|ui| {
-                if ui
-                    .button(tr(if replay_on { "Turn off" } else { "Turn on" }))
-                    .clicked()
-                {
-                    toggle_replay = true;
-                    ui.close();
-                }
-            });
-
-            // ── Screenshot ──────────────────────────────────────────
-            if row(
-                ui,
-                Icon::Camera,
-                "Screenshot",
-                trf("{} · Save a screenshot", &[&keys[2]]).trim_start_matches(" · "),
-                Icon::Camera,
-                egui::Color32::WHITE,
-            )
-            .clicked()
-            {
-                close = true;
-                if let Some(l) = link {
-                    l.request(Request::Screenshot);
-                }
-            }
-            line(ui);
-
-            // ── Microphone ──────────────────────────────────────────
-            let mic_line = trf(
-                "{} · {}",
-                &[
-                    &mic_key,
-                    &tr(if mic_on {
-                        "In recordings"
-                    } else {
-                        "Not recorded"
-                    }),
-                ],
-            );
-            if row(
-                ui,
-                Icon::Mic,
-                "Microphone",
-                mic_line.trim_start_matches(" · "),
-                Icon::Chevron,
-                if mic_on {
-                    egui::Color32::from_rgb(52, 199, 89)
-                } else {
-                    SUB
-                },
-            )
-            .clicked()
-            {
-                toggle_mic = true;
-            }
-
-            // ── At the bottom: the performance overlay ───────────────
-            let left = rect.bottom() - ui.cursor().top() - 70.0;
-            if left > 0.0 {
-                ui.add_space(left);
-            }
-            line(ui);
-            if row(
-                ui,
-                Icon::Stats,
-                "Performance overlay",
-                trf("{} · Show or hide", &[&stats_key]).trim_start_matches(" · "),
-                Icon::Chevron,
-                SUB,
-            )
-            .clicked()
-            {
-                toggle_stats = true;
+            match panel.page {
+                Page::Main => main_page(
+                    ui, panel, &s, &status, &folder, overlay_on, &mut asks, &mut edits,
+                ),
+                Page::Settings => settings_page(ui, &mut asks),
+                Page::Shortcuts => shortcuts_page(ui, &s, &mut asks),
+                Page::Overlay => overlay_page(ui, &s, overlay_on, &mut asks, &mut edits),
+                Page::Notices => notices_page(ui, &s, &mut edits),
+                Page::Sound => sound_page(ui, &s, &mut edits),
+                Page::Video => video_page(ui, &s, &mut edits),
+                Page::Files => files_page(ui, &s, &folder, &mut asks),
+                Page::Filters => filters_page(ui, &s, &mut edits),
             }
         });
-        if toggle_mic {
-            tzt_rig::windows::settings::set_capture_mic(
+
+        for (write, change) in edits {
+            tzt_rig::windows::settings::update_live(
                 &self.dialogs.settings_win,
                 &self.current_settings,
                 &self.dir,
-                !mic_on,
+                write,
+                change,
             );
         }
-        if toggle_stats {
+        if let Some(to) = asks.go {
+            let p = &mut self.capture_panel;
+            let deeper = if to == p.page.parent() { -1.0 } else { 1.0 };
+            p.page = to;
+            p.page_at = Some((Instant::now(), deeper));
+        }
+        if asks.toggle_stats {
             self.toggle_overlay_mode();
         }
-        if toggle_replay {
-            tzt_rig::windows::settings::set_capture_replay(
-                &self.dialogs.settings_win,
-                &self.current_settings,
-                &self.dir,
-                !replay_on,
-            );
+        if asks.pick_folder {
+            let start = folder.clone();
+            let settings = std::sync::Arc::clone(&self.current_settings);
+            let win = std::sync::Arc::clone(&self.dialogs.settings_win);
+            let dir = std::sync::Arc::clone(&self.dir);
+            let ctx = ctx.clone();
+            let _ = std::thread::Builder::new()
+                .name("capture-folder".into())
+                .spawn(move || {
+                    if let Some(picked) = rfd::FileDialog::new().set_directory(&start).pick_folder()
+                    {
+                        let path = picked.to_string_lossy().to_string();
+                        tzt_rig::windows::settings::update_live(&win, &settings, &dir, true, |s| {
+                            s.capture_folder.clone_from(&path);
+                        });
+                        ctx.request_repaint();
+                    }
+                });
         }
-        if open_app {
+        if asks.open_app {
             self.open_app(tzt_rig::windows::control::Page::Capture);
+            asks.close = true;
         }
-        if close {
+        if asks.close {
             self.capture_panel.open = false;
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn main_page(
+    ui: &mut egui::Ui,
+    panel: &mut CapturePanel,
+    s: &Settings,
+    status: &capture_link::Status,
+    folder: &std::path::Path,
+    overlay_on: bool,
+    asks: &mut Asks,
+    edits: &mut Vec<Edit>,
+) {
+    let link = capture_link::get();
+    let vctx = ui.ctx().clone();
+    let rect = ui.max_rect();
+
+    // ── Gallery ─────────────────────────────────────────────
+    let items = panel.gallery.lock_safe().clone();
+    let count = items.as_ref().map_or(0, Vec::len);
+    if row(
+        ui,
+        Some(Icon::Gallery),
+        "Gallery",
+        &if count == 0 {
+            tr("Open the folder").to_owned()
+        } else {
+            trf("{} latest", &[&count])
+        },
+        End::Chevron,
+    )
+    .clicked()
+    {
+        let _ = std::fs::create_dir_all(folder);
+        capture_link::open_path(folder);
+        asks.close = true;
+    }
+    let (strip, _) = ui.allocate_exact_size(egui::vec2(rect.width(), 84.0), egui::Sense::hover());
+    match items {
+        None => {
+            ui.put(
+                egui::Rect::from_center_size(strip.center(), egui::vec2(22.0, 22.0)),
+                egui::Spinner::new(),
+            );
+        }
+        Some(items) if items.is_empty() => {
+            ui.painter().text(
+                strip.center(),
+                egui::Align2::CENTER_CENTER,
+                tr("Nothing saved yet"),
+                egui::FontId::proportional(12.5),
+                SUB,
+            );
+        }
+        Some(items) => {
+            if panel.pictures.len() != items.len() {
+                panel.pictures = items
+                    .iter()
+                    .enumerate()
+                    .map(|(n, it)| {
+                        let tex = it.picture.as_ref().map(|(px, w, h)| {
+                            vctx.load_texture(
+                                format!("gallery-{n}"),
+                                egui::ColorImage::from_rgba_unmultiplied(
+                                    [*w as usize, *h as usize],
+                                    px,
+                                ),
+                                egui::TextureOptions::LINEAR,
+                            )
+                        });
+                        (it.path.clone(), tex)
+                    })
+                    .collect();
+            }
+            const SHOW: usize = 3;
+            let from = panel.gallery_from.min(items.len().saturating_sub(SHOW));
+            panel.gallery_from = from;
+            let arrows = 26.0;
+            let inner = strip.shrink2(egui::vec2(16.0 + arrows, 6.0));
+            let gap = 8.0;
+            let tw = (inner.width() - gap * (SHOW as f32 - 1.0)) / SHOW as f32;
+            let th = inner.height();
+            let rtl = tzt_rig::windows::ui_kit::rtl();
+            for (slot, n) in (from..items.len().min(from + SHOW)).enumerate() {
+                let it = &items[n];
+                let tex = panel.pictures.get(n).and_then(|(_, t)| t.as_ref());
+                let x0 = if rtl {
+                    inner.right() - (slot as f32 + 1.0) * tw - slot as f32 * gap
+                } else {
+                    inner.left() + slot as f32 * (tw + gap)
+                };
+                let r = egui::Rect::from_min_size(egui::pos2(x0, inner.top()), egui::vec2(tw, th));
+                let resp = ui.interact(r, ui.scope_id().with(("g", n)), egui::Sense::click());
+                let p = ui.painter();
+                p.rect_filled(r, 8.0, egui::Color32::from_gray(36));
+                if let Some(t) = tex {
+                    // Cover the tile, keeping the picture's shape.
+                    let sz = t.size_vec2();
+                    let k = (tw / sz.x).max(th / sz.y);
+                    let show = egui::vec2(tw / (sz.x * k), th / (sz.y * k));
+                    let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), show);
+                    egui::Image::new(t).uv(uv).corner_radius(8).paint_at(ui, r);
+                }
+                if it.video {
+                    let c = r.center();
+                    ui.painter()
+                        .circle_filled(c, 13.0, egui::Color32::from_black_alpha(150));
+                    icon(
+                        ui.painter(),
+                        c + egui::vec2(1.5, 0.0),
+                        6.0,
+                        Icon::Play,
+                        egui::Color32::WHITE,
+                    );
+                }
+                let time = chrono::DateTime::<chrono::Local>::from(it.modified)
+                    .format("%H:%M")
+                    .to_string();
+                let g = ui.painter().layout_no_wrap(
+                    time,
+                    egui::FontId::proportional(10.5),
+                    egui::Color32::WHITE,
+                );
+                let label = egui::pos2(r.left() + 6.0, r.bottom() - 6.0 - g.size().y);
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_size(
+                        label - egui::vec2(4.0, 1.0),
+                        g.size() + egui::vec2(8.0, 2.0),
+                    ),
+                    4.0,
+                    egui::Color32::from_black_alpha(170),
+                );
+                ui.painter().galley(label, g, egui::Color32::WHITE);
+                if resp.hovered() {
+                    ui.painter().rect_stroke(
+                        r,
+                        8.0,
+                        egui::Stroke::new(2.0, ACCENT),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    capture_link::open_path(&it.path);
+                    asks.close = true;
+                }
+            }
+            // The arrows, when there is more to see.
+            for (fwd, x) in [(false, strip.left() + 22.0), (true, strip.right() - 22.0)] {
+                let can = if fwd ^ rtl {
+                    from + SHOW < items.len()
+                } else {
+                    from > 0
+                };
+                let r = egui::Rect::from_center_size(
+                    egui::pos2(x, strip.center().y),
+                    egui::vec2(24.0, 40.0),
+                );
+                let resp = ui.interact(r, ui.scope_id().with(("arrow", fwd)), egui::Sense::click());
+                let color = if can {
+                    TEXT
+                } else {
+                    egui::Color32::from_gray(70)
+                };
+                let d = if fwd { 1.0 } else { -1.0 };
+                let c = r.center();
+                let st = egui::Stroke::new(2.0, color);
+                ui.painter().line_segment(
+                    [c + egui::vec2(-3.0 * d, -7.0), c + egui::vec2(4.0 * d, 0.0)],
+                    st,
+                );
+                ui.painter().line_segment(
+                    [c + egui::vec2(4.0 * d, 0.0), c + egui::vec2(-3.0 * d, 7.0)],
+                    st,
+                );
+                if can && resp.clicked() {
+                    let ahead = fwd ^ rtl;
+                    panel.gallery_from = if ahead {
+                        from + 1
+                    } else {
+                        from.saturating_sub(1)
+                    };
+                }
+            }
+        }
+    }
+    divider(ui);
+
+    // ── Record ──────────────────────────────────────────────
+    let recording = status.recording.is_some();
+    let rec_key = chord(s, Action::RecordVideo);
+    let rec_end = match &status.recording {
+        Some((_, t)) => End::Live(clock(t.elapsed())),
+        None => End::Glyph(Icon::Record, TEXT),
+    };
+    if row(
+        ui,
+        Some(Icon::Record),
+        if recording { "Recording" } else { "Record" },
+        &if recording {
+            trf("{} · Stop and save", &[&rec_key])
+        } else {
+            trf("{} · Start", &[&rec_key])
+        },
+        rec_end,
+    )
+    .clicked()
+    {
+        if let Some(l) = link {
+            l.request(Request::Record);
+        }
+        asks.close = true;
+    }
+
+    // ── Instant replay ──────────────────────────────────────
+    let replay_on = s.capture_replay;
+    let r = row(
+        ui,
+        Some(Icon::Replay),
+        "Instant replay",
+        &if replay_on {
+            trf(
+                "{} · Save the last {}",
+                &[
+                    &chord(s, Action::SaveReplay),
+                    &length_text(s.capture_seconds),
+                ],
+            )
+        } else {
+            tr("Off · switch it on to keep the last moments").to_owned()
+        },
+        End::Switch(replay_on),
+    );
+    if r.clicked() {
+        // The switch turns it on or off; the rest of the row saves.
+        let on_switch = r
+            .interact_pointer_pos()
+            .is_some_and(|pos| (pos.x - far_x(r.rect, 40.0)).abs() < 30.0);
+        if on_switch || !replay_on {
+            let on = !replay_on;
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.capture_replay = on),
+            ));
+        } else {
+            if let Some(l) = link {
+                l.request(Request::SaveReplay);
+            }
+            asks.close = true;
+        }
+    }
+
+    // ── Screenshot ──────────────────────────────────────────
+    if row(
+        ui,
+        Some(Icon::Camera),
+        "Screenshot",
+        &trf("{} · Save a screenshot", &[&chord(s, Action::Screenshot)]),
+        End::Glyph(Icon::Camera, TEXT),
+    )
+    .clicked()
+    {
+        asks.close = true;
+        if let Some(l) = link {
+            l.request(Request::Screenshot);
+        }
+    }
+
+    // ── Game filters ────────────────────────────────────────
+    let f = &s.screen_filter;
+    if row(
+        ui,
+        Some(Icon::Filter),
+        "Game filters",
+        &if f.on {
+            tr(look_name(&f.preset)).to_owned()
+        } else {
+            tr("Turned off").to_owned()
+        },
+        End::Chevron,
+    )
+    .clicked()
+    {
+        asks.go = Some(Page::Filters);
+    }
+    divider(ui);
+
+    // ── Microphone ──────────────────────────────────────────
+    let mic_on = s.capture_mic;
+    if let Some(n) = choice(
+        ui,
+        Some(Icon::Mic),
+        "Microphone",
+        &trf("{} · Toggle on or off", &[&chord(s, Action::Microphone)]),
+        &["In recordings", "Off"],
+        usize::from(!mic_on),
+    ) {
+        let on = n == 0;
+        edits.push((true, Box::new(move |s: &mut Settings| s.capture_mic = on)));
+    }
+
+    // ── At the bottom: the performance overlay ───────────────
+    let left = rect.bottom() - ui.cursor().top() - ROW_H - 14.0;
+    if left > 0.0 {
+        ui.add_space(left);
+    }
+    divider(ui);
+    if row(
+        ui,
+        Some(Icon::Stats),
+        "Performance overlay",
+        &trf("{} · Show or hide", &[&chord(s, Action::Overlay)]),
+        End::Switch(overlay_on),
+    )
+    .clicked()
+    {
+        asks.toggle_stats = true;
+    }
+}
+
+fn settings_page(ui: &mut egui::Ui, asks: &mut Asks) {
+    for (icon_kind, page) in [
+        (Icon::Keys, Page::Shortcuts),
+        (Icon::Stats, Page::Overlay),
+        (Icon::Bell, Page::Notices),
+        (Icon::Sound, Page::Sound),
+        (Icon::Video, Page::Video),
+        (Icon::Folder, Page::Files),
+    ] {
+        if row(ui, Some(icon_kind), page.title(), "", End::Chevron).clicked() {
+            asks.go = Some(page);
+        }
+    }
+    divider(ui);
+    if row(
+        ui,
+        Some(Icon::Gear),
+        "All capture settings",
+        tr("Opens 3zT Rig"),
+        End::Chevron,
+    )
+    .clicked()
+    {
+        asks.open_app = true;
+    }
+}
+
+fn shortcuts_page(ui: &mut egui::Ui, s: &Settings, asks: &mut Asks) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (a, name) in [
+            (Action::CapturePanel, "Open this panel"),
+            (Action::RecordVideo, "Record"),
+            (Action::SaveReplay, "Save the instant replay"),
+            (Action::Screenshot, "Screenshot"),
+            (Action::Microphone, "Microphone"),
+            (Action::Overlay, "Performance overlay"),
+            (Action::OverlayLock, "Lock the overlay"),
+        ] {
+            row(ui, None, name, "", End::Value(chord(s, a)));
+        }
+        divider(ui);
+        note(
+            ui,
+            tr("The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in 3zT Rig."),
+        );
+        if row(ui, Some(Icon::Keys), "Change shortcuts", tr("Opens 3zT Rig"), End::Chevron).clicked() {
+            asks.open_app = true;
+        }
+    });
+}
+
+fn overlay_page(
+    ui: &mut egui::Ui,
+    s: &Settings,
+    overlay_on: bool,
+    asks: &mut Asks,
+    edits: &mut Vec<Edit>,
+) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if row(
+            ui,
+            None,
+            "Show the overlay",
+            &chord(s, Action::Overlay),
+            End::Switch(overlay_on),
+        )
+        .clicked()
+        {
+            asks.toggle_stats = true;
+        }
+        section(ui, "Position");
+        let places = [
+            ("top-left", "Top left"),
+            ("top-center", "Top centre"),
+            ("top-right", "Top right"),
+            ("bottom-left", "Bottom left"),
+            ("bottom-right", "Bottom right"),
+        ];
+        let at = places
+            .iter()
+            .position(|(k, _)| *k == s.overlay_anchor)
+            .unwrap_or(1);
+        let names: Vec<&str> = places.iter().map(|(_, n)| *n).collect();
+        if let Some(n) = choice(ui, None, "Where it sits", "", &names, at) {
+            let key = places[n].0.to_owned();
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.overlay_anchor.clone_from(&key)),
+            ));
+        }
+        let shows = [("always", "Always"), ("fullscreen", "In full-screen games")];
+        let at = shows
+            .iter()
+            .position(|(k, _)| *k == s.overlay_show_when)
+            .unwrap_or(0);
+        let names: Vec<&str> = shows.iter().map(|(_, n)| *n).collect();
+        if let Some(n) = choice(ui, None, "When it shows", "", &names, at) {
+            let key = shows[n].0.to_owned();
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.overlay_show_when.clone_from(&key)),
+            ));
+        }
+        section(ui, "Look");
+        for (title, on, set) in [
+            (
+                "Background",
+                s.overlay_background,
+                (|s: &mut Settings, v| s.overlay_background = v) as fn(&mut Settings, bool),
+            ),
+            ("Outline", s.overlay_outline, |s: &mut Settings, v| {
+                s.overlay_outline = v
+            }),
+            ("Bold text", s.overlay_bold, |s: &mut Settings, v| {
+                s.overlay_bold = v
+            }),
+            (
+                "Warning colours",
+                s.overlay_state_colors,
+                |s: &mut Settings, v| s.overlay_state_colors = v,
+            ),
+            (
+                "Clicks pass through",
+                s.overlay_click_through,
+                |s: &mut Settings, v| s.overlay_click_through = v,
+            ),
+            (
+                "Hidden from recordings",
+                s.overlay_hide_from_capture,
+                |s: &mut Settings, v| s.overlay_hide_from_capture = v,
+            ),
+        ] {
+            if row(ui, None, title, "", End::Switch(on)).clicked() {
+                edits.push((true, Box::new(move |s: &mut Settings| set(s, !on))));
+            }
+        }
+        let mut scale = s.overlay_scale as f32;
+        let (changed, done) = slider(
+            ui,
+            "Size",
+            &format!("{:.0} %", scale * 100.0),
+            &mut scale,
+            0.6..=2.0,
+        );
+        if changed || done {
+            let v = f64::from((scale * 20.0).round() / 20.0);
+            edits.push((done, Box::new(move |s: &mut Settings| s.overlay_scale = v)));
+        }
+        let mut alpha = s.overlay_opacity as f32;
+        let (changed, done) = slider(
+            ui,
+            "Background opacity",
+            &format!("{:.0} %", alpha * 100.0),
+            &mut alpha,
+            0.0..=1.0,
+        );
+        if changed || done {
+            let v = f64::from((alpha * 100.0).round() / 100.0);
+            edits.push((
+                done,
+                Box::new(move |s: &mut Settings| s.overlay_opacity = v),
+            ));
+        }
+    });
+}
+
+fn notices_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
+    let on = s.capture_notices;
+    if row(
+        ui,
+        Some(Icon::Bell),
+        "Show notifications",
+        tr("Saved clips, recordings and screenshots"),
+        End::Switch(on),
+    )
+    .clicked()
+    {
+        edits.push((
+            true,
+            Box::new(move |s: &mut Settings| s.capture_notices = !on),
+        ));
+    }
+    note(
+        ui,
+        tr("Notifications appear in the top-right corner of the main screen and never show in recordings. Problems always show."),
+    );
+}
+
+fn sound_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
+    let sound = s.capture_sound;
+    if row(
+        ui,
+        Some(Icon::Sound),
+        "What the PC plays",
+        tr("In recordings and clips"),
+        End::Switch(sound),
+    )
+    .clicked()
+    {
+        edits.push((
+            true,
+            Box::new(move |s: &mut Settings| s.capture_sound = !sound),
+        ));
+    }
+    let mic = s.capture_mic;
+    if row(
+        ui,
+        Some(Icon::Mic),
+        "Microphone",
+        tr("In recordings and clips"),
+        End::Switch(mic),
+    )
+    .clicked()
+    {
+        edits.push((true, Box::new(move |s: &mut Settings| s.capture_mic = !mic)));
+    }
+    if mic {
+        let mut v = s.capture_mic_volume;
+        let (changed, done) = slider(
+            ui,
+            "Microphone level",
+            &format!("{:.0} %", v * 100.0),
+            &mut v,
+            0.1..=2.0,
+        );
+        if changed || done {
+            let v = (v * 20.0).round() / 20.0;
+            edits.push((
+                done,
+                Box::new(move |s: &mut Settings| s.capture_mic_volume = v),
+            ));
+        }
+    }
+}
+
+fn video_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let replay = s.capture_replay;
+        if row(
+            ui,
+            Some(Icon::Replay),
+            "Instant replay",
+            tr("Keeps the last moments, ready to save"),
+            End::Switch(replay),
+        )
+        .clicked()
+        {
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.capture_replay = !replay),
+            ));
+        }
+        let at = LENGTHS
+            .iter()
+            .position(|l| *l >= s.capture_seconds)
+            .unwrap_or(LENGTHS.len() - 1);
+        let mut t = at as f32;
+        let (changed, done) = slider(
+            ui,
+            "Instant replay length",
+            &length_text(LENGTHS[at]),
+            &mut t,
+            0.0..=(LENGTHS.len() - 1) as f32,
+        );
+        if changed || done {
+            let secs = LENGTHS[(t.round() as usize).min(LENGTHS.len() - 1)];
+            edits.push((
+                done,
+                Box::new(move |s: &mut Settings| s.capture_seconds = secs),
+            ));
+        }
+        section(ui, "Output format");
+        let heights = [
+            (0, "Screen size"),
+            (2160, "2160p"),
+            (1440, "1440p"),
+            (1080, "1080p"),
+            (720, "720p"),
+        ];
+        let at = heights
+            .iter()
+            .position(|(h, _)| *h == s.capture_max_height)
+            .unwrap_or(0);
+        let names: Vec<&str> = heights.iter().map(|(_, n)| *n).collect();
+        if let Some(n) = choice(ui, None, "Resolution", "", &names, at) {
+            let h = heights[n].0;
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.capture_max_height = h),
+            ));
+        }
+        let rates = [30u32, 60, 120, 144];
+        let at = rates.iter().position(|r| *r == s.capture_fps).unwrap_or(1);
+        let names = ["30 FPS", "60 FPS", "120 FPS", "144 FPS"];
+        if let Some(n) = choice(ui, None, "Frame rate", "", &names, at) {
+            let fps = rates[n];
+            edits.push((true, Box::new(move |s: &mut Settings| s.capture_fps = fps)));
+        }
+        let looks = [("standard", "Standard"), ("high", "High"), ("best", "Best")];
+        let at = looks
+            .iter()
+            .position(|(k, _)| *k == s.capture_quality)
+            .unwrap_or(1);
+        let names: Vec<&str> = looks.iter().map(|(_, n)| *n).collect();
+        if let Some(n) = choice(ui, None, "Quality", "", &names, at) {
+            let q = looks[n].0.to_owned();
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.capture_quality.clone_from(&q)),
+            ));
+        }
+        section(ui, "Capture");
+        let screens = tzt_rig::geometry::screen_count().max(1);
+        let names: Vec<String> = (0..screens)
+            .map(|i| {
+                if i == 0 {
+                    tr("Main screen").to_owned()
+                } else {
+                    trf("Screen {}", &[&(i + 1)])
+                }
+            })
+            .collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let at = usize::from(s.capture_monitor).min(screens - 1);
+        if let Some(n) = choice(ui, None, "Screen", "", &refs, at) {
+            let m = u8::try_from(n).unwrap_or(0);
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.capture_monitor = m),
+            ));
+        }
+        let cursor = s.capture_cursor;
+        if row(ui, None, "Mouse pointer", "", End::Switch(cursor)).clicked() {
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.capture_cursor = !cursor),
+            ));
+        }
+        let memory = s.capture_in_memory;
+        if row(
+            ui,
+            None,
+            "Keep the replay in memory",
+            tr("Spares the drive; uses more memory"),
+            End::Switch(memory),
+        )
+        .clicked()
+        {
+            edits.push((
+                true,
+                Box::new(move |s: &mut Settings| s.capture_in_memory = !memory),
+            ));
+        }
+        note(
+            ui,
+            tr("Videos are encoded on the graphics card (H.264), so games keep their frame rate."),
+        );
+    });
+}
+
+fn files_page(ui: &mut egui::Ui, s: &Settings, folder: &std::path::Path, asks: &mut Asks) {
+    let _ = s;
+    let shown = folder.to_string_lossy().to_string();
+    if row(
+        ui,
+        Some(Icon::Folder),
+        "Captures folder",
+        &shown,
+        End::Chevron,
+    )
+    .clicked()
+    {
+        let _ = std::fs::create_dir_all(folder);
+        capture_link::open_path(folder);
+        asks.close = true;
+    }
+    if row(ui, None, "Change the folder", "", End::Chevron).clicked() {
+        asks.pick_folder = true;
+    }
+    divider(ui);
+    let free = free_gb(folder).map_or_else(
+        || tr("Unknown").to_owned(),
+        |gb| trf("{} GB free", &[&format!("{gb:.0}")]),
+    );
+    row(ui, None, "Disk space", &free, End::Nothing);
+    note(
+        ui,
+        tr("Each game gets a folder of its own, named after the game, as in the NVIDIA app."),
+    );
+}
+
+fn filters_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let f = s.screen_filter.clone();
+        let on = f.on;
+        if row(ui, Some(Icon::Filter), "Filters on", tr("Over the whole screen, games included"), End::Switch(on)).clicked() {
+            edits.push((true, Box::new(move |s: &mut Settings| s.screen_filter.on = !on)));
+        }
+        section(ui, "Look");
+        // The looks as a grid of tiles, each tinted the way it looks.
+        let cols = 2;
+        let w = (ui.available_width() - 48.0 - 8.0) / cols as f32;
+        for chunk in LOOKS.chunks(cols) {
+            let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), egui::Sense::hover());
+            for (i, (key, name)) in chunk.iter().enumerate() {
+                let rtl = tzt_rig::windows::ui_kit::rtl();
+                let x0 = if rtl {
+                    line.right() - 24.0 - (i as f32 + 1.0) * w - i as f32 * 8.0
+                } else {
+                    line.left() + 24.0 + i as f32 * (w + 8.0)
+                };
+                let r = egui::Rect::from_min_size(egui::pos2(x0, line.top() + 4.0), egui::vec2(w, 38.0));
+                let resp = ui.interact(r, ui.scope_id().with(("look", *key)), egui::Sense::click());
+                let chosen = on && f.preset == *key;
+                let fill = if chosen {
+                    ACCENT.gamma_multiply(0.28)
+                } else if resp.hovered() {
+                    egui::Color32::from_white_alpha(16)
+                } else {
+                    egui::Color32::from_white_alpha(7)
+                };
+                let p = ui.painter();
+                p.rect_filled(r, 9.0, fill);
+                if chosen {
+                    p.rect_stroke(r, 9.0, egui::Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside);
+                }
+                p.text(r.center(), egui::Align2::CENTER_CENTER, tr(name), tzt_rig::fonts::medium(13.0), TEXT);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    let key = (*key).to_owned();
+                    edits.push((true, Box::new(move |s: &mut Settings| {
+                        s.screen_filter.on = true;
+                        s.screen_filter.preset.clone_from(&key);
+                    })));
+                }
+            }
+        }
+        section(ui, "Adjust");
+        let mut b = f.brightness;
+        let (c1, d1) = slider(ui, "Brightness", &format!("{:+.0}", b * 100.0), &mut b, -0.5..=0.5);
+        let mut c = f.contrast;
+        let (c2, d2) = slider(ui, "Contrast", &format!("{:.0} %", c * 100.0), &mut c, 0.5..=1.5);
+        let mut sat = f.saturation;
+        let (c3, d3) = slider(ui, "Vibrance", &format!("{:.0} %", sat * 100.0), &mut sat, 0.0..=2.0);
+        let mut t = f.temperature;
+        let (c4, d4) = slider(ui, "Temperature", &format!("{:+.0}", t * 100.0), &mut t, -1.0..=1.0);
+        if c1 || c2 || c3 || c4 || d1 || d2 || d3 || d4 {
+            let done = d1 || d2 || d3 || d4;
+            edits.push((done, Box::new(move |s: &mut Settings| {
+                s.screen_filter.on = true;
+                s.screen_filter.brightness = (b * 100.0).round() / 100.0;
+                s.screen_filter.contrast = (c * 100.0).round() / 100.0;
+                s.screen_filter.saturation = (sat * 100.0).round() / 100.0;
+                s.screen_filter.temperature = (t * 100.0).round() / 100.0;
+            })));
+        }
+        if row(ui, None, "Reset", "", End::Nothing).clicked() {
+            edits.push((true, Box::new(|s: &mut Settings| {
+                let on = s.screen_filter.on;
+                s.screen_filter = tzt_core::settings::ScreenFilter::default();
+                s.screen_filter.on = on;
+            })));
+        }
+        note(
+            ui,
+            tr("Applied by Windows to everything on screen, so it costs no frames. Games in exclusive full screen skip it; borderless and windowed games get it."),
+        );
+    });
 }

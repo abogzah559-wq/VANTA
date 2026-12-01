@@ -1253,3 +1253,66 @@ Play it	تشغيله
 Pictures and videos alike; keeps desktop icons easy to read	للصور والفيديو معاً، ويُبقي أيقونات سطح المكتب واضحة
 Deletes the log files Windows, crash reports and the temporary folders keep	يحذف ملفات السجل التي يحتفظ بها Windows وتقارير الأعطال والمجلدات المؤقتة
 Log files are records of what happened, kept for finding problems. Only those in Windows' log, temporary and crash-report folders are deleted, never a program's own, so nothing you use loses its history.	ملفات السجل (‎.log) سجلات لما حدث تُحفظ لتشخيص المشكلات. تُحذف فقط الموجودة في مجلدات سجلات Windows والمجلدات المؤقتة وتقارير الأعطال، ولا يُمس سجل أي برنامج، فلا يفقد أي شيء تستخدمه تاريخه.
+120 FPS	120 إطاراً/ث
+144 FPS	144 إطاراً/ث
+30 FPS	30 إطاراً/ث
+60 FPS	60 إطاراً/ث
+Adjust	ضبط دقيق
+All capture settings	كل إعدادات التسجيل
+Applied by Windows to everything on screen, so it costs no frames. Games in exclusive full screen skip it; borderless and windowed games get it.	يطبّقه Windows على كل ما في الشاشة، فلا يكلّف أي إطار. الألعاب في وضع ملء الشاشة الحصري لا يصلها، أما الألعاب بلا حواف أو في نافذة فيصلها.
+Background opacity	شفافية الخلفية
+Black and white	أبيض وأسود
+Bold text	نص عريض
+Captures folder	مجلد اللقطات
+Change shortcuts	تغيير الاختصارات
+Change the folder	تغيير المجلد
+Clicks pass through	النقرات تمر من خلالها
+Colour blind: blue	عمى الألوان: الأزرق
+Colour blind: green	عمى الألوان: الأخضر
+Colour blind: red	عمى الألوان: الأحمر
+Contrast	التباين
+Cool	بارد
+Disk space	المساحة على القرص
+Each game gets a folder of its own, named after the game, as in the NVIDIA app.	لكل لعبة مجلد خاص باسمها، كما في تطبيق NVIDIA.
+Files and disk space	الملفات والمساحة
+Filters on	تشغيل الفلاتر
+Game filters	فلاتر الألعاب
+Hidden from recordings	مخفية من التسجيلات
+In full-screen games	في الألعاب بملء الشاشة
+In recordings and clips	في التسجيلات والمقاطع
+Instant replay length	مدة الإعادة الفورية
+Keep the replay in memory	الإعادة الفورية في الذاكرة
+Keeps the last moments, ready to save	تحتفظ بآخر اللحظات جاهزة للحفظ
+Lock the overlay	قفل طبقة الأداء
+Night	ليلي
+None	بدون
+Notifications appear in the top-right corner of the main screen and never show in recordings. Problems always show.	تظهر الإشعارات أعلى يمين الشاشة الرئيسية ولا تظهر في التسجيلات أبداً. إشعارات المشاكل تظهر دائماً.
+Off · switch it on to keep the last moments	متوقفة · شغّلها لتحتفظ بآخر اللحظات
+Old film	فيلم قديم
+Open this panel	فتح هذه اللوحة
+Opens 3zT Rig	يفتح 3zT Rig
+Output format	صيغة الإخراج
+Over the whole screen, games included	على الشاشة كلها، والألعاب معها
+Reset	إعادة الضبط
+Resolution	الدقة
+Saved clips, recordings and screenshots	المقاطع والتسجيلات ولقطات الشاشة المحفوظة
+Screen size	حجم الشاشة
+Show notifications	إظهار الإشعارات
+Show the overlay	إظهار طبقة الأداء
+Spares the drive; uses more memory	يريح القرص ويستهلك ذاكرة أكثر
+Temperature	حرارة اللون
+The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in 3zT Rig.	تطبيق NVIDIA يستخدم Alt+F9 وAlt+F10 وAlt+F1 أيضاً. أطفئ اختصاراته، أو غيّر هذه من 3zT Rig.
+Unknown	غير معروف
+Vibrance	حيوية الألوان
+Video capture	تسجيل الفيديو
+Videos are encoded on the graphics card (H.264), so games keep their frame rate.	يُرمَّز الفيديو على بطاقة الرسومات (H.264)، فتحافظ الألعاب على معدل إطاراتها.
+Vivid	زاهي
+Warm	دافئ
+When it shows	متى تظهر
+Where it sits	مكانها
+{} GB free	{} غيغابايت متاحة
+{} minutes	{} دقيقة
+{} seconds	{} ثانية
+{} · Stop and save	{} · إيقاف وحفظ
+{} · Toggle on or off	{} · تشغيل أو إيقاف
+Turned off	مُطفأة

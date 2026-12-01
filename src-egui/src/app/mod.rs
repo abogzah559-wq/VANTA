@@ -5,6 +5,7 @@ pub(crate) mod capture_panel;
 pub(crate) mod desktop_background;
 mod dialogs;
 mod overlay_window;
+pub(crate) mod popup;
 mod settings_reload;
 pub(crate) mod startup;
 pub(crate) mod state;

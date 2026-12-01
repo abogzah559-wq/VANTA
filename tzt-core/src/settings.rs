@@ -137,6 +137,160 @@ pub fn default_language() -> String {
     "ar".to_owned()
 }
 
+/// A colour filter over the whole screen: a look (`preset`) and the fine
+/// adjustments laid on top of it. Neutral values change nothing.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScreenFilter {
+    pub on: bool,
+    /// "none", "vivid", "warm", "cool", "mono", "sepia", "night",
+    /// "protan", "deutan" or "tritan".
+    pub preset: String,
+    /// −0.5 … 0.5, added to every channel.
+    pub brightness: f32,
+    /// 0.5 … 1.5, around mid-grey.
+    pub contrast: f32,
+    /// 0 … 2: 0 is grey, 1 unchanged.
+    pub saturation: f32,
+    /// −1 (cool) … 1 (warm).
+    pub temperature: f32,
+}
+
+impl Default for ScreenFilter {
+    fn default() -> Self {
+        Self {
+            on: false,
+            preset: "none".to_owned(),
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 0.0,
+        }
+    }
+}
+
+impl ScreenFilter {
+    /// Whether it changes anything at all.
+    pub fn is_neutral(&self) -> bool {
+        !self.on
+            || (self.preset == "none"
+                && self.brightness.abs() < 0.005
+                && (self.contrast - 1.0).abs() < 0.005
+                && (self.saturation - 1.0).abs() < 0.005
+                && self.temperature.abs() < 0.005)
+    }
+
+    /// The 5×5 colour matrix (rows: what each source channel adds to
+    /// red, green, blue, alpha; the last row adds a constant), as the
+    /// Magnification API takes it. `None` when it changes nothing.
+    pub fn matrix(&self) -> Option<[[f32; 5]; 5]> {
+        if self.is_neutral() {
+            return None;
+        }
+        let mut m = preset_matrix(&self.preset);
+        // Saturation around Rec. 709 luminance.
+        let (lr, lg, lb) = (0.2126, 0.7152, 0.0722);
+        let s = self.saturation.clamp(0.0, 2.0);
+        let sat = [
+            [lr * (1.0 - s) + s, lr * (1.0 - s), lr * (1.0 - s)],
+            [lg * (1.0 - s), lg * (1.0 - s) + s, lg * (1.0 - s)],
+            [lb * (1.0 - s), lb * (1.0 - s), lb * (1.0 - s) + s],
+        ];
+        m = mul3(&m, &sat);
+        // Temperature: warm lifts red and lowers blue, cool the reverse.
+        let t = self.temperature.clamp(-1.0, 1.0);
+        let gains = [1.0 + 0.10 * t, 1.0 + 0.02 * t, 1.0 - 0.18 * t];
+        for row in &mut m {
+            for (c, g) in gains.iter().enumerate() {
+                row[c] *= g;
+            }
+        }
+        // Contrast around mid-grey, then brightness.
+        let k = self.contrast.clamp(0.5, 1.5);
+        let offset = (1.0 - k) * 0.5 + self.brightness.clamp(-0.5, 0.5);
+        let mut out = [[0.0f32; 5]; 5];
+        for r in 0..3 {
+            for c in 0..3 {
+                out[r][c] = m[r][c] * k;
+            }
+        }
+        out[3][3] = 1.0;
+        out[4] = [offset, offset, offset, 0.0, 1.0];
+        Some(out)
+    }
+}
+
+/// A look's own 3×3 matrix (source channel rows → red, green, blue).
+fn preset_matrix(name: &str) -> [[f32; 3]; 3] {
+    match name {
+        "vivid" => {
+            let s = 1.35;
+            let (lr, lg, lb) = (0.2126, 0.7152, 0.0722);
+            [
+                [lr * (1.0 - s) + s, lr * (1.0 - s), lr * (1.0 - s)],
+                [lg * (1.0 - s), lg * (1.0 - s) + s, lg * (1.0 - s)],
+                [lb * (1.0 - s), lb * (1.0 - s), lb * (1.0 - s) + s],
+            ]
+        }
+        "warm" => [[1.08, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.84]],
+        "cool" => [[0.9, 0.0, 0.0], [0.0, 0.98, 0.0], [0.0, 0.0, 1.1]],
+        "mono" => [
+            [0.2126, 0.2126, 0.2126],
+            [0.7152, 0.7152, 0.7152],
+            [0.0722, 0.0722, 0.0722],
+        ],
+        "sepia" => [
+            [0.393, 0.349, 0.272],
+            [0.769, 0.686, 0.534],
+            [0.189, 0.168, 0.131],
+        ],
+        // Less blue light, for the evening.
+        "night" => [[1.0, 0.0, 0.0], [0.0, 0.82, 0.0], [0.0, 0.0, 0.55]],
+        // Colour-blind aids: the colours a type of colour blindness
+        // confuses are moved where they can be told apart (daltonizing).
+        "protan" => daltonize(&[
+            [0.567, 0.433, 0.0],
+            [0.558, 0.442, 0.0],
+            [0.0, 0.242, 0.758],
+        ]),
+        "deutan" => daltonize(&[[0.625, 0.375, 0.0], [0.7, 0.3, 0.0], [0.0, 0.3, 0.7]]),
+        "tritan" => daltonize(&[[0.95, 0.05, 0.0], [0.0, 0.433, 0.567], [0.0, 0.475, 0.525]]),
+        _ => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    }
+}
+
+/// The correcting matrix for a simulation `sim` (output rows, as
+/// usually written): `I + E·(I − sim)`, turned to source-channel rows.
+fn daltonize(sim: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
+    const SHIFT: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [0.7, 1.0, 0.0], [0.7, 0.0, 1.0]];
+    let mut lost = [[0.0f32; 3]; 3];
+    for r in 0..3 {
+        for c in 0..3 {
+            lost[r][c] = f32::from(u8::from(r == c)) - sim[r][c];
+        }
+    }
+    let mut out = [[0.0f32; 3]; 3];
+    for r in 0..3 {
+        for c in 0..3 {
+            let shifted: f32 = (0..3).map(|k| SHIFT[r][k] * lost[k][c]).sum();
+            // Transposed: row = source channel.
+            out[c][r] = f32::from(u8::from(r == c)) + shifted;
+        }
+    }
+    out
+}
+
+/// `a` then `b`: rows are source channels, so the product is `a · b`.
+fn mul3(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
+    let mut out = [[0.0; 3]; 3];
+    for r in 0..3 {
+        for c in 0..3 {
+            out[r][c] = (0..3).map(|k| a[r][k] * b[k][c]).sum();
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -466,6 +620,13 @@ pub struct Settings {
     /// Which screen is captured: 0 = the main one.
     #[serde(default)]
     pub capture_monitor: u8,
+    /// Notices (saved, recording, screenshot) shown in the screen's corner.
+    #[serde(default = "default_true")]
+    pub capture_notices: bool,
+    /// The colour filter laid over the whole screen (the capture panel's
+    /// "Game filters").
+    #[serde(default)]
+    pub screen_filter: ScreenFilter,
     /// Whether the overlay is currently shown, as an independent add-on
     /// window that coexists with whatever `window_layer`/`floating_mode` the
     /// main dashboard is in — not a `window_layer` value itself. Applied
@@ -768,6 +929,8 @@ impl Default for Settings {
             capture_folder: String::new(),
             capture_in_memory: false,
             capture_monitor: 0,
+            capture_notices: true,
+            screen_filter: ScreenFilter::default(),
             overlay_enabled: false,
             profile_looks: HashMap::new(),
             look_profile: None,
@@ -1210,6 +1373,37 @@ pub fn persist_settings(dir: &Path, settings: &Settings) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_neutral_filter_changes_nothing() {
+        let mut f = super::ScreenFilter::default();
+        assert!(f.matrix().is_none());
+        f.on = true;
+        assert!(f.matrix().is_none());
+        f.saturation = 1.2;
+        let m = f.matrix().unwrap();
+        assert!((m[0][0] - (0.2126 * -0.2 + 1.2)).abs() < 1e-4);
+        assert_eq!(m[3][3], 1.0);
+        assert_eq!(m[4][4], 1.0);
+    }
+
+    #[test]
+    fn every_look_keeps_white_close_to_white() {
+        for look in [
+            "vivid", "warm", "cool", "mono", "sepia", "protan", "deutan", "tritan",
+        ] {
+            let f = super::ScreenFilter {
+                on: true,
+                preset: look.to_owned(),
+                ..super::ScreenFilter::default()
+            };
+            let m = f.matrix().unwrap();
+            for (c, offset) in m[4].iter().take(3).enumerate() {
+                let white: f32 = m.iter().take(3).map(|row| row[c]).sum::<f32>() + offset;
+                assert!(white > 0.6, "{look}: channel {c} of white is {white}");
+            }
+        }
+    }
+
     #[test]
     fn panel_spacing_is_six_unless_set() {
         assert_eq!(super::Settings::default().panel_spacing, 6);

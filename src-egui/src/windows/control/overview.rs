@@ -27,7 +27,7 @@ fn live_card(ui: &mut egui::Ui, dc: &DialogColors, card: &Live<'_>, width: f32) 
         .corner_radius(egui::CornerRadius::same(14))
         .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {
-            ui.set_width(width - 30.0);
+            ui.set_width((width - 30.0).max(0.0));
             let rtl = ui_kit::rtl();
             let align = if rtl {
                 egui::Align::Max
@@ -258,7 +258,7 @@ fn card(
         .corner_radius(egui::CornerRadius::same(14))
         .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {
-            ui.set_width(width - 30.0);
+            ui.set_width((width - 30.0).max(0.0));
             let align = if ui_kit::rtl() {
                 egui::Align::Max
             } else {

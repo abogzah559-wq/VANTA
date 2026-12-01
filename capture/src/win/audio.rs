@@ -19,6 +19,16 @@ use windows::Win32::System::Com::{
 /// The 32-bit float sample format's GUID (KSDATAFORMAT_SUBTYPE_IEEE_FLOAT).
 const IEEE_FLOAT: GUID = GUID::from_u128(0x0000_0003_0000_0010_8000_00aa_0038_9b71);
 
+/// The rate the AAC encoder runs at: Windows' encoder takes only
+/// 44.1 kHz or 48 kHz, so a 88.2/96/192 kHz device is brought down to one.
+fn encoder_rate(device: u32) -> u32 {
+    if device.is_multiple_of(44_100) {
+        44_100
+    } else {
+        48_000
+    }
+}
+
 /// AAC bitrate, bits a second.
 const AAC_BITRATE: u32 = 160_000;
 
@@ -89,8 +99,14 @@ impl Aac {
             aac.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AAC_BITRATE / 8)?;
             // Raw frames, no ADTS headers.
             aac.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)?;
-            mft.SetInputType(0, &pcm, 0)?;
-            mft.SetOutputType(0, &aac, 0)?;
+            // The encoder wants its output type first (newer Windows builds
+            // refuse the other order); older ones accept either.
+            if mft.SetOutputType(0, &aac, 0).is_ok() {
+                mft.SetInputType(0, &pcm, 0)?;
+            } else {
+                mft.SetInputType(0, &pcm, 0)?;
+                mft.SetOutputType(0, &aac, 0)?;
+            }
             let info = mft.GetOutputStreamInfo(0)?;
             mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             Ok(Self {
@@ -319,13 +335,14 @@ pub fn run(
         )?;
         CoTaskMemFree(Some(mix.cast()));
         let capture: IAudioCaptureClient = client.GetService()?;
-        let aac = Aac::new(fmt.rate).map_err(|e| fail(&format!("AAC encoder: {e}")))?;
-        let mic_queue =
-            mic.and_then(|gain| start_mic(Arc::clone(stop), fmt.rate).map(|q| (q, gain)));
-        ready(fmt.rate);
+        let enc = encoder_rate(fmt.rate);
+        let aac = Aac::new(enc).map_err(|e| fail(&format!("AAC encoder: {e}")))?;
+        let mic_queue = mic.and_then(|gain| start_mic(Arc::clone(stop), enc).map(|q| (q, gain)));
+        ready(enc);
         client.Start()?;
 
-        let rate = i64::from(fmt.rate);
+        let rate = i64::from(enc);
+        let mut raw: Vec<i16> = Vec::new();
         let start = qpc_100ns();
         // Samples (a channel) handed to the encoder so far.
         let mut fed: i64 = 0;
@@ -353,11 +370,18 @@ pub fn run(
                 }
                 let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
                 if silent || data.is_null() || !system {
-                    pcm.resize(pcm.len() + 2 * frames as usize, 0);
+                    let n = u64::from(frames) * u64::from(enc) / u64::from(fmt.rate.max(1));
+                    pcm.resize(pcm.len() + 2 * n as usize, 0);
                 } else {
                     let bytes = frames as usize * fmt.channels * usize::from(fmt.bits / 8);
                     let slice = std::slice::from_raw_parts(data, bytes);
-                    to_stereo_i16(&fmt, slice, frames as usize, &mut pcm);
+                    if fmt.rate == enc {
+                        to_stereo_i16(&fmt, slice, frames as usize, &mut pcm);
+                    } else {
+                        raw.clear();
+                        to_stereo_i16(&fmt, slice, frames as usize, &mut raw);
+                        resample(&raw, fmt.rate, enc, &mut pcm);
+                    }
                 }
                 capture.ReleaseBuffer(frames)?;
             }
@@ -421,6 +445,15 @@ mod tests {
         resample(&input, 44_100, 48_000, &mut out);
         assert_eq!(out.len(), 480 * 2);
         assert_eq!(out[0], 0);
+    }
+
+    #[test]
+    fn high_device_rates_encode_at_a_supported_rate() {
+        assert_eq!(encoder_rate(48_000), 48_000);
+        assert_eq!(encoder_rate(96_000), 48_000);
+        assert_eq!(encoder_rate(192_000), 48_000);
+        assert_eq!(encoder_rate(44_100), 44_100);
+        assert_eq!(encoder_rate(88_200), 44_100);
     }
 
     #[test]

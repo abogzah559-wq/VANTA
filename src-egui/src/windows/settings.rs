@@ -267,6 +267,27 @@ pub fn set_capture_replay(
     persist(dir, &mut st, &live);
 }
 
+/// Changes a setting from outside the window (the capture panel): in the
+/// running settings, the window's draft and, with `write`, on disk (a
+/// slider writes once, when it is let go).
+pub fn update_live(
+    state: &Arc<Mutex<SettingsWindow>>,
+    saved: &Arc<Mutex<settings::Settings>>,
+    dir: &Path,
+    write: bool,
+    change: impl Fn(&mut settings::Settings),
+) {
+    let mut st = state.lock_safe();
+    change(&mut st.draft);
+    change(&mut st.last_preview);
+    change(&mut st.original);
+    let mut live = saved.lock_safe();
+    change(&mut live);
+    if write {
+        persist(dir, &mut st, &live);
+    }
+}
+
 /// Turns the microphone in recordings on or off from the capture panel.
 pub fn set_capture_mic(
     state: &Arc<Mutex<SettingsWindow>>,

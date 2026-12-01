@@ -413,6 +413,8 @@ pub fn build_tray(
     purge_dead_icons();
     let tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu.clone()))
+        // Left opens the app (see `app::background`), right the menu.
+        .with_menu_on_left_click(false)
         .with_icon(icon)
         .with_tooltip("3zT Rig")
         .build()

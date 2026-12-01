@@ -631,6 +631,15 @@ impl eframe::App for TztRigApp {
 
         self.refresh_font_atlas_after_minimize(ui.ctx());
 
+        // Development: open the capture panel at start, to look at it.
+        #[cfg(debug_assertions)]
+        {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            if std::env::var_os("TZT_RIG_OPEN_PANEL").is_some() {
+                ONCE.call_once(|| self.toggle_capture_panel());
+            }
+        }
+
         // Global hotkeys — drained here, before `render_overlay_viewport`
         // below, so a keypress takes effect the same frame it's noticed
         // instead of one frame late.
@@ -702,6 +711,9 @@ impl eframe::App for TztRigApp {
         self.render_overlay_viewport(ui.ctx());
         self.render_capture_panel(ui.ctx());
         self.render_toast(ui.ctx());
+        // The screen's colour filter, as set (only a change reaches Windows).
+        let filter = self.current_settings.lock_safe().screen_filter.matrix();
+        tzt_rig::screen_color::apply(filter);
         self.render_tray_card(ui.ctx());
 
         // Detect OS dark/light mode changes and refresh dialog colours accordingly.
@@ -970,11 +982,17 @@ fn main() {
             // Alt+F9, Alt+F1): its own process, run while needed.
             {
                 let ctx = cc.egui_ctx.clone();
+                let notices = current_settings_shared.clone();
                 tzt_rig::capture_link::start(
                     current_settings_shared.clone(),
                     dir.clone(),
                     move |e| {
-                        tzt_rig::capture_link::toast(e);
+                        // A problem always shows; the rest as set.
+                        let show = matches!(e, tzt_capture::protocol::Event::Error(_))
+                            || notices.lock_safe().capture_notices;
+                        if show {
+                            tzt_rig::capture_link::toast(e);
+                        }
                         ctx.request_repaint();
                     },
                 );

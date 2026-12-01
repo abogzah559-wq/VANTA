@@ -493,7 +493,12 @@ fn run(
                 let idle = pending.is_empty() && {
                     let st = status.lock_safe();
                     let done = st.last.as_ref().is_some_and(|l| l.at > since);
-                    let failed = st.error.as_ref().is_some_and(|e| e.1 > since);
+                    // A missing sound is reported but the picture still
+                    // runs: only a real failure ends the run early.
+                    let failed = st
+                        .error
+                        .as_ref()
+                        .is_some_and(|e| e.1 > since && !e.0.starts_with("sound:"));
                     (done || failed) && since.elapsed() > Duration::from_secs(3)
                 };
                 if idle {
