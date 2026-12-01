@@ -14,7 +14,7 @@ use tzt_rig::{theme, update_flow, windows};
 use tzt_rig::{win32_dark_mode, win_opacity};
 
 /// The app window: a sidebar of pages beside grouped rows.
-const CONTROL_SIZE: [f32; 2] = [980.0, 720.0];
+const CONTROL_SIZE: [f32; 2] = [1120.0, 780.0];
 /// The app window's title.
 const APP_TITLE: &str = "3zT Rig";
 
@@ -193,6 +193,8 @@ impl TztRigApp {
                     .with_min_inner_size([820.0, 560.0])
                     .with_position([px, py])
                     .with_resizable(true)
+                    // Its own title bar, drawn in the app's look.
+                    .with_decorations(false)
                     .with_taskbar(true)
                     .with_icon(load_app_icon()),
                 |child_ui, _class| {

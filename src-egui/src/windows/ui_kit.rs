@@ -20,14 +20,14 @@ use std::ops::RangeInclusive;
 use tzt_core::control::{Problem, ProblemAction, ProblemActionKind, Severity};
 
 /// Row height without and with a subtitle.
-pub const ROW_H: f32 = 40.0;
-const ROW_H_SUB: f32 = 50.0;
+pub const ROW_H: f32 = 46.0;
+const ROW_H_SUB: f32 = 58.0;
 /// Width of dropdowns and other right-hand controls, so they line up.
 pub const CONTROL_W: f32 = 210.0;
 /// Height of every control in a row — buttons, dropdowns, text fields,
 /// segmented controls — so they line up.
 pub const CONTROL_H: f32 = 28.0;
-pub const SIDEBAR_W: f32 = 200.0;
+pub const SIDEBAR_W: f32 = 224.0;
 /// [`slider_pct`]'s track and its value label, side by side.
 const SLIDER_W: f32 = 150.0;
 const PCT_LABEL_W: f32 = 40.0;
@@ -97,12 +97,11 @@ pub fn end_layout() -> Layout {
 fn layout_text(
     ui: &Ui,
     text: &str,
-    size: f32,
+    font: FontId,
     color: Color32,
     wrap: f32,
 ) -> std::sync::Arc<egui::Galley> {
-    let mut job =
-        egui::text::LayoutJob::simple(text.to_owned(), FontId::proportional(size), color, wrap);
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, wrap);
     if rtl() {
         job.halign = Align::RIGHT;
     }
@@ -143,6 +142,187 @@ pub fn hero(ui: &mut Ui, dc: &DialogColors, id: &str, title: &str, right: impl F
         });
 }
 
+/// The window's own title bar, for a window without Windows' frame: the
+/// app's mark and name, what `middle` adds, and the minimise, maximise and
+/// close buttons. Dragging it moves the window; a double click maximises.
+pub fn title_bar(ui: &mut Ui, dc: &DialogColors, id: &str, middle: impl FnOnce(&mut Ui)) {
+    const H: f32 = 46.0;
+    egui::Panel::top(format!("{id}_title_bar"))
+        .exact_size(H)
+        .frame(
+            egui::Frame::NONE
+                .fill(dc.bg)
+                .inner_margin(egui::Margin::ZERO),
+        )
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            let bar = ui.max_rect();
+            let ctx = ui.ctx().clone();
+            let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            // The caption buttons, always at the right, as in every Windows app.
+            let bw = 46.0;
+            let close_r = Rect::from_min_max(pos2(bar.right() - bw, bar.top()), bar.max);
+            let max_r = close_r.translate(vec2(-bw, 0.0));
+            let min_r = max_r.translate(vec2(-bw, 0.0));
+            // Dragging anywhere else moves the window.
+            let drag_area = Rect::from_min_max(bar.min, pos2(min_r.left(), bar.bottom()));
+            let drag = ui.interact(
+                drag_area,
+                ui.scope_id().with("drag"),
+                Sense::click_and_drag(),
+            );
+            if drag.double_clicked() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            } else if drag.drag_started_by(egui::PointerButton::Primary) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            let p = ui.painter();
+            // The mark: a rounded square in the brand colour with the name.
+            let mark =
+                Rect::from_center_size(pos2(bar.left() + 30.0, bar.center().y), vec2(24.0, 24.0));
+            p.rect_filled(mark, CornerRadius::same(7), dc.toggle_on);
+            p.rect_filled(
+                Rect::from_min_max(mark.min, pos2(mark.max.x, mark.center().y)),
+                CornerRadius {
+                    nw: 7,
+                    ne: 7,
+                    sw: 0,
+                    se: 0,
+                },
+                Color32::from_white_alpha(28),
+            );
+            p.text(
+                mark.center(),
+                egui::Align2::CENTER_CENTER,
+                "3z",
+                crate::fonts::heading(11.5),
+                Color32::WHITE,
+            );
+            p.text(
+                pos2(mark.right() + 10.0, bar.center().y),
+                egui::Align2::LEFT_CENTER,
+                "3zT Rig",
+                crate::fonts::heading(15.0),
+                dc.title,
+            );
+            // What the page adds (the service's state), in the middle.
+            let mid = Rect::from_min_max(
+                pos2(mark.right() + 110.0, bar.top()),
+                pos2(min_r.left() - 12.0, bar.bottom()),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(mid)
+                    .layout(Layout::right_to_left(Align::Center)),
+            );
+            middle(&mut child);
+
+            let caption = |ui: &mut Ui, r: Rect, key: &str, danger: bool| -> bool {
+                let resp = ui.interact(r, ui.scope_id().with(key), Sense::click());
+                let hover = ui.ctx().animate_bool(resp.id, resp.hovered());
+                if hover > 0.0 {
+                    let fill = if danger {
+                        Color32::from_rgb(232, 17, 35).gamma_multiply(hover)
+                    } else {
+                        dc.inner.gamma_multiply(hover)
+                    };
+                    ui.painter().rect_filled(r, 0.0, fill);
+                }
+                resp.clicked()
+            };
+            let glyph = dc.text;
+            let st = egui::Stroke::new(1.0, glyph);
+            if caption(ui, min_r, "min", false) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
+            let c = min_r.center();
+            ui.painter()
+                .line_segment([pos2(c.x - 5.0, c.y), pos2(c.x + 5.0, c.y)], st);
+            if caption(ui, max_r, "max", false) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            }
+            let c = max_r.center();
+            if maximized {
+                let back = Rect::from_center_size(c + vec2(2.0, -2.0), vec2(8.0, 8.0));
+                ui.painter()
+                    .rect_stroke(back, 1.0, st, egui::StrokeKind::Middle);
+                let front = Rect::from_center_size(c + vec2(-1.0, 1.0), vec2(8.0, 8.0));
+                ui.painter().rect_filled(front, 1.0, dc.bg);
+                ui.painter()
+                    .rect_stroke(front, 1.0, st, egui::StrokeKind::Middle);
+            } else {
+                ui.painter().rect_stroke(
+                    Rect::from_center_size(c, vec2(10.0, 10.0)),
+                    1.0,
+                    st,
+                    egui::StrokeKind::Middle,
+                );
+            }
+            let close_hover = ui
+                .ctx()
+                .read_response(ui.scope_id().with("close"))
+                .is_some_and(|r| r.hovered());
+            if caption(ui, close_r, "close", true) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            let c = close_r.center();
+            let st = egui::Stroke::new(1.1, if close_hover { Color32::WHITE } else { glyph });
+            ui.painter()
+                .line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], st);
+            ui.painter()
+                .line_segment([c + vec2(5.0, -5.0), c + vec2(-5.0, 5.0)], st);
+        });
+}
+
+/// Lets a window without Windows' frame be resized from its edges and
+/// corners, and draws its hairline border.
+pub fn resize_edges(ui: &Ui, dc: &DialogColors) {
+    use egui::{CursorIcon, ResizeDirection as D};
+    let ctx = ui.ctx();
+    let rect = ctx.content_rect();
+    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    ui.painter()
+        .clone()
+        .with_layer_id(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("frame_edge"),
+        ))
+        .rect_stroke(
+            rect,
+            0.0,
+            egui::Stroke::new(1.0, dc.card_border),
+            egui::StrokeKind::Inside,
+        );
+    if maximized {
+        return;
+    }
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let e = 6.0;
+    let l = pos.x - rect.left() < e;
+    let r = rect.right() - pos.x < e;
+    let t = pos.y - rect.top() < e;
+    let b = rect.bottom() - pos.y < e;
+    let dir = match (l, r, t, b) {
+        (true, _, true, _) => Some((D::NorthWest, CursorIcon::ResizeNorthWest)),
+        (_, true, true, _) => Some((D::NorthEast, CursorIcon::ResizeNorthEast)),
+        (true, _, _, true) => Some((D::SouthWest, CursorIcon::ResizeSouthWest)),
+        (_, true, _, true) => Some((D::SouthEast, CursorIcon::ResizeSouthEast)),
+        (true, ..) => Some((D::West, CursorIcon::ResizeWest)),
+        (_, true, ..) => Some((D::East, CursorIcon::ResizeEast)),
+        (_, _, true, _) => Some((D::North, CursorIcon::ResizeNorth)),
+        (_, _, _, true) => Some((D::South, CursorIcon::ResizeSouth)),
+        _ => None,
+    };
+    if let Some((d, cursor)) = dir {
+        ctx.set_cursor_icon(cursor);
+        if ctx.input(|i| i.pointer.primary_pressed()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(d));
+        }
+    }
+}
+
 /// A page's title and what it is about, above its groups.
 pub fn page_header(ui: &mut Ui, dc: &DialogColors, title: &str, subtitle: &str) {
     // A second part of a page drawn under the first keeps the first's title.
@@ -154,13 +334,17 @@ pub fn page_header(ui: &mut Ui, dc: &DialogColors, title: &str, subtitle: &str) 
         return;
     }
     ui.with_layout(text_layout(), |ui| {
-        ui.label(RichText::new(title).size(22.0).strong().color(dc.title));
+        ui.label(
+            RichText::new(title)
+                .font(crate::fonts::heading(28.0))
+                .color(dc.title),
+        );
         if !subtitle.is_empty() {
-            ui.add_space(4.0);
-            ui.label(RichText::new(subtitle).size(12.5).color(dc.muted));
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(RichText::new(subtitle).size(13.5).color(dc.muted)).wrap());
         }
     });
-    ui.add_space(14.0);
+    ui.add_space(22.0);
 }
 
 const SKIP_HEADER: &str = "ui_kit_skip_page_header";
@@ -172,10 +356,46 @@ pub fn skip_next_page_header(ui: &Ui) {
         .data_mut(|d| d.insert_temp(egui::Id::unique(SKIP_HEADER), true));
 }
 
+/// A section's heading over content that isn't a group of rows.
+pub fn section_header(ui: &mut Ui, dc: &DialogColors, text: &str) {
+    row(ui, |ui| {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(crate::i18n::tr(text))
+                .font(crate::fonts::medium(13.5))
+                .color(dc.muted),
+        );
+    });
+    ui.add_space(8.0);
+}
+
+/// A note that needs reading: a soft tinted box with a bar in `color`.
+pub fn callout(ui: &mut Ui, dc: &DialogColors, color: Color32, text: &str) {
+    egui::Frame::NONE
+        .fill(color.gamma_multiply(0.10))
+        .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.28)))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.with_layout(text_layout(), |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(crate::i18n::tr(text))
+                            .size(12.5)
+                            .color(dc.text),
+                    )
+                    .wrap(),
+                );
+            });
+        });
+    ui.add_space(8.0);
+}
+
 /// A small muted line of explanation (a group's footnote, a hint).
 pub fn footnote(ui: &mut Ui, dc: &DialogColors, text: &str) {
     ui.with_layout(text_layout(), |ui| {
-        ui.add(egui::Label::new(RichText::new(text).size(11.0).color(dc.muted)).wrap());
+        ui.add(egui::Label::new(RichText::new(text).size(12.0).color(dc.muted)).wrap());
     });
 }
 
@@ -191,9 +411,13 @@ pub fn group(
         ui.add_space(2.0);
         row(ui, |ui| {
             ui.add_space(4.0);
-            ui.label(RichText::new(header).size(12.5).strong().color(dc.muted));
+            ui.label(
+                RichText::new(header)
+                    .font(crate::fonts::medium(13.5))
+                    .color(dc.muted),
+            );
         });
-        ui.add_space(4.0);
+        ui.add_space(6.0);
     }
     card_frame(dc).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -207,7 +431,7 @@ pub fn group(
             .inner_margin(egui::Margin::symmetric(4, 0))
             .show(ui, |ui| footnote(ui, dc, footer));
     }
-    ui.add_space(16.0);
+    ui.add_space(24.0);
 }
 
 /// A card of exactly `size`, for content that scrolls (release notes, a
@@ -403,8 +627,9 @@ impl Group<'_> {
         // control, so a wrapping subtitle makes the row taller instead of
         // running into the next one.
         let texts = |ui: &Ui, wrap: f32| {
-            let title = layout_text(ui, title, 13.0, dc.title, wrap);
-            let sub = subtitle.map(|s| layout_text(ui, s, 11.0, dc.muted, wrap));
+            let title = layout_text(ui, title, crate::fonts::medium(14.0), dc.title, wrap);
+            let sub =
+                subtitle.map(|s| layout_text(ui, s, FontId::proportional(12.0), dc.muted, wrap));
             (title, sub)
         };
         let text_h = |t: &(
@@ -939,7 +1164,7 @@ pub fn nav_item(
     label: &str,
     selected: bool,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let rtl = rtl();
@@ -985,7 +1210,7 @@ pub fn nav_item(
                 egui::Align2::LEFT_CENTER,
             )
         };
-        p.text(at, anchor, label, FontId::proportional(13.0), color);
+        p.text(at, anchor, label, crate::fonts::medium(14.0), color);
     }
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

@@ -18,6 +18,9 @@ pub const BRAND: &str = "brand";
 const ARABIC_FALLBACK: &str = "segoe-ui";
 /// The font family the game overlay draws in: a bold cut, so small numbers
 /// stay readable over any game without being drawn bigger.
+/// The bold and medium families (headings, labels).
+pub const HEADING: &str = "brand-heading";
+pub const MEDIUM: &str = "brand-medium";
 pub const OVERLAY: &str = "overlay";
 const OVERLAY_BOLD: &str = "overlay-bold";
 
@@ -149,6 +152,43 @@ fn overlay_bold_file() -> Option<PathBuf> {
     })
 }
 
+/// Another weight of the text font ("bold", "medium"), when it is
+/// installed next to it: "thmanyahserifdisplay-Regular.otf" →
+/// "thmanyahserifdisplay-Bold.otf".
+fn brand_weight(weight: &str) -> Option<PathBuf> {
+    let regular = brand_font_file()?;
+    let dir = regular.parent()?;
+    let name = regular.file_name()?.to_str()?.to_ascii_lowercase();
+    let stem = name.split(['-', '_']).next()?.to_owned();
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| is_font_file(p))
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.to_ascii_lowercase())
+                .is_some_and(|n| {
+                    n.starts_with(&stem)
+                        && n.contains(weight)
+                        && !n.contains("semi")
+                        && !n.contains("extra")
+                        && !n.contains("italic")
+                })
+        })
+}
+
+/// A heading's font: the bold cut of the text font.
+pub fn heading(size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name(HEADING.into()))
+}
+
+/// A label's font: the medium cut of the text font.
+pub fn medium(size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name(MEDIUM.into()))
+}
+
 fn load(path: &Path) -> Option<egui::FontData> {
     std::fs::read(path).ok().map(egui::FontData::from_owned)
 }
@@ -181,6 +221,23 @@ fn build() -> egui::FontDefinitions {
                 .or_default()
                 .push(ARABIC_FALLBACK.to_owned());
         }
+    }
+
+    // Headings and labels: the brand font's bold and medium cuts first,
+    // then everything text uses (so Arabic and symbols still show).
+    let text = defs
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for (family, weight) in [(HEADING, "bold"), (MEDIUM, "medium")] {
+        let mut list = text.clone();
+        if let Some(data) = brand_weight(weight).as_deref().and_then(load) {
+            let key = format!("{BRAND}-{weight}");
+            defs.font_data.insert(key.clone(), Arc::new(data));
+            list.insert(0, key);
+        }
+        defs.families.insert(FontFamily::Name(family.into()), list);
     }
 
     // The overlay's family: the bold cut first, then everything text uses.

@@ -682,7 +682,8 @@ pub fn show(
     }
 
     // ── Hero ─────────────────────────────────────────────────────────────
-    ui_kit::hero(ui, dc, "control", "3zT Rig", |ui| {
+    ui_kit::resize_edges(ui, dc);
+    ui_kit::title_bar(ui, dc, "control", |ui| {
         if !hardware_page {
             return;
         }
@@ -966,7 +967,16 @@ pub fn show(
             }
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show(ui, |ui| centered_column(ui, |ui| match ui_state.tab {
+                .show(ui, |ui| {
+                    // Which page shows, for its fade-in.
+                    let key = {
+                        use std::hash::{Hash, Hasher};
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        format!("{:?}", ui_state.tab).hash(&mut h);
+                        h.finish()
+                    };
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("page_shown_key"), key));
+                    centered_column(ui, |ui| match ui_state.tab {
                     Page::Overview => overview_page(
                         ui,
                         dc,
@@ -1192,7 +1202,8 @@ pub fn show(
                             ui_state.saved_at = Some((Instant::now(), "Saved"));
                         }
                     }
-                }));
+                    })
+                });
         });
 
     // The app-wide settings: applied and saved as they change.
@@ -1583,11 +1594,28 @@ const MAX_PAGE_WIDTH: f32 = 920.0;
 
 /// Lays a page out in a centred column at most [`MAX_PAGE_WIDTH`] wide.
 fn centered_column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    // A new page fades in and rises into place, so moving between pages
+    // feels like one app rather than a redraw.
+    let page = ui
+        .ctx()
+        .data(|d| d.get_temp::<u64>(egui::Id::unique("page_shown_key")));
+    let t = ui.ctx().animate_bool_with_time_and_easing(
+        egui::Id::unique(("page_in", page)),
+        true,
+        0.22,
+        egui::emath::easing::cubic_out,
+    );
     let avail = ui.available_rect_before_wrap();
     let w = avail.width().min(MAX_PAGE_WIDTH);
     let rect = egui::Rect::from_min_size(
-        egui::pos2((avail.center().x - w / 2.0).round(), avail.top()),
+        egui::pos2(
+            (avail.center().x - w / 2.0).round(),
+            avail.top() + (1.0 - t) * 10.0,
+        ),
         egui::vec2(w, avail.height().max(1.0)),
     );
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), add);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_opacity(t);
+        add(ui);
+    });
 }

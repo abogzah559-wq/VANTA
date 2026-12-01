@@ -341,12 +341,8 @@ impl TztRigApp {
             if panel.frames <= 3 {
                 let k = vctx.pixels_per_point();
                 let hwnd = tzt_rig::win_opacity::find_hwnd(TITLE);
-                let w = (WIDTH * k).round() as i32;
-                let x = if rtl {
-                    (screen[0] + screen[2]) as i32 - w
-                } else {
-                    screen[0] as i32
-                };
+                // Always the left edge, where the NVIDIA app has it.
+                let x = screen[0] as i32;
                 tzt_rig::win_opacity::move_window(hwnd, x, screen[1] as i32);
                 if panel.frames == 1 {
                     vctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
@@ -369,15 +365,11 @@ impl TztRigApp {
                 close = true;
             }
             let full = ui.max_rect();
-            let shift = (1.0 - slide) * WIDTH * if rtl { 1.0 } else { -1.0 };
+            let shift = -(1.0 - slide) * WIDTH;
             let rect = full.translate(egui::vec2(shift, 0.0));
             ui.painter()
                 .rect_filled(rect, 0.0, BG.gamma_multiply(slide.max(0.3)));
-            let edge_x = if rtl {
-                rect.left() + 0.5
-            } else {
-                rect.right() - 0.5
-            };
+            let edge_x = rect.right() - 0.5;
             ui.painter().line_segment(
                 [
                     egui::pos2(edge_x, rect.top()),
@@ -452,7 +444,11 @@ impl TztRigApp {
                 ui,
                 Icon::Gallery,
                 "Gallery",
-                &trf("{} latest", &[&count]),
+                &if count == 0 {
+                    tr("Open the folder").to_owned()
+                } else {
+                    trf("{} latest", &[&count])
+                },
                 Icon::Chevron,
                 SUB,
             )

@@ -90,7 +90,8 @@ fn restart_words(r: Restart) -> Option<&'static str> {
     }
 }
 
-/// One Game Optimizer step: number, title, what it does, a button.
+/// One Game Optimizer step as a card filling its column: number, title,
+/// what it does, and at the bottom its button and progress.
 #[allow(clippy::too_many_arguments)]
 fn step_card(
     ui: &mut egui::Ui,
@@ -98,114 +99,124 @@ fn step_card(
     n: u8,
     title: &str,
     lines: &[&str],
-    warning: Option<&str>,
     button: &str,
     running: Option<&Job>,
     dir: &std::path::Path,
 ) {
-    egui::Frame::NONE
-        .fill(dc.card)
-        .stroke(egui::Stroke::new(1.0, dc.card_border))
-        .corner_radius(egui::CornerRadius::same(14))
-        .inner_margin(egui::Margin::symmetric(16, 14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+    let rect = ui.max_rect();
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(16), dc.card);
+    ui.painter().rect_stroke(
+        rect,
+        egui::CornerRadius::same(16),
+        egui::Stroke::new(1.0, dc.card_border),
+        egui::StrokeKind::Inside,
+    );
+    let inner = rect.shrink2(egui::vec2(18.0, 18.0));
+    let mut ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(ui_kit::text_layout()),
+    );
+    let ui = &mut ui;
+    {
+        ui_kit::row(ui, |ui| {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
+            ui.painter()
+                .circle_filled(r.center(), 15.0, dc.toggle_on.gamma_multiply(0.22));
+            ui.painter().text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                n.to_string(),
+                crate::fonts::heading(14.0),
+                dc.toggle_on,
+            );
+        });
+        ui.add_space(10.0);
+        ui.label(
+            egui::RichText::new(tr(title))
+                .font(crate::fonts::heading(17.0))
+                .color(dc.title),
+        );
+        ui.add_space(10.0);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        for line in lines {
             ui_kit::row(ui, |ui| {
-                let (r, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
-                ui.painter().circle_filled(r.center(), 13.0, dc.toggle_on);
-                ui.painter().text(
-                    r.center(),
-                    egui::Align2::CENTER_CENTER,
-                    n.to_string(),
-                    egui::FontId::proportional(13.0),
-                    egui::Color32::WHITE,
-                );
-                ui.label(
-                    egui::RichText::new(tr(title))
-                        .size(15.0)
-                        .strong()
-                        .color(dc.title),
+                let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
+                ui.painter().circle_filled(r.center(), 2.5, dc.toggle_on);
+                ui.add(
+                    egui::Label::new(egui::RichText::new(tr(line)).size(12.5).color(dc.text))
+                        .wrap(),
                 );
             });
-            ui.add_space(4.0);
-            for line in lines {
-                ui_kit::row(ui, |ui| {
-                    ui.label(egui::RichText::new("•").color(dc.muted));
-                    ui.label(egui::RichText::new(tr(line)).size(12.0).color(dc.text));
-                });
+        }
+        // The button sits at the bottom of the card.
+        let room = inner.bottom() - ui.cursor().top() - 36.0;
+        if room > 0.0 {
+            ui.add_space(room);
+        }
+        ui.add_space(8.0);
+        ui_kit::row(ui, |ui| {
+            let busy = job().lock_safe().running;
+            let clicked = ui
+                .add_enabled_ui(!busy, |ui| theme::dialog_btn_primary(ui, tr(button)))
+                .inner
+                .clicked();
+            if clicked {
+                state().lock_safe().reboot_step = None;
+                tweaks_runner::start(
+                    dir,
+                    Request {
+                        changes: Vec::new(),
+                        optimizer_step: Some(n),
+                    },
+                    job(),
+                    ui.ctx().clone(),
+                );
             }
-            if let Some(w) = warning {
-                ui.add_space(4.0);
-                ui.with_layout(ui_kit::text_layout(), |ui| {
-                    ui.label(
-                        egui::RichText::new(tr(w))
-                            .size(11.5)
-                            .color(egui::Color32::from_rgb(255, 159, 10)),
-                    );
-                });
-            }
-            ui.add_space(8.0);
-            ui_kit::row(ui, |ui| {
-                let busy = job().lock_safe().running;
-                let clicked = ui
-                    .add_enabled_ui(!busy, |ui| theme::dialog_btn_primary(ui, tr(button)))
-                    .inner
-                    .clicked();
-                if clicked {
-                    state().lock_safe().reboot_step = None;
-                    tweaks_runner::start(
-                        dir,
-                        Request {
-                            changes: Vec::new(),
-                            optimizer_step: Some(n),
-                        },
-                        job(),
-                        ui.ctx().clone(),
-                    );
-                }
-                if let Some(j) = running {
-                    if j.step == n {
-                        if j.running {
-                            ui.spinner();
-                            let (phase, count) = j.progress.split_once('|').unwrap_or(("", "0"));
-                            let phase = match phase {
-                                "temp" => tr("Cleaning temporary files"),
-                                "prefetch" => tr("Cleaning Prefetch"),
-                                "gpu" => tr("Cleaning the graphics card's cache"),
-                                "logs" => tr("Deleting log files"),
-                                "icons" => tr("Rebuilding the icon cache"),
-                                "settings" => tr("Applying the settings"),
-                                "done" => tr("Finishing"),
-                                _ => tr("Waiting for the administrator prompt"),
-                            };
+            if let Some(j) = running {
+                if j.step == n {
+                    if j.running {
+                        ui.spinner();
+                        let (phase, count) = j.progress.split_once('|').unwrap_or(("", "0"));
+                        let phase = match phase {
+                            "temp" => tr("Cleaning temporary files"),
+                            "prefetch" => tr("Cleaning Prefetch"),
+                            "gpu" => tr("Cleaning the graphics card's cache"),
+                            "logs" => tr("Deleting log files"),
+                            "icons" => tr("Rebuilding the icon cache"),
+                            "settings" => tr("Applying the settings"),
+                            "done" => tr("Finishing"),
+                            _ => tr("Waiting for the administrator prompt"),
+                        };
+                        ui.label(
+                            egui::RichText::new(trf("{} · {} files", &[&phase, &count]))
+                                .size(11.5)
+                                .color(dc.muted),
+                        );
+                    } else if let Some(failed) = &j.failed {
+                        if failed.is_empty() {
                             ui.label(
-                                egui::RichText::new(trf("{} · {} files", &[&phase, &count]))
-                                    .size(11.5)
-                                    .color(dc.muted),
-                            );
-                        } else if let Some(failed) = &j.failed {
-                            if failed.is_empty() {
-                                ui.label(
-                                    egui::RichText::new(tr("Done"))
-                                        .size(12.0)
-                                        .color(egui::Color32::from_rgb(52, 199, 89)),
-                                );
-                            } else {
-                                ui.label(
-                                    egui::RichText::new(trf(
-                                        "Done, {} items couldn't change",
-                                        &[&failed.len()],
-                                    ))
+                                egui::RichText::new(tr("Done"))
                                     .size(12.0)
-                                    .color(egui::Color32::from_rgb(255, 159, 10)),
-                                )
-                                .on_hover_text(failed.join("\n"));
-                            }
+                                    .color(egui::Color32::from_rgb(52, 199, 89)),
+                            );
+                        } else {
+                            ui.label(
+                                egui::RichText::new(trf(
+                                    "Done, {} items couldn't change",
+                                    &[&failed.len()],
+                                ))
+                                .size(12.0)
+                                .color(egui::Color32::from_rgb(255, 159, 10)),
+                            )
+                            .on_hover_text(failed.join("\n"));
                         }
                     }
                 }
-            });
+            }
         });
+    }
 }
 
 pub fn page(
@@ -245,93 +256,105 @@ pub fn page(
         state().lock_safe().reboot_step = Some(current.step);
     }
 
-    // ── Game Optimizer ───────────────────────────────────────────────
-    ui_kit::group(
+    // ── Game Optimizer: three cards side by side, step 1 first ───────
+    ui_kit::section_header(ui, dc, "Game Optimizer");
+    let steps: [(u8, &str, &[&str]); 3] = [
+        (
+            1,
+            "Deep clean",
+            &[
+                "Empties the temporary folders (yours and Windows')",
+                "Empties Prefetch, Windows' record of how programs start",
+                "Empties the NVIDIA graphics card's shader cache (it rebuilds on its own)",
+                "Deletes the log files Windows, crash reports and the temporary folders keep",
+                "Rebuilds the desktop icon cache (Explorer restarts for a moment)",
+            ],
+        ),
+        (
+            2,
+            "Optimise Windows for games",
+            &[
+                "Everything in step 1",
+                "The Ultimate Performance power plan",
+                "Game Mode on",
+                "SysMain (Superfetch) and search indexing off",
+                "Xbox Game Bar recording off",
+                "Makes sure Windows Defender keeps protecting the PC",
+            ],
+        ),
+        (
+            3,
+            "Restore the defaults",
+            &[
+                "Puts back the power plan, SysMain, search indexing and Game Bar recording as they were before step 2",
+                "Files deleted in step 1 don't come back (Windows makes them again as it needs)",
+            ],
+        ),
+    ];
+    let rtl = ui_kit::rtl();
+    let gap = 12.0;
+    let w = ((ui.available_width() - 2.0 * gap) / 3.0).floor();
+    let height = 356.0;
+    let (strip, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    for (i, (n, title, lines)) in steps.iter().enumerate() {
+        // Reading order: step 1 on the reading side.
+        let col = if rtl { 2 - i } else { i };
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(strip.left() + col as f32 * (w + gap), strip.top()),
+            egui::vec2(w, height),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(ui_kit::text_layout()),
+        );
+        step_card(
+            &mut child,
+            dc,
+            *n,
+            title,
+            lines,
+            "Apply now",
+            Some(&current),
+            dir,
+        );
+    }
+    ui.add_space(12.0);
+    ui_kit::callout(
         ui,
         dc,
-        Some("Game Optimizer"),
-        Some("Three steps, each with one button. The work runs at low priority, so the PC stays responsive."),
-        |g| {
-            g.block(|ui| {
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(12, 10))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 10.0;
-                        step_card(
-                            ui,
-                            dc,
-                            1,
-                            "Deep clean",
-                            &[
-                                "Empties the temporary folders (yours and Windows')",
-                                "Empties Prefetch, Windows' record of how programs start",
-                                "Empties the NVIDIA graphics card's shader cache (it rebuilds on its own)",
-                                "Deletes the log files Windows, crash reports and the temporary folders keep",
-                                "Rebuilds the desktop icon cache (Explorer restarts for a moment)",
-                            ],
-                            Some("Log files are records of what happened, kept for finding problems. Only those in Windows' log, temporary and crash-report folders are deleted, never a program's own, so nothing you use loses its history."),
-                            "Apply now",
-                            Some(&current),
-                            dir,
-                        );
-                        step_card(
-                            ui,
-                            dc,
-                            2,
-                            "Optimise Windows for games",
-                            &[
-                                "Everything in step 1",
-                                "The Ultimate Performance power plan",
-                                "Game Mode on",
-                                "SysMain (Superfetch) and search indexing off",
-                                "Xbox Game Bar recording off",
-                                "Makes sure Windows Defender keeps protecting the PC",
-                            ],
-                            None,
-                            "Apply now",
-                            Some(&current),
-                            dir,
-                        );
-                        step_card(
-                            ui,
-                            dc,
-                            3,
-                            "Restore the defaults",
-                            &[
-                                "Puts back the power plan, SysMain, search indexing and Game Bar recording as they were before step 2",
-                                "Files deleted in step 1 don't come back (Windows makes them again as it needs)",
-                            ],
-                            None,
-                            "Apply now",
-                            Some(&current),
-                            dir,
-                        );
-                        let reboot = state().lock_safe().reboot_step;
-                        if let Some(step) = reboot {
-                            ui_kit::row(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new(trf(
-                                        "Step {} is done. A restart finishes it.",
-                                        &[&step],
-                                    ))
-                                    .size(12.5)
-                                    .color(dc.title),
-                                );
-                                if theme::dialog_btn_primary(ui, tr("Restart now")).clicked() {
-                                    let _ = std::process::Command::new(tzt_core::tweaks::system_tool("shutdown"))
-                                        .args(["/r", "/t", "5"])
-                                        .spawn();
-                                }
-                                if theme::dialog_btn_secondary(ui, tr("Later"), dc).clicked() {
-                                    state().lock_safe().reboot_step = None;
-                                    job().lock_safe().failed = None;
-                                }
-                            });
-                        }
-                    });
-            });
-        },
+        egui::Color32::from_rgb(255, 159, 10),
+        "Log files are records of what happened, kept for finding problems. Only those in Windows' log, temporary and crash-report folders are deleted, never a program's own, so nothing you use loses its history.",
     );
+    ui_kit::footnote(
+        ui,
+        dc,
+        "Three steps, each with one button. The work runs at low priority, so the PC stays responsive.",
+    );
+    let reboot = state().lock_safe().reboot_step;
+    if let Some(step) = reboot {
+        ui.add_space(8.0);
+        ui_kit::row(ui, |ui| {
+            ui.label(
+                egui::RichText::new(trf("Step {} is done. A restart finishes it.", &[&step]))
+                    .size(13.0)
+                    .color(dc.title),
+            );
+            if theme::dialog_btn_primary(ui, tr("Restart now")).clicked() {
+                let _ = std::process::Command::new(tzt_core::tweaks::system_tool("shutdown"))
+                    .args(["/r", "/t", "5"])
+                    .spawn();
+            }
+            if theme::dialog_btn_secondary(ui, tr("Later"), dc).clicked() {
+                state().lock_safe().reboot_step = None;
+                job().lock_safe().failed = None;
+            }
+        });
+    }
+    ui.add_space(24.0);
 
     // ── Taskbar and windows (done by the app itself) ─────────────────
     let win11 = crate::tweaks::is_windows_11();

@@ -85,6 +85,10 @@ pub fn exclude_from_capture(hwnd: isize, on: bool) -> bool {
     if hwnd == 0 {
         return false;
     }
+    // A development build can be told to stay visible to screenshots, so
+    // its own panels can be checked in them.
+    let on =
+        on && !(cfg!(debug_assertions) && std::env::var_os("TZT_RIG_SHOW_IN_CAPTURE").is_some());
     let affinity = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
     // SAFETY: plain value arguments; user32 validates the handle.
     unsafe { SetWindowDisplayAffinity(HWND(hwnd as *mut _), affinity) }.is_ok()
