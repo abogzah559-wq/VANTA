@@ -1,6 +1,7 @@
-//! The on-screen notice: a small card at the top of the screen for a
-//! moment ("Clip saved", "Recording"), shown over games — where Windows'
-//! own notifications are held back — and kept out of recordings.
+//! The on-screen notice: a small card in the top corner of the screen for a
+//! moment ("Clip saved · Elden Ring"), the way the NVIDIA app shows them —
+//! over games, where Windows' own notifications are held back, and kept
+//! out of recordings.
 
 use crate::TztRigApp;
 use eframe::egui;
@@ -9,7 +10,9 @@ use tzt_rig::capture_link::{self, Notice};
 
 const ID: &str = "notice-toast";
 const TITLE: &str = "3zT Rig \u{2014} Notice";
-const SIZE: [f32; 2] = [340.0, 64.0];
+const SIZE: [f32; 2] = [340.0, 68.0];
+/// Room between the card and the screen's corner.
+const MARGIN: f32 = 24.0;
 
 #[derive(Default)]
 pub(crate) struct Toast {
@@ -45,6 +48,7 @@ impl TztRigApp {
             .with_always_on_top()
             .with_active(false)
             .with_mouse_passthrough(true)
+            .with_transparent(true)
             .with_visible(true);
         let excluded = &mut self.toast.excluded;
         ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(ID), builder, |ui, _| {
@@ -53,11 +57,17 @@ impl TztRigApp {
             {
                 let k = vctx.pixels_per_point();
                 let hwnd = tzt_rig::win_opacity::find_hwnd(TITLE);
-                // Real pixels, just under the notch, on the main screen.
+                // Real pixels, in the main screen's top corner (the left
+                // one when the app reads right to left).
+                let x = if tzt_rig::windows::ui_kit::rtl() {
+                    screen[0] + MARGIN * k
+                } else {
+                    screen[0] + screen[2] - (SIZE[0] + MARGIN) * k
+                };
                 tzt_rig::win_opacity::move_window(
                     hwnd,
-                    (screen[0] + (screen[2] - SIZE[0] * k) / 2.0).round() as i32,
-                    (screen[1] + 64.0 * k).round() as i32,
+                    x.round() as i32,
+                    (screen[1] + MARGIN * k).round() as i32,
                 );
                 if !*excluded {
                     *excluded = tzt_rig::game_window::exclude_from_capture(hwnd, true);
@@ -75,13 +85,20 @@ impl TztRigApp {
                 Notice::Recording => egui::Color32::from_rgb(255, 69, 58),
                 Notice::Problem => egui::Color32::from_rgb(255, 159, 10),
             };
-            let rect = ui.max_rect();
+            // Slides in from the side as it fades.
+            let rect = ui
+                .max_rect()
+                .translate(egui::vec2((1.0 - alpha) * 24.0, 0.0));
             let p = ui.painter();
-            p.rect_filled(rect, 0.0, egui::Color32::from_rgb(16, 17, 21));
+            p.rect_filled(
+                rect,
+                12.0,
+                egui::Color32::from_rgb(22, 22, 26).gamma_multiply(alpha),
+            );
             p.rect_stroke(
                 rect.shrink(0.5),
-                0.0,
-                egui::Stroke::new(1.0, egui::Color32::from_gray(52)),
+                12.0,
+                egui::Stroke::new(1.0, egui::Color32::from_gray(56).gamma_multiply(alpha)),
                 egui::StrokeKind::Inside,
             );
             let rtl = tzt_rig::windows::ui_kit::rtl();

@@ -11,7 +11,9 @@ pub mod capture_link;
 pub mod dcomp_burst;
 pub mod devices;
 pub mod dialog_reveal;
+pub mod elevation;
 pub mod fonts;
+pub mod gallery;
 #[cfg(windows)]
 pub mod game_window;
 pub mod geometry;

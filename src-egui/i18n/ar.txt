@@ -99,7 +99,7 @@ Cover the whole monitor; the background fills the rest	تغطية الشاشة �
 Critical	حرج
 Critical alerts	تنبيهات حرجة
 Curve Optimizer (undervolt)	Curve Optimizer (خفض الجهد)
-Custom	مخصص
+Custom	تخصيص
 Custom curve on 1 fan header	منحنى مخصص على مروحة واحدة
 Custom curves on {} fan headers	منحنيات مخصصة على {} مراوح
 Custom limits	حدود مخصصة
@@ -748,7 +748,7 @@ On battery	على البطارية
 Full quality	الجودة الكاملة
 Windows re-saves JPEG backgrounds at 85 %, which blurs detail and bands gradients	Windows يعيد حفظ خلفيات JPEG بجودة 85٪، فتضيع التفاصيل وتظهر خطوط في التدرجات
 Choose a video	اختر فيديو
-Videos	مقاطع الفيديو
+Videos	الفيديو
 Text	النص
 Bold	خط عريض
 Thicker letters, the same size	حروف أعرض بنفس الحجم
@@ -1213,3 +1213,41 @@ Turn off Windows Ink Workspace	إيقاف مساحة عمل Windows Ink
 Removes the pen workspace and its suggestions, for PCs without a pen.	يزيل مساحة عمل القلم واقتراحاتها، للأجهزة التي لا تستخدم قلماً.
 {} h {} min	{} س {} د
 {} GB free of {}	{} GB متاحة من أصل {} GB
+Three steps, each with one button. The work runs at low priority, so the PC stays responsive.	ثلاث خطوات، لكل خطوة زر واحد. يجري العمل بأولوية منخفضة فيبقى الجهاز سريع الاستجابة.
+Gallery	المعرض
+{} latest	آخر {}
+Nothing saved yet	لا شيء محفوظ بعد
+{} · Stop · {}	{} · إيقاف · {}
+{} · Start	{} · بدء
+{} · Save the last {}	{} · حفظ آخر {}
+Off · click to turn it on	متوقفة · انقر لتشغيلها
+Turn off	إيقاف
+Turn on	تشغيل
+{} · Save a screenshot	{} · حفظ لقطة شاشة
+{} · {}	{} · {}
+In recordings	في التسجيلات
+Not recorded	لا يُسجَّل
+Performance overlay	طبقة الأداء
+{} · Show or hide	{} · إظهار أو إخفاء
+Taskbar position	موضع شريط المهام
+Which edge of the screen the taskbar sits on (Explorer restarts for a moment)	أي حافة من الشاشة يكون عليها شريط المهام (يُعاد تشغيل المستكشف للحظات)
+Bottom	أسفل
+Top	أعلى
+Hide the Start button	إخفاء زر ابدأ
+The taskbar starts with your apps; the Windows key still opens Start	يبدأ شريط المهام بتطبيقاتك مباشرة، ويبقى مفتاح Windows يفتح قائمة ابدأ
+App names on the taskbar (Windows 10)	أسماء التطبيقات على شريط المهام (Windows 10)
+Each open window gets its own button with its name, instead of one icon per app.	لكل نافذة مفتوحة زرها الخاص باسمها، بدلاً من أيقونة واحدة لكل تطبيق.
+Choose a picture or video	اختر صورة أو فيديو
+Pictures and videos	الصور والفيديو
+Picture or video	صورة أو فيديو
+A picture or a video for each screen; without one, the profile shows Windows' own background.	صورة أو فيديو لكل شاشة، وبدونها يعرض الملف خلفية Windows نفسها.
+Each screen can show a picture or video of its own	يمكن لكل شاشة أن تعرض صورتها أو الفيديو الخاص بها
+Zoom	التكبير
+100% fills the screen; more zooms in	‏100% يملأ الشاشة، وأكثر من ذلك يكبّر
+Left and right	يمين ويسار
+Moves it across what is left over	يحرّكها ضمن الجزء الزائد عن الشاشة
+Up and down	أعلى وأسفل
+Pictures and videos are chosen per screen in each profile's Desktop page. Here: how dark they show and how videos play.	تُختار الصور والفيديو لكل شاشة من صفحة «سطح المكتب» في كل ملف. وهنا: درجة تعتيمها وطريقة تشغيل الفيديو.
+Video from before	الفيديو السابق
+Play it	تشغيله
+Pictures and videos alike; keeps desktop icons easy to read	للصور والفيديو معاً، ويُبقي أيقونات سطح المكتب واضحة

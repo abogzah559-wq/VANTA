@@ -1,5 +1,7 @@
-//! Runs the video background (`3zt-rig-video`) while the settings ask for
-//! it, and keeps picture backgrounds at the quality they ask for.
+//! Runs the video background (`3zt-rig-video`) — one player for every
+//! screen, or one per screen when each has a video of its own — while the
+//! settings ask for it, and keeps picture backgrounds at the quality they
+//! ask for.
 //!
 //! A thread of its own looks at the settings once a second, so this works
 //! whether or not any window of the app is drawing. The player is started
@@ -100,17 +102,129 @@ pub fn start(settings: Arc<Mutex<settings::Settings>>, dir: PathBuf) {
         .spawn(move || run(&settings, &dir));
 }
 
+/// The videos to play: `(screen, video)`, the screen by Windows' monitor id
+/// (`None` = every screen). The profile's background picks them, a video
+/// for a screen in place of a picture; without one, the Background page's
+/// own video, when it is on.
+pub fn wanted(s: &settings::Settings) -> Vec<(Option<String>, String)> {
+    use tzt_core::desktop_background::is_video;
+    if let Some(bg) = &s.desktop_background {
+        if bg.screens.is_empty() {
+            if is_video(&bg.path) {
+                return vec![(None, bg.path.clone())];
+            }
+        } else {
+            let each: Vec<_> = bg
+                .screens
+                .iter()
+                .filter(|p| is_video(&p.path))
+                .map(|p| (Some(p.screen.clone()), p.path.clone()))
+                .collect();
+            if !each.is_empty() {
+                return each;
+            }
+        }
+    }
+    if s.video_wallpaper_enabled && !s.video_wallpaper_path.is_empty() {
+        return vec![(None, s.video_wallpaper_path.clone())];
+    }
+    Vec::new()
+}
+
+/// One player: what decides about it, and its process.
+#[derive(Default)]
+struct Slot {
+    sup: Supervisor,
+    child: Option<std::process::Child>,
+    path: String,
+    warned: bool,
+}
+
+impl Slot {
+    fn running(&mut self, dir: &Path) -> bool {
+        match self.child.as_mut().map(std::process::Child::try_wait) {
+            Some(Ok(None)) => true,
+            Some(Ok(Some(status))) => {
+                if !status.success() {
+                    debug::log_warn(
+                        dir,
+                        &format!("video background: the player stopped ({status})"),
+                    );
+                }
+                self.child = None;
+                false
+            }
+            Some(Err(_)) => {
+                self.child = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn step(&mut self, dir: &Path, screen: Option<&str>, want: bool) {
+        let file_ok = !self.path.is_empty() && Path::new(&self.path).is_file();
+        let want_now = want && file_ok;
+        if want && !file_ok && !self.warned {
+            debug::log_warn(
+                dir,
+                &format!("video background: {:?} is not there", self.path),
+            );
+            self.warned = true;
+        }
+        if !want || file_ok {
+            self.warned = false;
+        }
+        let running = self.running(dir);
+        let was_given_up = self.sup.gave_up();
+        match self.sup.step(want_now, &self.path, running, Instant::now()) {
+            Action::Start => match player_path() {
+                Some(exe) if exe.is_file() => {
+                    let mut cmd = std::process::Command::new(exe);
+                    cmd.env("TZT_RIG_PARENT_PID", std::process::id().to_string())
+                        .arg("--path")
+                        .arg(&self.path);
+                    if let Some(id) = screen {
+                        cmd.arg("--monitor").arg(id);
+                    }
+                    match cmd.spawn() {
+                        Ok(c) => self.child = Some(c),
+                        Err(e) => debug::log_error(
+                            dir,
+                            &format!("video background: couldn't start the player ({e})"),
+                        ),
+                    }
+                }
+                _ => debug::log_error(dir, "video background: 3zt-rig-video.exe is missing"),
+            },
+            Action::Stop => self.stop(),
+            Action::Nothing => {}
+        }
+        if self.sup.gave_up() && !was_given_up {
+            debug::log_error(
+                dir,
+                "video background: the player keeps failing; choose another video or turn it off and on",
+            );
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
 fn run(settings: &Arc<Mutex<settings::Settings>>, dir: &Path) {
-    let mut sup = Supervisor::default();
-    let mut child: Option<std::process::Child> = None;
+    let mut slots: std::collections::HashMap<Option<String>, Slot> =
+        std::collections::HashMap::new();
     let mut quality: Option<bool> = None;
-    let mut warned = false;
     loop {
-        let (want, path, full_quality, background) = {
+        let (videos, full_quality, background) = {
             let s = settings.lock_safe();
             (
-                s.video_wallpaper_enabled,
-                s.video_wallpaper_path.clone(),
+                wanted(&s),
                 s.wallpaper_full_quality,
                 s.desktop_background.clone(),
             )
@@ -132,63 +246,21 @@ fn run(settings: &Arc<Mutex<settings::Settings>>, dir: &Path) {
             quality = Some(full_quality);
         }
 
-        let file_ok = !path.is_empty() && Path::new(&path).is_file();
-        let want_now = want && file_ok;
-        if want && !file_ok && !warned {
-            debug::log_warn(dir, &format!("video background: {path:?} is not there"));
-            warned = true;
-        }
-        if !want || file_ok {
-            warned = false;
-        }
-        let running = match child.as_mut().map(std::process::Child::try_wait) {
-            Some(Ok(None)) => true,
-            Some(Ok(Some(status))) => {
-                if !status.success() {
-                    debug::log_warn(
-                        dir,
-                        &format!("video background: the player stopped ({status})"),
-                    );
-                }
-                child = None;
-                false
+        // Players for screens that no longer want one stop; a new video
+        // for a screen restarts its player.
+        slots.retain(|screen, slot| {
+            let keep = videos.iter().any(|(s, p)| s == screen && *p == slot.path);
+            if !keep {
+                slot.stop();
             }
-            Some(Err(_)) => {
-                child = None;
-                false
-            }
-            None => false,
-        };
-        let was_given_up = sup.gave_up();
-        match sup.step(want_now, &path, running, Instant::now()) {
-            Action::Start => match player_path() {
-                Some(exe) if exe.is_file() => {
-                    match std::process::Command::new(exe)
-                        .env("TZT_RIG_PARENT_PID", std::process::id().to_string())
-                        .spawn()
-                    {
-                        Ok(c) => child = Some(c),
-                        Err(e) => debug::log_error(
-                            dir,
-                            &format!("video background: couldn't start the player ({e})"),
-                        ),
-                    }
-                }
-                _ => debug::log_error(dir, "video background: 3zt-rig-video.exe is missing"),
-            },
-            Action::Stop => {
-                if let Some(mut c) = child.take() {
-                    let _ = c.kill();
-                    let _ = c.wait();
-                }
-            }
-            Action::Nothing => {}
-        }
-        if sup.gave_up() && !was_given_up {
-            debug::log_error(
-                dir,
-                "video background: the player keeps failing; choose another video or turn it off and on",
-            );
+            keep
+        });
+        for (screen, path) in &videos {
+            let slot = slots.entry(screen.clone()).or_insert_with(|| Slot {
+                path: path.clone(),
+                ..Slot::default()
+            });
+            slot.step(dir, screen.as_deref(), true);
         }
         std::thread::sleep(Duration::from_secs(1));
     }

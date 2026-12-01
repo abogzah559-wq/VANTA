@@ -87,12 +87,21 @@ struct TztRigApp {
     recording: RecordingIndicator,
     /// The tray icon's hover card (#290).
     tray_card: app::tray_card::TrayCard,
-    /// The capture panel (Alt+Q).
+    /// The capture panel (Alt+X).
     capture_panel: app::capture_panel::CapturePanel,
     /// The on-screen notice.
     toast: app::toast::Toast,
     /// The picture-background darkening shown, and a change waiting.
-    picture_dim: (Option<f32>, Option<(f32, std::time::Instant)>),
+    /// The picture background's darkening and custom framing as shown,
+    /// and a wanted change with when it was first asked for.
+    #[allow(clippy::type_complexity)]
+    picture_dim: (
+        Option<(f32, Option<tzt_core::desktop_background::View>)>,
+        Option<(
+            (f32, Option<tzt_core::desktop_background::View>),
+            std::time::Instant,
+        )>,
+    ),
     /// The island (the notch that opens), once the overlay first shows it.
     island: Option<tzt_rig::island::Island>,
     /// Font-atlas rebuilds after a minimize.
@@ -111,33 +120,29 @@ impl TztRigApp {
     /// Darkens the picture background when its setting changes (after the
     /// slider settles), on a thread of its own. The first frame only
     /// records the level already shown.
-    fn update_picture_dim(&mut self, dim: f32, video: bool) {
-        let dim = if video {
-            self.picture_dim.0.unwrap_or(dim)
-        } else {
-            dim
-        };
+    fn update_picture_dim(&mut self, dim: f32, view: Option<tzt_core::desktop_background::View>) {
+        let want = (dim, view);
         let Some(shown) = self.picture_dim.0 else {
-            self.picture_dim.0 = Some(dim);
+            self.picture_dim.0 = Some(want);
             return;
         };
-        if (shown - dim).abs() < 0.005 {
+        if (shown.0 - dim).abs() < 0.005 && shown.1 == view {
             self.picture_dim.1 = None;
             return;
         }
         match self.picture_dim.1 {
-            Some((want, since)) if (want - dim).abs() < 0.005 => {
+            Some((w, since)) if (w.0 - dim).abs() < 0.005 && w.1 == view => {
                 if since.elapsed() >= std::time::Duration::from_millis(700) {
-                    self.picture_dim = (Some(dim), None);
+                    self.picture_dim = (Some(want), None);
                     let dir = self.dir.clone();
                     std::thread::spawn(move || {
-                        if let Err(e) = tzt_rig::picture_dim::apply(&dir, dim) {
+                        if let Err(e) = tzt_rig::picture_dim::apply(&dir, dim, view) {
                             tzt_core::debug::log_warn(&dir, &format!("picture dim: {e}"));
                         }
                     });
                 }
             }
-            _ => self.picture_dim.1 = Some((dim, std::time::Instant::now())),
+            _ => self.picture_dim.1 = Some((want, std::time::Instant::now())),
         }
     }
 
@@ -629,20 +634,25 @@ impl eframe::App for TztRigApp {
         // Global hotkeys — drained here, before `render_overlay_viewport`
         // below, so a keypress takes effect the same frame it's noticed
         // instead of one frame late.
-        let (wheel, alt_drag, wheel_opacity, taskbar, dim, video) = {
+        let (wheel, alt_drag, wheel_opacity, taskbar, hide_start, dim, view) = {
             let s = self.current_settings.lock_safe();
             (
                 s.tweak_volume_wheel,
                 s.tweak_alt_drag,
                 s.tweak_wheel_opacity,
                 s.taskbar_style.clone(),
+                s.tweak_hide_start,
                 s.picture_dim as f32,
-                s.video_wallpaper_enabled,
+                s.desktop_background.as_ref().and_then(|b| {
+                    (b.fit == tzt_core::desktop_background::Fit::Custom)
+                        .then(|| b.view.unwrap_or_default())
+                }),
             )
         };
         tzt_rig::tweaks::set_mouse(wheel, alt_drag, wheel_opacity);
         tzt_rig::tweaks::set_taskbar(&taskbar);
-        self.update_picture_dim(dim, video);
+        tzt_rig::tweaks::set_hide_start(hide_start && !tzt_rig::tweaks::is_windows_11());
+        self.update_picture_dim(dim, view);
         let capture = |r| {
             if let Some(link) = tzt_rig::capture_link::get() {
                 link.request(r);
@@ -842,6 +852,10 @@ fn main() {
         });
         std::process::exit(code);
     }
+    // Administrator rights, asked for once (see `elevation`).
+    if let tzt_rig::elevation::Start::Exit = tzt_rig::elevation::start(&app_data_dir(), args) {
+        return;
+    }
     // If another instance is already running, focus it and exit instead of
     // starting a second one.
     #[cfg(windows)]
@@ -952,7 +966,7 @@ fn main() {
                 cc.egui_ctx.clone(),
             );
 
-            // Instant replay, recording and screenshots (Alt+Q, Alt+F10,
+            // Instant replay, recording and screenshots (Alt+X, Alt+F10,
             // Alt+F9, Alt+F1): its own process, run while needed.
             {
                 let ctx = cc.egui_ctx.clone();
@@ -1038,8 +1052,9 @@ fn main() {
             // Started by hand (not with Windows, not after an update): open
             // the Control Center. Started again while running: the same.
             let requests = app.dialogs.open_requests.clone();
-            let started_by_user =
-                !std::env::args().any(|a| a == "--background" || a.starts_with("--just-updated="));
+            let started_by_user = !tzt_rig::elevation::args()
+                .iter()
+                .any(|a| a == "--background" || a.starts_with("--just-updated="));
             if started_by_user {
                 let mut r = requests.lock_safe();
                 if r.is_none() {

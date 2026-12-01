@@ -267,6 +267,22 @@ pub fn set_capture_replay(
     persist(dir, &mut st, &live);
 }
 
+/// Turns the microphone in recordings on or off from the capture panel.
+pub fn set_capture_mic(
+    state: &Arc<Mutex<SettingsWindow>>,
+    saved: &Arc<Mutex<settings::Settings>>,
+    dir: &Path,
+    on: bool,
+) {
+    let mut st = state.lock_safe();
+    st.draft.capture_mic = on;
+    st.last_preview.capture_mic = on;
+    st.original.capture_mic = on;
+    let mut live = saved.lock_safe();
+    live.capture_mic = on;
+    persist(dir, &mut st, &live);
+}
+
 /// The window closed: writes a change still waiting, and stops waiting for
 /// shortcut keys.
 pub fn close_live(
@@ -697,100 +713,36 @@ fn background_page(
         ui,
         dc,
         "Background",
-        "A video behind your desktop icons, and picture backgrounds at full quality.",
+        "Pictures and videos are chosen per screen in each profile's Desktop page. Here: how dark they show and how videos play.",
     );
-    ui_kit::group(
-        ui,
-        dc,
-        Some("Video background"),
-        Some("Played by the graphics card, the way a video player does, and decoded once for every screen. MP4, MOV, WMV and other formats Windows plays; HEVC needs Windows' HEVC extension."),
-        |g| {
-            g.row("Play a video", None, |ui| {
-                ui_kit::toggle(ui, dc, &mut draft.video_wallpaper_enabled);
-            });
-            let name = if draft.video_wallpaper_path.is_empty() {
-                crate::i18n::tr("No video chosen").to_owned()
-            } else {
-                file_name(&draft.video_wallpaper_path).to_owned()
-            };
-            g.row("Video", Some(&name), |ui| {
-                let busy = video_pick.is_some();
-                let button = ui.add_enabled_ui(!busy, |ui| {
-                    crate::theme::dialog_btn_secondary(ui, "Choose\u{2026}", dc)
-                });
-                if button.inner.clicked() {
-                    *video_pick = Some(crate::app_icons::pick_video(
-                        "3zT Rig",
-                        ui.ctx().clone(),
-                    ));
-                }
-            });
-        },
-    );
-    ui_kit::group(
-        ui,
-        dc,
-        Some("Picture background"),
-        Some("For Windows' own picture background, when no video plays."),
-        |g| {
+    // Old setting: a video chosen here before pictures and videos were one
+    // choice still plays until it is turned off.
+    if draft.video_wallpaper_enabled {
+        ui_kit::group(ui, dc, Some("Video from before"), None, |g| {
             g.row(
-                "Darken",
-                Some("Keeps desktop icons easy to read; 0% shows the picture as it is"),
+                "Play it",
+                Some(file_name(&draft.video_wallpaper_path)),
                 |ui| {
-                    ui.add_enabled_ui(!draft.video_wallpaper_enabled, |ui| {
-                        ui_kit::slider_pct(ui, dc, &mut draft.picture_dim, 0.0..=0.8);
-                    });
+                    ui_kit::toggle(ui, dc, &mut draft.video_wallpaper_enabled);
                 },
             );
-        },
-    );
-    let on = draft.video_wallpaper_enabled;
-    ui_kit::group(ui, dc, Some("Look"), None, |g| {
-        g.row("Fit", None, |ui| {
-            ui.add_enabled_ui(on, |ui| {
-                let mut fit = draft.video_wallpaper_fit.clone();
-                if ui_kit::segmented(
-                    ui,
-                    dc,
-                    &mut fit,
-                    &[
-                        ("fill".to_owned(), "Fill"),
-                        ("fit".to_owned(), "Fit"),
-                        ("stretch".to_owned(), "Stretch"),
-                        ("center".to_owned(), "Centre"),
-                    ],
-                ) {
-                    draft.video_wallpaper_fit = fit;
-                }
-            });
         });
-        if crate::geometry::screen_count() > 1 {
-            g.row("Screens", None, |ui| {
-                ui.add_enabled_ui(on, |ui| {
-                    let mut screens = draft.video_wallpaper_screens.clone();
-                    if ui_kit::segmented(
-                        ui,
-                        dc,
-                        &mut screens,
-                        &[
-                            ("all".to_owned(), "All screens"),
-                            ("main".to_owned(), "Main screen"),
-                        ],
-                    ) {
-                        draft.video_wallpaper_screens = screens;
-                    }
-                });
-            });
-        }
+    }
+    let on = !crate::video_supervisor::wanted(draft).is_empty();
+    ui_kit::group(ui, dc, None, None, |g| {
         g.row(
             "Darken",
-            Some("Keeps desktop icons and the dashboard easy to read"),
+            Some("Pictures and videos alike; keeps desktop icons easy to read"),
             |ui| {
-                ui.add_enabled_ui(on, |ui| {
-                    ui_kit::slider_pct(ui, dc, &mut draft.video_wallpaper_dim, 0.0..=0.8);
-                });
+                let mut dim = draft.picture_dim.max(draft.video_wallpaper_dim);
+                if ui_kit::slider_pct(ui, dc, &mut dim, 0.0..=0.8) {
+                    draft.picture_dim = dim;
+                    draft.video_wallpaper_dim = dim;
+                }
             },
         );
+    });
+    ui_kit::group(ui, dc, Some("Videos"), None, |g| {
         g.row("Speed", None, |ui| {
             ui.add_enabled_ui(on, |ui| {
                 ui_kit::dropdown(
@@ -1683,6 +1635,7 @@ mod tests {
             path: r"C:own.jpg".into(),
             fit: Default::default(),
             screens: Vec::new(),
+            view: None,
         };
         live.desktop_background = Some(own.clone());
         live.desktop_background_before = Some(own);

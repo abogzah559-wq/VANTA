@@ -999,6 +999,14 @@ pub fn all() -> Vec<Tweak> {
             )],
         ),
         t(
+            "taskbar_labels",
+            Taskbar,
+            "App names on the taskbar (Windows 10)",
+            "Each open window gets its own button with its name, instead of one icon per app.",
+            Explorer,
+            vec![u(ADV, "TaskbarGlomLevel", 2, 0)],
+        ),
+        t(
             "start_more_pins",
             Taskbar,
             "More pins in Start (Windows 11)",

@@ -26,6 +26,58 @@ pub struct DesktopBackground {
     /// same picture everywhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub screens: Vec<ScreenPicture>,
+    /// Where the picture or video sits when `fit` is `Custom`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<View>,
+}
+
+/// A custom framing: how far in (`zoom`, 1 = filling the screen) and where
+/// (`x`, `y`, -1 to 1 across what is left over).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    pub zoom: f32,
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            x: 0.0,
+            y: 0.0,
+        }
+    }
+}
+
+impl Eq for View {}
+
+impl View {
+    /// The part of a `source`-sized picture shown on a `screen`-sized
+    /// screen, as fractions (left, top, right, bottom): it fills the
+    /// screen, zoomed in and moved as set.
+    pub fn crop(self, source: (f32, f32), screen: (f32, f32)) -> [f32; 4] {
+        let (sw, sh) = (source.0.max(1.0), source.1.max(1.0));
+        let (dw, dh) = (screen.0.max(1.0), screen.1.max(1.0));
+        let k = (dw / sw).max(dh / sh) * self.zoom.clamp(1.0, 4.0);
+        let (w, h) = ((dw / (sw * k)).min(1.0), (dh / (sh * k)).min(1.0));
+        let cx = 0.5 + self.x.clamp(-1.0, 1.0) * (1.0 - w) / 2.0;
+        let cy = 0.5 + self.y.clamp(-1.0, 1.0) * (1.0 - h) / 2.0;
+        [cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0]
+    }
+}
+
+/// True for a video file (played by the video background, not handed to
+/// Windows).
+pub fn is_video(path: &str) -> bool {
+    let ext = std::path::Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "mp4" | "mov" | "wmv" | "mkv" | "webm" | "avi" | "m4v"
+    )
 }
 
 /// One screen's own picture.
@@ -111,16 +163,19 @@ pub enum Fit {
     Tile,
     Center,
     Span,
+    /// Zoomed and moved by hand (`DesktopBackground::view`).
+    Custom,
 }
 
 impl Fit {
-    pub const ALL: [Fit; 6] = [
+    pub const ALL: [Fit; 7] = [
         Fit::Fill,
         Fit::Fit,
         Fit::Stretch,
         Fit::Tile,
         Fit::Center,
         Fit::Span,
+        Fit::Custom,
     ];
 
     pub fn label(self) -> &'static str {
@@ -131,6 +186,7 @@ impl Fit {
             Fit::Tile => "Tile",
             Fit::Center => "Centre",
             Fit::Span => "Span",
+            Fit::Custom => "Custom",
         }
     }
 
@@ -141,7 +197,8 @@ impl Fit {
             Fit::Tile => 1,
             Fit::Stretch => 2,
             Fit::Fit => 3,
-            Fit::Fill => 4,
+            // A custom framing is a ready-cut picture, filled.
+            Fit::Fill | Fit::Custom => 4,
             Fit::Span => 5,
         }
     }
@@ -323,6 +380,7 @@ mod win {
                 path: screens.first().map(|s| s.path.clone()).unwrap_or_default(),
                 fit,
                 screens,
+                view: None,
             };
             bg.collapse();
             bg
@@ -347,6 +405,10 @@ mod win {
                 return Err(format!("couldn't set the fit (0x{:08x})", e.code().0));
             }
             for (screen, path) in bg.assignments(&ids) {
+                // A video plays behind the icons; Windows keeps its picture.
+                if super::is_video(path) {
+                    continue;
+                }
                 let screen = screen.map(wide);
                 let path_w = wide(path);
                 // SAFETY: `w` is live; both strings are NUL-terminated or the
@@ -466,6 +528,7 @@ mod tests {
             path: path.into(),
             fit: Fit::Fill,
             screens: Vec::new(),
+            view: None,
         }
     }
 
@@ -544,9 +607,39 @@ mod tests {
 
     #[test]
     fn every_fit_reads_back_as_itself() {
-        for fit in Fit::ALL {
+        // Custom is a ready-cut picture shown filled: Windows reads Fill.
+        for fit in Fit::ALL.into_iter().filter(|f| *f != Fit::Custom) {
             assert_eq!(Fit::from_position(fit.position()), fit);
         }
+        assert_eq!(Fit::from_position(Fit::Custom.position()), Fit::Fill);
+    }
+
+    #[test]
+    fn a_custom_view_fills_and_moves() {
+        // A 16:9 picture on a 16:9 screen, not zoomed: all of it.
+        let all = View::default().crop((1920.0, 1080.0), (2560.0, 1440.0));
+        assert_eq!(all, [0.0, 0.0, 1.0, 1.0]);
+        // Twice as close, moved fully left: the left half's middle.
+        let v = View {
+            zoom: 2.0,
+            x: -1.0,
+            y: 0.0,
+        };
+        let c = v.crop((1920.0, 1080.0), (1920.0, 1080.0));
+        assert!(
+            (c[0] - 0.0).abs() < 1e-5 && (c[2] - 0.5).abs() < 1e-5,
+            "{c:?}"
+        );
+        assert!(
+            (c[1] - 0.25).abs() < 1e-5 && (c[3] - 0.75).abs() < 1e-5,
+            "{c:?}"
+        );
+    }
+
+    #[test]
+    fn videos_are_told_apart() {
+        assert!(is_video(r"C:\bg\rain.MP4"));
+        assert!(!is_video(r"C:\bg\rain.jpg"));
     }
 
     #[test]
@@ -555,6 +648,7 @@ mod tests {
             path: "a.png".into(),
             fit: Fit::Center,
             screens: Vec::new(),
+            view: None,
         })
         .unwrap();
         assert_eq!(json, r#"{"path":"a.png","fit":"center"}"#);

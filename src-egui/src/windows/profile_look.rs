@@ -242,6 +242,7 @@ fn choose_picture(
                 path,
                 fit: Fit::Fill,
                 screens: Vec::new(),
+                view: None,
             });
         }
     }
@@ -662,7 +663,7 @@ fn desktop_background_group(
         ui,
         dc,
         Some("Background"),
-        Some("Without a picture, the profile shows Windows' own background."),
+        Some("A picture or a video for each screen; without one, the profile shows Windows' own background."),
         |g| {
             let Some(bg) = look.desktop_background.as_mut() else {
                 // Windows' own, as it looks on the main screen.
@@ -679,7 +680,7 @@ fn desktop_background_group(
             if several {
                 g.row(
                     "Screens",
-                    Some("Each screen can show a picture of its own"),
+                    Some("Each screen can show a picture or video of its own"),
                     |ui| {
                         if ui_kit::segmented(
                             ui,
@@ -718,7 +719,7 @@ fn desktop_background_group(
             } else {
                 let preview = pictures.get(&ctx, &bg.path);
                 let sub = file_name(&bg.path);
-                g.row_picture(preview.as_ref(), "Picture", Some(&sub), |ui| {
+                g.row_picture(preview.as_ref(), "Picture or video", Some(&sub), |ui| {
                     if choose(ui) {
                         chosen_for = Some(None);
                     }
@@ -736,6 +737,26 @@ fn desktop_background_group(
                     }
                 });
             });
+            // Custom: zoom in and move the picture or video by hand.
+            if bg.fit == Fit::Custom {
+                let mut v = bg.view.unwrap_or_default();
+                let mut zoom = f64::from(v.zoom);
+                let mut x = f64::from(v.x);
+                let mut y = f64::from(v.y);
+                g.row("Zoom", Some("100% fills the screen; more zooms in"), |ui| {
+                    ui_kit::slider_pct(ui, dc, &mut zoom, 1.0..=4.0);
+                });
+                g.row("Left and right", Some("Moves it across what is left over"), |ui| {
+                    ui_kit::slider_pct(ui, dc, &mut x, -1.0..=1.0);
+                });
+                g.row("Up and down", None, |ui| {
+                    ui_kit::slider_pct(ui, dc, &mut y, -1.0..=1.0);
+                });
+                v.zoom = zoom as f32;
+                v.x = x as f32;
+                v.y = y as f32;
+                bg.view = Some(v);
+            }
             g.row(
                 "Windows' own background",
                 Some("Show it in this profile instead"),

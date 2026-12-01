@@ -79,6 +79,43 @@ fn run(dir: &Path, req: Request, job: &Shared, ctx: &eframe::egui::Context) -> V
     let progress = file.with_extension("progress.txt");
     let _ = std::fs::remove_file(&result);
     let _ = std::fs::remove_file(&progress);
+    // Already administrator: the helper starts without a prompt.
+    if crate::elevation::is_elevated() {
+        let child = std::env::current_exe().and_then(|exe| {
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("--tweaks").arg(&file);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            cmd.spawn()
+        });
+        match child {
+            Ok(mut child) => {
+                loop {
+                    if let Ok(p) = std::fs::read_to_string(&progress) {
+                        job.lock().unwrap_or_else(|e| e.into_inner()).progress = p;
+                        ctx.request_repaint();
+                    }
+                    if !matches!(child.try_wait(), Ok(None)) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+                match std::fs::read_to_string(&result)
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                {
+                    Some(f) => failed.extend(f),
+                    None => failed.push("the change didn't finish".into()),
+                }
+            }
+            Err(e) => failed.push(e.to_string()),
+        }
+        let _ = std::fs::remove_file(&file);
+        return failed;
+    }
     match elevate(&file) {
         Ok(handle) => {
             // Follow the progress while the helper works.

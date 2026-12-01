@@ -178,7 +178,11 @@ impl Island {
         let cover = self.now.as_ref()?.cover.as_ref()?;
         if self.cover.as_ref().map(|(id, _)| *id) != Some(cover.id) {
             let img = image::load_from_memory(&cover.bytes).ok()?;
-            let img = img.thumbnail(128, 128).to_rgba8();
+            // Video covers are wide (and YouTube's often carry black bars):
+            // the middle square is kept, so nothing is squeezed.
+            let img = square_middle(img);
+            // Big enough to stay sharp at any overlay size and screen scale.
+            let img = img.thumbnail(384, 384).to_rgba8();
             let size = [img.width() as usize, img.height() as usize];
             let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
             let tex = ctx.load_texture("island-cover", color, egui::TextureOptions::LINEAR);
@@ -517,6 +521,40 @@ fn paint_glyph(p: &egui::Painter, c: egui::Pos2, r: f32, g: Glyph, color: egui::
             ));
         }
     }
+}
+
+/// The middle square of a picture, past any black bars at its sides or
+/// top and bottom.
+fn square_middle(img: image::DynamicImage) -> image::DynamicImage {
+    let rgb = img.to_rgb8();
+    let (w, h) = rgb.dimensions();
+    let dark_row = |y: u32| {
+        (0..w)
+            .step_by(8)
+            .all(|x| rgb.get_pixel(x, y).0.iter().all(|&c| c < 24))
+    };
+    let dark_col = |x: u32| {
+        (0..h)
+            .step_by(8)
+            .all(|y| rgb.get_pixel(x, y).0.iter().all(|&c| c < 24))
+    };
+    let (mut top, mut bottom) = (0, h);
+    while top + 8 < bottom && dark_row(top) {
+        top += 1;
+    }
+    while bottom > top + 8 && dark_row(bottom - 1) {
+        bottom -= 1;
+    }
+    let (mut left, mut right) = (0, w);
+    while left + 8 < right && dark_col(left) {
+        left += 1;
+    }
+    while right > left + 8 && dark_col(right - 1) {
+        right -= 1;
+    }
+    let (cw, ch) = (right - left, bottom - top);
+    let side = cw.min(ch);
+    img.crop_imm(left + (cw - side) / 2, top + (ch - side) / 2, side, side)
 }
 
 /// Watches the pointer: sets `hover` when it is in the zone.

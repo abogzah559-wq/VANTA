@@ -335,7 +335,7 @@ pub(crate) fn start_updater(
     let updater_open = Arc::new(AtomicBool::new(false));
     let updater_focus = Arc::new(AtomicBool::new(false));
 
-    if let Some(version) = just_updated_version(std::env::args()) {
+    if let Some(version) = just_updated_version(tzt_rig::elevation::args()) {
         updater_win.lock_safe().status = windows::updater::UpdateStatus::JustUpdated { version };
         updater_open.store(true, Ordering::Relaxed);
         updater_focus.store(true, Ordering::Relaxed);

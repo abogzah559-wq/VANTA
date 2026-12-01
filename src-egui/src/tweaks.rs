@@ -204,6 +204,50 @@ mod win {
         }
     }
 
+    // ── The Start button (Windows 10) ───────────────────────────────────
+
+    static HIDE_START: AtomicBool = AtomicBool::new(false);
+
+    fn start_button() -> Option<HWND> {
+        // SAFETY: class names are NUL-terminated literals.
+        unsafe {
+            let tray = FindWindowA(s!("Shell_TrayWnd"), None).ok()?;
+            FindWindowExA(Some(tray), None, s!("Start"), None).ok()
+        }
+    }
+
+    pub fn set_hide_start(on: bool) {
+        static STARTED: AtomicBool = AtomicBool::new(false);
+        let before = HIDE_START.swap(on, Ordering::Relaxed);
+        if before && !on {
+            if let Some(b) = start_button() {
+                // SAFETY: Explorer's own button, shown again.
+                unsafe {
+                    let _ = ShowWindow(b, SW_SHOW);
+                }
+            }
+        }
+        if !on || STARTED.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let _ = std::thread::Builder::new()
+            .name("start-button".into())
+            .spawn(|| loop {
+                if HIDE_START.load(Ordering::Relaxed) {
+                    if let Some(b) = start_button() {
+                        // SAFETY: hides Explorer's button; Explorer may show
+                        // it again after a restart, so this repeats.
+                        unsafe {
+                            if IsWindowVisible(b).as_bool() {
+                                let _ = ShowWindow(b, SW_HIDE);
+                            }
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1000));
+            });
+    }
+
     // ── The taskbar's look ──────────────────────────────────────────────
 
     #[repr(C)]
@@ -331,6 +375,91 @@ pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool) {
     win::set_mouse(volume_wheel, alt_drag, wheel_opacity);
     #[cfg(not(windows))]
     let _ = (volume_wheel, alt_drag, wheel_opacity);
+}
+
+/// Hides the Start button from the taskbar (Windows 10), or shows it.
+pub fn set_hide_start(on: bool) {
+    #[cfg(windows)]
+    win::set_hide_start(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// Windows' build number (22000 and up is Windows 11), read once.
+pub fn windows_build() -> u32 {
+    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BUILD.get_or_init(|| {
+        #[cfg(windows)]
+        {
+            use winreg::enums::HKEY_LOCAL_MACHINE;
+            winreg::RegKey::predef(HKEY_LOCAL_MACHINE)
+                .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+                .and_then(|k| k.get_value::<String, _>("CurrentBuildNumber"))
+                .ok()
+                .and_then(|b| b.trim().parse().ok())
+                .unwrap_or(19045)
+        }
+        #[cfg(not(windows))]
+        19045
+    })
+}
+
+/// True on Windows 11.
+pub fn is_windows_11() -> bool {
+    windows_build() >= 22000
+}
+
+/// Where the taskbar sits: 0 left, 1 top, 2 right, 3 bottom (Windows 10;
+/// Windows 11 keeps it at the bottom).
+const STUCK: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3";
+
+pub fn taskbar_edge() -> Option<u8> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let key = winreg::RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(STUCK)
+            .ok()?;
+        let raw = key.get_raw_value("Settings").ok()?;
+        raw.bytes.get(12).copied().filter(|e| *e <= 3)
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Moves the taskbar to an edge; Explorer restarts to show it.
+pub fn set_taskbar_edge(edge: u8) -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+        let Ok(key) = winreg::RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(STUCK, KEY_READ | KEY_WRITE)
+        else {
+            return false;
+        };
+        let Ok(raw) = key.get_raw_value("Settings") else {
+            return false;
+        };
+        let mut bytes = raw.bytes.to_vec();
+        if bytes.len() <= 12 || edge > 3 {
+            return false;
+        }
+        bytes[12] = edge;
+        let value = winreg::RegValue {
+            bytes: bytes.into(),
+            vtype: raw.vtype,
+        };
+        if key.set_raw_value("Settings", &value).is_err() {
+            return false;
+        }
+        std::thread::spawn(tzt_core::tweaks::restart_explorer);
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = edge;
+        false
+    }
 }
 
 /// Sets the taskbar's look ("normal", "clear", "blur", "acrylic").

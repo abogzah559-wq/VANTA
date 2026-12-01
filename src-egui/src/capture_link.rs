@@ -131,8 +131,10 @@ pub fn show_in_folder(path: &Path) {
 /// The notification for an event, if it gets one.
 pub fn toast(e: &Event) {
     use crate::i18n::tr;
+    // The game it came from (its folder), as the NVIDIA app says it.
     let name = |p: &PathBuf| {
-        p.file_name()
+        p.parent()
+            .and_then(|d| d.file_name())
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default()
     };

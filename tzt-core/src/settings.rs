@@ -427,6 +427,10 @@ pub struct Settings {
     /// Ctrl + Shift + wheel over a window changes how see-through it is.
     #[serde(default)]
     pub tweak_wheel_opacity: bool,
+    /// The Start button hidden from the taskbar (Windows 10; the Windows
+    /// key still opens Start).
+    #[serde(default)]
+    pub tweak_hide_start: bool,
     /// Instant replay: the last `capture_seconds` are kept, ready to save.
     #[serde(default)]
     pub capture_replay: bool,
@@ -751,6 +755,7 @@ impl Default for Settings {
             taskbar_style: default_taskbar_style(),
             tweak_alt_drag: false,
             tweak_wheel_opacity: false,
+            tweak_hide_start: false,
             capture_replay: false,
             capture_seconds: default_capture_seconds(),
             capture_fps: default_capture_fps(),
@@ -1575,6 +1580,7 @@ mod profile_look_tests {
             path: r"C:\calm.jpg".into(),
             fit: crate::desktop_background::Fit::Fit,
             screens: Vec::new(),
+            view: None,
         };
         let mut s = Settings::default();
         switch_profile_look(&mut s, "silent");
@@ -1583,6 +1589,7 @@ mod profile_look_tests {
             path: r"C:\own.jpg".into(),
             fit: Default::default(),
             screens: Vec::new(),
+            view: None,
         });
         assert_eq!(switch_profile_look(&mut s, "gaming"), Some(false));
         assert_eq!(

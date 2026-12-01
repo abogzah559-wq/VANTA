@@ -179,8 +179,6 @@ pub struct ControlUi {
     /// footer buttons stay disabled, so a second click can't land on the
     /// button that replaces the first one (Keep → Try) or confirm twice.
     awaiting: Option<Awaiting>,
-    /// The Hue Bridge address typed in, for when the search finds nothing.
-    hue_ip: String,
     /// `ControlState::errors` when the footer's error was dismissed.
     dismissed_errors: u32,
     /// The partly applied profile's message the footer no longer shows.

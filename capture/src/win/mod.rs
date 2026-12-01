@@ -88,6 +88,72 @@ pub fn foreground_name() -> Option<String> {
             return None;
         }
         let path = String::from_utf16_lossy(&buf[..len as usize]);
-        crate::names::program_name(&path)
+        // The game's own name when its file carries one ("Elden Ring"
+        // rather than "eldenring"), as the NVIDIA app names its folders.
+        crate::names::program_name(&path)?;
+        product_name(&path)
+            .and_then(|n| crate::names::folder_safe(&n))
+            .or_else(|| crate::names::program_name(&path))
+    }
+}
+
+/// The product name stored in a program's file, if it reads like a name.
+fn product_name(path: &str) -> Option<String> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    };
+    let file = HSTRING::from(path);
+    // SAFETY: the buffer is sized by the first call; the pointers returned
+    // by VerQueryValueW point into it and are read before it is dropped.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&file, None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(&file, None, size, data.as_mut_ptr().cast()).ok()?;
+        let mut ptr = std::ptr::null_mut();
+        let mut len = 0u32;
+        let mut langs = Vec::new();
+        if VerQueryValueW(
+            data.as_ptr().cast(),
+            &HSTRING::from("\\VarFileInfo\\Translation"),
+            &mut ptr,
+            &mut len,
+        )
+        .as_bool()
+            && len >= 4
+        {
+            let pairs = std::slice::from_raw_parts(ptr as *const u16, (len / 2) as usize);
+            for pair in pairs.chunks(2) {
+                if pair.len() == 2 {
+                    langs.push(format!("{:04x}{:04x}", pair[0], pair[1]));
+                }
+            }
+        }
+        langs.extend(["040904b0".to_owned(), "040904e4".to_owned()]);
+        for key in ["ProductName", "FileDescription"] {
+            for lang in &langs {
+                let query = HSTRING::from(format!("\\StringFileInfo\\{lang}\\{key}"));
+                if VerQueryValueW(
+                    data.as_ptr().cast(),
+                    PCWSTR(query.as_ptr()),
+                    &mut ptr,
+                    &mut len,
+                )
+                .as_bool()
+                    && len > 1
+                {
+                    let text = std::slice::from_raw_parts(ptr as *const u16, len as usize);
+                    let text = String::from_utf16_lossy(text);
+                    let text = text.trim_end_matches('\0').trim();
+                    if crate::names::looks_like_a_name(text) {
+                        return Some(text.to_owned());
+                    }
+                }
+            }
+        }
+        None
     }
 }

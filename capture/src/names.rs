@@ -51,6 +51,47 @@ pub fn program_name(path: &str) -> Option<String> {
     Some(out)
 }
 
+/// Product names that say nothing about the game.
+const GENERIC: &[&str] = &[
+    "microsoft",
+    "windows",
+    "unreal engine",
+    "unity",
+    "launcher",
+    "bootstrapper",
+    "game",
+    "application",
+];
+
+/// True for a product name worth naming a folder after ("Elden Ring"),
+/// false for an engine's or Windows' own name.
+pub fn looks_like_a_name(text: &str) -> bool {
+    let low = text.to_lowercase();
+    !text.is_empty()
+        && text.chars().count() <= 60
+        && text.chars().any(char::is_alphanumeric)
+        && !GENERIC
+            .iter()
+            .any(|g| low == *g || low.starts_with(&format!("{g} ")))
+        && !low.contains("operating system")
+}
+
+/// The name made safe as a folder name; `None` when nothing is left.
+pub fn folder_safe(name: &str) -> Option<String> {
+    let clean: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(
+                c,
+                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '®' | '™' | '©'
+            )
+        })
+        .filter(|c| !c.is_control())
+        .collect();
+    let clean = clean.trim().trim_end_matches('.').trim();
+    (!clean.is_empty()).then(|| clean.to_owned())
+}
+
 /// A new file in `folder/<program>/`, named after the program and the
 /// local time ("Sekiro 2026-11-30 07-20-31.mp4"), never over an old one.
 pub fn new_file(folder: &Path, program: Option<&str>, stamp: &str, ext: &str) -> PathBuf {
@@ -69,6 +110,19 @@ pub fn new_file(folder: &Path, program: Option<&str>, stamp: &str, ext: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn product_names_make_folders() {
+        assert!(looks_like_a_name("ELDEN RING"));
+        assert!(!looks_like_a_name("Microsoft® Windows® Operating System"));
+        assert!(!looks_like_a_name("Unreal Engine"));
+        assert_eq!(
+            folder_safe("Grand Theft Auto V™").as_deref(),
+            Some("Grand Theft Auto V")
+        );
+        assert_eq!(folder_safe("A: B?").as_deref(), Some("A B"));
+        assert_eq!(folder_safe("***"), None);
+    }
 
     #[test]
     fn program_names() {

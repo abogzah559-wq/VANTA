@@ -28,6 +28,8 @@ struct State {
     filter: String,
     /// The optimizer step asking to restart the PC.
     reboot_step: Option<u8>,
+    /// Which edge the taskbar is on, as last read.
+    edge: Option<u8>,
 }
 
 fn state() -> &'static Arc<Mutex<State>> {
@@ -248,7 +250,7 @@ pub fn page(
         ui,
         dc,
         Some("Game Optimizer"),
-        Some("Three steps, each with one button. Windows asks once for administrator rights. The work runs at low priority, so the PC stays responsive."),
+        Some("Three steps, each with one button. The work runs at low priority, so the PC stays responsive."),
         |g| {
             g.block(|ui| {
                 egui::Frame::NONE
@@ -332,12 +334,21 @@ pub fn page(
     );
 
     // ── Taskbar and windows (done by the app itself) ─────────────────
+    let win11 = crate::tweaks::is_windows_11();
+    let st_edge = {
+        let mut st = state().lock_safe();
+        if st.edge.is_none() {
+            st.edge = crate::tweaks::taskbar_edge();
+        }
+        st.edge
+    };
     ui_kit::group(
         ui,
         dc,
         Some("Taskbar and windows"),
         Some("Done by 3zT Rig while it runs; nothing in Windows is changed, and turning them off is instant."),
         |g| {
+            if !win11 {
             g.row(
                 "Taskbar look",
                 Some("Clear shows the desktop through the taskbar; blur and acrylic frost it"),
@@ -358,6 +369,33 @@ pub fn page(
                     }
                 },
             );
+            }
+            if !win11 {
+                g.row(
+                    "Taskbar position",
+                    Some("Which edge of the screen the taskbar sits on (Explorer restarts for a moment)"),
+                    |ui| {
+                        let mut edge = st_edge.unwrap_or(3);
+                        let before = edge;
+                        ui_kit::segmented(
+                            ui,
+                            dc,
+                            &mut edge,
+                            &[(3u8, "Bottom"), (1, "Top"), (0, "Left"), (2, "Right")],
+                        );
+                        if edge != before && crate::tweaks::set_taskbar_edge(edge) {
+                            state().lock_safe().edge = Some(edge);
+                        }
+                    },
+                );
+                g.row(
+                    "Hide the Start button",
+                    Some("The taskbar starts with your apps; the Windows key still opens Start"),
+                    |ui| {
+                        ui_kit::toggle(ui, dc, &mut draft.tweak_hide_start);
+                    },
+                );
+            }
             g.row(
                 "Volume on the taskbar",
                 Some("Scroll the mouse wheel over the taskbar to turn the volume up or down"),
@@ -413,6 +451,14 @@ pub fn page(
         let items: Vec<&tweaks::Tweak> = all
             .iter()
             .filter(|t| t.group == group)
+            // Only what this Windows has.
+            .filter(|t| {
+                if win11 {
+                    !t.title.contains("(Windows 10)")
+                } else {
+                    !t.title.contains("(Windows 11)")
+                }
+            })
             .filter(|t| {
                 filter.is_empty()
                     || tr(t.title).to_lowercase().contains(&filter)
@@ -440,7 +486,7 @@ pub fn page(
                     if let Some(words) = restart_words(t.restart) {
                         badge(ui, words, egui::Color32::from_rgb(10, 132, 255));
                     }
-                    if t.admin() {
+                    if t.admin() && !crate::elevation::is_elevated() {
                         badge(ui, "Administrator", egui::Color32::from_rgb(255, 159, 10));
                     }
                 });

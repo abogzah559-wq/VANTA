@@ -200,7 +200,7 @@ pub enum Action {
     Status,
     Recording,
     OverlayLock,
-    /// The capture panel (Alt+Q).
+    /// The capture panel (Alt+X).
     CapturePanel,
     /// Saves the instant replay (Alt+F10).
     SaveReplay,
@@ -311,7 +311,7 @@ impl Default for Shortcuts {
             recording: None,
             overlay_lock: None,
             // The capture keys games already know from NVIDIA's overlay.
-            capture_panel: Some(Shortcut::new(Mods::ALT, 0x51)),
+            capture_panel: Some(Shortcut::new(Mods::ALT, 0x58)),
             save_replay: Some(Shortcut::new(Mods::ALT, 0x79)),
             record_video: Some(Shortcut::new(Mods::ALT, 0x78)),
             screenshot: Some(Shortcut::new(Mods::ALT, 0x70)),
@@ -532,7 +532,7 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(
             json,
-            r#"{"overlay":"Ctrl+Shift+F10","nextProfile":"Ctrl+Alt+P","profiles":"Alt+Shift","microphone":null,"deskLamp":null,"controlCenter":null,"settings":null,"status":null,"recording":null,"overlayLock":null,"capturePanel":"Alt+Q","saveReplay":"Alt+F10","recordVideo":"Alt+F9","screenshot":"Alt+F1","pinOnTop":"Ctrl+Alt+T"}"#
+            r#"{"overlay":"Ctrl+Shift+F10","nextProfile":"Ctrl+Alt+P","profiles":"Alt+Shift","microphone":null,"deskLamp":null,"controlCenter":null,"settings":null,"status":null,"recording":null,"overlayLock":null,"capturePanel":"Alt+X","saveReplay":"Alt+F10","recordVideo":"Alt+F9","screenshot":"Alt+F1","pinOnTop":"Ctrl+Alt+T"}"#
         );
         assert_eq!(serde_json::from_str::<Shortcuts>(&json).unwrap(), s);
     }
@@ -616,7 +616,7 @@ mod tests {
     fn the_capture_keys_are_nvidias() {
         let d = Shortcuts::default();
         let label = |a| d.get(a).map(|c: Shortcut| c.to_string());
-        assert_eq!(label(Action::CapturePanel).as_deref(), Some("Alt+Q"));
+        assert_eq!(label(Action::CapturePanel).as_deref(), Some("Alt+X"));
         assert_eq!(label(Action::SaveReplay).as_deref(), Some("Alt+F10"));
         assert_eq!(label(Action::RecordVideo).as_deref(), Some("Alt+F9"));
         assert_eq!(label(Action::Screenshot).as_deref(), Some("Alt+F1"));

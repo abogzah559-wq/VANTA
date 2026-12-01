@@ -431,7 +431,9 @@ impl TztRigApp {
                 // a drag claims free positioning immediately (persisted right
                 // away) so the anchor logic above doesn't fight the drag by
                 // recomputing the anchored position next frame.
-                if !click_through {
+                // While the island is open the pointer is for its buttons:
+                // a click there must never pull the overlay out of place.
+                if !click_through && !island_hovered {
                     if resp.response.drag_started() && anchor != "free" {
                         let mut s = current_settings.lock_safe();
                         s.overlay_anchor = "free".to_string();

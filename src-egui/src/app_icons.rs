@@ -290,6 +290,15 @@ impl PictureCache {
 /// from the file itself: Windows' own background can be its
 /// `TranscodedWallpaper` copy, which has no extension.
 fn preview(path: &str, max: (u32, u32)) -> Option<egui::ColorImage> {
+    // A video's picture is Windows' own thumbnail of it.
+    if tzt_core::desktop_background::is_video(path) {
+        let (px, w, h) =
+            crate::gallery::thumbnail(std::path::Path::new(path), max.0.max(max.1) as i32)?;
+        return Some(egui::ColorImage::from_rgba_unmultiplied(
+            [w as usize, h as usize],
+            &px,
+        ));
+    }
     let img = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()
@@ -559,10 +568,12 @@ pub fn pick_picture(
 ) -> std::sync::mpsc::Receiver<Option<String>> {
     pick_file(
         owner_title,
-        crate::i18n::tr("Choose a picture"),
+        crate::i18n::tr("Choose a picture or video"),
         (
-            crate::i18n::tr("Pictures"),
-            &["jpg", "jpeg", "png", "bmp", "webp"],
+            crate::i18n::tr("Pictures and videos"),
+            &[
+                "jpg", "jpeg", "png", "bmp", "webp", "mp4", "mov", "wmv", "mkv", "webm", "m4v",
+            ],
         ),
         ctx,
     )

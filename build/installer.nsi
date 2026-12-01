@@ -262,6 +262,9 @@ Section "3zT Rig" SecMain
   nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "LibreHardwareMonitor" /F >NUL 2>&1'
   RMDir /r "$INSTDIR\lhm"
 
+  ; ── Start with administrator rights without asking each time ────────────
+  ExecWait '"$INSTDIR\3zt-rig.exe" --register-task'
+
   ; ── Registry & shortcuts ─────────────────────────────────────────────────
   WriteRegStr HKLM "Software\3zT Rig" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\3zT Rig" "Version"    "${VERSION}"
@@ -325,6 +328,7 @@ SectionEnd
 
 ; ── Uninstaller ────────────────────────────────────────────────────────────────
 Section "Uninstall"
+  nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "3zT Rig\Run" /F >NUL 2>&1'
   !insertmacro StopSensorService
   nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-service >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-fps >NUL 2>&1'

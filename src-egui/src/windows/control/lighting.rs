@@ -1,4 +1,4 @@
-//! Control Center: the Lighting page — effect, colours, desk lamp, devices, Philips Hue (#215).
+//! Control Center: the Lighting page — effect, colours, desk lamp and devices.
 
 use super::{
     battery_and_link, battery_levels, dry_run_note, lighting_problem, problem_notice, AuraDraft,
@@ -8,9 +8,7 @@ use crate::theme::{self, DialogColors};
 use crate::windows::ui_kit::{self};
 use crate::windows::OpenRequests;
 use std::time::Instant;
-use tzt_core::control::{
-    AuraCaps, AuraPart, ControlCmd, ControlState, HueCaps, LampPart, Severity,
-};
+use tzt_core::control::{AuraCaps, AuraPart, ControlCmd, ControlState, LampPart, Severity};
 use tzt_core::lhm::Peripheral;
 
 /// Lighting effects in the order the Lighting tab offers them.
@@ -94,7 +92,7 @@ fn hex_color([r, g, b]: [u8; 3]) -> String {
 }
 
 /// Lighting (#192): one effect for every lighting device (Aura Sync), the
-/// desk lamp, the devices themselves and Philips Hue — each a group of
+/// desk lamp and the devices themselves — each a group of
 /// rows. Changes show on the lights at once (live preview); Save keeps them
 /// in the profile.
 // The page needs the control state, its caps, the saved part, the command
@@ -110,25 +108,17 @@ pub(super) fn lighting_tab(
     peripherals: &[Peripheral],
     open: &OpenRequests,
 ) {
-    let hue = control.hue_caps();
     let Some(caps) = caps else {
         // Present but taken by another app — explained, not hidden (#373).
         if let Some(problem) = lighting_problem(control) {
             problem_notice(ui, dc, &problem, open);
         } else {
-            let reason = if hue.is_some() {
-                "No RGB device found. Pair a Hue Bridge below to light the room."
-            } else {
-                "Lighting is unavailable."
-            };
+            let reason = "Lighting is unavailable.";
             ui_kit::group(ui, dc, None, None, |g| {
                 g.block(|ui| {
                     ui.label(egui::RichText::new(reason).size(12.0).color(dc.muted));
                 });
             });
-        }
-        if let Some(hue) = &hue {
-            hue_card(ui, dc, control, hue, cmd_tx, ui_state);
         }
         return;
     };
@@ -274,9 +264,8 @@ pub(super) fn lighting_tab(
                     ui.horizontal(|ui| {
                         if theme::dialog_btn_secondary(ui, "Let 3zT Rig control it", dc)
                             .on_hover_text(
-                                "Switches the device to \"Aura Sync & Windows Dynamic Lighting\" \
-                                 — the same setting as in Gear Link or Armoury Crate, saved in \
-                                 the device.",
+                                "Switches the device to \"Aura Sync & Windows Dynamic Lighting\", \
+                                 saved in the device.",
                             )
                             .clicked()
                             && ui_state.send(cmd_tx, ControlCmd::EnableWdl(device.id.clone()))
@@ -288,8 +277,8 @@ pub(super) fn lighting_tab(
                     ui_kit::footnote(
                         ui,
                         dc,
-                        "No change on the device? Set its Cross-device Lighting Toggle to \
-                         \"Aura Sync & Windows Dynamic Lighting\" in Gear Link or Armoury Crate.",
+                        "No change on the device? Its own lighting setting may be on; 3zT Rig \
+                         switches it when you choose \"Let 3zT Rig control it\".",
                     );
                 }
             });
@@ -314,10 +303,6 @@ pub(super) fn lighting_tab(
         }
         ui_state.aura_draft = Some(AuraDraft { profile_id, part });
     }
-    if let Some(hue) = &hue {
-        ui.add_space(16.0);
-        hue_card(ui, dc, control, hue, cmd_tx, ui_state);
-    }
 }
 
 /// "monitor_light_bar" → "Monitor light bar".
@@ -327,143 +312,6 @@ fn device_kind(kind: &str) -> String {
     chars.next().map_or_else(String::new, |c| {
         c.to_uppercase().collect::<String>() + chars.as_str()
     })
-}
-
-/// Philips Hue (#215): find and pair a bridge, then choose which rooms and
-/// zones follow the rig. Applies at once — the pairing isn't part of a
-/// profile; the profile's lighting is what the chosen rooms then show.
-fn hue_card(
-    ui: &mut egui::Ui,
-    dc: &DialogColors,
-    control: &ControlState,
-    hue: &HueCaps,
-    cmd_tx: &tokio::sync::mpsc::Sender<ControlCmd>,
-    ui_state: &mut ControlUi,
-) {
-    let busy = control.hue_busy;
-    let paired = matches!((&hue.bridge, hue.paired), (Some(_), true));
-    let footer = if paired {
-        "Breathing and colour cycle run slowly on Hue: the bridge takes about one command a \
-         second, so it fades between steps. Other lights are never touched."
-    } else if !control.hue_found.is_empty() {
-        "Press the round link button on the bridge, then Pair within 30 seconds."
-    } else {
-        "Room lights through a Hue Bridge on this network — no cloud account needed."
-    };
-    ui_kit::group(ui, dc, Some("Philips Hue"), Some(footer), |g| {
-        match (&hue.bridge, hue.paired) {
-            (Some(bridge), true) => {
-                let model = if bridge.model.is_empty() {
-                    String::new()
-                } else {
-                    format!("{} · ", bridge.model)
-                };
-                g.row(&bridge.name, Some(&format!("{model}{}", bridge.ip)), |ui| {
-                    ui.add_enabled_ui(!busy, |ui| {
-                        if theme::dialog_btn_secondary(ui, "Unpair", dc).clicked() {
-                            ui_state.send(cmd_tx, ControlCmd::HueUnpair);
-                        }
-                        if theme::dialog_btn_secondary(ui, "Refresh rooms", dc).clicked() {
-                            let _ = cmd_tx.try_send(ControlCmd::HueRefresh);
-                        }
-                    });
-                });
-                if hue.groups.is_empty() {
-                    g.block(|ui| {
-                        ui_kit::footnote(
-                            ui,
-                            dc,
-                            "The bridge has no rooms or zones yet — add them in the Hue app.",
-                        );
-                    });
-                }
-                let mut chosen: Vec<String> = hue
-                    .groups
-                    .iter()
-                    .filter(|g| g.chosen)
-                    .map(|g| g.id.clone())
-                    .collect();
-                let mut changed = false;
-                for group in &hue.groups {
-                    let kind = device_kind(&group.kind);
-                    g.row(
-                        &group.name,
-                        Some(&format!("{kind} · follows the rig")),
-                        |ui| {
-                            ui.add_enabled_ui(!busy, |ui| {
-                                let mut on = group.chosen;
-                                if ui_kit::toggle(ui, dc, &mut on).changed() {
-                                    chosen.retain(|id| id != &group.id);
-                                    if on {
-                                        chosen.push(group.id.clone());
-                                    }
-                                    changed = true;
-                                }
-                            });
-                        },
-                    );
-                }
-                if changed && ui_state.send(cmd_tx, ControlCmd::HueChoose(chosen)) {
-                    ui_state.saved_at = Some((Instant::now(), "Saved"));
-                }
-            }
-            _ => {
-                g.row("Find a Hue Bridge", Some("Searches this network"), |ui| {
-                    ui.add_enabled_ui(!busy, |ui| {
-                        if theme::dialog_btn_secondary(ui, "Search", dc).clicked() {
-                            let _ = cmd_tx.try_send(ControlCmd::HueDiscover(None));
-                        }
-                    });
-                });
-                g.row(
-                    "Bridge address",
-                    Some("If the search finds nothing"),
-                    |ui| {
-                        ui.add_enabled_ui(!busy, |ui| {
-                            let ip = ui_state.hue_ip.trim().to_owned();
-                            if !ip.is_empty()
-                                && theme::dialog_btn_secondary(ui, "Look up", dc).clicked()
-                            {
-                                let _ = cmd_tx.try_send(ControlCmd::HueDiscover(Some(ip)));
-                            }
-                            ui.add(
-                                egui::TextEdit::singleline(&mut ui_state.hue_ip)
-                                    .align(egui::Align2::LEFT_CENTER)
-                                    .desired_width(130.0)
-                                    .min_size(egui::vec2(0.0, ui_kit::CONTROL_H))
-                                    .hint_text("192.168.1.20"),
-                            );
-                        });
-                    },
-                );
-                for bridge in &control.hue_found {
-                    g.row(
-                        &bridge.name,
-                        Some(&format!("{} · {}", bridge.model, bridge.ip)),
-                        |ui| {
-                            ui.add_enabled_ui(!busy, |ui| {
-                                if theme::dialog_btn_primary(ui, "Pair").clicked() {
-                                    ui_state.send(cmd_tx, ControlCmd::HuePair(bridge.ip.clone()));
-                                }
-                            });
-                        },
-                    );
-                }
-            }
-        }
-        if busy {
-            g.block(|ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui_kit::footnote(ui, dc, "Talking to the Hue Bridge…");
-                });
-            });
-        } else if let Some(message) = &control.hue_message {
-            g.block(|ui| {
-                ui_kit::row_problem(ui, dc, Severity::Attention, message);
-            });
-        }
-    });
 }
 
 /// What a live preview sends when the lighting goes from `before` to

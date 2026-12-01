@@ -85,7 +85,7 @@ fn main() {
 
 #[cfg(windows)]
 mod win {
-    use super::place;
+    use super::{place, Placement};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::Arc;
@@ -159,6 +159,10 @@ mod win {
         enabled: bool,
         path: String,
         fit: String,
+        /// The custom framing, when `fit` is "custom".
+        view: Option<tzt_core::desktop_background::View>,
+        /// Plays on this screen only (Windows' monitor id).
+        monitor: Option<String>,
         all_screens: bool,
         muted: bool,
         volume: f64,
@@ -170,12 +174,38 @@ mod win {
         dim: f32,
     }
 
+    /// A value given on the command line (`--path`, `--monitor`).
+    fn arg(name: &str) -> Option<String> {
+        let mut args = std::env::args();
+        while let Some(a) = args.next() {
+            if a == name {
+                return args.next();
+            }
+        }
+        None
+    }
+
     impl Options {
         fn from(s: &settings::Settings) -> Self {
+            use tzt_core::desktop_background::Fit;
+            // Started for a video the profile's background chose: that
+            // video, framed as the background's fit says.
+            let given = arg("--path");
+            let bg = s.desktop_background.as_ref().filter(|_| given.is_some());
+            let (fit, view) = match bg.map(|b| (b.fit, b.view)) {
+                Some((Fit::Fit, _)) => ("fit".to_owned(), None),
+                Some((Fit::Stretch, _)) => ("stretch".to_owned(), None),
+                Some((Fit::Center, _)) => ("center".to_owned(), None),
+                Some((Fit::Custom, v)) => ("custom".to_owned(), Some(v.unwrap_or_default())),
+                Some(_) => ("fill".to_owned(), None),
+                None => (s.video_wallpaper_fit.clone(), None),
+            };
             Self {
-                enabled: s.video_wallpaper_enabled,
-                path: s.video_wallpaper_path.clone(),
-                fit: s.video_wallpaper_fit.clone(),
+                enabled: given.is_some() || s.video_wallpaper_enabled,
+                path: given.unwrap_or_else(|| s.video_wallpaper_path.clone()),
+                fit,
+                view,
+                monitor: arg("--monitor"),
                 all_screens: s.video_wallpaper_screens != "main",
                 muted: s.video_wallpaper_muted,
                 volume: s.video_wallpaper_volume.clamp(0.0, 1.0),
@@ -553,8 +583,9 @@ mod win {
                         .join(", ")
                 ),
             );
+            let only = self.only_rect();
             for (monitor, r, main) in screens {
-                if !self.opts.all_screens && !main {
+                if !self.wants(&only, &r, main) {
                     continue;
                 }
                 match self.target(monitor, r) {
@@ -564,6 +595,25 @@ mod win {
             }
             // Draw the current frame into the new windows at once.
             self.last_pts = -1;
+        }
+
+        /// The one screen this player is for, as Windows places it.
+        fn only_rect(&self) -> Option<[i32; 4]> {
+            let id = self.opts.monitor.as_ref()?;
+            tzt_core::desktop_background::screens()
+                .into_iter()
+                .find(|s| &s.id == id)
+                .map(|s| s.rect)
+        }
+
+        /// Whether a screen gets a window: the one screen it is for, or
+        /// every screen (the main one only when set so).
+        fn wants(&self, only: &Option<[i32; 4]>, r: &RECT, main: bool) -> bool {
+            match (&self.opts.monitor, only) {
+                (Some(_), Some(o)) => *o == [r.left, r.top, r.right, r.bottom],
+                (Some(_), None) => false,
+                (None, _) => self.opts.all_screens || main,
+            }
         }
 
         fn target(&self, monitor: HMONITOR, r: RECT) -> windows::core::Result<Target> {
@@ -671,7 +721,16 @@ mod win {
                 rgbAlpha: 255,
             };
             for t in &self.targets {
-                let p = place(&self.opts.fit, self.video, t.size);
+                let p = match self.opts.view.filter(|_| self.opts.fit == "custom") {
+                    Some(v) => Placement {
+                        src: v.crop(
+                            (self.video.0 as f32, self.video.1 as f32),
+                            (t.size.0 as f32, t.size.1 as f32),
+                        ),
+                        dst: [0, 0, t.size.0 as i32, t.size.1 as i32],
+                    },
+                    None => place(&self.opts.fit, self.video, t.size),
+                };
                 let src = MFVideoNormalizedRect {
                     left: p.src[0],
                     top: p.src[1],
@@ -782,7 +841,7 @@ mod win {
             } else if let Err(e) = self.apply_sound(&opts) {
                 log(&self.dir, &format!("sound settings not applied ({e})"));
             }
-            if old.all_screens != opts.all_screens {
+            if old.all_screens != opts.all_screens || old.monitor != opts.monitor {
                 self.build_targets();
             }
             // A new fit or dimming shows even while paused.
@@ -796,9 +855,10 @@ mod win {
         /// Puts windows Explorer took away back, or rebuilds them when the
         /// screens changed.
         fn keep_attached(&mut self) {
+            let only = self.only_rect();
             let count = monitors()
                 .iter()
-                .filter(|(_, _, main)| self.opts.all_screens || *main)
+                .filter(|(_, r, main)| self.wants(&only, r, *main))
                 .count();
             // SAFETY: IsWindow takes any handle.
             let gone = self
