@@ -91,17 +91,8 @@ struct TztRigApp {
     capture_panel: app::capture_panel::CapturePanel,
     /// The on-screen notice.
     toast: app::toast::Toast,
-    /// The picture-background darkening shown, and a change waiting.
-    /// The picture background's darkening and custom framing as shown,
-    /// and a wanted change with when it was first asked for.
-    #[allow(clippy::type_complexity)]
-    picture_dim: (
-        Option<(f32, Option<tzt_core::desktop_background::View>)>,
-        Option<(
-            (f32, Option<tzt_core::desktop_background::View>),
-            std::time::Instant,
-        )>,
-    ),
+    /// The picture background's darkening and framing (see `PictureDim`).
+    picture_dim: PictureDim,
     /// The island (the notch that opens), once the overlay first shows it.
     island: Option<tzt_rig::island::Island>,
     /// Font-atlas rebuilds after a minimize.
@@ -116,34 +107,76 @@ struct TztRigApp {
     alert_cooldowns: HashMap<String, Instant>,
 }
 
+/// The picture background's darkening and framing: what is shown, what
+/// is wanted (and since when), when the last quick copy went up, and
+/// whether a copy is being made.
+#[derive(Default)]
+pub(crate) struct PictureDim {
+    shown: Option<(f32, Option<tzt_rig::picture_dim::Framing>)>,
+    wanted: Option<(
+        (f32, Option<tzt_rig::picture_dim::Framing>),
+        std::time::Instant,
+    )>,
+    drafted: Option<std::time::Instant>,
+    busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
 impl TztRigApp {
-    /// Darkens the picture background when its setting changes (after the
-    /// slider settles), on a thread of its own. The first frame only
-    /// records the level already shown.
-    fn update_picture_dim(&mut self, dim: f32, view: Option<tzt_core::desktop_background::View>) {
-        let want = (dim, view);
-        let Some(shown) = self.picture_dim.0 else {
-            self.picture_dim.0 = Some(want);
+    /// Darkens and frames the picture background as its settings change:
+    /// a quick copy every quarter second while a slider moves, so the
+    /// desktop follows the hand, then the best copy once it settles. Copies
+    /// are made on a thread of their own, one at a time. The first frame
+    /// only records what is already shown.
+    fn update_picture_dim(&mut self, dim: f32, framing: Option<tzt_rig::picture_dim::Framing>) {
+        use std::sync::atomic::Ordering;
+        use std::time::{Duration, Instant};
+        let want = (dim, framing);
+        let pd = &mut self.picture_dim;
+        let Some(shown) = &pd.shown else {
+            pd.shown = Some(want);
             return;
         };
-        if (shown.0 - dim).abs() < 0.005 && shown.1 == view {
-            self.picture_dim.1 = None;
+        let same = |a: &(f32, Option<tzt_rig::picture_dim::Framing>),
+                    b: &(f32, Option<tzt_rig::picture_dim::Framing>)| {
+            (a.0 - b.0).abs() < 0.005 && a.1 == b.1
+        };
+        if same(shown, &want) {
+            pd.wanted = None;
             return;
         }
-        match self.picture_dim.1 {
-            Some((w, since)) if (w.0 - dim).abs() < 0.005 && w.1 == view => {
-                if since.elapsed() >= std::time::Duration::from_millis(700) {
-                    self.picture_dim = (Some(want), None);
-                    let dir = self.dir.clone();
-                    std::thread::spawn(move || {
-                        if let Err(e) = tzt_rig::picture_dim::apply(&dir, dim, view) {
-                            tzt_core::debug::log_warn(&dir, &format!("picture dim: {e}"));
-                        }
-                    });
-                }
-            }
-            _ => self.picture_dim.1 = Some((want, std::time::Instant::now())),
+        if pd.busy.load(Ordering::Relaxed) {
+            return;
         }
+        let changed_at = match &pd.wanted {
+            Some((w, at)) if same(w, &want) => *at,
+            _ => {
+                pd.wanted = Some((want.clone(), Instant::now()));
+                Instant::now()
+            }
+        };
+        let settled = changed_at.elapsed() >= Duration::from_millis(350);
+        let draft_due = pd
+            .drafted
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
+        if !settled && !draft_due {
+            return;
+        }
+        let fast = !settled;
+        if settled {
+            pd.shown = Some(want.clone());
+            pd.wanted = None;
+        } else {
+            pd.drafted = Some(Instant::now());
+        }
+        let dir = self.dir.clone();
+        let busy = std::sync::Arc::clone(&pd.busy);
+        busy.store(true, Ordering::Relaxed);
+        std::thread::spawn(move || {
+            if let Err(e) = tzt_rig::picture_dim::apply(&dir, want.0, want.1.as_ref(), fast) {
+                tzt_core::debug::log_warn(&dir, &format!("picture dim: {e}"));
+            }
+            busy.store(false, Ordering::Relaxed);
+        });
     }
 
     // 23: everything main() sets up before the window exists, handed over once.
@@ -259,7 +292,7 @@ impl TztRigApp {
             tray_card,
             capture_panel: Default::default(),
             toast: Default::default(),
-            picture_dim: (None, None),
+            picture_dim: PictureDim::default(),
             island: None,
             font_atlas: FontAtlasRefresh {
                 stale: false,
@@ -654,7 +687,7 @@ impl eframe::App for TztRigApp {
                 s.picture_dim as f32,
                 s.desktop_background.as_ref().and_then(|b| {
                     (b.fit == tzt_core::desktop_background::Fit::Custom)
-                        .then(|| b.view.unwrap_or_default())
+                        .then(|| (b.view.unwrap_or_default(), b.views.clone()))
                 }),
             )
         };

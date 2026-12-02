@@ -82,17 +82,24 @@ impl TztRigApp {
                 s.island_enabled,
             )
         };
-        // The island: a notch at the top centre that opens.
-        let island_on = island_on && look.background && look.centered && !look.from_bottom;
+        // The island: the overlay's background opens to show it, wherever
+        // the overlay sits and whatever its shape.
+        let island_on = island_on && look.background;
         #[cfg(windows)]
         let calm = !tzt_rig::game_window::foreground_is_fullscreen();
         #[cfg(not(windows))]
         let calm = true;
         let sc = look.scale.max(0.1);
+        // A narrow overlay (one or two columns down the screen) keeps its
+        // width: the island opens downwards (upwards at the bottom) and lays
+        // its content out stacked, to the overlay's own width.
+        let measured_now = estimate_window_size(ctx, &metrics, columns, &look);
+        let inner_w = (measured_now.x - 2.0 * content_inset(&look).x) / sc;
+        let narrow = (inner_w < 300.0).then_some(inner_w.max(120.0));
         let island_target = if island_on {
             self.island
                 .get_or_insert_with(|| tzt_rig::island::Island::new(ctx))
-                .update(ctx, calm)
+                .update(ctx, calm, narrow)
         } else {
             egui::Vec2::ZERO
         };
@@ -111,16 +118,22 @@ impl TztRigApp {
         // and every shape keeps the numbers in the same place.
         let notch_flush = look.background && look.centered;
         let margin = if notch_flush { 0.0 } else { margin };
-        let measured = estimate_window_size(ctx, &metrics, columns, &look);
+        let measured = measured_now;
         // With the island the window has room for it open; the room is
         // clear and lets clicks through while it is closed.
         let size = if island_on {
-            [
-                measured
-                    .x
-                    .max((400.0 * sc + 2.0 * content_inset(&look).x).ceil()),
-                measured.y + (110.0 * sc).ceil(),
-            ]
+            match narrow {
+                Some(w) => [
+                    measured.x,
+                    measured.y + (tzt_rig::island::Island::tallest(w) * sc).ceil(),
+                ],
+                None => [
+                    measured
+                        .x
+                        .max((400.0 * sc + 2.0 * content_inset(&look).x).ceil()),
+                    measured.y + (110.0 * sc).ceil(),
+                ],
+            }
         } else {
             [measured.x, measured.y]
         };

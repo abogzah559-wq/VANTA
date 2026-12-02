@@ -1045,8 +1045,9 @@ pub fn draw_overlay(
     // attached shape covers the gap, a floating one leaves it clear.
     let attached = look.drawn_shape().attached() && look.background;
     let (bg_top, bg_h) = if look.from_bottom {
+        // At the bottom the island opens upwards, above the numbers.
         let bottom = area.bottom() - if attached { 0.0 } else { gap };
-        let h = text_h + if attached { gap } else { 0.0 };
+        let h = text_h + if attached { gap } else { 0.0 } + grow.y;
         (bottom - h, h)
     } else {
         let top = area.top() + if attached { 0.0 } else { gap };
@@ -1089,12 +1090,19 @@ pub fn draw_overlay(
         top += line_h + row_gap;
     }
 
-    let body = (grow.y > 0.5 && !look.from_bottom).then(|| {
+    let body = (grow.y > 0.5).then(|| {
         let flare = look.flare_px();
-        egui::Rect::from_min_max(
-            egui::pos2(bg.left() + flare, text_top + block.y + inset.y),
-            egui::pos2(bg.right() - flare, bg.bottom()),
-        )
+        if look.from_bottom {
+            egui::Rect::from_min_max(
+                egui::pos2(bg.left() + flare, bg.top()),
+                egui::pos2(bg.right() - flare, text_top - inset.y),
+            )
+        } else {
+            egui::Rect::from_min_max(
+                egui::pos2(bg.left() + flare, text_top + block.y + inset.y),
+                egui::pos2(bg.right() - flare, bg.bottom()),
+            )
+        }
     });
     let drag_id = ui.scope_id().with("overlay_drag_sense");
     let response = ui.interact(bg, drag_id, egui::Sense::drag());

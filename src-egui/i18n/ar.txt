@@ -1316,3 +1316,46 @@ Where it sits	مكانها
 {} · Stop and save	{} · إيقاف وحفظ
 {} · Toggle on or off	{} · تشغيل أو إيقاف
 Turned off	مُطفأة
+The overlay opens wherever it sits and whatever its shape: what's playing with its controls, the volume as it changes, saved clips, and quick actions when you point at it	تنفتح طبقة الأداء أينما كانت وبأي شكل: ما يُشغَّل الآن مع أزرار التحكم، والصوت عند تغييره، والمقاطع المحفوظة، واختصارات سريعة عند الإشارة إليها
+Aesthetics	جمالية
+How the taskbar, the desktop and Windows look. Pick, see it in the preview, then apply.	شكل شريط المهام وسطح المكتب وWindows. اختر، وشاهد النتيجة في المعاينة، ثم طبّق.
+Clear shows the desktop through it; blur and acrylic frost it	الشفاف يُظهر سطح المكتب من خلاله، والضبابي والأكريليك يجعلانه كالزجاج المصنفر
+Taskbar alignment	محاذاة شريط المهام
+Taskbar buttons	أزرار شريط المهام
+Combined into one icon, or each window with its name	مدمجة في أيقونة واحدة، أو كل نافذة باسمها
+Always combine	دمج دائماً
+When it fills up	عند امتلائه
+Never: show names	بدون دمج: إظهار الأسماء
+Search on the taskbar	البحث في شريط المهام
+Hidden	مخفي
+Icon	أيقونة
+Search box	مربع بحث
+More for the taskbar	المزيد لشريط المهام
+Task view button	زر عرض المهام
+Hide the taskbar by itself	إخفاء شريط المهام تلقائياً
+It slides away and comes back when the pointer reaches the edge	ينزلق بعيداً ويعود حين يصل المؤشر إلى حافة الشاشة
+Small taskbar	شريط مهام صغير
+Shortcut arrows	أسهم الاختصارات
+The small arrow Windows puts on every shortcut on the desktop	السهم الصغير الذي يضعه Windows على كل اختصار في سطح المكتب
+With arrows	مع الأسهم
+Without arrows	بدون أسهم
+Icons on the desktop	أيقونات سطح المكتب
+Apps	التطبيقات
+Light or dark windows	نوافذ فاتحة أو داكنة
+Light	فاتح
+Dark	داكن
+Dark taskbar and Start	شريط مهام وقائمة ابدأ داكنان
+Transparency effects	تأثيرات الشفافية
+Start, the taskbar and some windows let a little of the desktop through	قائمة ابدأ وشريط المهام وبعض النوافذ تُظهر شيئاً من سطح المكتب خلفها
+Accent colour on title bars	لون التمييز على أشرطة العناوين
+Handy extras	إضافات مفيدة
+Changes to apply: {}	تغييرات بانتظار التطبيق: {}
+Shortcut arrows go once Explorer starts again.	تختفي أسهم الاختصارات بعد إعادة تشغيل المستكشف.
+Framing	التأطير
+The same on every screen, or each screen on its own	نفسه على كل الشاشات، أو لكل شاشة تأطيرها
+Every screen	كل الشاشات
+Reset framing	إعادة التأطير
+Start over	البدء من جديد
+Drag the picture to move it; scroll over it to zoom.	اسحب الصورة لتحريكها، ومرّر العجلة فوقها للتكبير.
+Zoom in first: at this size the picture fills the screen's width exactly	كبّر أولاً: بهذا الحجم تملأ الصورة عرض الشاشة تماماً
+Zoom in first: at this size the picture fills the screen's height exactly	كبّر أولاً: بهذا الحجم تملأ الصورة ارتفاع الشاشة تماماً

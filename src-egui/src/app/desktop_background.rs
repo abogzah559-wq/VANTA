@@ -165,10 +165,18 @@ impl TztRigApp {
 
     fn sync_windows_background(&mut self) {
         let mut s = self.current_settings.lock_safe();
-        if self.desktop_background.seen.as_ref() == Some(&s.desktop_background) {
+        // The framing (zoom and position) is the dim's work, done live as
+        // it moves (`update_picture_dim`): a change there alone must not
+        // put the plain picture back for a moment.
+        let unframed = s.desktop_background.clone().map(|mut b| {
+            b.view = None;
+            b.views.clear();
+            b
+        });
+        if self.desktop_background.seen.as_ref() == Some(&unframed) {
             return;
         }
-        self.desktop_background.seen = Some(s.desktop_background.clone());
+        self.desktop_background.seen = Some(unframed);
         let step = desktop_background::step(
             s.desktop_background.as_ref(),
             s.desktop_background_before.as_ref(),

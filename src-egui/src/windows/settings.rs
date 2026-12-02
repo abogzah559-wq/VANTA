@@ -42,6 +42,7 @@ pub enum Page {
     Shortcuts,
     Capture,
     Tweaks,
+    Aesthetics,
 }
 
 impl Page {
@@ -55,6 +56,7 @@ impl Page {
             Page::Shortcuts => control::Page::Shortcuts,
             Page::Capture => control::Page::Capture,
             Page::Tweaks => control::Page::Tweaks,
+            Page::Aesthetics => control::Page::Aesthetics,
         }
     }
 }
@@ -193,6 +195,7 @@ pub fn page(
         Page::Shortcuts => shortcuts_page(ui, dc, &mut draft.shortcuts, capture, shortcut_note),
         Page::Capture => crate::windows::capture_page::page(ui, dc, draft),
         Page::Tweaks => crate::windows::tweaks_page::page(ui, dc, draft, dir),
+        Page::Aesthetics => crate::windows::aesthetics_page::page(ui, dc, draft),
     }
 }
 
@@ -1067,7 +1070,7 @@ fn overlay_page(
             );
             g.row(
                 "Island",
-                Some("At the top centre the notch opens: what's playing with its controls, the volume as it changes, saved clips, and quick actions when you point at it"),
+                Some("The overlay opens wherever it sits and whatever its shape: what's playing with its controls, the volume as it changes, saved clips, and quick actions when you point at it"),
                 |ui| {
                     ui_kit::toggle(ui, dc, &mut draft.island_enabled);
                 },
@@ -1657,6 +1660,7 @@ mod tests {
             fit: Default::default(),
             screens: Vec::new(),
             view: None,
+            views: Vec::new(),
         };
         live.desktop_background = Some(own.clone());
         live.desktop_background_before = Some(own);

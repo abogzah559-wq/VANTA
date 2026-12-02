@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use tzt_core::desktop_background::{self, DesktopBackground, View};
+use tzt_core::desktop_background::{self, DesktopBackground, ScreenPicture, ScreenView, View};
 
 fn folder(dir: &Path) -> PathBuf {
     dir.join("dimmed-backgrounds")
@@ -41,10 +41,12 @@ fn dimmed_copy(
     src: &str,
     dim: f32,
     view: Option<(View, (u32, u32))>,
+    fast: bool,
 ) -> Result<String, String> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     src.hash(&mut h);
+    fast.hash(&mut h);
     if let Some((v, size)) = view {
         (
             (v.zoom * 1000.0) as i32,
@@ -68,7 +70,13 @@ fn dimmed_copy(
                 let ch = ((c[3] - c[1]) * h).round().max(1.0) as u32;
                 let cut = img.crop_imm(x, y, cw.min(img.width() - x), ch.min(img.height() - y));
                 // Cut at the screen's own size, so Windows doesn't scale again.
-                cut.resize_exact(sw.max(1), sh.max(1), image::imageops::FilterType::Lanczos3)
+                // While a slider moves: quick; once it settles: the best.
+                let filter = if fast {
+                    image::imageops::FilterType::Triangle
+                } else {
+                    image::imageops::FilterType::Lanczos3
+                };
+                cut.resize_exact(sw.max(1), sh.max(1), filter)
             }
             None => img,
         };
@@ -83,55 +91,81 @@ fn dimmed_copy(
         }
         std::fs::create_dir_all(folder(dir)).map_err(|e| e.to_string())?;
         let file = std::fs::File::create(&out).map_err(|e| e.to_string())?;
-        let mut enc =
-            image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 97);
+        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(
+            std::io::BufWriter::new(file),
+            if fast { 85 } else { 97 },
+        );
         enc.encode_image(&rgb).map_err(|e| e.to_string())?;
     }
     Ok(out.display().to_string())
 }
 
+/// A custom framing: every screen's, and those screens with their own.
+pub type Framing = (View, Vec<ScreenView>);
+
 /// Shows every screen's picture darkened by `dim` (0 = as it is) and, with
-/// a `view`, framed by it.
-pub fn apply(dir: &Path, dim: f32, view: Option<View>) -> Result<(), String> {
+/// a `framing`, cut as each screen's framing says. `fast` while a slider
+/// still moves (a quicker, slightly softer copy).
+pub fn apply(dir: &Path, dim: f32, framing: Option<&Framing>, fast: bool) -> Result<(), String> {
     let Some(mut bg): Option<DesktopBackground> = desktop_background::current() else {
         return Err("no desktop background to read".into());
     };
     let screens = desktop_background::screens();
-    let size_of = |id: Option<&str>| {
-        let s = match id {
-            Some(id) => screens.iter().find(|s| s.id == id),
-            None => screens.iter().find(|s| s.is_main()).or(screens.first()),
-        };
-        s.map_or((1920, 1080), |s| {
-            let (w, h) = s.size();
-            (w.max(1) as u32, h.max(1) as u32)
+    let size = |s: &desktop_background::Screen| {
+        let (w, h) = s.size();
+        (w.max(1) as u32, h.max(1) as u32)
+    };
+    let view_for = |id: &str| {
+        framing.map(|(all, each)| {
+            each.iter()
+                .find(|v| v.screen == id)
+                .map_or(*all, |v| v.view)
         })
     };
     let mut map = load_map(dir);
-    let mut change = |path: &mut String, screen: Option<&str>| -> Result<(), String> {
+    let plain = dim <= 0.005 && framing.is_none();
+    let mut copy_of = |path: &str, screen: Option<&desktop_background::Screen>| {
         if path.is_empty() {
-            return Ok(());
+            return Ok::<String, String>(String::new());
         }
         let orig = original(&map, path);
-        let next = if dim <= 0.005 && view.is_none() {
-            orig
-        } else {
-            let copy = dimmed_copy(dir, &orig, dim, view.map(|v| (v, size_of(screen))))?;
-            map.insert(copy.clone(), orig);
-            copy
-        };
-        *path = next;
-        Ok(())
+        if plain {
+            return Ok(orig);
+        }
+        let view = screen.and_then(|s| view_for(&s.id).map(|v| (v, size(s))));
+        let copy = dimmed_copy(dir, &orig, dim, view, fast)?;
+        map.insert(copy.clone(), orig);
+        Ok(copy)
     };
-    change(&mut bg.path, None)?;
-    for s in &mut bg.screens {
-        let id = s.screen.clone();
-        change(&mut s.path, Some(&id))?;
+    if framing.is_some() && !screens.is_empty() {
+        // Each screen is cut to its own size and framing, so each gets its
+        // own copy — even when they all show the same picture.
+        let mut each = Vec::with_capacity(screens.len());
+        for s in &screens {
+            let path = bg.path_for(&s.id).to_owned();
+            each.push(ScreenPicture {
+                screen: s.id.clone(),
+                path: copy_of(&path, Some(s))?,
+            });
+        }
+        let main = screens.iter().find(|s| s.is_main()).or(screens.first());
+        if let Some(main) = main {
+            bg.path = each
+                .iter()
+                .find(|p| p.screen == main.id)
+                .map_or_else(String::new, |p| p.path.clone());
+        }
+        bg.screens = each;
+        bg.fit = desktop_background::Fit::Fill;
+    } else {
+        bg.path = copy_of(&bg.path.clone(), None)?;
+        let mut screens_now = std::mem::take(&mut bg.screens);
+        for s in &mut screens_now {
+            s.path = copy_of(&s.path.clone(), None)?;
+        }
+        bg.screens = screens_now;
     }
     save_map(dir, &map);
-    if view.is_some() {
-        bg.fit = desktop_background::Fit::Fill;
-    }
     desktop_background::show(&bg)
 }
 
@@ -155,7 +189,7 @@ mod tests {
         image::RgbImage::from_pixel(4, 4, image::Rgb([200, 200, 200]))
             .save(&src)
             .unwrap();
-        let out = dimmed_copy(&dir, &src.display().to_string(), 0.5, None).unwrap();
+        let out = dimmed_copy(&dir, &src.display().to_string(), 0.5, None, false).unwrap();
         let px = image::open(&out).unwrap().to_rgb8().get_pixel(1, 1).0;
         assert!((95..=105).contains(&px[0]), "{px:?}");
         let _ = std::fs::remove_dir_all(&dir);

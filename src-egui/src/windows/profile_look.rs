@@ -10,6 +10,7 @@
 //! Revert or Close puts back what was there before.
 
 use crate::app_icons::{pick_picture, PictureCache};
+use crate::i18n::{tr, trf};
 use crate::lock_ext::LockSafe;
 use crate::overlay::ALL_OVERLAY_METRICS;
 use crate::theme::{self, AppTheme, DialogColors};
@@ -243,6 +244,7 @@ fn choose_picture(
                 fit: Fit::Fill,
                 screens: Vec::new(),
                 view: None,
+                views: Vec::new(),
             });
         }
     }
@@ -737,25 +739,89 @@ fn desktop_background_group(
                     }
                 });
             });
-            // Custom: zoom in and move the picture or video by hand.
+            // Custom: zoom in and move the picture or video by hand, each
+            // screen on its own if wanted. Drag the picture, scroll to zoom;
+            // the desktop follows as it moves.
             if bg.fit == Fit::Custom {
-                let mut v = bg.view.unwrap_or_default();
+                let key = egui::Id::unique("desktop-frame-screen");
+                let mut target: Option<String> = ctx.data(|d| d.get_temp(key)).flatten();
+                if target.as_ref().is_some_and(|id| !screens.iter().any(|s| &s.id == id)) {
+                    target = None;
+                }
+                if several {
+                    g.row("Framing", Some("The same on every screen, or each screen on its own"), |ui| {
+                        let mut opts: Vec<(Option<String>, String)> =
+                            vec![(None, tr("Every screen").to_owned())];
+                        for (i, sc) in screens.iter().enumerate() {
+                            opts.push((Some(sc.id.clone()), trf("Screen {}", &[&(i + 1)])));
+                        }
+                        let refs: Vec<(Option<String>, &str)> =
+                            opts.iter().map(|(v, n)| (v.clone(), n.as_str())).collect();
+                        ui_kit::segmented(ui, dc, &mut target, &refs);
+                    });
+                }
+                ctx.data_mut(|d| d.insert_temp(key, target.clone()));
+                let screen = target
+                    .as_ref()
+                    .and_then(|id| screens.iter().find(|s| &s.id == id))
+                    .or_else(|| screens.iter().find(|s| s.is_main()))
+                    .or(screens.first());
+                let (sw, sh) = screen.map_or((1920, 1080), |s| s.size());
+                let path = screen.map_or(bg.path.clone(), |s| bg.path_for(&s.id).to_owned());
+                let mut v = match &target {
+                    Some(id) => bg.view_for(id),
+                    None => bg.view.unwrap_or_default(),
+                };
+                let before = v;
+                let tex = pictures.get_large(&ctx, &path);
+                g.block(|ui| {
+                    frame_canvas(ui, dc, tex.as_ref(), (sw as f32, sh as f32), &mut v);
+                });
+                let src = tex.as_ref().map_or((16.0, 9.0), |t| (t.size()[0] as f32, t.size()[1] as f32));
+                let c = v.crop(src, (sw as f32, sh as f32));
+                let free_x = c[2] - c[0] < 0.999;
+                let free_y = c[3] - c[1] < 0.999;
                 let mut zoom = f64::from(v.zoom);
                 let mut x = f64::from(v.x);
                 let mut y = f64::from(v.y);
                 g.row("Zoom", Some("100% fills the screen; more zooms in"), |ui| {
                     ui_kit::slider_pct(ui, dc, &mut zoom, 1.0..=4.0);
                 });
-                g.row("Left and right", Some("Moves it across what is left over"), |ui| {
-                    ui_kit::slider_pct(ui, dc, &mut x, -1.0..=1.0);
+                g.row(
+                    "Left and right",
+                    Some(if free_x { "Moves it across what is left over" } else { "Zoom in first: at this size the picture fills the screen's width exactly" }),
+                    |ui| {
+                        ui.add_enabled_ui(free_x, |ui| {
+                            ui_kit::slider_pct(ui, dc, &mut x, -1.0..=1.0);
+                        });
+                    },
+                );
+                g.row(
+                    "Up and down",
+                    Some(if free_y { "Moves it across what is left over" } else { "Zoom in first: at this size the picture fills the screen's height exactly" }),
+                    |ui| {
+                        ui.add_enabled_ui(free_y, |ui| {
+                            ui_kit::slider_pct(ui, dc, &mut y, -1.0..=1.0);
+                        });
+                    },
+                );
+                if (zoom - f64::from(before.zoom)).abs() > 1e-4 {
+                    v.zoom = zoom as f32;
+                }
+                if (x - f64::from(before.x)).abs() > 1e-4 {
+                    v.x = x as f32;
+                }
+                if (y - f64::from(before.y)).abs() > 1e-4 {
+                    v.y = y as f32;
+                }
+                g.row("Start over", None, |ui| {
+                    if theme::dialog_btn_secondary(ui, tr("Reset framing"), dc).clicked() {
+                        v = tzt_core::desktop_background::View::default();
+                    }
                 });
-                g.row("Up and down", None, |ui| {
-                    ui_kit::slider_pct(ui, dc, &mut y, -1.0..=1.0);
-                });
-                v.zoom = zoom as f32;
-                v.x = x as f32;
-                v.y = y as f32;
-                bg.view = Some(v);
+                if v != before || (target.is_none() && bg.view.is_none()) {
+                    bg.set_view(target.as_deref(), v);
+                }
             }
             g.row(
                 "Windows' own background",
@@ -1166,4 +1232,82 @@ mod tests {
         assert!(b.screens.is_empty());
         assert_eq!(b.path, "c.jpg");
     }
+}
+
+/// The framing canvas: the picture as `screen` will show it, inside a
+/// frame of the screen's shape. Drag it to move it, scroll to zoom.
+fn frame_canvas(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    tex: Option<&egui::TextureHandle>,
+    screen: (f32, f32),
+    v: &mut tzt_core::desktop_background::View,
+) {
+    let w = ui.available_width().min(560.0);
+    let h = (w * screen.1 / screen.0.max(1.0)).clamp(120.0, 420.0);
+    let w = h * screen.0 / screen.1.max(1.0);
+    ui.vertical_centered(|ui| {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click_and_drag());
+        let p = ui.painter();
+        p.rect_filled(rect.expand(3.0), 12.0, egui::Color32::from_gray(18));
+        let Some(tex) = tex else {
+            p.rect_filled(rect, 10.0, dc.inset);
+            ui.put(
+                egui::Rect::from_center_size(rect.center(), egui::vec2(22.0, 22.0)),
+                egui::Spinner::new(),
+            );
+            return;
+        };
+        let src = (tex.size()[0] as f32, tex.size()[1] as f32);
+        // Drag: the picture follows the pointer.
+        if resp.dragged() {
+            let d = resp.drag_delta();
+            let c = v.crop(src, screen);
+            let (cw, ch) = (c[2] - c[0], c[3] - c[1]);
+            if cw < 0.999 {
+                v.x = (v.x - d.x / rect.width() * cw * 2.0 / (1.0 - cw)).clamp(-1.0, 1.0);
+            }
+            if ch < 0.999 {
+                v.y = (v.y - d.y / rect.height() * ch * 2.0 / (1.0 - ch)).clamp(-1.0, 1.0);
+            }
+        }
+        // Scroll: zoom in and out.
+        if resp.hovered() {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            if scroll.abs() > 0.1 {
+                v.zoom = (v.zoom * (1.0 + scroll * 0.002)).clamp(1.0, 4.0);
+            }
+        }
+        let c = v.crop(src, screen);
+        let uv = egui::Rect::from_min_max(egui::pos2(c[0], c[1]), egui::pos2(c[2], c[3]));
+        egui::Image::new(tex)
+            .uv(uv)
+            .corner_radius(10)
+            .paint_at(ui, rect);
+        let ring = if resp.hovered() || resp.dragged() {
+            egui::Color32::from_rgb(124, 108, 255)
+        } else {
+            egui::Color32::from_white_alpha(30)
+        };
+        ui.painter().rect_stroke(
+            rect,
+            10.0,
+            egui::Stroke::new(1.5, ring),
+            egui::StrokeKind::Outside,
+        );
+        let cursor = if resp.dragged() {
+            egui::CursorIcon::Grabbing
+        } else {
+            egui::CursorIcon::Grab
+        };
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(tr("Drag the picture to move it; scroll over it to zoom."))
+                .size(12.0)
+                .color(dc.muted),
+        );
+    });
 }

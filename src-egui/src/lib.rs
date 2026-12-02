@@ -1,6 +1,7 @@
 //! The 3zT Rig app's library: everything the `3zt-rig` tray app and the
 //! `3zt-rig-video` background player share. See `docs/architecture.md`.
 
+pub mod aesthetics;
 pub mod alerts;
 pub mod app_icons;
 pub mod app_rules;

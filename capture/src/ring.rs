@@ -70,6 +70,31 @@ impl Drop for Segment {
     }
 }
 
+/// Whether the process `pid` is still running.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn process_alive(pid: u32) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: a handle opened here, read once and closed.
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let mut code = 0u32;
+        let alive = GetExitCodeProcess(h, &mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
+        let _ = CloseHandle(h);
+        alive
+    }
+}
+
+#[cfg(not(windows))]
+fn process_alive(_: u32) -> bool {
+    false
+}
+
 /// The replay buffer.
 pub struct Ring {
     /// Where segments go; `None` keeps them in memory.
@@ -88,9 +113,18 @@ impl Ring {
     pub fn new(dir: Option<&Path>, keep_secs: u32) -> io::Result<Self> {
         if let Some(dir) = dir {
             std::fs::create_dir_all(dir)?;
+            // Only segments a capture that has ended left behind: another
+            // one still running (a second copy of the app) keeps its own.
             for entry in std::fs::read_dir(dir)?.flatten() {
-                if entry.file_name().to_string_lossy().starts_with("replay-") {
-                    let _ = std::fs::remove_file(entry.path());
+                let name = entry.file_name().to_string_lossy().to_string();
+                let owner = name
+                    .strip_prefix("replay-")
+                    .and_then(|rest| rest.split('-').next())
+                    .and_then(|pid| pid.parse::<u32>().ok());
+                if let Some(pid) = owner {
+                    if pid == std::process::id() || !process_alive(pid) {
+                        let _ = std::fs::remove_file(entry.path());
+                    }
                 }
             }
         }
@@ -214,7 +248,9 @@ impl Ring {
                 }
                 Store::Disk { path, file, .. } => {
                     file.flush()?;
-                    Chunk::File(path.clone())
+                    // Opened now, while the segment surely exists: a handle
+                    // keeps reading even once the ring drops the file.
+                    Chunk::File(File::open(&*path)?)
                 }
             };
             parts.push((chunk, entries));
@@ -230,7 +266,7 @@ impl Ring {
 
 enum Chunk {
     Bytes(Vec<u8>),
-    File(PathBuf),
+    File(File),
 }
 
 /// A clip's packets, taken from the ring.
@@ -244,8 +280,8 @@ impl Snapshot {
     pub fn write<W: Write + Seek>(&self, out: &mut Mp4Writer<W>) -> io::Result<()> {
         let mut buf = Vec::new();
         for (chunk, entries) in &self.parts {
-            let mut file = match chunk {
-                Chunk::File(path) => Some(File::open(path)?),
+            let mut file: Option<&File> = match chunk {
+                Chunk::File(f) => Some(f),
                 Chunk::Bytes(_) => None,
             };
             for e in entries {

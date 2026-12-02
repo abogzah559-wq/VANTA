@@ -26,9 +26,20 @@ pub struct DesktopBackground {
     /// same picture everywhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub screens: Vec<ScreenPicture>,
-    /// Where the picture or video sits when `fit` is `Custom`.
+    /// Where the picture or video sits when `fit` is `Custom`, on every
+    /// screen without a framing of its own in `views`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<View>,
+    /// A framing of its own per screen (by Windows' monitor id), for `Custom`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<ScreenView>,
+}
+
+/// One screen's own framing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenView {
+    pub screen: String,
+    pub view: View,
 }
 
 /// A custom framing: how far in (`zoom`, 1 = filling the screen) and where
@@ -90,6 +101,31 @@ pub struct ScreenPicture {
 }
 
 impl DesktopBackground {
+    /// How `screen` frames its picture when the fit is `Custom`.
+    pub fn view_for(&self, screen: &str) -> View {
+        self.views
+            .iter()
+            .find(|v| v.screen == screen)
+            .map_or_else(|| self.view.unwrap_or_default(), |v| v.view)
+    }
+
+    /// Sets `screen`'s own framing (`None`: every screen's).
+    pub fn set_view(&mut self, screen: Option<&str>, view: View) {
+        match screen {
+            None => {
+                self.view = Some(view);
+                self.views.clear();
+            }
+            Some(id) => match self.views.iter_mut().find(|v| v.screen == id) {
+                Some(v) => v.view = view,
+                None => self.views.push(ScreenView {
+                    screen: id.to_owned(),
+                    view,
+                }),
+            },
+        }
+    }
+
     /// The picture `screen` shows.
     pub fn path_for(&self, screen: &str) -> &str {
         self.screens
@@ -381,6 +417,7 @@ mod win {
                 fit,
                 screens,
                 view: None,
+                views: Vec::new(),
             };
             bg.collapse();
             bg
@@ -529,6 +566,7 @@ mod tests {
             fit: Fit::Fill,
             screens: Vec::new(),
             view: None,
+            views: Vec::new(),
         }
     }
 
@@ -649,6 +687,7 @@ mod tests {
             fit: Fit::Center,
             screens: Vec::new(),
             view: None,
+            views: Vec::new(),
         })
         .unwrap();
         assert_eq!(json, r#"{"path":"a.png","fit":"center"}"#);

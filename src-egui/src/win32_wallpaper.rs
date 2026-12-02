@@ -118,6 +118,10 @@ fn find_wallpaper_workerw() -> Option<HWND> {
 
     // 2. Windows 10: force the split, then the WorkerW after the icons' one.
     spawn_workerw(progman);
+    // Windows 11 makes its wallpaper WorkerW inside Progman on that message.
+    if let Some(child) = find_child(Some(progman), None, w!("WorkerW")) {
+        return Some(child);
+    }
     let mut result: Option<HWND> = None;
     // SAFETY: `result` outlives the enumeration, and `enum_workerw` reads the
     // lparam as what it is.

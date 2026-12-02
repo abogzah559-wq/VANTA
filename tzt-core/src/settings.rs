@@ -1775,6 +1775,7 @@ mod profile_look_tests {
             fit: crate::desktop_background::Fit::Fit,
             screens: Vec::new(),
             view: None,
+            views: Vec::new(),
         };
         let mut s = Settings::default();
         switch_profile_look(&mut s, "silent");
@@ -1784,6 +1785,7 @@ mod profile_look_tests {
             fit: Default::default(),
             screens: Vec::new(),
             view: None,
+            views: Vec::new(),
         });
         assert_eq!(switch_profile_look(&mut s, "gaming"), Some(false));
         assert_eq!(

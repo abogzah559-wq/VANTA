@@ -45,6 +45,8 @@ impl AppInfoCache {
 pub enum PreviewSize {
     Row,
     List,
+    /// The framing canvas: big enough to judge a crop.
+    Large,
 }
 
 impl PreviewSize {
@@ -52,6 +54,7 @@ impl PreviewSize {
         match self {
             PreviewSize::Row => (384, 216),
             PreviewSize::List => (128, 72),
+            PreviewSize::Large => (1280, 1280),
         }
     }
 
@@ -59,6 +62,7 @@ impl PreviewSize {
         match self {
             PreviewSize::Row => format!("row|{path}"),
             PreviewSize::List => format!("list|{path}"),
+            PreviewSize::Large => format!("large|{path}"),
         }
     }
 }
@@ -250,6 +254,11 @@ impl PictureCache {
     /// The same, small, for a line in a list.
     pub fn get_small(&mut self, ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
         self.get_sized(ctx, path, PreviewSize::List)
+    }
+
+    /// A large preview, for framing a picture by hand.
+    pub fn get_large(&mut self, ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
+        self.get_sized(ctx, path, PreviewSize::Large)
     }
 
     fn get_sized(

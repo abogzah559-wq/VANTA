@@ -1551,6 +1551,8 @@ pub enum Icon {
     Capture,
     /// A wrench: the tweaks.
     Tweaks,
+    /// A palette: how Windows looks.
+    Aesthetics,
     More,
     Plus,
     Chevron,
@@ -1580,6 +1582,7 @@ impl Icon {
             Icon::Rules => Color32::from_rgb(255, 159, 10),
             Icon::Capture => Color32::from_rgb(52, 199, 89),
             Icon::Tweaks => Color32::from_rgb(94, 92, 230),
+            Icon::Aesthetics => Color32::from_rgb(255, 55, 135),
             Icon::More | Icon::Plus | Icon::Chevron | Icon::Close => {
                 Color32::from_rgb(142, 142, 147)
             }
@@ -1647,6 +1650,14 @@ pub fn paint_glyph(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 p.line_segment([at(-0.4, y), at(0.4, y)], stroke);
                 p.circle_filled(at(x.1 * 1.6, y), s * 0.09, color);
                 let _ = x.0;
+            }
+        }
+        Icon::Aesthetics => {
+            // A painter's palette with three dabs of colour.
+            p.circle_stroke(at(0.0, 0.0), s * 0.36, stroke);
+            p.circle_filled(at(0.12, 0.16), s * 0.09, color);
+            for (x, y) in [(-0.16f32, -0.12f32), (0.04, -0.2), (-0.18, 0.1)] {
+                p.circle_filled(at(x, y), s * 0.06, color);
             }
         }
         Icon::Capture => {

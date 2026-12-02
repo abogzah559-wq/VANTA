@@ -1,4 +1,5 @@
 pub mod about;
+pub mod aesthetics_page;
 pub mod capture_page;
 pub mod control;
 pub mod history;
@@ -118,6 +119,7 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
             "shortcuts" => settings::Page::Shortcuts,
             "capture" => settings::Page::Capture,
             "tweaks" => settings::Page::Tweaks,
+            "aesthetics" => settings::Page::Aesthetics,
             _ => settings::Page::General,
         })),
         "control" => Some(OpenRequest::Control(match page {

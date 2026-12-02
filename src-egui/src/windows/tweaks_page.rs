@@ -1,5 +1,5 @@
-//! The Tweaks page: the Game Optimizer's three steps, the taskbar and
-//! window extras, and the list of Windows tweaks — each with what it does,
+//! The Tweaks page: the Game Optimizer's three steps and the list of
+//! Windows tweaks — each with what it does,
 //! whether it needs administrator rights and what makes it take effect.
 //! Every change can be undone; turning a tweak off puts back what was
 //! there before.
@@ -28,8 +28,6 @@ struct State {
     filter: String,
     /// The optimizer step asking to restart the PC.
     reboot_step: Option<u8>,
-    /// Which edge the taskbar is on, as last read.
-    edge: Option<u8>,
 }
 
 fn state() -> &'static Arc<Mutex<State>> {
@@ -222,7 +220,7 @@ fn step_card(
 pub fn page(
     ui: &mut egui::Ui,
     dc: &DialogColors,
-    draft: &mut settings::Settings,
+    _draft: &mut settings::Settings,
     dir: &std::path::Path,
 ) {
     ui_kit::page_header(
@@ -356,104 +354,7 @@ pub fn page(
     }
     ui.add_space(24.0);
 
-    // ── Taskbar and windows (done by the app itself) ─────────────────
     let win11 = crate::tweaks::is_windows_11();
-    let st_edge = {
-        let mut st = state().lock_safe();
-        if st.edge.is_none() {
-            st.edge = crate::tweaks::taskbar_edge();
-        }
-        st.edge
-    };
-    ui_kit::group(
-        ui,
-        dc,
-        Some("Taskbar and windows"),
-        Some("Done by 3zT Rig while it runs; nothing in Windows is changed, and turning them off is instant."),
-        |g| {
-            if !win11 {
-            g.row(
-                "Taskbar look",
-                Some("Clear shows the desktop through the taskbar; blur and acrylic frost it"),
-                |ui| {
-                    let mut style = draft.taskbar_style.clone();
-                    if ui_kit::segmented(
-                        ui,
-                        dc,
-                        &mut style,
-                        &[
-                            ("normal".to_owned(), "Normal"),
-                            ("clear".to_owned(), "Clear"),
-                            ("blur".to_owned(), "Blur"),
-                            ("acrylic".to_owned(), "Acrylic"),
-                        ],
-                    ) {
-                        draft.taskbar_style = style;
-                    }
-                },
-            );
-            }
-            if !win11 {
-                g.row(
-                    "Taskbar position",
-                    Some("Which edge of the screen the taskbar sits on (Explorer restarts for a moment)"),
-                    |ui| {
-                        let mut edge = st_edge.unwrap_or(3);
-                        let before = edge;
-                        ui_kit::segmented(
-                            ui,
-                            dc,
-                            &mut edge,
-                            &[(3u8, "Bottom"), (1, "Top"), (0, "Left"), (2, "Right")],
-                        );
-                        if edge != before && crate::tweaks::set_taskbar_edge(edge) {
-                            state().lock_safe().edge = Some(edge);
-                        }
-                    },
-                );
-                g.row(
-                    "Hide the Start button",
-                    Some("The taskbar starts with your apps; the Windows key still opens Start"),
-                    |ui| {
-                        ui_kit::toggle(ui, dc, &mut draft.tweak_hide_start);
-                    },
-                );
-            }
-            g.row(
-                "Volume on the taskbar",
-                Some("Scroll the mouse wheel over the taskbar to turn the volume up or down"),
-                |ui| {
-                    ui_kit::toggle(ui, dc, &mut draft.tweak_volume_wheel);
-                },
-            );
-            g.row(
-                "Alt + drag moves windows",
-                Some("Hold Alt and drag anywhere in a window to move it"),
-                |ui| {
-                    ui_kit::toggle(ui, dc, &mut draft.tweak_alt_drag);
-                },
-            );
-            g.row(
-                "Ctrl + Shift + wheel: see-through windows",
-                Some("Over a window, makes it more or less see-through"),
-                |ui| {
-                    ui_kit::toggle(ui, dc, &mut draft.tweak_wheel_opacity);
-                },
-            );
-            let pin = draft
-                .shortcuts
-                .get(tzt_core::shortcut::Action::PinOnTop)
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| tr("Off").to_owned());
-            g.row(
-                "Keep a window on top",
-                Some("The window in front stays above the others; press again to let it go (change the key in Shortcuts)"),
-                |ui| {
-                    ui.label(egui::RichText::new(pin).size(12.5).strong().color(dc.title));
-                },
-            );
-        },
-    );
 
     // ── Windows tweaks ───────────────────────────────────────────────
     let mut st = state().lock_safe();
