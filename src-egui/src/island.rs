@@ -354,32 +354,30 @@ impl Island {
             ("Record", Request::Record),
             ("Screenshot", Request::Screenshot),
         ];
-        let w = (row.width() - 2.0 * 6.0 * scale) / 3.0;
+        let w = (row.width() - 2.0 * 8.0 * scale) / 3.0;
         for (i, (label, req)) in actions.into_iter().enumerate() {
             let r = egui::Rect::from_min_size(
-                egui::pos2(row.left() + i as f32 * (w + 6.0 * scale), row.top()),
+                egui::pos2(row.left() + i as f32 * (w + 8.0 * scale), row.top()),
                 egui::vec2(w, row.height()),
             );
-            let resp = ui.interact(
-                r,
-                ui.scope_id().with(("island-act", i)),
-                egui::Sense::click(),
-            );
-            let fill = if resp.hovered() {
-                egui::Color32::from_gray(58)
-            } else {
-                egui::Color32::from_gray(36)
-            };
-            painter.rect_filled(
-                r,
-                egui::CornerRadius::same((r.height() / 2.0) as u8),
-                fill.gamma_multiply(fade),
-            );
+            let resp = ui
+                .interact(
+                    r,
+                    ui.scope_id().with(("island-act", i)),
+                    egui::Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let hover = ui
+                .ctx()
+                .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+            glass(&painter, r, r.height() / 2.0, hover, fade);
+            let ic = egui::pos2(r.left() + r.height() * 0.62, r.center().y);
+            action_icon(&painter, ic, 5.2 * scale, req, text, fade);
             painter.text(
-                r.center(),
-                egui::Align2::CENTER_CENTER,
+                egui::pos2(ic.x + r.height() * 0.48, r.center().y),
+                egui::Align2::LEFT_CENTER,
                 tr(label),
-                font(11.5),
+                font(11.0),
                 text,
             );
             if resp.clicked() {
@@ -573,41 +571,14 @@ impl Island {
                     ui.scope_id().with(("island-act", i)),
                     egui::Sense::click(),
                 )
-                .on_hover_text(tr(label));
-            let fill = if resp.hovered() {
-                egui::Color32::from_gray(64)
-            } else {
-                egui::Color32::from_gray(40)
-            };
-            painter.circle_filled(c, bw / 2.0, fill.gamma_multiply(fade));
-            let st = egui::Stroke::new(1.5 * scale, text);
-            let k = 6.0 * scale;
-            match req {
-                Request::SaveReplay => {
-                    painter.circle_stroke(c, k, st);
-                    painter.line_segment([c, c + egui::vec2(0.0, -k * 0.6)], st);
-                    painter.line_segment([c, c + egui::vec2(k * 0.45, k * 0.2)], st);
-                }
-                Request::Record => {
-                    painter.circle_filled(
-                        c,
-                        k * 0.75,
-                        egui::Color32::from_rgb(255, 69, 58).gamma_multiply(fade),
-                    );
-                }
-                Request::Screenshot => {
-                    painter.rect_stroke(
-                        egui::Rect::from_center_size(
-                            c + egui::vec2(0.0, 1.0 * scale),
-                            egui::vec2(2.2 * k, 1.6 * k),
-                        ),
-                        2.0,
-                        st,
-                        egui::StrokeKind::Middle,
-                    );
-                    painter.circle_stroke(c + egui::vec2(0.0, 1.0 * scale), k * 0.45, st);
-                }
-            }
+                .on_hover_text(tr(label))
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let hover = ui
+                .ctx()
+                .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+            let r = r.expand(hover * 1.5 * scale);
+            glass(&painter, r, r.width() / 2.0, hover, fade);
+            action_icon(&painter, c, 6.0 * scale, req, text, fade);
             if resp.clicked() {
                 if let Some(l) = capture_link::get() {
                     l.request(req);
@@ -870,4 +841,85 @@ fn spawn_volume(shared: Arc<Shared>, ctx: egui::Context) {
                 std::thread::sleep(Duration::from_millis(200));
             }
         });
+}
+
+/// A frosted button: a soft light fill, a brighter rim on top, a thin
+/// edge — like glass over the island.
+fn glass(p: &egui::Painter, r: egui::Rect, radius: f32, hover: f32, fade: f32) {
+    let cr = egui::CornerRadius::same(radius.min(255.0) as u8);
+    let base = egui::Color32::from_white_alpha((18.0 + 16.0 * hover) as u8);
+    p.rect_filled(r, cr, base.gamma_multiply(fade));
+    // The sheen along the top half.
+    let top = egui::Rect::from_min_max(r.min, egui::pos2(r.right(), r.center().y));
+    p.with_clip_rect(top).rect_filled(
+        r.shrink(1.0),
+        cr,
+        egui::Color32::from_white_alpha((10.0 + 8.0 * hover) as u8).gamma_multiply(fade),
+    );
+    p.rect_stroke(
+        r,
+        cr,
+        egui::Stroke::new(
+            1.0,
+            egui::Color32::from_white_alpha((26.0 + 20.0 * hover) as u8).gamma_multiply(fade),
+        ),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// The quick actions' icons, drawn crisp at any size: the replay (a
+/// turning-back arrow), recording (a red dot in a ring), the screenshot
+/// (a camera).
+fn action_icon(
+    p: &egui::Painter,
+    c: egui::Pos2,
+    k: f32,
+    req: Request,
+    text: egui::Color32,
+    fade: f32,
+) {
+    let st = egui::Stroke::new((k * 0.26).max(1.2), text.gamma_multiply(fade));
+    match req {
+        Request::SaveReplay => {
+            // An arc turning back, its arrowhead at the start.
+            let pts: Vec<egui::Pos2> = (0..=24)
+                .map(|i| {
+                    let a = (-40.0 + i as f32 * (280.0 / 24.0)).to_radians();
+                    c + egui::vec2(a.cos(), a.sin()) * k
+                })
+                .collect();
+            let head = pts[0];
+            p.add(egui::Shape::line(pts, st));
+            p.line_segment([head, head + egui::vec2(-k * 0.55, -k * 0.05)], st);
+            p.line_segment([head, head + egui::vec2(k * 0.05, -k * 0.6)], st);
+            // The clock's hands.
+            p.line_segment([c, c + egui::vec2(0.0, -k * 0.5)], st);
+            p.line_segment([c, c + egui::vec2(k * 0.35, k * 0.2)], st);
+        }
+        Request::Record => {
+            p.circle_stroke(
+                c,
+                k,
+                egui::Stroke::new(st.width, text.gamma_multiply(0.7 * fade)),
+            );
+            p.circle_filled(
+                c,
+                k * 0.62,
+                egui::Color32::from_rgb(255, 69, 58).gamma_multiply(fade),
+            );
+        }
+        _ => {
+            let body = egui::Rect::from_center_size(
+                c + egui::vec2(0.0, k * 0.15),
+                egui::vec2(k * 2.2, k * 1.55),
+            );
+            p.rect_stroke(body, k * 0.35, st, egui::StrokeKind::Middle);
+            let bump = egui::Rect::from_center_size(
+                egui::pos2(c.x - k * 0.35, body.top() - k * 0.12),
+                egui::vec2(k * 0.8, k * 0.3),
+            );
+            p.rect_filled(bump, k * 0.12, text.gamma_multiply(fade));
+            p.circle_stroke(body.center(), k * 0.45, st);
+        }
+    }
 }

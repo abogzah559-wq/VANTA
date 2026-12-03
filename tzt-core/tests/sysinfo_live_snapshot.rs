@@ -23,7 +23,7 @@ fn print_what_the_poll_loop_reads() {
     println!("static os: {:?}", System::long_os_version());
     let mut disks = Disks::new_with_refreshed_list();
     let mut networks = Networks::new_with_refreshed_list();
-    let mut names: Vec<_> = networks.iter().map(|(n, _)| n.clone()).collect();
+    let mut names: Vec<_> = networks.keys().cloned().collect();
     names.sort();
     println!("static networks: {names:?}");
 
@@ -64,8 +64,8 @@ fn print_what_the_poll_loop_reads() {
 
     networks.refresh(true);
     let traffic: u64 = networks
-        .iter()
-        .map(|(_, d)| d.received() + d.transmitted())
+        .values()
+        .map(|d| d.received() + d.transmitted())
         .sum();
     println!("live network_bytes_since_last: {traffic}");
 }

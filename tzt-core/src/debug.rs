@@ -369,12 +369,12 @@ mod tests {
     async fn supervise_restarts_a_task_that_panicked_and_logs_it() {
         let dir = std::env::temp_dir().join(format!("vanta-supervise-{}", std::process::id()));
         let runs = Arc::new(AtomicU32::new(0));
-        let counted = runs.clone();
+        let counted = Arc::clone(&runs);
         supervise_after(
             dir.clone(),
             "Test task",
             move || {
-                let counted = counted.clone();
+                let counted = Arc::clone(&counted);
                 async move {
                     // Panics the first time, ends normally the second.
                     if counted.fetch_add(1, Ordering::SeqCst) == 0 {

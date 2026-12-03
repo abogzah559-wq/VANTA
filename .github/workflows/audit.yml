@@ -1,7 +1,7 @@
 name: Audit
 
 # Weekly dependency audit (#224), so a new advisory against an unchanged
-# Cargo.lock / NuGet graph shows up without a push. The same checks run on
+# Cargo.lock graph shows up without a push. The same checks run on
 # every push in `cargo xtask verify`.
 on:
   schedule:
@@ -27,10 +27,3 @@ jobs:
 
       - name: Rust advisories
         run: cargo deny check advisories
-
-      # NuGetAudit (Directory.Build.props) fails the restore on a known
-      # vulnerability of moderate severity or worse.
-      - name: NuGet advisories
-        run: |
-          dotnet restore sensor-sidecar/sensor-sidecar.csproj
-          dotnet restore sensor-sidecar.Tests/sensor-sidecar.Tests.csproj

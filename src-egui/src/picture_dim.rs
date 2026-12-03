@@ -36,7 +36,10 @@ fn original(map: &BTreeMap<String, String>, path: &str) -> String {
 
 /// Pictures decoded lately, by path: decoding a large photo takes longer
 /// than a hand on a slider waits, so each is decoded once.
-type Decoded = std::sync::Arc<(image::DynamicImage, std::sync::Arc<crate::wallpaper_preview::Source>)>;
+type Decoded = std::sync::Arc<(
+    image::DynamicImage,
+    std::sync::Arc<crate::wallpaper_preview::Source>,
+)>;
 
 fn decoded(path: &str) -> Result<Decoded, String> {
     use std::sync::{Arc, Mutex, OnceLock};
@@ -46,7 +49,9 @@ fn decoded(path: &str) -> Result<Decoded, String> {
         .and_then(|m| m.modified())
         .unwrap_or(std::time::UNIX_EPOCH);
     {
-        let c = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let c = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((_, _, d)) = c.iter().find(|(p, t, _)| p == path && *t == stamp) {
             return Ok(Arc::clone(d));
         }
@@ -54,7 +59,9 @@ fn decoded(path: &str) -> Result<Decoded, String> {
     let img = image::open(path).map_err(|e| format!("{path}: {e}"))?;
     let src = Arc::new(crate::wallpaper_preview::Source::from_image(&img));
     let d: Decoded = Arc::new((img, src));
-    let mut c = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut c = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     c.retain(|(p, _, _)| p != path);
     c.push((path.to_owned(), stamp, Arc::clone(&d)));
     // A few screens' pictures; older ones go.

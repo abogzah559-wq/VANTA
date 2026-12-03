@@ -32,12 +32,6 @@ jobs:
         with:
           workspaces: src-egui
 
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('sensor-sidecar/**/*.csproj') }}
-
       - name: Install cargo-deny and cargo-about
         uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
@@ -46,7 +40,7 @@ jobs:
       - name: Run verify pipeline
         run: cargo xtask verify
 
-      - name: Build release binary + sidecar
+      - name: Build release binaries
         run: cargo xtask build
 
       - name: Install NSIS

@@ -1,6 +1,6 @@
-//! `3zt-rig-video` — plays a video as the desktop background.
+//! `vanta-video` — plays a video as the desktop background.
 //!
-//! Started and watched by the main `3zt-rig` app while a video background is
+//! Started and watched by the main `vanta` app while a video background is
 //! on (`video_supervisor`). One borderless window per screen is put into the
 //! desktop's `WorkerW` — behind the icons, and behind the dashboard in
 //! wallpaper mode — and Windows' Media Engine decodes the video on the GPU
@@ -142,15 +142,15 @@ mod win {
         SW_SHOWNOACTIVATE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
     };
 
-    const CLASS: PCWSTR = w!("3zTRigVideo");
+    const CLASS: PCWSTR = w!("VantaVideo");
 
     fn app_data_dir() -> PathBuf {
         let appdata = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
-        PathBuf::from(appdata).join("com.3zt.rig")
+        PathBuf::from(appdata).join("com.vanta.app")
     }
 
     fn log(dir: &Path, message: &str) {
-        debug::append_debug_log(dir, &format!("3zt-rig-video: {message}"));
+        debug::append_debug_log(dir, &format!("vanta-video: {message}"));
     }
 
     /// What the player takes from the settings.
@@ -192,20 +192,22 @@ mod win {
             // video, framed as the background's fit says.
             let given = arg("--path");
             let bg = s.desktop_background.as_ref().filter(|_| given.is_some());
-            let (fit, view) = match bg.map(|b| (b.fit, b.view)) {
-                Some((Fit::Fit, _)) => ("fit".to_owned(), None),
-                Some((Fit::Stretch, _)) => ("stretch".to_owned(), None),
-                Some((Fit::Center, _)) => ("center".to_owned(), None),
-                Some((Fit::Custom, v)) => ("custom".to_owned(), Some(v.unwrap_or_default())),
-                Some(_) => ("fill".to_owned(), None),
-                None => (s.video_wallpaper_fit.clone(), None),
-            };
+            let monitor = arg("--monitor");
+            let (fit, view) =
+                match bg.map(|b| (b.fit, b.view_for(monitor.as_deref().unwrap_or("")))) {
+                    Some((Fit::Fit, _)) => ("fit".to_owned(), None),
+                    Some((Fit::Stretch, _)) => ("stretch".to_owned(), None),
+                    Some((Fit::Center, _)) => ("center".to_owned(), None),
+                    Some((Fit::Custom, v)) => ("custom".to_owned(), Some(v)),
+                    Some(_) => ("fill".to_owned(), None),
+                    None => (s.video_wallpaper_fit.clone(), None),
+                };
             Self {
                 enabled: given.is_some() || s.video_wallpaper_enabled,
                 path: given.unwrap_or_else(|| s.video_wallpaper_path.clone()),
                 fit,
                 view,
-                monitor: arg("--monitor"),
+                monitor,
                 all_screens: s.video_wallpaper_screens != "main",
                 muted: s.video_wallpaper_muted,
                 volume: s.video_wallpaper_volume.clamp(0.0, 1.0),
@@ -567,7 +569,7 @@ mod win {
             debug::log_debug(
                 &self.dir,
                 &format!(
-                    "3zt-rig-video: {} screen(s): {}",
+                    "vanta-video: {} screen(s): {}",
                     screens.len(),
                     screens
                         .iter()
@@ -628,7 +630,7 @@ mod win {
                 let hwnd = CreateWindowExW(
                     WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                     CLASS,
-                    w!("3zT Rig Video"),
+                    w!("VANTA Video"),
                     WS_POPUP,
                     r.left,
                     r.top,
@@ -640,7 +642,7 @@ mod win {
                     None,
                 )?;
                 if win32_wallpaper::attach(hwnd.0 as isize) {
-                    debug::log_debug(&self.dir, "3zt-rig-video: put behind the desktop icons");
+                    debug::log_debug(&self.dir, "vanta-video: put behind the desktop icons");
                 } else {
                     log(
                         &self.dir,
@@ -803,8 +805,8 @@ mod win {
             debug::log_debug(
                 &self.dir,
                 &match reason {
-                    Some(why) => format!("3zt-rig-video: paused, {why}"),
-                    None => "3zt-rig-video: playing".to_owned(),
+                    Some(why) => format!("vanta-video: paused, {why}"),
+                    None => "vanta-video: playing".to_owned(),
                 },
             );
             // SAFETY: plain calls on the live engine.
@@ -873,7 +875,7 @@ mod win {
                 if !win32_wallpaper::is_attached(t.hwnd.0 as isize)
                     && win32_wallpaper::attach(t.hwnd.0 as isize)
                 {
-                    debug::log_debug(&self.dir, "3zt-rig-video: put behind the desktop icons");
+                    debug::log_debug(&self.dir, "vanta-video: put behind the desktop icons");
                     // SAFETY: our own window.
                     let _ = unsafe {
                         SetWindowPos(
@@ -895,6 +897,7 @@ mod win {
                 .and_then(|m| m.modified())
                 .ok();
             let mut next_check = Instant::now();
+            let mut next_reload = Instant::now();
             let mut next_attach = Instant::now() + Duration::from_secs(1);
             loop {
                 let mut msg = MSG::default();
@@ -917,12 +920,17 @@ mod win {
                     return 2;
                 }
                 let now = Instant::now();
+                // The settings file is looked at often (one stat), so framing
+                // the video by hand follows the hand live.
+                if now >= next_reload {
+                    next_reload = now + Duration::from_millis(50);
+                    if !self.reload() {
+                        return 0;
+                    }
+                }
                 if now >= next_check {
                     next_check = now + Duration::from_millis(500);
                     if parent.is_some_and(|pid| !win32_wallpaper::process_alive(pid)) {
-                        return 0;
-                    }
-                    if !self.reload() {
                         return 0;
                     }
                     let pause = self.should_pause();
@@ -933,7 +941,7 @@ mod win {
                     self.keep_attached();
                 }
                 if self.paused {
-                    std::thread::sleep(Duration::from_millis(100));
+                    std::thread::sleep(Duration::from_millis(40));
                     continue;
                 }
                 // SAFETY: plain call on the live engine.

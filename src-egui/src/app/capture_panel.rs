@@ -22,7 +22,7 @@ use tzt_rig::windows::capture_page::clock;
 
 const ID: &str = "capture-panel";
 const TITLE: &str = "VANTA \u{2014} Capture";
-const WIDTH: f32 = 400.0;
+const WIDTH: f32 = 470.0;
 /// The panel: near-black graphite, as the NVIDIA app's.
 const BG: egui::Color32 = egui::Color32::from_rgb(22, 22, 25);
 const LINE: egui::Color32 = egui::Color32::from_rgb(46, 46, 52);
@@ -31,7 +31,7 @@ const TEXT: egui::Color32 = egui::Color32::from_rgb(238, 238, 242);
 /// The brand's violet, for what is on.
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(124, 108, 255);
 const RED: egui::Color32 = egui::Color32::from_rgb(255, 69, 58);
-const ROW_H: f32 = 60.0;
+const ROW_H: f32 = 64.0;
 const HEAD_H: f32 = 64.0;
 /// How long a page takes to slide in.
 const SLIDE: f32 = 0.2;
@@ -49,6 +49,8 @@ pub(crate) enum Page {
     Video,
     Files,
     Filters,
+    /// A saved clip or screenshot, open in the panel.
+    Viewer,
 }
 
 impl Page {
@@ -63,13 +65,14 @@ impl Page {
             Page::Video => "Video capture",
             Page::Files => "Files and disk space",
             Page::Filters => "Game filters",
+            Page::Viewer => "Gallery",
         }
     }
 
     /// The page the back arrow goes to.
     fn parent(self) -> Page {
         match self {
-            Page::Main | Page::Settings | Page::Filters => Page::Main,
+            Page::Main | Page::Settings | Page::Filters | Page::Viewer => Page::Main,
             _ => Page::Settings,
         }
     }
@@ -92,6 +95,69 @@ pub(crate) struct CapturePanel {
     /// The gallery's pictures as textures, matched to their files.
     pictures: Vec<(std::path::PathBuf, Option<egui::TextureHandle>)>,
     reveal: super::popup::Reveal,
+    /// The clip or screenshot open in the panel.
+    viewer: Option<Viewer>,
+}
+
+/// A picture's pixels (RGBA, width, height), filled in by a thread.
+type PictureSlot = std::sync::Arc<std::sync::Mutex<Option<(Vec<u8>, u32, u32)>>>;
+
+/// A clip or screenshot open in the panel: a video plays (with sound), a
+/// picture shows at full size.
+pub(crate) struct Viewer {
+    index: usize,
+    path: std::path::PathBuf,
+    player: Option<tzt_rig::media_player::Player>,
+    texture: Option<egui::TextureHandle>,
+    serial: u64,
+    /// A picture's pixels at full size, once read.
+    image: PictureSlot,
+    image_shown: bool,
+    confirm_delete: bool,
+    muted: bool,
+}
+
+impl Viewer {
+    fn open(index: usize, item: &gallery::Item, ctx: &egui::Context) -> Self {
+        let image = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let player = if item.video {
+            Some(tzt_rig::media_player::Player::open(
+                item.path.clone(),
+                (1280, 720),
+                ctx.clone(),
+            ))
+        } else {
+            let into = std::sync::Arc::clone(&image);
+            let path = item.path.clone();
+            let ctx = ctx.clone();
+            let _ = std::thread::Builder::new()
+                .name("viewer-picture".into())
+                .spawn(move || {
+                    if let Ok(img) = image::open(&path) {
+                        // Plenty for the panel; a 4K screenshot stays sharp.
+                        let img = img.thumbnail(1600, 1600).to_rgba8();
+                        let (w, h) = img.dimensions();
+                        *into
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                            Some((img.into_raw(), w, h));
+                        ctx.request_repaint();
+                    }
+                });
+            None
+        };
+        Self {
+            index,
+            path: item.path.clone(),
+            player,
+            texture: None,
+            serial: 0,
+            image,
+            image_shown: false,
+            confirm_delete: false,
+            muted: false,
+        }
+    }
 }
 
 /// A setting changed from the panel: written now, or (a slider being
@@ -794,6 +860,10 @@ struct Asks {
     open_app: bool,
     toggle_stats: bool,
     pick_folder: bool,
+    /// Open this gallery item in the panel.
+    view: Option<usize>,
+    /// Read the gallery again (a file was deleted).
+    refresh_gallery: bool,
 }
 
 /// The replay lengths offered, seconds.
@@ -965,6 +1035,7 @@ impl TztRigApp {
                 Page::Video => video_page(ui, &s, &mut edits),
                 Page::Files => files_page(ui, &s, &folder, &mut asks),
                 Page::Filters => filters_page(ui, &s, &mut edits),
+                Page::Viewer => viewer_page(ui, panel, &mut asks),
             }
         });
 
@@ -976,6 +1047,19 @@ impl TztRigApp {
                 write,
                 change,
             );
+        }
+        if let Some(n) = asks.view {
+            let items = self.capture_panel.gallery.lock_safe().clone();
+            if let Some(item) = items.as_ref().and_then(|v| v.get(n)) {
+                self.capture_panel.viewer = Some(Viewer::open(n, item, ctx));
+                if self.capture_panel.page != Page::Viewer {
+                    asks.go = Some(Page::Viewer);
+                }
+            }
+        }
+        if asks.refresh_gallery {
+            gallery::refresh(folder.clone(), 12, &self.capture_panel.gallery, ctx.clone());
+            self.capture_panel.pictures.clear();
         }
         if let Some(to) = asks.go {
             let p = &mut self.capture_panel;
@@ -1011,6 +1095,303 @@ impl TztRigApp {
         }
         if asks.close {
             self.capture_panel.open = false;
+        }
+        // Leaving the viewer stops the clip.
+        if self.capture_panel.page != Page::Viewer || !self.capture_panel.open {
+            self.capture_panel.viewer = None;
+        }
+    }
+}
+
+/// The clip or screenshot open in the panel: big, with a player's controls
+/// for a clip, the previous and next item, and where it is on disk.
+fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
+    let items = panel.gallery.lock_safe().clone().unwrap_or_default();
+    let Some(v) = panel.viewer.as_mut() else {
+        asks.go = Some(Page::Main);
+        return;
+    };
+    let rect = ui.max_rect();
+    let w = rect.width() - 32.0;
+    ui.add_space(16.0);
+    // The picture: the clip's latest frame, or the screenshot.
+    let (area, area_resp) = ui.allocate_exact_size(
+        egui::vec2(rect.width(), w * 9.0 / 16.0),
+        egui::Sense::click(),
+    );
+    let media = egui::Rect::from_center_size(area.center(), egui::vec2(w, w * 9.0 / 16.0));
+    ui.painter().rect_filled(media, 12.0, egui::Color32::BLACK);
+    let vctx = ui.ctx().clone();
+    if let Some(player) = &v.player {
+        let f = player.frame.lock_safe().clone();
+        if f.serial != v.serial && f.width > 0 {
+            v.serial = f.serial;
+            let img = egui::ColorImage::from_rgba_unmultiplied(
+                [f.width as usize, f.height as usize],
+                &f.rgba,
+            );
+            match &mut v.texture {
+                Some(t) => t.set(img, egui::TextureOptions::LINEAR),
+                None => {
+                    v.texture =
+                        Some(vctx.load_texture("viewer", img, egui::TextureOptions::LINEAR));
+                }
+            }
+        }
+    } else if !v.image_shown {
+        if let Some((px, iw, ih)) = v.image.lock_safe().take() {
+            v.texture = Some(vctx.load_texture(
+                "viewer",
+                egui::ColorImage::from_rgba_unmultiplied([iw as usize, ih as usize], &px),
+                egui::TextureOptions::LINEAR,
+            ));
+            v.image_shown = true;
+        } else if v.texture.is_none() {
+            // The small picture meanwhile.
+            if let Some((_, Some(t))) = panel.pictures.get(v.index) {
+                v.texture = Some(t.clone());
+            }
+        }
+    }
+    if let Some(t) = &v.texture {
+        // Fit inside, keeping the shape.
+        let sz = t.size_vec2();
+        let k = (media.width() / sz.x).min(media.height() / sz.y);
+        let shown = egui::Rect::from_center_size(media.center(), sz * k);
+        egui::Image::new(t).corner_radius(10).paint_at(ui, shown);
+    } else {
+        ui.put(
+            egui::Rect::from_center_size(media.center(), egui::vec2(24.0, 24.0)),
+            egui::Spinner::new(),
+        );
+    }
+    // A click on the clip plays or pauses it.
+    if let Some(player) = &v.player {
+        let st = player.state();
+        if area_resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            player.send(if st.playing {
+                tzt_rig::media_player::Cmd::Pause
+            } else {
+                tzt_rig::media_player::Cmd::Play
+            });
+        }
+        if !st.playing {
+            let c = media.center();
+            ui.painter()
+                .circle_filled(c, 28.0, egui::Color32::from_black_alpha(150));
+            icon(
+                ui.painter(),
+                c + egui::vec2(3.0, 0.0),
+                12.0,
+                Icon::Play,
+                egui::Color32::WHITE,
+            );
+        }
+        // The controls: play, time, the seek bar, sound.
+        ui.add_space(12.0);
+        let (bar, _) = ui.allocate_exact_size(egui::vec2(rect.width(), 40.0), egui::Sense::hover());
+        let inner = bar.shrink2(egui::vec2(16.0, 0.0));
+        let btn = egui::Rect::from_center_size(
+            egui::pos2(side_x(inner, 16.0), inner.center().y),
+            egui::vec2(34.0, 34.0),
+        );
+        let b = ui.interact(btn, ui.scope_id().with("play"), egui::Sense::click());
+        ui.painter().circle_filled(
+            btn.center(),
+            17.0,
+            egui::Color32::from_white_alpha(if b.hovered() { 34 } else { 20 }),
+        );
+        if st.playing {
+            for dx in [-4.0, 4.0] {
+                ui.painter().rect_filled(
+                    egui::Rect::from_center_size(
+                        btn.center() + egui::vec2(dx, 0.0),
+                        egui::vec2(4.0, 13.0),
+                    ),
+                    1.5,
+                    TEXT,
+                );
+            }
+        } else {
+            icon(
+                ui.painter(),
+                btn.center() + egui::vec2(2.0, 0.0),
+                7.0,
+                Icon::Play,
+                TEXT,
+            );
+        }
+        if b.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            player.send(if st.playing {
+                tzt_rig::media_player::Cmd::Pause
+            } else {
+                tzt_rig::media_player::Cmd::Play
+            });
+        }
+        let mute = egui::Rect::from_center_size(
+            egui::pos2(far_x(inner, 14.0), inner.center().y),
+            egui::vec2(30.0, 30.0),
+        );
+        let m = ui.interact(mute, ui.scope_id().with("mute"), egui::Sense::click());
+        icon(
+            ui.painter(),
+            mute.center(),
+            7.0,
+            Icon::Sound,
+            if v.muted { SUB } else { TEXT },
+        );
+        if v.muted {
+            ui.painter().line_segment(
+                [
+                    mute.center() + egui::vec2(-8.0, -8.0),
+                    mute.center() + egui::vec2(8.0, 8.0),
+                ],
+                egui::Stroke::new(2.0, RED),
+            );
+        }
+        if m.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            v.muted = !v.muted;
+            player.send(tzt_rig::media_player::Cmd::Volume(if v.muted {
+                0.0
+            } else {
+                1.0
+            }));
+        }
+        let time = format!(
+            "{} / {}",
+            tzt_rig::media_player::clock(st.position),
+            tzt_rig::media_player::clock(st.duration)
+        );
+        let g = ui
+            .painter()
+            .layout_no_wrap(time, egui::FontId::proportional(12.0), SUB);
+        let tw = g.size().x;
+        let rtl = tzt_rig::windows::ui_kit::rtl();
+        // The seek bar between the button and the time.
+        let (l, r) = if rtl {
+            (mute.right() + 10.0 + tw + 12.0, btn.left() - 12.0)
+        } else {
+            (btn.right() + 12.0, mute.left() - 10.0 - tw - 12.0)
+        };
+        let time_x = if rtl { mute.right() + 10.0 } else { r + 12.0 };
+        ui.painter().galley(
+            egui::pos2(time_x, inner.center().y - g.size().y / 2.0),
+            g,
+            SUB,
+        );
+        let track = egui::Rect::from_min_max(
+            egui::pos2(l, inner.center().y - 10.0),
+            egui::pos2(r.max(l + 10.0), inner.center().y + 10.0),
+        );
+        let seek = ui.interact(
+            track,
+            ui.scope_id().with("seek"),
+            egui::Sense::click_and_drag(),
+        );
+        let frac = if st.duration > 0.0 {
+            (st.position / st.duration).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let line = egui::Rect::from_center_size(track.center(), egui::vec2(track.width(), 4.0));
+        ui.painter()
+            .rect_filled(line, 2.0, egui::Color32::from_gray(60));
+        let filled_w = line.width() * frac;
+        let filled = if rtl {
+            egui::Rect::from_min_max(egui::pos2(line.right() - filled_w, line.top()), line.max)
+        } else {
+            egui::Rect::from_min_max(line.min, egui::pos2(line.left() + filled_w, line.bottom()))
+        };
+        ui.painter().rect_filled(filled, 2.0, ACCENT);
+        let knob_x = if rtl {
+            line.right() - filled_w
+        } else {
+            line.left() + filled_w
+        };
+        ui.painter().circle_filled(
+            egui::pos2(knob_x, line.center().y),
+            if seek.hovered() || seek.dragged() {
+                7.0
+            } else {
+                5.0
+            },
+            TEXT,
+        );
+        if let Some(pos) = seek.interact_pointer_pos() {
+            if (seek.dragged() || seek.clicked()) && st.duration > 0.0 {
+                let mut t = ((pos.x - line.left()) / line.width()).clamp(0.0, 1.0);
+                if rtl {
+                    t = 1.0 - t;
+                }
+                player.send(tzt_rig::media_player::Cmd::Seek(f64::from(t) * st.duration));
+            }
+        }
+        if st.playing {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }
+    }
+    // Its name, size and date.
+    ui.add_space(14.0);
+    let name = v
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let meta = std::fs::metadata(&v.path).ok();
+    let size_mb = meta.as_ref().map_or(0.0, |m| m.len() as f64 / 1_048_576.0);
+    let when = meta
+        .and_then(|m| m.modified().ok())
+        .map(|t| {
+            chrono::DateTime::<chrono::Local>::from(t)
+                .format("%Y-%m-%d  %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default();
+    note(ui, &format!("{name}\n{when}  ·  {size_mb:.1} MB"));
+    ui.add_space(6.0);
+    // Previous and next.
+    let n = items.len();
+    let (prev, next) = (v.index > 0, v.index + 1 < n);
+    if next && row(ui, Some(Icon::Chevron), "Next", "", End::Chevron).clicked() {
+        asks.view = Some(v.index + 1);
+    }
+    if prev && row(ui, Some(Icon::Back), "Previous", "", End::Chevron).clicked() {
+        asks.view = Some(v.index - 1);
+    }
+    if row(
+        ui,
+        Some(Icon::Folder),
+        "Show in the folder",
+        "",
+        End::Chevron,
+    )
+    .clicked()
+    {
+        #[cfg(windows)]
+        {
+            let _ = std::process::Command::new("explorer.exe")
+                .arg(format!("/select,{}", v.path.display()))
+                .spawn();
+        }
+        asks.close = true;
+    }
+    let del_sub = if v.confirm_delete {
+        tr("Press again to delete it for good")
+    } else {
+        ""
+    };
+    if row(ui, Some(Icon::Close), "Delete", del_sub, End::Nothing).clicked() {
+        if v.confirm_delete {
+            // The clip must stop before its file can go.
+            v.player = None;
+            let _ = std::fs::remove_file(&v.path);
+            asks.refresh_gallery = true;
+            asks.go = Some(Page::Main);
+        } else {
+            v.confirm_delete = true;
         }
     }
 }
@@ -1050,7 +1431,12 @@ fn main_page(
         capture_link::open_path(folder);
         asks.close = true;
     }
-    let (strip, _) = ui.allocate_exact_size(egui::vec2(rect.width(), 84.0), egui::Sense::hover());
+    // Three tiles of the screen's shape across the panel.
+    let tile_h = ((rect.width() - 32.0 - 52.0 - 16.0) / 3.0 * 9.0 / 16.0).round();
+    let (strip, _) = ui.allocate_exact_size(
+        egui::vec2(rect.width(), tile_h + 16.0),
+        egui::Sense::hover(),
+    );
     match items {
         None => {
             ui.put(
@@ -1091,7 +1477,7 @@ fn main_page(
             let from = panel.gallery_from.min(items.len().saturating_sub(SHOW));
             panel.gallery_from = from;
             let arrows = 26.0;
-            let inner = strip.shrink2(egui::vec2(16.0 + arrows, 6.0));
+            let inner = strip.shrink2(egui::vec2(16.0 + arrows, 8.0));
             let gap = 8.0;
             let tw = (inner.width() - gap * (SHOW as f32 - 1.0)) / SHOW as f32;
             let th = inner.height();
@@ -1116,36 +1502,46 @@ fn main_page(
                     let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), show);
                     egui::Image::new(t).uv(uv).corner_radius(8).paint_at(ui, r);
                 }
-                if it.video {
-                    let c = r.center();
-                    ui.painter()
-                        .circle_filled(c, 13.0, egui::Color32::from_black_alpha(150));
-                    icon(
-                        ui.painter(),
-                        c + egui::vec2(1.5, 0.0),
-                        6.0,
+                // What it is: a clip with its length, or a screenshot.
+                let (badge_icon, badge_text) = if it.video {
+                    (
                         Icon::Play,
-                        egui::Color32::WHITE,
-                    );
-                }
-                let time = chrono::DateTime::<chrono::Local>::from(it.modified)
-                    .format("%H:%M")
-                    .to_string();
+                        it.duration
+                            .map(tzt_rig::media_player::clock)
+                            .unwrap_or_default(),
+                    )
+                } else {
+                    (Icon::Camera, String::new())
+                };
                 let g = ui.painter().layout_no_wrap(
-                    time,
+                    badge_text,
                     egui::FontId::proportional(10.5),
                     egui::Color32::WHITE,
                 );
-                let label = egui::pos2(r.left() + 6.0, r.bottom() - 6.0 - g.size().y);
-                ui.painter().rect_filled(
-                    egui::Rect::from_min_size(
-                        label - egui::vec2(4.0, 1.0),
-                        g.size() + egui::vec2(8.0, 2.0),
-                    ),
-                    4.0,
-                    egui::Color32::from_black_alpha(170),
+                let pill_w = 20.0
+                    + if g.size().x > 0.0 {
+                        g.size().x + 4.0
+                    } else {
+                        0.0
+                    };
+                let pill = egui::Rect::from_min_size(
+                    egui::pos2(r.left() + 6.0, r.bottom() - 24.0),
+                    egui::vec2(pill_w, 18.0),
                 );
-                ui.painter().galley(label, g, egui::Color32::WHITE);
+                ui.painter()
+                    .rect_filled(pill, 9.0, egui::Color32::from_black_alpha(175));
+                icon(
+                    ui.painter(),
+                    egui::pos2(pill.left() + 10.0, pill.center().y),
+                    4.5,
+                    badge_icon,
+                    egui::Color32::WHITE,
+                );
+                ui.painter().galley(
+                    egui::pos2(pill.left() + 18.0, pill.center().y - g.size().y / 2.0),
+                    g,
+                    egui::Color32::WHITE,
+                );
                 if resp.hovered() {
                     ui.painter().rect_stroke(
                         r,
@@ -1158,8 +1554,7 @@ fn main_page(
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {
-                    capture_link::open_path(&it.path);
-                    asks.close = true;
+                    asks.view = Some(n);
                 }
             }
             // The arrows, when there is more to see.
@@ -1775,6 +2170,22 @@ fn field_blue(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
     &mut x.blue
 }
 
+fn field_sharpen(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.sharpen
+}
+
+fn field_details(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.details
+}
+
+fn field_vignette(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.vignette
+}
+
+fn field_grain(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.grain
+}
+
 fn signed_pct(v: f32) -> String {
     let n = (v * 100.0).round();
     if n == 0.0 {
@@ -1845,6 +2256,39 @@ const ADJUST_COLOUR: [Adjust; 4] = [
     },
 ];
 
+/// Sharpen and details read the screen and draw it again; vignette and
+/// grain only lay a clear layer over it.
+const ADJUST_FX: [Adjust; 4] = [
+    Adjust {
+        title: "Sharpen",
+        range: 0.0..=1.0,
+        neutral: 0.0,
+        show: pct,
+        field: field_sharpen,
+    },
+    Adjust {
+        title: "Details",
+        range: 0.0..=1.0,
+        neutral: 0.0,
+        show: pct,
+        field: field_details,
+    },
+    Adjust {
+        title: "Vignette",
+        range: 0.0..=1.0,
+        neutral: 0.0,
+        show: pct,
+        field: field_vignette,
+    },
+    Adjust {
+        title: "Film grain",
+        range: 0.0..=1.0,
+        neutral: 0.0,
+        show: pct,
+        field: field_grain,
+    },
+];
+
 const ADJUST_CHANNELS: [Adjust; 3] = [
     Adjust {
         title: "Red",
@@ -1883,8 +2327,15 @@ fn filters_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
             ("Light and contrast", &ADJUST_LIGHT[..]),
             ("Colour", &ADJUST_COLOUR[..]),
             ("Channels", &ADJUST_CHANNELS[..]),
+            ("Effects", &ADJUST_FX[..]),
         ] {
             section(ui, title);
+            if title == "Effects" {
+                note(
+                    ui,
+                    tr("Sharpen and details read the screen and draw it again: about 1–2 % of the graphics card and one frame of delay, which fast competitive games may feel. They don't show in clips or screenshots. Vignette and grain cost next to nothing."),
+                );
+            }
             for a in group {
                 let mut probe = f.clone();
                 let mut v = *(a.field)(&mut probe);

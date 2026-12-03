@@ -1,9 +1,9 @@
 ; VANTA NSIS installer
 ; Produces a per-machine installer that:
 ;   - Installs vanta.exe + vanta-video.exe + vanta-capture.exe +
-;     vanta-service.exe +
+;     vanta-files.exe + vanta-dock.exe + vanta_shell.dll +
 ;     vanta-fps.exe (frame-rate service) + PawnIO driver
-;   - Registers the sensor service (LocalSystem, auto-start)
+;   - Lets the recorder save into protected folders (Controlled Folder Access)
 ;   - Creates Start Menu shortcut and uninstaller
 ;
 ; Build command (from repo root, after cargo build --release):
@@ -13,7 +13,7 @@
 ;   target\release\vanta.exe
 ;   target\release\vanta-video.exe
 ;   target\release\vanta-capture.exe
-;   sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\vanta-service.exe
+;   target\release\vanta-files.exe, vanta-dock.exe, vanta-fps.exe, vanta_shell.dll
 ;   build\pawnio\PawnIO_setup.exe  (official setup, pinned by PAWNIO_SETUP_SHA256)
 ;   assets\icon.ico
 ;   CHANGELOG.md
@@ -143,6 +143,8 @@ Function .onInit
   nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-wallpaper.exe >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-video.exe >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-capture.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-dock.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-files.exe >NUL 2>&1'
   !insertmacro StopSensorService
   ; Kill old LHM artefacts from pre-sidecar versions (< 1.20).
   nsExec::ExecToLog 'cmd /C schtasks /End /TN "VANTA\LibreHardwareMonitor" >NUL 2>&1'
@@ -176,12 +178,19 @@ Section "VANTA" SecMain
   File "target\release\vanta-video.exe"
   File "target\release\vanta-capture.exe"
   File "target\release\vanta-fps.exe"
-  File "sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\vanta-service.exe"
-  ; Native libs that may be emitted alongside the single-file exe depending on
-  ; the .NET runtime pack. They are Unix P/Invoke helpers never loaded on
-  ; Windows, so /nonfatal keeps the build working whether or not they appear.
-  File /nonfatal "sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\MonoPosixHelper.dll"
-  File /nonfatal "sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\libMonoPosixHelper.dll"
+  File "target\release\vanta-files.exe"
+  File "target\release\vanta-dock.exe"
+  ; The taskbar engine may be loaded in Explorer: a loaded file can be
+  ; renamed but not replaced, so the old one steps aside and goes at the
+  ; next restart.
+  Delete "$INSTDIR\vanta_shell.dll.old"
+  Rename "$INSTDIR\vanta_shell.dll" "$INSTDIR\vanta_shell.dll.old"
+  Delete /REBOOTOK "$INSTDIR\vanta_shell.dll.old"
+  File "target\release\vanta_shell.dll"
+  ; Left by versions with the .NET sensor service.
+  Delete "$INSTDIR\vanta-service.exe"
+  Delete "$INSTDIR\MonoPosixHelper.dll"
+  Delete "$INSTDIR\libMonoPosixHelper.dll"
   File "CHANGELOG.md"
   File "target\THIRD-PARTY-NOTICES.txt"
 
@@ -217,36 +226,16 @@ Section "VANTA" SecMain
   ${EndIf}
   SetOutPath "$INSTDIR"
 
-  ; ── Crash dumps for the sensor service (#220) ──────────────────────────────
-  ; A native crash (inside a driver call) can't be caught in .NET; Windows
-  ; Error Reporting keeps a minidump of it, the newest 3, in a folder the
-  ; service locks to administrators (DataDirectory.EnsureDumpFolder) before
-  ; Windows writes into it. 64-bit view: WER doesn't read WOW6432Node for a
-  ; 64-bit process.
+  ; ── The old .NET sensor service, gone: CPU values are read in VANTA ────
   SetRegView 64
-  WriteRegExpandStr HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\vanta-service.exe" \
-    "DumpFolder" "%ProgramData%\com.vanta.app\dumps"
-  WriteRegDWORD HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\vanta-service.exe" \
-    "DumpType" 1
-  WriteRegDWORD HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\vanta-service.exe" \
-    "DumpCount" 3
+  DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\vanta-service.exe"
   SetRegView default
-
-  ; ── Remove old service entry, re-create with fresh binary path ────────────
   nsExec::ExecToLog 'cmd /C sc delete vanta-service >NUL 2>&1'
-  Sleep 1000
-  ; The path is stored quoted (\" inside the argument): unquoted, a path with
-  ; spaces lets Windows try e.g. C:\Program.exe first.
-  nsExec::ExecToStack 'cmd /C sc create vanta-service binPath= "\"$INSTDIR\vanta-service.exe\"" start= auto obj= LocalSystem displayname= "VANTA Sensor"'
-  Pop $4
-  Pop $5
-  DetailPrint "Service create: exit $4"
-  nsExec::ExecToLog 'cmd /C sc description vanta-service "Reads hardware sensors for the VANTA dashboard." >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C sc failure vanta-service reset= 60 actions= restart/5000/restart/10000/restart/30000 >NUL 2>&1'
-  nsExec::ExecToStack 'cmd /C sc start vanta-service >NUL 2>&1'
-  Pop $6
-  Pop $7
-  DetailPrint "Service start: exit $6"
+
+  ; ── Recordings into protected folders (asked once, here) ──────────────────
+  ; With Windows' Controlled Folder Access on, the recorder couldn't save
+  ; into Videos or Pictures. Allowed by name; nothing else changes.
+  nsExec::ExecToLog `powershell -NoProfile -NonInteractive -Command "try { Add-MpPreference -ControlledFolderAccessAllowedApplications '$INSTDIR\vanta-capture.exe' -ErrorAction Stop } catch {}"`
 
   ; ── Frame-rate service (the overlay's FPS) ───────────────────────────────
   nsExec::ExecToLog 'cmd /C sc delete vanta-fps >NUL 2>&1'
@@ -307,8 +296,6 @@ Section "VANTA" SecMain
   FileWrite $9 "pawnio_service_query_exit=$R2$\r$\n"
   FileWrite $9 "pawnio_service_query=$R3$\r$\n"
   FileWrite $9 "windows_build=$R4$\r$\n"
-  FileWrite $9 "service_create_exit=$4$\r$\n"
-  FileWrite $9 "service_start_exit=$6$\r$\n"
   FileClose $9
 
   ; ── Auto-launch with update notification (in-app /autoupdate installs only) ──
@@ -338,7 +325,26 @@ Section "Uninstall"
   nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-wallpaper.exe >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-video.exe >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-capture.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-dock.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-files.exe >NUL 2>&1'
   Sleep 1000
+
+  ; What VANTA set in Windows for this user that points at its files:
+  ; folders open in File Explorer again, the dock no longer starts, and the
+  ; taskbar engine keeps Windows' own look.
+  ReadRegStr $0 HKCU "Software\Classes\Directory\shell" ""
+  ${If} $0 == "vanta"
+    DeleteRegValue HKCU "Software\Classes\Directory\shell" ""
+  ${EndIf}
+  DeleteRegKey HKCU "Software\Classes\Directory\shell\vanta"
+  ReadRegStr $0 HKCU "Software\Classes\Drive\shell" ""
+  ${If} $0 == "vanta"
+    DeleteRegValue HKCU "Software\Classes\Drive\shell" ""
+  ${EndIf}
+  DeleteRegKey HKCU "Software\Classes\Drive\shell\vanta"
+  DeleteRegKey HKCU "Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "VANTA Dock"
+  WriteRegStr HKCU "Software\VANTA\Shell" "TaskbarStyle" "normal"
 
   Delete "$INSTDIR\vanta.exe"
   Delete "$INSTDIR\vanta-wallpaper.exe" ; left by older versions
@@ -346,6 +352,10 @@ Section "Uninstall"
   Delete "$INSTDIR\vanta-capture.exe"
   Delete "$INSTDIR\vanta-service.exe"
   Delete "$INSTDIR\vanta-fps.exe"
+  Delete "$INSTDIR\vanta-files.exe"
+  Delete "$INSTDIR\vanta-dock.exe"
+  Delete /REBOOTOK "$INSTDIR\vanta_shell.dll"
+  Delete /REBOOTOK "$INSTDIR\vanta_shell.dll.old"
   Delete "$INSTDIR\MonoPosixHelper.dll"
   Delete "$INSTDIR\libMonoPosixHelper.dll"
   Delete "$INSTDIR\CHANGELOG.md"
@@ -364,6 +374,7 @@ Section "Uninstall"
 
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA"
   DeleteRegKey HKLM "Software\VANTA"
+  DeleteRegKey HKCU "Software\VANTA"
   ; Name and icon of the notifications' app id (#447, notify.rs registers it).
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.vanta.app"
 

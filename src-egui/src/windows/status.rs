@@ -16,7 +16,6 @@ use tzt_core::{debug, hardware};
 
 // Read from the sensor service's project file and Cargo.lock at build time
 // (`build.rs`), so they always name what is actually built in.
-const DEP_LHM_VER: &str = env!("TZT_RIG_LHM_VERSION");
 const DEP_SYSINFO_VER: &str = env!("TZT_RIG_SYSINFO_VERSION");
 const DEP_WMI_VER: &str = env!("TZT_RIG_WMI_VERSION");
 const VERSION: &str = crate::update_check::APP_VERSION;
@@ -26,7 +25,8 @@ const VERSION: &str = crate::update_check::APP_VERSION;
 #[derive(Clone)]
 pub struct StatusState {
     pub log: String,
-    pub service_running: bool,
+    /// CPU temperature and power can be read (the PawnIO driver answers).
+    pub cpu_sensors: bool,
     pub pipe_connected: bool,
     /// True when the app is in Desktop Wallpaper mode: the main app pauses its
     /// poll loop and releases the sensor pipe so the wallpaper host owns it, so
@@ -48,7 +48,7 @@ impl StatusState {
             .unwrap_or_else(|_| "(log file not found)".to_string());
         Self {
             log,
-            service_running: query_service_running(),
+            cpu_sensors: tzt_core::cpu_sensors::CpuSensors::open().is_some(),
             pipe_connected,
             wallpaper_active,
             wmi_ok: hardware::probe_wmi_status().is_ok(),
@@ -71,7 +71,7 @@ impl StatusState {
     pub fn placeholder() -> Self {
         Self {
             log: "(loading…)".to_string(),
-            service_running: false,
+            cpu_sensors: false,
             pipe_connected: false,
             wallpaper_active: false,
             wmi_ok: false,
@@ -103,12 +103,6 @@ pub fn spawn_load(
         refreshing.store(false, Ordering::Relaxed);
         ctx.request_repaint();
     });
-}
-
-fn query_service_running() -> bool {
-    tzt_core::debug::run_hidden_command("sc.exe", &["query", "vanta-service"])
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("RUNNING"))
-        .unwrap_or(false)
 }
 
 // Semantic status colours — independent of light/dark mode.
@@ -161,16 +155,13 @@ fn problems_group(
     control: &ControlState,
     hardware_problems: &[tzt_core::control::Problem],
 ) -> Option<tzt_core::control::ProblemAction> {
-    let sensor_connected = st.pipe_connected || st.wallpaper_active;
-    // Before the first check the service's state isn't known yet.
-    let service_running = st.service_running || st.last_refresh.is_empty();
+    let _ = (st, control);
     let mut app_problems = hardware_problems.to_vec();
     #[cfg(windows)]
     app_problems.extend(crate::notify::off().map(crate::problems::notifications_off));
     #[cfg(windows)]
     app_problems.extend(crate::problems::hotkeys_taken(&crate::hotkey::taken()));
-    let problems =
-        crate::problems::active_problems(control, sensor_connected, service_running, &app_problems);
+    let problems = app_problems;
     if problems.is_empty() {
         return None;
     }
@@ -193,6 +184,7 @@ fn problems_group(
 
 /// One row per part VANTA depends on, with its state on the right.
 fn health_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState, control: &ControlState) {
+    let _ = control;
     let checked = if st.last_refresh.is_empty() {
         "Checking…".to_owned()
     } else {
@@ -200,55 +192,18 @@ fn health_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState, control:
     };
     ui_kit::group(ui, dc, Some("Health"), Some(&checked), |g| {
         g.row(
-            "Sensor service",
-            Some(&format!(
-                "vanta-service · LibreHardwareMonitor {DEP_LHM_VER}"
-            )),
+            "CPU sensors",
+            Some("PawnIO driver · CPU temperature and power"),
             |ui| {
-                if st.service_running {
-                    ui_kit::status(ui, ui_kit::C_GOOD, "Running");
+                if st.last_refresh.is_empty() {
+                    ui_kit::status(ui, dc.muted, "Checking…");
+                } else if st.cpu_sensors {
+                    ui_kit::status(ui, ui_kit::C_GOOD, "Working");
                 } else {
-                    ui_kit::status(ui, ui_kit::C_BAD, "Stopped");
+                    ui_kit::status(ui, ui_kit::C_BAD, "Not answering");
                 }
             },
         );
-        g.row(
-            "Sensor data",
-            Some("Live readings from the service"),
-            |ui| {
-                if st.wallpaper_active {
-                    // The main app hands the pipe to the wallpaper host on purpose.
-                    ui_kit::status(ui, ui_kit::C_GOOD, "Read by the wallpaper");
-                } else if st.pipe_connected {
-                    ui_kit::status(ui, ui_kit::C_GOOD, "Connected");
-                } else {
-                    ui_kit::status(ui, ui_kit::C_BAD, "Disconnected");
-                }
-            },
-        );
-        let protocol = match control.protocol_mismatch {
-            Some(m) => format!("Control pipe · app v{} but service v{}", m.expected, m.got),
-            // The service only lets the installed, signed VANTA in
-            // (PipeClientVerifier) — say so instead of a bare "Disconnected".
-            None if control.refused => {
-                "The service only accepts the installed VANTA — this copy runs from elsewhere or isn't signed".to_owned()
-            }
-            None => "Control pipe · protocol v1".to_owned(),
-        };
-        g.row("Control Center", Some(&protocol), |ui| {
-            use crate::problems::{
-                STATE_CONNECTED, STATE_CONNECTING, STATE_MISMATCH, STATE_REFUSED,
-            };
-            if control.protocol_mismatch.is_some() {
-                ui_kit::status(ui, ui_kit::C_BAD, STATE_MISMATCH);
-            } else if control.refused {
-                ui_kit::status(ui, ui_kit::C_BAD, STATE_REFUSED);
-            } else if control.connected {
-                ui_kit::status(ui, ui_kit::C_GOOD, STATE_CONNECTED);
-            } else {
-                ui_kit::status(ui, ui_kit::C_ATTENTION, STATE_CONNECTING);
-            }
-        });
         g.row(
             "System stats",
             Some(&format!(
@@ -1079,8 +1034,8 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::{
-        driver_age_label, gpu_driver_support, gpu_worker_status, C_GOOD, C_WARN, DEP_LHM_VER,
-        DEP_SYSINFO_VER, DEP_WMI_VER, DRIVER_STALE_DAYS,
+        driver_age_label, gpu_driver_support, gpu_worker_status, C_GOOD, C_WARN, DEP_SYSINFO_VER,
+        DEP_WMI_VER, DRIVER_STALE_DAYS,
     };
 
     #[test]
@@ -1157,9 +1112,9 @@ mod tests {
 
     #[test]
     fn the_build_found_every_dependency_version() {
-        // build.rs reads them from sensor-sidecar.csproj and Cargo.lock; a
+        // build.rs reads them from Cargo.lock; a
         // changed file layout would otherwise show "unknown" in Status.
-        for v in [DEP_LHM_VER, DEP_SYSINFO_VER, DEP_WMI_VER] {
+        for v in [DEP_SYSINFO_VER, DEP_WMI_VER] {
             assert_ne!(v, "unknown");
             assert!(v.chars().next().is_some_and(|c| c.is_ascii_digit()), "{v}");
         }

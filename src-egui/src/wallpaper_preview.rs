@@ -80,7 +80,9 @@ fn send(msg: Msg) {
     let Some(link) = link() else {
         return;
     };
-    let l = link.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let l = link
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if l.tx.send(msg).is_ok() {
         win::wake(l.thread);
     }
@@ -108,7 +110,7 @@ mod win {
         AlphaBlend, BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
         CreateDIBSection, DeleteDC, DeleteObject, EndPaint, InvalidateRect, SelectObject,
         SetBrushOrgEx, SetStretchBltMode, StretchBlt, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER,
-        BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HALFTONE, HBITMAP, HDC, HGDIOBJ, PAINTSTRUCT,
+        BI_RGB, BLENDFUNCTION, COLORONCOLOR, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, PAINTSTRUCT,
         SRCCOPY,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -171,7 +173,11 @@ mod win {
             let info = dib(w, h);
             let mut bits = std::ptr::null_mut();
             let bmp = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-            std::ptr::copy_nonoverlapping(src.bgra.as_ptr(), bits.cast::<u8>(), (w * h * 4) as usize);
+            std::ptr::copy_nonoverlapping(
+                src.bgra.as_ptr(),
+                bits.cast::<u8>(),
+                (w * h * 4) as usize,
+            );
             let old = SelectObject(dc, bmp.into());
             Some(Bitmap { dc, bmp, old, w, h })
         }
@@ -222,7 +228,8 @@ mod win {
                 let mem = CreateCompatibleDC(Some(hdc));
                 let canvas = CreateCompatibleBitmap(hdc, cw.max(1), ch.max(1));
                 let old = SelectObject(mem, canvas.into());
-                SetStretchBltMode(mem, HALFTONE);
+                // Fast while it moves; the finished picture is smooth anyway.
+                SetStretchBltMode(mem, COLORONCOLOR);
                 let _ = SetBrushOrgEx(mem, 0, 0, None);
                 let b = &s.bitmap;
                 let c = s.frame.crop;
@@ -349,20 +356,21 @@ mod win {
                             }
                             true
                         });
-                        bitmaps.retain(|(src, _)| frames.iter().any(|f| Arc::ptr_eq(src, &f.source)));
+                        bitmaps
+                            .retain(|(src, _)| frames.iter().any(|f| Arc::ptr_eq(src, &f.source)));
                         for frame in frames {
-                            let bm = match bitmaps.iter().find(|(s, _)| Arc::ptr_eq(s, &frame.source))
-                            {
-                                Some((_, b)) => Rc::clone(b),
-                                None => {
-                                    let Some(b) = bitmap(&frame.source) else {
-                                        continue;
-                                    };
-                                    let b = Rc::new(b);
-                                    bitmaps.push((Arc::clone(&frame.source), Rc::clone(&b)));
-                                    b
-                                }
-                            };
+                            let bm =
+                                match bitmaps.iter().find(|(s, _)| Arc::ptr_eq(s, &frame.source)) {
+                                    Some((_, b)) => Rc::clone(b),
+                                    None => {
+                                        let Some(b) = bitmap(&frame.source) else {
+                                            continue;
+                                        };
+                                        let b = Rc::new(b);
+                                        bitmaps.push((Arc::clone(&frame.source), Rc::clone(&b)));
+                                        b
+                                    }
+                                };
                             let hwnd = match windows.get(&frame.screen) {
                                 Some(h) => *h,
                                 None => {
@@ -374,13 +382,8 @@ mod win {
                                 }
                             };
                             SHOWN.with(|s| {
-                                s.borrow_mut().insert(
-                                    hwnd.0 as isize,
-                                    Shown {
-                                        frame,
-                                        bitmap: bm,
-                                    },
-                                );
+                                s.borrow_mut()
+                                    .insert(hwnd.0 as isize, Shown { frame, bitmap: bm });
                             });
                             // SAFETY: our window; repainted whole.
                             unsafe {

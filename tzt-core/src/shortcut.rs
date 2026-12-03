@@ -525,10 +525,12 @@ mod tests {
 
     #[test]
     fn shortcuts_round_trip_through_json_and_null_is_off() {
-        let mut s = Shortcuts::default();
-        s.microphone = None;
-        s.overlay = Shortcut::parse("Ctrl+Shift+F10");
-        s.profiles = Some(Mods::ALT_SHIFT);
+        let s = Shortcuts {
+            microphone: None,
+            overlay: Shortcut::parse("Ctrl+Shift+F10"),
+            profiles: Some(Mods::ALT_SHIFT),
+            ..Shortcuts::default()
+        };
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(
             json,

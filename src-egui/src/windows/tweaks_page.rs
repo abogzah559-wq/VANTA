@@ -88,132 +88,119 @@ fn restart_words(r: Restart) -> Option<&'static str> {
     }
 }
 
-/// One Game Optimizer step as a card filling its column: number, title,
-/// what it does, and at the bottom its button and progress.
+/// One level as a card filling its column: name, what it is, what it
+/// does, and its buttons at the bottom.
 #[allow(clippy::too_many_arguments)]
-fn step_card(
+fn level_card(
     ui: &mut egui::Ui,
     dc: &DialogColors,
-    n: u8,
     title: &str,
+    sub: &str,
     lines: &[&str],
-    button: &str,
+    buttons: impl FnOnce(&mut egui::Ui),
     running: Option<&Job>,
-    dir: &std::path::Path,
 ) {
     let rect = ui.max_rect();
+    let hover = ui.rect_contains_pointer(rect);
+    let lift = ui
+        .ctx()
+        .animate_bool_with_time(ui.scope_id().with(title), hover, 0.15);
     ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(16), dc.card);
+        .rect_filled(rect, egui::CornerRadius::same(18), dc.card);
     ui.painter().rect_stroke(
         rect,
-        egui::CornerRadius::same(16),
-        egui::Stroke::new(1.0, dc.card_border),
+        egui::CornerRadius::same(18),
+        egui::Stroke::new(1.0, dc.card_border.lerp_to_gamma(dc.toggle_on, lift * 0.5)),
         egui::StrokeKind::Inside,
     );
-    let inner = rect.shrink2(egui::vec2(18.0, 18.0));
-    let mut ui = ui.new_child(
+    let inner = rect.shrink2(egui::vec2(20.0, 20.0));
+    let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(inner)
             .layout(ui_kit::text_layout()),
     );
-    let ui = &mut ui;
-    {
+    let ui = &mut child;
+    ui.label(
+        egui::RichText::new(tr(title))
+            .font(crate::fonts::heading(22.0))
+            .color(dc.title),
+    );
+    ui.add_space(6.0);
+    ui.add(egui::Label::new(egui::RichText::new(tr(sub)).size(12.5).color(dc.muted)).wrap());
+    ui.add_space(14.0);
+    ui.spacing_mut().item_spacing.y = 7.0;
+    for line in lines {
         ui_kit::row(ui, |ui| {
-            let (r, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
-            ui.painter()
-                .circle_filled(r.center(), 15.0, dc.toggle_on.gamma_multiply(0.22));
-            ui.painter().text(
-                r.center(),
-                egui::Align2::CENTER_CENTER,
-                n.to_string(),
-                crate::fonts::heading(14.0),
-                dc.toggle_on,
+            let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
+            ui.painter().circle_filled(r.center(), 2.5, dc.toggle_on);
+            ui.add(
+                egui::Label::new(egui::RichText::new(tr(line)).size(12.5).color(dc.text)).wrap(),
             );
         });
-        ui.add_space(10.0);
-        ui.label(
-            egui::RichText::new(tr(title))
-                .font(crate::fonts::heading(17.0))
-                .color(dc.title),
-        );
-        ui.add_space(10.0);
-        ui.spacing_mut().item_spacing.y = 6.0;
-        for line in lines {
+    }
+    let room = inner.bottom() - ui.cursor().top() - 96.0;
+    if room > 0.0 {
+        ui.add_space(room);
+    }
+    ui.spacing_mut().item_spacing.y = 6.0;
+    buttons(ui);
+    if let Some(j) = running {
+        if j.running && j.step > 0 {
             ui_kit::row(ui, |ui| {
-                let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
-                ui.painter().circle_filled(r.center(), 2.5, dc.toggle_on);
-                ui.add(
-                    egui::Label::new(egui::RichText::new(tr(line)).size(12.5).color(dc.text))
-                        .wrap(),
+                ui.spinner();
+                ui.label(
+                    egui::RichText::new(tr("Working…"))
+                        .size(11.5)
+                        .color(dc.muted),
                 );
             });
-        }
-        // The button sits at the bottom of the card.
-        let room = inner.bottom() - ui.cursor().top() - 36.0;
-        if room > 0.0 {
-            ui.add_space(room);
-        }
-        ui.add_space(8.0);
-        ui_kit::row(ui, |ui| {
-            let busy = job().lock_safe().running;
-            let clicked = ui
-                .add_enabled_ui(!busy, |ui| theme::dialog_btn_primary(ui, tr(button)))
-                .inner
-                .clicked();
-            if clicked {
-                state().lock_safe().reboot_step = None;
-                tweaks_runner::start(
-                    dir,
-                    Request {
-                        changes: Vec::new(),
-                        optimizer_step: Some(n),
-                    },
-                    job(),
-                    ui.ctx().clone(),
-                );
+        } else if j.step > 0 {
+            if let Some(failed) = &j.failed {
+                let (text, color) = if failed.is_empty() {
+                    (tr("Done").to_owned(), egui::Color32::from_rgb(52, 199, 89))
+                } else {
+                    (
+                        trf("Done, {} items couldn't change", &[&failed.len()]),
+                        egui::Color32::from_rgb(255, 159, 10),
+                    )
+                };
+                ui.label(egui::RichText::new(text).size(12.0).color(color));
             }
-            if let Some(j) = running {
-                if j.step == n {
-                    if j.running {
-                        ui.spinner();
-                        let (phase, count) = j.progress.split_once('|').unwrap_or(("", "0"));
-                        let phase = match phase {
-                            "temp" => tr("Cleaning temporary files"),
-                            "prefetch" => tr("Cleaning Prefetch"),
-                            "gpu" => tr("Cleaning the graphics card's cache"),
-                            "logs" => tr("Deleting log files"),
-                            "icons" => tr("Rebuilding the icon cache"),
-                            "settings" => tr("Applying the settings"),
-                            "done" => tr("Finishing"),
-                            _ => tr("Waiting for the administrator prompt"),
-                        };
-                        ui.label(
-                            egui::RichText::new(trf("{} · {} files", &[&phase, &count]))
-                                .size(11.5)
-                                .color(dc.muted),
-                        );
-                    } else if let Some(failed) = &j.failed {
-                        if failed.is_empty() {
-                            ui.label(
-                                egui::RichText::new(tr("Done"))
-                                    .size(12.0)
-                                    .color(egui::Color32::from_rgb(52, 199, 89)),
-                            );
-                        } else {
-                            ui.label(
-                                egui::RichText::new(trf(
-                                    "Done, {} items couldn't change",
-                                    &[&failed.len()],
-                                ))
-                                .size(12.0)
-                                .color(egui::Color32::from_rgb(255, 159, 10)),
-                            )
-                            .on_hover_text(failed.join("\n"));
-                        }
-                    }
-                }
+        }
+    }
+}
+
+/// A Game Optimizer step's button.
+fn optimizer_button(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    n: u8,
+    label: &str,
+    primary: bool,
+    dir: &std::path::Path,
+) {
+    let busy = job().lock_safe().running;
+    let clicked = ui
+        .add_enabled_ui(!busy, |ui| {
+            if primary {
+                theme::dialog_btn_primary(ui, tr(label))
+            } else {
+                theme::dialog_btn_secondary(ui, tr(label), dc)
             }
-        });
+        })
+        .inner
+        .clicked();
+    if clicked {
+        state().lock_safe().reboot_step = None;
+        tweaks_runner::start(
+            dir,
+            Request {
+                changes: Vec::new(),
+                optimizer_step: Some(n),
+            },
+            job(),
+            ui.ctx().clone(),
+        );
     }
 }
 
@@ -254,51 +241,37 @@ pub fn page(
         state().lock_safe().reboot_step = Some(current.step);
     }
 
-    // ── Game Optimizer: three cards side by side, step 1 first ───────
-    ui_kit::section_header(ui, dc, "Game Optimizer");
-    let steps: [(u8, &str, &[&str]); 3] = [
-        (
-            1,
-            "Deep clean",
-            &[
-                "Empties the temporary folders (yours and Windows')",
-                "Empties Prefetch, Windows' record of how programs start",
-                "Empties the NVIDIA graphics card's shader cache (it rebuilds on its own)",
-                "Deletes the log files Windows, crash reports and the temporary folders keep",
-                "Rebuilds the desktop icon cache (Explorer restarts for a moment)",
-            ],
-        ),
-        (
-            2,
-            "Optimise Windows for games",
-            &[
-                "Everything in step 1",
-                "The Ultimate Performance power plan",
-                "Game Mode on",
-                "SysMain (Superfetch) and search indexing off",
-                "Xbox Game Bar recording off",
-                "Makes sure Windows Defender keeps protecting the PC",
-            ],
-        ),
-        (
-            3,
-            "Restore the defaults",
-            &[
-                "Puts back the power plan, SysMain, search indexing and Game Bar recording as they were before step 2",
-                "Files deleted in step 1 don't come back (Windows makes them again as it needs)",
-            ],
-        ),
-    ];
+    // ── Three levels, side by side: quick, medium, deep ─────────────
+    let win11_here = crate::tweaks::is_windows_11();
+    let medium: Vec<&'static str> = catalog::MEDIUM
+        .iter()
+        .copied()
+        .filter(|id| {
+            catalog::find(id).is_some_and(|t| {
+                if win11_here {
+                    !t.title.contains("(Windows 10)")
+                } else {
+                    !t.title.contains("(Windows 11)")
+                }
+            })
+        })
+        .collect();
+    let medium_on = {
+        let st = state().lock_safe();
+        medium
+            .iter()
+            .filter(|id| st.states.get(**id).copied().flatten() == Some(true))
+            .count()
+    };
     let rtl = ui_kit::rtl();
-    let gap = 12.0;
+    let gap = 14.0;
     let w = ((ui.available_width() - 2.0 * gap) / 3.0).floor();
-    let height = 356.0;
+    let height = 430.0;
     let (strip, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
         egui::Sense::hover(),
     );
-    for (i, (n, title, lines)) in steps.iter().enumerate() {
-        // Reading order: step 1 on the reading side.
+    for i in 0..3 {
         let col = if rtl { 2 - i } else { i };
         let rect = egui::Rect::from_min_size(
             egui::pos2(strip.left() + col as f32 * (w + gap), strip.top()),
@@ -309,28 +282,120 @@ pub fn page(
                 .max_rect(rect)
                 .layout(ui_kit::text_layout()),
         );
-        step_card(
-            &mut child,
-            dc,
-            *n,
-            title,
-            lines,
-            "Apply now",
-            Some(&current),
-            dir,
-        );
+        let ui = &mut child;
+        match i {
+            0 => level_card(
+                ui,
+                dc,
+                "Quick",
+                "One click for games: cleans what Windows piles up and sets it up for play.",
+                &[
+                    "Empties the temporary files, Prefetch and the graphics card's shader cache",
+                    "The Ultimate Performance power plan",
+                    "Game Mode on, Game Bar recording off",
+                    "SysMain and search indexing off",
+                    "Restore puts every setting back",
+                ],
+                |ui| {
+                    optimizer_button(ui, dc, 2, "Optimise now", true, dir);
+                    optimizer_button(ui, dc, 1, "Clean only", false, dir);
+                    optimizer_button(ui, dc, 3, "Restore", false, dir);
+                },
+                Some(&current),
+            ),
+            1 => level_card(
+                ui,
+                dc,
+                "Medium",
+                &trf(
+                    "Safe changes for speed and privacy, chosen together ({} of {} on).",
+                    &[&medium_on, &medium.len()],
+                ),
+                &[
+                    "The app in front gets the processor first",
+                    "Fewer background apps, services and processes",
+                    "Telemetry, ads and suggestions off",
+                    "Faster menus, hover and key repeat",
+                    "Updates can be paused for longer",
+                ],
+                |ui| {
+                    if theme::dialog_btn_primary(ui, tr("Choose all")).clicked() {
+                        let mut st = state().lock_safe();
+                        for id in &medium {
+                            if st.states.get(*id).copied().flatten() != Some(true) {
+                                st.pending.insert(id, true);
+                            }
+                        }
+                    }
+                    if theme::dialog_btn_secondary(ui, tr("Undo all"), dc).clicked() {
+                        let mut st = state().lock_safe();
+                        for id in &medium {
+                            if st.states.get(*id).copied().flatten() == Some(true) {
+                                st.pending.insert(id, false);
+                            }
+                        }
+                    }
+                },
+                None,
+            ),
+            _ => level_card(
+                ui,
+                dc,
+                "Deep",
+                &trf(
+                    "Every tweak, one by one ({}), for when you know exactly what you want.",
+                    &[&catalog::all().len()],
+                ),
+                &[
+                    "Games and performance",
+                    "Privacy",
+                    "File Explorer",
+                    "Taskbar and Start",
+                    "System and updates",
+                ],
+                |ui| {
+                    ui.label(
+                        egui::RichText::new(tr("The full list is below."))
+                            .size(12.0)
+                            .color(dc.muted),
+                    );
+                },
+                None,
+            ),
+        }
     }
     ui.add_space(12.0);
-    ui_kit::callout(
-        ui,
-        dc,
-        egui::Color32::from_rgb(255, 159, 10),
-        "Log files are records of what happened, kept for finding problems. Only those in Windows' log, temporary and crash-report folders are deleted, never a program's own, so nothing you use loses its history.",
-    );
     ui_kit::footnote(
         ui,
         dc,
-        "Three steps, each with one button. The work runs at low priority, so the PC stays responsive.",
+        "Choosing a level marks its changes; nothing changes until you press Apply at the bottom. Every change can be turned off again in the list.",
+    );
+    // ── The file manager ──────────────────────────────────────────────
+    ui.add_space(16.0);
+    ui_kit::group(
+        ui,
+        dc,
+        Some("VANTA Files"),
+        Some("A fast file manager in VANTA's look: tabs, search, thumbnails, and Windows' own copy and delete. Turning it off gives File Explorer its place back."),
+        |g| {
+            g.row(
+                "Open folders in VANTA Files",
+                Some("Double-clicking a folder, Win+E and every \"Open folder\" use it instead of File Explorer"),
+                |ui| {
+                    let mut on = crate::files_default::is_on();
+                    if ui_kit::toggle(ui, dc, &mut on).changed() {
+                        let _ = crate::files_default::set(on);
+                    }
+                },
+            );
+            g.row("Open VANTA Files now", None, |ui| {
+                if theme::dialog_btn_secondary(ui, tr("Open"), dc).clicked() {
+                    if let Some(exe) = crate::files_default::exe() {
+                        let _ = std::process::Command::new(exe).spawn();
+                    }
+                }
+            });
+        },
     );
     let reboot = state().lock_safe().reboot_step;
     if let Some(step) = reboot {

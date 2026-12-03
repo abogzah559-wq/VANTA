@@ -411,24 +411,6 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clocks() {
-        assert_eq!(clock(Duration::from_secs(5)), "0:05");
-        assert_eq!(clock(Duration::from_secs(125)), "2:05");
-        assert_eq!(clock(Duration::from_secs(3725)), "1:02:05");
-    }
-
-    #[test]
-    fn lengths_have_labels() {
-        assert_eq!(length_label(300), "5 minutes");
-        assert_eq!(length_label(45), "45 s");
-    }
-}
-
 /// Windows Security keeps the capture out of its folder: why, and the one
 /// button that lets the capture program save (asked here, never done on
 /// its own).
@@ -485,5 +467,23 @@ pub fn security_block(ui: &mut egui::Ui, dc: &crate::theme::DialogColors) {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clocks() {
+        assert_eq!(clock(Duration::from_secs(5)), "0:05");
+        assert_eq!(clock(Duration::from_secs(125)), "2:05");
+        assert_eq!(clock(Duration::from_secs(3725)), "1:02:05");
+    }
+
+    #[test]
+    fn lengths_have_labels() {
+        assert_eq!(length_label(300), "5 minutes");
+        assert_eq!(length_label(45), "45 s");
     }
 }

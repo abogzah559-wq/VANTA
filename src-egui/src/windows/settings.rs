@@ -413,9 +413,11 @@ fn reset_group(ui: &mut egui::Ui, dc: &DialogColors, dir: &Path) -> bool {
     match STATE.load(Ordering::Relaxed) {
         1 => {
             ui.label(
-                egui::RichText::new(tr("Everything goes back to how Windows was before VANTA. Sure?"))
-                    .size(12.0)
-                    .color(egui::Color32::from_rgb(255, 159, 10)),
+                egui::RichText::new(tr(
+                    "Everything goes back to how Windows was before VANTA. Sure?",
+                ))
+                .size(12.0)
+                .color(egui::Color32::from_rgb(255, 159, 10)),
             );
         }
         3 => {

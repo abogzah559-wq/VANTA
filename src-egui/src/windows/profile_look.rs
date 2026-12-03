@@ -1025,6 +1025,84 @@ pub fn alerts_page(
     editor.preview(link);
 }
 
+/// The framing canvas: the picture as `screen` will show it, inside a
+/// frame of the screen's shape. Drag it to move it, scroll to zoom.
+fn frame_canvas(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    tex: Option<&egui::TextureHandle>,
+    screen: (f32, f32),
+    v: &mut tzt_core::desktop_background::View,
+) {
+    let w = ui.available_width().min(560.0);
+    let h = (w * screen.1 / screen.0.max(1.0)).clamp(120.0, 420.0);
+    let w = h * screen.0 / screen.1.max(1.0);
+    ui.vertical_centered(|ui| {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click_and_drag());
+        let p = ui.painter();
+        p.rect_filled(rect.expand(3.0), 12.0, egui::Color32::from_gray(18));
+        let Some(tex) = tex else {
+            p.rect_filled(rect, 10.0, dc.inset);
+            ui.put(
+                egui::Rect::from_center_size(rect.center(), egui::vec2(22.0, 22.0)),
+                egui::Spinner::new(),
+            );
+            return;
+        };
+        let src = (tex.size()[0] as f32, tex.size()[1] as f32);
+        // Drag: the picture follows the pointer.
+        if resp.dragged() {
+            let d = resp.drag_delta();
+            let c = v.crop(src, screen);
+            let (cw, ch) = (c[2] - c[0], c[3] - c[1]);
+            if cw < 0.999 {
+                v.x = (v.x - d.x / rect.width() * cw * 2.0 / (1.0 - cw)).clamp(-1.0, 1.0);
+            }
+            if ch < 0.999 {
+                v.y = (v.y - d.y / rect.height() * ch * 2.0 / (1.0 - ch)).clamp(-1.0, 1.0);
+            }
+        }
+        // Scroll: zoom in and out.
+        if resp.hovered() {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            if scroll.abs() > 0.1 {
+                v.zoom = (v.zoom * (1.0 + scroll * 0.002)).clamp(1.0, 4.0);
+            }
+        }
+        let c = v.crop(src, screen);
+        let uv = egui::Rect::from_min_max(egui::pos2(c[0], c[1]), egui::pos2(c[2], c[3]));
+        egui::Image::new(tex)
+            .uv(uv)
+            .corner_radius(10)
+            .paint_at(ui, rect);
+        let ring = if resp.hovered() || resp.dragged() {
+            egui::Color32::from_rgb(124, 108, 255)
+        } else {
+            egui::Color32::from_white_alpha(30)
+        };
+        ui.painter().rect_stroke(
+            rect,
+            10.0,
+            egui::Stroke::new(1.5, ring),
+            egui::StrokeKind::Outside,
+        );
+        let cursor = if resp.dragged() {
+            egui::CursorIcon::Grabbing
+        } else {
+            egui::CursorIcon::Grab
+        };
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(tr("Drag the picture to move it; scroll over it to zoom."))
+                .size(12.0)
+                .color(dc.muted),
+        );
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1042,8 +1120,8 @@ mod tests {
 
     impl Env {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir()
-                .join(format!("vanta-look-test-{name}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("vanta-look-test-{name}-{}", std::process::id()));
             let _ = std::fs::create_dir_all(&dir);
             let mut s = Settings::default();
             s.theme = "amber".into();
@@ -1156,7 +1234,7 @@ mod tests {
             starting,
             ..Default::default()
         };
-        let button = |s: &WeShared| we_state(s).2.map(|(label, action)| (label, action));
+        let button = |s: &WeShared| we_state(s).2;
         assert_eq!(
             button(&state(false, false, false)),
             Some(("Start", WeAction::Start))
@@ -1227,82 +1305,4 @@ mod tests {
         assert!(b.screens.is_empty());
         assert_eq!(b.path, "c.jpg");
     }
-}
-
-/// The framing canvas: the picture as `screen` will show it, inside a
-/// frame of the screen's shape. Drag it to move it, scroll to zoom.
-fn frame_canvas(
-    ui: &mut egui::Ui,
-    dc: &DialogColors,
-    tex: Option<&egui::TextureHandle>,
-    screen: (f32, f32),
-    v: &mut tzt_core::desktop_background::View,
-) {
-    let w = ui.available_width().min(560.0);
-    let h = (w * screen.1 / screen.0.max(1.0)).clamp(120.0, 420.0);
-    let w = h * screen.0 / screen.1.max(1.0);
-    ui.vertical_centered(|ui| {
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click_and_drag());
-        let p = ui.painter();
-        p.rect_filled(rect.expand(3.0), 12.0, egui::Color32::from_gray(18));
-        let Some(tex) = tex else {
-            p.rect_filled(rect, 10.0, dc.inset);
-            ui.put(
-                egui::Rect::from_center_size(rect.center(), egui::vec2(22.0, 22.0)),
-                egui::Spinner::new(),
-            );
-            return;
-        };
-        let src = (tex.size()[0] as f32, tex.size()[1] as f32);
-        // Drag: the picture follows the pointer.
-        if resp.dragged() {
-            let d = resp.drag_delta();
-            let c = v.crop(src, screen);
-            let (cw, ch) = (c[2] - c[0], c[3] - c[1]);
-            if cw < 0.999 {
-                v.x = (v.x - d.x / rect.width() * cw * 2.0 / (1.0 - cw)).clamp(-1.0, 1.0);
-            }
-            if ch < 0.999 {
-                v.y = (v.y - d.y / rect.height() * ch * 2.0 / (1.0 - ch)).clamp(-1.0, 1.0);
-            }
-        }
-        // Scroll: zoom in and out.
-        if resp.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll.abs() > 0.1 {
-                v.zoom = (v.zoom * (1.0 + scroll * 0.002)).clamp(1.0, 4.0);
-            }
-        }
-        let c = v.crop(src, screen);
-        let uv = egui::Rect::from_min_max(egui::pos2(c[0], c[1]), egui::pos2(c[2], c[3]));
-        egui::Image::new(tex)
-            .uv(uv)
-            .corner_radius(10)
-            .paint_at(ui, rect);
-        let ring = if resp.hovered() || resp.dragged() {
-            egui::Color32::from_rgb(124, 108, 255)
-        } else {
-            egui::Color32::from_white_alpha(30)
-        };
-        ui.painter().rect_stroke(
-            rect,
-            10.0,
-            egui::Stroke::new(1.5, ring),
-            egui::StrokeKind::Outside,
-        );
-        let cursor = if resp.dragged() {
-            egui::CursorIcon::Grabbing
-        } else {
-            egui::CursorIcon::Grab
-        };
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(cursor);
-        }
-        ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new(tr("Drag the picture to move it; scroll over it to zoom."))
-                .size(12.0)
-                .color(dc.muted),
-        );
-    });
 }

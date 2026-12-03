@@ -11,6 +11,6 @@ Closes #
 ## Checklist
 
 - [ ] Commit subject follows [Conventional Commits](https://www.conventionalcommits.org/) (`type(scope): subject`) — see [CONTRIBUTING.md](../CONTRIBUTING.md#commit-convention)
-- [ ] Ran the checks for what changed: `cargo xtask fmt` + `cargo xtask clippy` (Rust), `dotnet build sensor-sidecar/sensor-sidecar.csproj` (sidecar), `cargo xtask test` (logic changes) — or `cargo xtask verify` if unsure
+- [ ] Ran the checks for what changed: `cargo xtask fmt` + `cargo xtask clippy`, `cargo xtask test` (logic changes) — or `cargo xtask verify` if unsure
 - [ ] Verified the change in the running app, not just tests/clippy
 - [ ] Updated docs if needed (`docs/architecture.md` and the README)

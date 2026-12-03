@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use sysinfo::{
     CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System,
 };
-use tzt_core::{debug, hardware, lhm, lhm_process, logging, microphone, process_list, settings};
+use tzt_core::{debug, hardware, lhm, logging, microphone, process_list, settings};
 
 // ── Poll mode ─────────────────────────────────────────────────────────────────
 
@@ -368,7 +368,7 @@ fn pings_wanted(s: &settings::Settings, light: bool, recording: bool) -> (bool, 
 pub async fn poll_loop(
     tx: mpsc::SyncSender<PollStats>,
     dir: PathBuf,
-    preferred_gpu: Arc<Mutex<Option<String>>>,
+    _preferred_gpu: Arc<Mutex<Option<String>>>,
     settings_arc: Arc<Mutex<settings::Settings>>,
     mode: PollModeHandle,
     // Control Center (#187) active profile id, updated by the UI thread
@@ -455,7 +455,6 @@ pub async fn poll_loop(
 
     let mut disks = Disks::new_with_refreshed_list();
     let mut networks = Networks::new_with_refreshed_list();
-    let pipe = tokio::sync::Mutex::new(None::<lhm::LhmPipeReader>);
 
     let mut last_net_instant = Instant::now();
     let mut last_ping: Option<(Instant, Option<f64>)> = None;
@@ -478,6 +477,19 @@ pub async fn poll_loop(
     let mut gpu_shown_limit = debug::LineLimit::new(10, 3600);
     let media_watcher = tzt_core::media::Watcher::new();
     let nvml = tzt_core::nvml::Nvml::load();
+    // The CPU's temperature and power through the PawnIO driver; tried
+    // again now and then if it isn't there yet (installed later, or the app
+    // started without admin rights).
+    let mut cpu_sensors = tzt_core::cpu_sensors::CpuSensors::open();
+    let mut cpu_sensors_tried = Instant::now();
+    debug::append_debug_log(
+        &dir,
+        if cpu_sensors.is_some() {
+            "cpu sensors: reading through PawnIO"
+        } else {
+            "cpu sensors: PawnIO not available"
+        },
+    );
     if let Some(n) = &nvml {
         debug::append_debug_log(
             &dir,
@@ -721,10 +733,23 @@ pub async fn poll_loop(
             }
         };
 
-        let pref = preferred_gpu.lock_safe().clone();
-        let mut lhm_data = lhm::fetch_lhm_pipe(&pipe, pref.as_deref(), &dir).await;
+        if cpu_sensors.is_none() && cpu_sensors_tried.elapsed() > Duration::from_secs(60) {
+            cpu_sensors = tzt_core::cpu_sensors::CpuSensors::open();
+            cpu_sensors_tried = Instant::now();
+        }
+        let mut lhm_data: Option<lhm::LhmData> = None;
+        if let Some(c) = cpu_sensors.as_mut() {
+            let r = c.read();
+            if r.temp.is_some() || r.power.is_some() {
+                let d = lhm_data.get_or_insert_with(Default::default);
+                d.cpu_temp = r.temp;
+                d.cpu_power = r.power;
+            }
+        }
+        if let Some(reading) = nvml.as_ref().and_then(|n| n.read()) {
+            fill_from_nvml(lhm_data.get_or_insert_with(Default::default), &reading);
+        }
         let lhm_connected = lhm_data.is_some();
-        lhm_process::track_lhm_connection_state(&dir, lhm_connected);
         if let Some(data) = &lhm_data {
             let now = lhm::GpuShown::of(data);
             if let Some(change) = lhm::gpu_shown_change(gpu_shown.as_ref(), &now) {
@@ -742,18 +767,6 @@ pub async fn poll_loop(
             }
             gpu_shown = Some(now);
         }
-        // No GPU numbers from the sensor service (not installed, still
-        // starting, or no reading for this GPU): NVIDIA's own library gives
-        // them without admin rights, from the first tick.
-        let service_gpu = lhm_data
-            .as_ref()
-            .is_some_and(|l| l.gpu_load.is_some() || l.gpu_temp.is_some());
-        if !service_gpu {
-            if let Some(reading) = nvml.as_ref().and_then(|n| n.read()) {
-                fill_from_nvml(lhm_data.get_or_insert_with(Default::default), &reading);
-            }
-        }
-
         for drive in disk_drives.iter_mut() {
             let key = drive.fs.trim_end_matches(['\\', '/']).to_string();
             if let Some(model) = disk_model_map.get(&key) {

@@ -1,0 +1,15 @@
+[package]
+name = "vanta-shell"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "VANTA's taskbar look on Windows 11, loaded into Explorer through XAML diagnostics"
+
+[lib]
+name = "vanta_shell"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Threading", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+windows-core = "0.62"

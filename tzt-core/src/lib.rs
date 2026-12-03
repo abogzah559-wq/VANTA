@@ -1,5 +1,6 @@
 pub mod autostart;
 pub mod control;
+pub mod cpu_sensors;
 pub mod debug;
 pub mod desktop_background;
 pub mod hardware;

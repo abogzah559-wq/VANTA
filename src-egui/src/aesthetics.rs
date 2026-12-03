@@ -28,7 +28,42 @@ const DWM: &str = r"Software\Microsoft\Windows\DWM";
 const SEARCH: &str = r"Software\Microsoft\Windows\CurrentVersion\Search";
 const SHELL_ICONS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons";
 /// The empty icon Windows itself ships: used in place of the arrow.
-const NO_ARROW: &str = r"%windir%\System32\shell32.dll,-50";
+/// What earlier versions put in place of the arrow: Windows' own empty
+/// icon, which newer Windows 11 draws as a black square.
+const OLD_NO_ARROW: &str = r"%windir%\System32\shell32.dll,-50";
+
+/// A truly see-through icon of VANTA's own, written where every user can
+/// read it, put in place of the shortcut arrow.
+fn no_arrow() -> Option<String> {
+    let dir = std::path::PathBuf::from(std::env::var_os("ProgramData")?).join("VANTA");
+    let file = dir.join("blank.ico");
+    let bytes: &[u8] = include_bytes!("../../assets/blank.ico");
+    if std::fs::read(&file).ok().as_deref() != Some(bytes) {
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(&file, bytes).ok()?;
+    }
+    Some(format!("{},0", file.display()))
+}
+
+/// Swaps the old empty icon (black squares) for VANTA's see-through one.
+/// True when it changed something (the icons are then drawn again).
+#[cfg(windows)]
+pub fn fix_old_arrow() -> bool {
+    if sys::machine_sz(SHELL_ICONS, "29").as_deref() != Some(OLD_NO_ARROW) {
+        return false;
+    }
+    let Some(v) = no_arrow() else { return false };
+    if sys::set_machine_sz(SHELL_ICONS, "29", Some(&v)) {
+        shell::refresh_icons();
+        return true;
+    }
+    false
+}
+
+#[cfg(not(windows))]
+pub fn fix_old_arrow() -> bool {
+    false
+}
 
 /// What is set now, read from Windows.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -255,8 +290,9 @@ pub fn apply(have: &Looks, want: &Looks) -> bool {
             shell::toggle_desktop_icons();
         }
         if have.arrows != want.arrows {
-            let v = (!want.arrows).then_some(NO_ARROW);
-            if sys::set_machine_sz(SHELL_ICONS, "29", v) {
+            let blank = if want.arrows { None } else { no_arrow() };
+            let ok = want.arrows || blank.is_some();
+            if ok && sys::set_machine_sz(SHELL_ICONS, "29", blank.as_deref()) {
                 shell::refresh_icons();
                 // Icons already drawn keep the arrow until Explorer starts again.
                 restart = true;

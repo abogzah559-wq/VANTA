@@ -461,8 +461,10 @@ mod win {
                 }
                 let unchanged = match screen {
                     Some(id) => showing(id).eq_ignore_ascii_case(path),
-                    None => !ids.is_empty()
-                        && ids.iter().all(|id| showing(id).eq_ignore_ascii_case(path)),
+                    None => {
+                        !ids.is_empty()
+                            && ids.iter().all(|id| showing(id).eq_ignore_ascii_case(path))
+                    }
                 };
                 if unchanged && same_pos {
                     continue;

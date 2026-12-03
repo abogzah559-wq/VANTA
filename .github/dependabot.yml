@@ -38,23 +38,3 @@ updates:
     commit-message:
       prefix: build
       include: scope
-
-  - package-ecosystem: nuget
-    directories:
-      - /sensor-sidecar
-      - /sensor-sidecar.Tests
-    schedule:
-      interval: weekly
-    groups:
-      nuget:
-        patterns: ["*"]
-    ignore:
-      # Pinned on purpose to an exact pre-release with the NVML crash fix
-      # (#242); moved by hand after a hardware test.
-      - dependency-name: LibreHardwareMonitorLib
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-    assignees: ["abogzah559-wq"]
-    commit-message:
-      prefix: build
-      include: scope

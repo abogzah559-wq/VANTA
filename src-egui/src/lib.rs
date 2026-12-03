@@ -1,5 +1,7 @@
 //! The VANTA app's library: everything the `vanta` tray app and the
 //! `vanta-video` background player share. See `docs/architecture.md`.
+// Tests build their inputs field by field, which reads best there.
+#![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
 pub mod aesthetics;
 pub mod alerts;
@@ -8,10 +10,13 @@ pub mod app_icons;
 pub mod authenticode;
 pub mod brand;
 pub mod capture_link;
+pub mod conflicts;
 pub mod dcomp_burst;
-pub mod devices;
 pub mod dialog_reveal;
+pub mod display_control;
+pub mod dock_link;
 pub mod elevation;
+pub mod files_default;
 pub mod folder_guard;
 pub mod fonts;
 pub mod gallery;
@@ -25,17 +30,18 @@ pub mod hotkey;
 pub mod i18n;
 pub mod island;
 pub mod lock_ext;
+pub mod media_player;
 pub mod menu_icons;
 #[cfg(windows)]
 pub mod notify;
 pub mod overlay;
 pub mod picture_dim;
-pub mod wallpaper_preview;
 pub mod poll;
 pub mod problems;
 pub mod ring;
 pub mod runtime;
 pub mod screen_color;
+pub mod screen_fx;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod spark;
@@ -50,6 +56,7 @@ pub mod tweaks_runner;
 pub mod update_check;
 pub mod update_flow;
 pub mod video_supervisor;
+pub mod wallpaper_preview;
 pub mod we_link;
 #[cfg(windows)]
 pub mod win32_dark_mode;

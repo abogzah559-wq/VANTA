@@ -32,12 +32,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('sensor-sidecar/**/*.csproj') }}
-
       - name: Install cargo-deny and cargo-about
         uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
@@ -75,7 +69,9 @@ jobs:
             'target\release\vanta-video.exe',
             'target\release\vanta-capture.exe',
             'target\release\vanta-fps.exe',
-            'sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\vanta-service.exe'
+            'target\release\vanta-files.exe',
+            'target\release\vanta-dock.exe',
+            'target\release\vanta_shell.dll'
           )
           & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My $files
           if ($LASTEXITCODE -ne 0) { throw "signtool failed ($LASTEXITCODE)." }

@@ -55,9 +55,15 @@ pub fn capture_exe() -> Option<std::path::PathBuf> {
 
 /// Whether a save failing with `message` was Windows Security's doing.
 pub fn blocked(message: &str) -> bool {
-    let quiet_refusal = ["os error 2", "os error 3", "0x80070002", "0x80070003", "os error 5"]
-        .iter()
-        .any(|m| message.contains(m));
+    let quiet_refusal = [
+        "os error 2",
+        "os error 3",
+        "0x80070002",
+        "0x80070003",
+        "os error 5",
+    ]
+    .iter()
+    .any(|m| message.contains(m));
     quiet_refusal && is_on() && capture_exe().is_some_and(|e| !allows(&e))
 }
 

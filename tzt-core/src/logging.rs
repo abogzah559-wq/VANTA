@@ -674,7 +674,6 @@ mod tests {
         // No stamp (no index): read every time.
         tick(&mut cache, None, vec![]);
         tick(&mut cache, None, vec![]);
-        drop(tick);
         assert_eq!(loads, 5);
     }
 

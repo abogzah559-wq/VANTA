@@ -1,17 +1,8 @@
 fn main() {
-    // The versions the Status window names, read from the projects at build
-    // time so they can never go stale: LibreHardwareMonitor from the sensor
-    // service's project file, sysinfo and WMI from Cargo.lock.
-    println!("cargo:rerun-if-changed=../sensor-sidecar/sensor-sidecar.csproj");
+    // The versions the Status window names, read from Cargo.lock at build
+    // time so they can never go stale.
     println!("cargo:rerun-if-changed=../Cargo.lock");
-    let csproj =
-        std::fs::read_to_string("../sensor-sidecar/sensor-sidecar.csproj").unwrap_or_default();
     let lock = std::fs::read_to_string("../Cargo.lock").unwrap_or_default();
-    let lhm = package_reference_version(&csproj, "LibreHardwareMonitorLib");
-    println!(
-        "cargo:rustc-env=TZT_RIG_LHM_VERSION={}",
-        lhm.unwrap_or("unknown")
-    );
     for (krate, var) in [
         ("sysinfo", "TZT_RIG_SYSINFO_VERSION"),
         ("wmi", "TZT_RIG_WMI_VERSION"),
@@ -32,15 +23,6 @@ fn main() {
         res.set("InternalName", "vanta");
         res.compile().expect("failed to embed Windows resources");
     }
-}
-
-/// `Version="…"` of `<PackageReference Include="{package}" …>`.
-fn package_reference_version<'a>(csproj: &'a str, package: &str) -> Option<&'a str> {
-    let line = csproj
-        .lines()
-        .find(|l| l.contains(&format!("Include=\"{package}\"")))?;
-    let rest = &line[line.find("Version=\"")? + "Version=\"".len()..];
-    Some(&rest[..rest.find('"')?])
 }
 
 /// The version of `krate` in Cargo.lock (the first entry if several).

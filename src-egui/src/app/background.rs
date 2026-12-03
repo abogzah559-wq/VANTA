@@ -36,37 +36,19 @@ pub(crate) fn spawn_gpu_name_detection(
     gpu_names_rx
 }
 
-/// Control Center (#187): `control_task` owns the duplex
-/// `\\.\pipe\vanta-control` connection on its own tokio task, the same
-/// way `poll_loop` owns the telemetry pipe. Commands go in over an
-/// async-native channel (the task awaits them); events come back over a
-/// std channel the UI drains with `try_recv()`, mirroring `PollStats`.
-/// Restarted after a panic (#219), on the same command channel.
+/// The channels the app window used to talk to the hardware service. The
+/// service is gone (everything VANTA reads now comes from Windows and
+/// NVIDIA directly), so nothing answers: commands are dropped and no event
+/// ever arrives. Kept as channels so the window's code stays one shape.
 pub(crate) fn spawn_control_task(
-    runtime: &tokio::runtime::Runtime,
-    dir: &Path,
+    _runtime: &tokio::runtime::Runtime,
+    _dir: &Path,
 ) -> (
     tokio::sync::mpsc::Sender<control::ControlCmd>,
     mpsc::Receiver<control::ControlEvent>,
 ) {
-    let (control_cmd_tx, control_cmd_rx) = tokio::sync::mpsc::channel::<control::ControlCmd>(8);
-    let (control_event_tx, control_rx) = mpsc::channel::<control::ControlEvent>();
-    let control_cmd_rx = Arc::new(tokio::sync::Mutex::new(control_cmd_rx));
-    let control_dir = dir.to_path_buf();
-    runtime.spawn(debug::supervise(
-        dir.to_path_buf(),
-        "Control Center connection",
-        move || {
-            control::control_task(
-                control_cmd_rx.clone(),
-                control_event_tx.clone(),
-                control_dir.clone(),
-                // The tag's version in a release build (1.53.0-rc.3), as About
-                // shows it — not Cargo.toml's, which only moves with releases.
-                tzt_rig::update_check::APP_VERSION.to_string(),
-            )
-        },
-    ));
+    let (control_cmd_tx, _control_cmd_rx) = tokio::sync::mpsc::channel::<control::ControlCmd>(8);
+    let (_control_event_tx, control_rx) = mpsc::channel::<control::ControlEvent>();
     (control_cmd_tx, control_rx)
 }
 

@@ -130,8 +130,7 @@ mod tests {
 
     #[test]
     fn unsigned_file_is_rejected() {
-        let path =
-            std::env::temp_dir().join(format!("vanta-unsigned-{}.exe", std::process::id()));
+        let path = std::env::temp_dir().join(format!("vanta-unsigned-{}.exe", std::process::id()));
         std::fs::write(&path, b"MZ not really an executable").unwrap();
         let result = verified_signer_subject(&path);
         let _ = std::fs::remove_file(&path);

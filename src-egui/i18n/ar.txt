@@ -1376,3 +1376,117 @@ Reset everything	إعادة ضبط كل شي
 Yes, reset	نعم، أعد الضبط
 Everything goes back to how Windows was before VANTA. Sure?	كل شي بيرجع مثل ما كان Windows قبل VANTA. متأكد؟
 Done — Windows is back to how it was.	تم — رجع Windows مثل ما كان.
+Screen light and colour	إضاءة الشاشة والألوان
+Each screen's brightness, contrast and colour, HDR, and test patterns to judge them. Changes show while you move the slider and stay after VANTA is closed.	سطوع كل شاشة وتباينها وألوانها، وHDR، واختبارات تحكم فيها بعينك. التغيير يبان وأنت تحرك الشريط، ويبقى حتى لو قفلت VANTA.
+Asking the screens…	جاري سؤال الشاشات…
+No screen answered.	ما ردّت أي شاشة.
+Screen light	الإضاءة
+This screen doesn't answer	هذي الشاشة ما تستجيب
+Sent to the screen itself (DDC/CI): it keeps them even without VANTA. If nothing moves, turn on DDC/CI in the screen's own menu.	ينرسل للشاشة نفسها (DDC/CI)، وتحفظه حتى بدون VANTA. لو ما تغيّر شي، فعّل DDC/CI من قائمة الشاشة.
+Gamma	الجاما
+Black level	مستوى الأسود
+Back to plain	رجوع للافتراضي
+Applied by the graphics card for this screen only, and kept by Windows in a colour profile it loads at every sign-in.	تطبّقه بطاقة الرسومات على هذي الشاشة فقط، ويحفظه Windows في ملف ألوان يحمّله كل ما تسجّل دخول.
+HDR	HDR
+HDR on this screen	HDR على هذي الشاشة
+Windows' own HDR switch for this screen. Colour changes above don't apply while HDR is on.	مفتاح HDR الأصلي في Windows لهذي الشاشة. تعديلات الألوان فوق ما تنطبق وقت ما HDR شغّال.
+Windows didn't change HDR on this screen	Windows ما غيّر HDR على هذي الشاشة
+Test patterns	اختبارات المعايرة
+Full screen on this screen. Click or press → for the next one, Esc to close.	تفتح بملء هذي الشاشة. انقر أو اضغط → للي بعده، وEsc للإغلاق.
+White level	مستوى الأبيض
+Grey balance	توازن الرمادي
+Colours	الألوان
+Black level: you should just make out the second square	مستوى الأسود: لازم تقدر تميّز المربع الثاني بالكاد
+White level: every square should still stand apart	مستوى الأبيض: كل المربعات لازم تبان منفصلة
+Gamma: from a step back, the middle should melt into the lines	الجاما: من بعيد شوي، لازم المربع اللي بالنص يذوب في الخطوط
+Grey balance: no band should look tinted	توازن الرمادي: ولا شريط لازم يبان فيه لون
+Colours: each ramp should climb smoothly with no steps	الألوان: كل تدرّج لازم يكون ناعم بدون درجات
+Click or → for the next · Esc to close	انقر أو → للي بعده · Esc للإغلاق
+Sharpen	الحدّة
+Details	التفاصيل
+Vignette	تظليل الأطراف
+Film grain	حبيبات الفيلم
+Effects	المؤثرات
+Sharpen and details read the screen and draw it again: about 1–2 % of the graphics card and one frame of delay, which fast competitive games may feel. They don't show in clips or screenshots. Vignette and grain cost next to nothing.	الحدّة والتفاصيل تقرأ الشاشة وتعيد رسمها: تاخذ تقريباً 1–2% من بطاقة الرسومات وتأخير إطار واحد، ويمكن يحسّه اللي يلعب ألعاب تنافسية سريعة. وما تطلع في المقاطع ولقطات الشاشة. أما تظليل الأطراف والحبيبات فتكلفتها شبه صفر.
+Next	التالي
+Previous	السابق
+Show in the folder	عرض في المجلد
+Press again to delete it for good	اضغط مرة ثانية عشان ينحذف نهائياً
+Favour the app in front	أولوية للبرنامج اللي قدامك
+Windows gives the window you are using (the game) longer turns on the processor than what runs behind it.	Windows يعطي النافذة اللي تستخدمها (اللعبة) وقت أطول على المعالج من البرامج اللي تشتغل بالخلفية.
+Fewer service processes	عمليات خدمات أقل
+Windows' services share a few processes instead of one each: less memory and fewer threads to schedule.	خدمات Windows تتشارك عمليات قليلة بدل عملية لكل خدمة: ذاكرة أقل ومهام أقل للمعالج.
+Fastest key repeat	أسرع تكرار للمفاتيح
+A held key repeats at once and at the fastest rate.	المفتاح المضغوط يتكرر فوراً وبأعلى سرعة.
+Turn off the Toggle Keys shortcut	إيقاف اختصار مفاتيح التبديل
+Holding Num Lock for five seconds no longer turns on Toggle Keys in the middle of a game.	الضغط على Num Lock خمس ثواني ما عاد يشغّل مفاتيح التبديل وسط اللعب.
+Faster hover	تمرير أسرع
+Tips and previews show as soon as the pointer rests, not after almost half a second.	التلميحات والمعاينات تطلع أول ما يوقف المؤشر، مو بعد نص ثانية تقريباً.
+No size limit on network folders (WebDAV)	بدون حد لحجم ملفات مجلدات الشبكة (WebDAV)
+Files over 50 MB can be copied from web folders opened in File Explorer.	تقدر تنسخ ملفات أكبر من 50 ميغا من مجلدات الويب في المستكشف.
+Hide Start's Recommended section (Windows 11)	إخفاء قسم «المقترحة» في قائمة ابدأ (Windows 11)
+Start shows your pinned apps only, without recent files and suggestions under them.	قائمة ابدأ تعرض برامجك المثبّتة فقط، بدون الملفات الأخيرة والاقتراحات تحتها.
+No Microsoft account offers in Settings	بدون عروض حساب Microsoft في الإعدادات
+Settings stops showing Microsoft 365 and account suggestions at the top.	الإعدادات ما عاد تعرض اقتراحات Microsoft 365 والحساب فوق.
+Pause updates for longer	إيقاف التحديثات لمدة أطول
+Windows Update's pause can be stretched far beyond five weeks; updates still install when you resume.	إيقاف التحديثات يصير لمدة أطول بكثير من خمس أسابيع، والتحديثات تنزل لما ترجّعها.
+Turn off Find my device	إيقاف «العثور على جهازي»
+The PC stops sending its location to Microsoft for Find my device.	الجهاز ما عاد يرسل موقعه لـ Microsoft عشان «العثور على جهازي».
+Stop the diagnostics logger	إيقاف مسجّل التشخيص
+The background log that collects diagnostic data from the moment Windows starts no longer runs.	السجل اللي يجمع بيانات التشخيص من أول ما يشتغل Windows ما عاد يشتغل.
+Turn off Click to Do (Windows 11)	إيقاف Click to Do ‏(Windows 11)
+The AI actions that read what is on the screen are turned off.	ميزات الذكاء الاصطناعي اللي تقرأ محتوى الشاشة تتوقف.
+Turn off unused map and demo services	إيقاف خدمات الخرائط ووضع العرض غير المستخدمة
+The offline maps updater and the store demo mode no longer run in the background.	محدّث الخرائط ووضع العرض في المحلات ما عاد يشتغلون بالخلفية.
+Quick	سريع
+Deep	عميق
+One click for games: cleans what Windows piles up and sets it up for play.	ضغطة وحدة للألعاب: ينظّف اللي يتكدّس في Windows ويجهّزه للعب.
+Empties the temporary files, Prefetch and the graphics card's shader cache	يفضّي الملفات المؤقتة وPrefetch وذاكرة مظللات بطاقة الرسومات
+Game Mode on, Game Bar recording off	وضع الألعاب شغّال، وتسجيل Game Bar متوقف
+SysMain and search indexing off	إيقاف SysMain وفهرسة البحث
+Restore puts every setting back	«استعادة» يرجّع كل الإعدادات
+Optimise now	حسّن الحين
+Clean only	تنظيف فقط
+Restore	استعادة
+Safe changes for speed and privacy, chosen together ({} of {} on).	تعديلات آمنة للسرعة والخصوصية تختارها مرة وحدة ({} من {} مفعّلة).
+The app in front gets the processor first	البرنامج اللي قدامك ياخذ المعالج أول
+Fewer background apps, services and processes	برامج وخدمات وعمليات أقل بالخلفية
+Telemetry, ads and suggestions off	إيقاف جمع البيانات والإعلانات والاقتراحات
+Faster menus, hover and key repeat	قوائم وتمرير وتكرار مفاتيح أسرع
+Updates can be paused for longer	تقدر توقف التحديثات لمدة أطول
+Choose all	اختيار الكل
+Undo all	تراجع عن الكل
+Every tweak, one by one ({}), for when you know exactly what you want.	كل التويكس واحد واحد ({})، لما تعرف بالضبط وش تبي.
+The full list is below.	القائمة الكاملة تحت.
+Choosing a level marks its changes; nothing changes until you press Apply at the bottom. Every change can be turned off again in the list.	اختيار المستوى يحدّد تعديلاته، وما يتغيّر شي إلا لما تضغط «تطبيق» تحت. وكل تعديل تقدر ترجّعه من القائمة.
+Working…	جاري العمل…
+VANTA Files	ملفات VANTA
+A fast file manager in VANTA's look: tabs, search, thumbnails, and Windows' own copy and delete. Turning it off gives File Explorer its place back.	مدير ملفات سريع بشكل VANTA: تبويبات وبحث وصور مصغّرة، والنسخ والحذف من Windows نفسه. إيقافه يرجّع مستكشف الملفات مكانه.
+Open folders in VANTA Files	فتح المجلدات في ملفات VANTA
+Double-clicking a folder, Win+E and every "Open folder" use it instead of File Explorer	النقر المزدوج على أي مجلد، وWin+E، وكل «فتح المجلد» يستخدمونه بدل مستكشف الملفات
+Open VANTA Files now	افتح ملفات VANTA الحين
+Windows and colours	النوافذ والألوان
+Taskbar	شريط المهام
+Dock	الشريط السفلي
+A row of your programs along the bottom of the screen. Drop a program on it to pin it; right-click an icon for more. It keeps working with VANTA closed.	صف لبرامجك أسفل الشاشة. أفلت أي برنامج عليه لتثبيته، وانقر بالزر الأيمن على أي أيقونة لمزيد من الخيارات. يعمل حتى عند إغلاق VANTA.
+Show the dock	إظهار الشريط السفلي
+Starts with Windows while it's on	يبدأ مع ويندوز ما دام مفعّلًا
+Icon size	حجم الأيقونات
+Grow under the pointer	تكبير الأيقونات تحت المؤشر
+Hide until the pointer reaches the bottom	إخفاؤه حتى يصل المؤشر إلى أسفل الشاشة
+Hide during full-screen games and videos	إخفاؤه أثناء الألعاب والفيديوهات بملء الشاشة
+Unpin from the dock	إلغاء التثبيت من الشريط
+Pin to the dock	تثبيت في الشريط
+Move left	تحريك لليسار
+Move right	تحريك لليمين
+New window	نافذة جديدة
+{} is running. {}	{} يعمل الآن. {}
+It also paints the taskbar, so the two take turns and it flickers. Close it, or set VANTA's taskbar look to Normal.	يغيّر مظهر شريط المهام أيضًا، فيتناوب البرنامجان عليه ويومض. أغلقه، أو اجعل مظهر شريط المهام في VANTA «عادي».
+If one of its mods styles the taskbar, the two fight over it. Turn that mod off, or set VANTA's taskbar look to Normal.	إن كانت إحدى إضافاته تغيّر مظهر شريط المهام فسيتعارضان. أوقف تلك الإضافة، أو اجعل مظهر شريط المهام في VANTA «عادي».
+It replaces the taskbar, so VANTA's taskbar look can't reach it. Set VANTA's taskbar look to Normal while it's in use.	يستبدل شريط المهام، فلا يصل إليه مظهر VANTA. اجعل مظهر شريط المهام في VANTA «عادي» ما دمت تستخدمه.
+It also plays a background behind the desktop icons; only one can show. Close it, or turn off VANTA's video background.	يعرض خلفية خلف أيقونات سطح المكتب أيضًا، ولا تظهر إلا واحدة. أغلقه، أو أوقف خلفية الفيديو في VANTA.
+Its background and VANTA's video background cover each other. Use one of them.	خلفيته وخلفية الفيديو في VANTA تغطي إحداهما الأخرى. استخدم إحداهما فقط.
+Two docks on one screen sit on top of each other. Close one of them.	شريطان سفليان على الشاشة نفسها يتراكبان. أغلق أحدهما.
+It sets the screen's colour curve too, so your adjustments in Screen light and colour are undone. Close it, or reset those adjustments.	يغيّر منحنى ألوان الشاشة أيضًا، فتُلغى تعديلاتك في «إضاءة الشاشة والألوان». أغلقه، أو أعد ضبط تلك التعديلات.
+CPU sensors	حساسات المعالج
+PawnIO driver · CPU temperature and power	تعريف PawnIO · حرارة المعالج واستهلاكه للطاقة

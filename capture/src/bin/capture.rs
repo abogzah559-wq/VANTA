@@ -1,12 +1,12 @@
-//! `3zt-rig-capture`: instant replay, recording and screenshots, started
-//! by 3zT Rig with its options on the command line. Commands come in on
+//! `vanta-capture`: instant replay, recording and screenshots, started
+//! by VANTA with its options on the command line. Commands come in on
 //! standard input, events go out on standard output (see
 //! `tzt_capture::protocol`). It ends when the app closes its input.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("3zt-rig-capture runs on Windows only");
+    eprintln!("vanta-capture runs on Windows only");
 }
 
 #[cfg(windows)]

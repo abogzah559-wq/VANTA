@@ -41,7 +41,10 @@ fn move_old_data(dir: &std::path::Path) {
     fn copy(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
         std::fs::create_dir_all(to)?;
         for entry in std::fs::read_dir(from)?.flatten() {
-            let name = entry.file_name().to_string_lossy().replace("3zt-rig", "vanta");
+            let name = entry
+                .file_name()
+                .to_string_lossy()
+                .replace("3zt-rig", "vanta");
             let target = to.join(name);
             if entry.file_type()?.is_dir() {
                 copy(&entry.path(), &target)?;
@@ -753,6 +756,22 @@ impl eframe::App for TztRigApp {
         };
         tzt_rig::tweaks::set_mouse(wheel, alt_drag, wheel_opacity);
         tzt_rig::tweaks::set_taskbar(&taskbar);
+        {
+            let s = self.current_settings.lock_safe();
+            let video = s.video_wallpaper_enabled
+                || s.desktop_background.as_ref().is_some_and(|b| {
+                    let p = b.path.to_ascii_lowercase();
+                    [".mp4", ".mkv", ".webm", ".mov", ".avi", ".wmv"]
+                        .iter()
+                        .any(|e| p.ends_with(e))
+                });
+            tzt_rig::conflicts::refresh(tzt_rig::conflicts::Using {
+                taskbar_look: taskbar != "normal" && !taskbar.is_empty(),
+                video_background: video,
+                picture_background: s.desktop_background.is_some(),
+                ..Default::default()
+            });
+        }
         tzt_rig::tweaks::set_hide_start(hide_start && !tzt_rig::tweaks::is_windows_11());
         self.update_picture_dim(picture);
         let capture = |r| {
@@ -805,8 +824,17 @@ impl eframe::App for TztRigApp {
         self.render_capture_panel(ui.ctx());
         self.render_toast(ui.ctx());
         // The screen's colour filter, as set (only a change reaches Windows).
-        let filter = self.current_settings.lock_safe().screen_filter.matrix();
+        let (filter, [sharpen, details, vignette, grain]) = {
+            let s = self.current_settings.lock_safe();
+            (s.screen_filter.matrix(), s.screen_filter.effects())
+        };
         tzt_rig::screen_color::apply(filter);
+        tzt_rig::screen_fx::apply(tzt_rig::screen_fx::Fx {
+            sharpen,
+            details,
+            vignette,
+            grain,
+        });
         self.render_tray_card(ui.ctx());
 
         // Detect OS dark/light mode changes and refresh dialog colours accordingly.
@@ -950,6 +978,38 @@ fn main() {
         });
         std::process::exit(code);
     }
+    // The Windows 11 taskbar look, set from the command line (`--taskbar-look
+    // acrylic`, or normal): stored, laid by the engine in Explorer, and the
+    // outcome written to `%TEMP%\vanta-taskbar-look.txt`.
+    #[cfg(windows)]
+    if let Some(i) = args.iter().position(|a| a == "--taskbar-look") {
+        let style = args.get(i + 1).map_or("normal", String::as_str);
+        vanta_shell::host::set_style(style);
+        let outcome = if style == "normal" && vanta_shell::host::refresh() {
+            tzt_core::tweaks::restart_explorer();
+            "normal (Explorer started over)".to_owned()
+        } else if vanta_shell::host::refresh() {
+            "refreshed".to_owned()
+        } else if style == "normal" {
+            "normal (engine not loaded)".to_owned()
+        } else {
+            let dll = std::env::current_exe()
+                .ok()
+                .and_then(|e| e.parent().map(|d| d.join("vanta_shell.dll")));
+            match dll {
+                Some(d) if d.exists() => match vanta_shell::host::inject(&d) {
+                    Ok(pid) => format!("loaded into Explorer {pid}"),
+                    Err(e) => e,
+                },
+                _ => "vanta_shell.dll is missing".to_owned(),
+            }
+        };
+        let _ = std::fs::write(
+            std::env::temp_dir().join("vanta-taskbar-look.txt"),
+            format!("{style}: {outcome}"),
+        );
+        return;
+    }
     // Administrator rights, asked for once (see `elevation`).
     if let tzt_rig::elevation::Start::Exit = tzt_rig::elevation::start(&app_data_dir(), args) {
         return;
@@ -960,6 +1020,9 @@ fn main() {
     if tzt_rig::single_instance::ensure_single_instance() {
         return;
     }
+    // Earlier versions hid shortcut arrows with an icon newer Windows 11
+    // draws as a black square: swapped for VANTA's see-through one.
+    std::thread::spawn(tzt_rig::aesthetics::fix_old_arrow);
 
     // Opt the process into dark mode for OS-drawn UI elements (tray context menu).
     #[cfg(windows)]

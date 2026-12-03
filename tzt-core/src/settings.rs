@@ -159,6 +159,14 @@ pub struct ScreenFilter {
     pub red: f32,
     pub green: f32,
     pub blue: f32,
+    /// 0 … 1: sharper edges (reads the screen and draws it again).
+    pub sharpen: f32,
+    /// 0 … 1: more local contrast (reads the screen too).
+    pub details: f32,
+    /// 0 … 1: darker corners.
+    pub vignette: f32,
+    /// 0 … 1: film grain.
+    pub grain: f32,
 }
 
 impl Default for ScreenFilter {
@@ -174,13 +182,38 @@ impl Default for ScreenFilter {
             red: 1.0,
             green: 1.0,
             blue: 1.0,
+            sharpen: 0.0,
+            details: 0.0,
+            vignette: 0.0,
+            grain: 0.0,
         }
     }
 }
 
 impl ScreenFilter {
-    /// Whether it changes anything at all.
+    /// Whether it changes nothing at all (colour and effects).
     pub fn is_neutral(&self) -> bool {
+        self.colour_neutral() && self.effects() == [0.0; 4]
+    }
+
+    /// The effects beyond colour, 0 when off: sharpen, details, vignette,
+    /// grain.
+    pub fn effects(&self) -> [f32; 4] {
+        if !self.on {
+            return [0.0; 4];
+        }
+        [self.sharpen, self.details, self.vignette, self.grain].map(|v| {
+            let v = v.clamp(0.0, 1.0);
+            if v < 0.005 {
+                0.0
+            } else {
+                v
+            }
+        })
+    }
+
+    /// Whether the colour part changes nothing.
+    pub fn colour_neutral(&self) -> bool {
         let d = Self::default();
         let near = |a: f32, b: f32| (a - b).abs() < 0.005;
         !self.on
@@ -207,7 +240,7 @@ impl ScreenFilter {
     /// red, green, blue, alpha; the last row adds a constant), as the
     /// Magnification API takes it. `None` when it changes nothing.
     pub fn matrix(&self) -> Option<[[f32; 5]; 5]> {
-        if self.is_neutral() {
+        if self.colour_neutral() {
             return None;
         }
         // Channel amounts first.
@@ -1395,13 +1428,34 @@ mod tests {
             ..super::ScreenFilter::default()
         };
         let cases = [
-            super::ScreenFilter { temperature: 1.0, ..base.clone() },
-            super::ScreenFilter { temperature: -1.0, ..base.clone() },
-            super::ScreenFilter { tint: 1.0, ..base.clone() },
-            super::ScreenFilter { tint: -1.0, ..base.clone() },
-            super::ScreenFilter { hue: 120.0, ..base.clone() },
-            super::ScreenFilter { saturation: 0.0, ..base.clone() },
-            super::ScreenFilter { saturation: 2.0, ..base.clone() },
+            super::ScreenFilter {
+                temperature: 1.0,
+                ..base.clone()
+            },
+            super::ScreenFilter {
+                temperature: -1.0,
+                ..base.clone()
+            },
+            super::ScreenFilter {
+                tint: 1.0,
+                ..base.clone()
+            },
+            super::ScreenFilter {
+                tint: -1.0,
+                ..base.clone()
+            },
+            super::ScreenFilter {
+                hue: 120.0,
+                ..base.clone()
+            },
+            super::ScreenFilter {
+                saturation: 0.0,
+                ..base.clone()
+            },
+            super::ScreenFilter {
+                saturation: 2.0,
+                ..base
+            },
         ];
         for f in cases {
             let m = f.matrix().unwrap();
@@ -1415,10 +1469,10 @@ mod tests {
     #[test]
     fn a_hue_turn_all_the_way_round_changes_nothing() {
         let m = super::hue_matrix(0.0);
-        for r in 0..3 {
-            for c in 0..3 {
+        for (r, row) in m.iter().take(3).enumerate() {
+            for (c, v) in row.iter().take(3).enumerate() {
                 let want = if r == c { 1.0 } else { 0.0 };
-                assert!((m[r][c] - want).abs() < 1e-3);
+                assert!((v - want).abs() < 1e-3);
             }
         }
     }
@@ -1726,12 +1780,14 @@ mod tests {
     #[test]
     fn persist_then_load_round_trips_overlay_metrics_order() {
         let dir = tempfile::tempdir().unwrap();
-        let mut s = super::Settings::default();
-        s.overlay_metrics = vec![
-            "gpu_temp".to_string(),
-            "cpu_load".to_string(),
-            "net_ping".to_string(),
-        ];
+        let s = super::Settings {
+            overlay_metrics: vec![
+                "gpu_temp".to_string(),
+                "cpu_load".to_string(),
+                "net_ping".to_string(),
+            ],
+            ..super::Settings::default()
+        };
         super::persist_settings(dir.path(), &s).unwrap();
 
         let loaded = super::load_settings(dir.path());
@@ -2010,9 +2066,11 @@ mod profile_look_tests {
         let old: ProfileLook = serde_json::from_str(r#"{"theme":"red"}"#).unwrap();
         assert_eq!(old.floating_mode, None);
         assert_eq!(old.floating_panel_scale, None);
-        let mut s = Settings::default();
-        s.floating_mode = true;
-        s.floating_panel_scale = 1.2;
+        let mut s = Settings {
+            floating_mode: true,
+            floating_panel_scale: 1.2,
+            ..Settings::default()
+        };
         old.apply_to(&mut s);
         assert!(s.floating_mode, "floating stays on");
         assert_eq!(s.floating_panel_scale, 1.2);

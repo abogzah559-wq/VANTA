@@ -2835,12 +2835,14 @@ mod tests {
         assert_eq!(sent["on"], true);
         assert_eq!(sent["gains"][9], 12);
 
-        let mut state = ControlState::default();
-        state.capabilities = vec![serde_json::from_value(serde_json::json!({
-            "domain": "headset", "supported": true,
-            "details": {"headsets": [{"id": "h", "name": "ROG Pelta", "presets": ["Default", "FPS"]}]}
-        }))
-        .unwrap()];
+        let state = ControlState {
+            capabilities: vec![serde_json::from_value(serde_json::json!({
+                "domain": "headset", "supported": true,
+                "details": {"headsets": [{"id": "h", "name": "ROG Pelta", "presets": ["Default", "FPS"]}]}
+            }))
+            .unwrap()],
+            ..ControlState::default()
+        };
         assert_eq!(state.headset_eqs()[0].presets, ["Default", "FPS"]);
     }
 
@@ -2925,148 +2927,6 @@ mod tests {
         assert_eq!(state.headsets[1].settings, Some(settings));
     }
 
-    /// The service's example `name` in `sensor-sidecar.Tests/contract/`,
-    /// read as `T` and written back, gives the same JSON (#679): a field
-    /// only one side has, or named differently, shows as a difference. The
-    /// service checks it writes the same files (`ControlContractTests`,
-    /// `MouseProtocolTests`); the reply types derive `Serialize` in tests
-    /// only, for this.
-    fn round_trips_exactly<T: serde::de::DeserializeOwned + Serialize>(name: &str) {
-        assert_round_trip::<T>(name, contract_example(name));
-    }
-
-    fn contract_example(name: &str) -> serde_json::Value {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../sensor-sidecar.Tests/contract")
-            .join(name);
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
-        serde_json::from_str(&text).unwrap()
-    }
-
-    fn assert_round_trip<T: serde::de::DeserializeOwned + Serialize>(
-        name: &str,
-        value: serde_json::Value,
-    ) {
-        // 88 and 88.0 are the same number here: an f64 is written as 88.0.
-        fn numbers_as_f64(v: serde_json::Value) -> serde_json::Value {
-            use serde_json::Value;
-            match v {
-                Value::Number(n) => serde_json::json!(n.as_f64()),
-                Value::Array(a) => Value::Array(a.into_iter().map(numbers_as_f64).collect()),
-                Value::Object(o) => {
-                    Value::Object(o.into_iter().map(|(k, v)| (k, numbers_as_f64(v))).collect())
-                }
-                other => other,
-            }
-        }
-        let read: T = serde_json::from_value(value.clone())
-            .unwrap_or_else(|e| panic!("{name} doesn't parse: {e}"));
-        assert_eq!(
-            numbers_as_f64(serde_json::to_value(&read).unwrap()),
-            numbers_as_f64(value),
-            "{name}: the app's shape differs from what the service sends"
-        );
-    }
-
-    /// One domain's `capabilities` entry (`control-caps-<domain>.json`): the
-    /// part of its `details` at `pointer` round-trips exactly as `T`, after
-    /// taking out `unread` — the fields the app doesn't read there, by path
-    /// (`devices[].firmware`). Listing them is the point: a field the app
-    /// starts to need can't be missed, and a rename is still caught.
-    fn details_round_trip<T: serde::de::DeserializeOwned + Serialize>(
-        domain: &str,
-        pointer: &str,
-        unread: &[&str],
-    ) {
-        fn remove(v: &mut serde_json::Value, path: &[&str]) {
-            let Some((first, rest)) = path.split_first() else {
-                return;
-            };
-            let (key, each) = match first.strip_suffix("[]") {
-                Some(key) => (key, true),
-                None => (*first, false),
-            };
-            let Some(obj) = v.as_object_mut() else {
-                return;
-            };
-            if rest.is_empty() && !each {
-                assert!(
-                    obj.remove(key).is_some(),
-                    "`{key}` isn't in the example any more"
-                );
-                return;
-            }
-            match obj.get_mut(key) {
-                Some(serde_json::Value::Array(items)) if each => {
-                    items.iter_mut().for_each(|item| remove(item, rest));
-                }
-                Some(inner) => remove(inner, rest),
-                None => panic!("`{key}` isn't in the example any more"),
-            }
-        }
-        let name = format!("control-caps-{domain}.json");
-        let caps: CapabilitySet = serde_json::from_value(contract_example(&name))
-            .unwrap_or_else(|e| panic!("{name}: the capability doesn't parse: {e}"));
-        assert_eq!(caps.domain, domain);
-        assert!(caps.supported);
-        let mut details = caps
-            .details
-            .and_then(|d| d.pointer(pointer).cloned())
-            .unwrap_or_else(|| panic!("{name}: no details at `{pointer}`"));
-        for path in unread {
-            remove(&mut details, &path.split('.').collect::<Vec<_>>());
-        }
-        assert_round_trip::<T>(&name, details);
-    }
-
-    /// Every event the service pushes (`control-events.json`): its data
-    /// round-trips as the type the app reads it into; `preview_reverted`'s
-    /// `id` isn't read (the app ends whichever preview runs).
-    #[test]
-    fn the_event_contracts_round_trip() {
-        let events = contract_example("control-events.json");
-        let mut seen = Vec::new();
-        for event in events.as_array().expect("an array of events") {
-            let ev: EventIn = serde_json::from_value(event.clone()).expect("an event");
-            let data = ev.data.clone().expect("data");
-            let name = format!("control-events.json: {}", ev.event);
-            match ev.event.as_str() {
-                "profile_changed" => assert_round_trip::<ProfileChangedData>(&name, data),
-                "apply_result" => assert_round_trip::<ApplyResult>(&name, data),
-                "fan_duty" => assert_round_trip::<FanDutyData>(&name, data),
-                "safety_tripped" => assert_round_trip::<SafetyTrippedData>(&name, data),
-                "fan_identified" => assert_round_trip::<FanIdentifiedData>(&name, data),
-                "preview_reverted" => {}
-                other => panic!("the app doesn't handle the event `{other}`"),
-            }
-            seen.push(ev.event);
-        }
-        assert_eq!(
-            seen,
-            [
-                "profile_changed",
-                "apply_result",
-                "preview_reverted",
-                "fan_duty",
-                "safety_tripped",
-                "fan_identified"
-            ]
-        );
-    }
-
-    #[test]
-    fn the_capability_contracts_round_trip() {
-        details_round_trip::<FanCaps>("fan", "", &[]);
-        details_round_trip::<CpuLimitCaps>("cpu_limit", "", &["pm_table"]);
-        details_round_trip::<CurveOptCaps>("curve_opt", "", &[]);
-        details_round_trip::<GpuCaps>("gpu", "", &[]);
-        details_round_trip::<Vec<PowerScheme>>("power_plan", "/schemes", &[]);
-        details_round_trip::<AuraCaps>("aura", "", &["hue"]); // read as HueCaps below
-        details_round_trip::<HueCaps>("aura", "/hue", &[]);
-        details_round_trip::<HeadsetCaps>("headset", "", &[]);
-        details_round_trip::<KeyboardCaps>("keyboard", "", &[]);
-    }
-
     /// #679: an answer that doesn't parse is logged, not an empty page
     /// without a word.
     #[test]
@@ -3081,72 +2941,6 @@ mod tests {
             log.contains("control: the mouse_settings answer didn't parse — missing field `mice`"),
             "{log}"
         );
-    }
-
-    #[test]
-    fn the_profile_contract_round_trips() {
-        round_trips_exactly::<Profile>("control-profile.json");
-    }
-
-    #[test]
-    fn the_apply_result_contract_round_trips() {
-        round_trips_exactly::<ApplyResult>("control-apply-result.json");
-    }
-
-    #[test]
-    fn the_mouse_settings_contract_round_trips() {
-        round_trips_exactly::<MiceReply>("control-mouse-settings.json");
-    }
-
-    #[test]
-    fn the_headset_settings_contract_round_trips() {
-        round_trips_exactly::<HeadsetsReply>("control-headset-settings.json");
-    }
-
-    #[test]
-    fn the_keyboard_settings_contract_round_trips() {
-        round_trips_exactly::<KeyboardsReply>("control-keyboard-settings.json");
-    }
-
-    /// The problem's wire shape against the example the service's
-    /// `GpuWorkerTests.Capability_problem_serializes_as_the_shared_contract_example`
-    /// writes — neither side can rename a field alone (#370).
-    #[test]
-    fn capability_problem_contract_parses() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../sensor-sidecar.Tests/contract/control-capability-problem.json");
-        let text = std::fs::read_to_string(&path).expect("read the contract example");
-        let caps: CapabilitySet = serde_json::from_str(&text).expect("parse the contract example");
-
-        assert_eq!(caps.domain, "gpu");
-        assert!(!caps.supported);
-        let problem = caps.problem.expect("the problem");
-        assert_eq!(problem.id, "gpu_driver_crashed");
-        assert_eq!(problem.severity, Severity::Error);
-        assert_eq!(problem.title, "The graphics driver crashed");
-        assert!(problem
-            .message
-            .contains("Sensors, fans and lighting keep working"));
-        assert_eq!(
-            problem
-                .actions
-                .iter()
-                .map(|a| (a.kind, a.label.as_str()))
-                .collect::<Vec<_>>(),
-            vec![
-                (ProblemActionKind::OpenUrl, "Get the AMD driver"),
-                (
-                    ProblemActionKind::CollectDiagnostics,
-                    "Collect diagnostics…"
-                ),
-                (ProblemActionKind::OpenUrl, "Read more"),
-            ]
-        );
-        assert_eq!(
-            problem.actions[0].target.as_deref(),
-            Some("https://www.amd.com/en/support/download/drivers.html")
-        );
-        assert!(problem.detail.unwrap().contains("0xC0000005"));
     }
 
     #[test]

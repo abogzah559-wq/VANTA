@@ -133,5 +133,21 @@ pub fn reset_windows(dir: &Path) -> Report {
     if have != want {
         report.restart_explorer |= crate::aesthetics::apply(&have, &want);
     }
+    // Folders open in File Explorer again.
+    if crate::files_default::is_on() {
+        if let Err(e) = crate::files_default::set(false) {
+            report.failed.push(format!("VANTA Files: {e}"));
+        }
+    }
+    // The dock closed and no longer started with Windows.
+    if crate::dock_link::enabled() {
+        crate::dock_link::set_enabled(false);
+    }
+    // The taskbar's own look (Windows 11: the engine inside Explorer is
+    // told to give it back).
+    crate::tweaks::set_taskbar("normal");
+    // Every screen's colour back to plain.
+    crate::display_control::reset_all();
+    crate::windows::display_page::forget_all();
     report
 }

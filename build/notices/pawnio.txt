@@ -1,0 +1,10 @@
+CPU SENSOR MODULES (inside vanta.exe)
+
+  PawnIO.Modules - IntelMSR.bin and AMDFamily17.bin, signed modules
+    loaded through the PawnIO driver to read CPU temperature and power;
+    used unmodified - LGPL-2.1-or-later - https://github.com/namazso/PawnIO.Modules
+  PawnIO driver - installed by its official setup - https://pawnio.eu
+
+VANTA uses these components unmodified; their source code is at the
+addresses above, and the modules can be replaced with any compatible
+build.

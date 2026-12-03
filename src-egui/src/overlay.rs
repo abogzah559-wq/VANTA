@@ -2,7 +2,6 @@
 //! small renderer for a corner-anchored or free-dragged strip of chosen
 //! metrics, meant to sit over a game without stealing input.
 
-use crate::devices::charge_color;
 use crate::runtime::PanelThresholds;
 use crate::tempcolor::{color_unknown, temp_color};
 use crate::theme;
@@ -1111,6 +1110,21 @@ pub fn draw_overlay(
         rect: bg,
         response,
         body,
+    }
+}
+
+/// A battery level's colour: accent while charging, then ok / warn / hot by
+/// the thresholds.
+fn charge_color(pct: u8, charging: bool, charge_warn: u8, charge_crit: u8) -> egui::Color32 {
+    if charging {
+        return crate::theme::C_ACCENT;
+    }
+    if pct >= charge_warn {
+        crate::tempcolor::color_ok()
+    } else if pct >= charge_crit {
+        crate::tempcolor::color_warn()
+    } else {
+        crate::tempcolor::color_hot()
     }
 }
 

@@ -1,13 +1,8 @@
 //! The Overview page: the PC right now — live readings, the busiest apps,
 //! drives, network and the system.
 
-use super::{connection_problem, ControlUi, PageShown};
 use crate::theme::DialogColors;
 use crate::windows::ui_kit;
-use std::collections::BTreeMap;
-use tzt_core::control::{
-    AmdCpuLimit, AuraPart, ControlState, CurveOptPart, FanHeaderConfig, Profile,
-};
 
 /// One live reading card: a name, a big number, a line under it and a bar.
 struct Live<'a> {
@@ -183,21 +178,9 @@ pub(super) fn live_readings(ui: &mut egui::Ui, dc: &DialogColors, s: &crate::Pol
 /// Your PC right now: live readings, the busiest apps, drives, network and
 /// the system.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn overview_page(
-    ui: &mut egui::Ui,
-    dc: &DialogColors,
-    control: &ControlState,
-    active: Option<&Profile>,
-    _shown: &PageShown,
-    _headers: &BTreeMap<String, FanHeaderConfig>,
-    _cpu: &AmdCpuLimit,
-    _co: &CurveOptPart,
-    _gpu: &BTreeMap<String, i32>,
-    _aura: Option<&AuraPart>,
-    _ui_state: &mut ControlUi,
-    latest: &crate::PollStats,
-) {
+pub(super) fn overview_page(ui: &mut egui::Ui, dc: &DialogColors, latest: &crate::PollStats) {
     ui_kit::page_header(ui, dc, "Overview", "Your PC right now.");
+    ui_kit::conflict_notes(ui, dc);
     live_readings(ui, dc, latest);
     ui.add_space(4.0);
     two_columns(
@@ -209,18 +192,8 @@ pub(super) fn overview_page(
     two_columns(
         ui,
         |ui, w| network(ui, dc, latest, w),
-        |ui, w| system(ui, dc, latest, active.map(|p| p.name.as_str()), w),
+        |ui, w| system(ui, dc, latest, w),
     );
-    if active.is_none() && connection_problem(control).is_none() {
-        ui.add_space(10.0);
-        ui.label(
-            egui::RichText::new(
-                "Fans, power, lighting and profiles appear once the VANTA service is running. It is installed with the app.",
-            )
-            .size(11.5)
-            .color(dc.muted),
-        );
-    }
 }
 
 /// Two cards side by side, in reading order (right to left in Arabic).
@@ -390,13 +363,7 @@ fn network(ui: &mut egui::Ui, dc: &DialogColors, s: &crate::PollStats, w: f32) {
     });
 }
 
-fn system(
-    ui: &mut egui::Ui,
-    dc: &DialogColors,
-    s: &crate::PollStats,
-    profile: Option<&str>,
-    w: f32,
-) {
+fn system(ui: &mut egui::Ui, dc: &DialogColors, s: &crate::PollStats, w: f32) {
     card(ui, dc, crate::i18n::tr("System"), w, |ui| {
         let up = s.uptime_secs;
         line(
@@ -410,9 +377,6 @@ fn system(
         }
         if !s.ram_spec.is_empty() {
             line(ui, dc, crate::i18n::tr("Memory"), &s.ram_spec);
-        }
-        if let Some(p) = profile {
-            line(ui, dc, crate::i18n::tr("Active profile"), p);
         }
     });
 }

@@ -1,5 +1,5 @@
-//! Windows tweaks done from outside, with nothing injected into Explorer or
-//! any other program: the taskbar's look (clear, blurred or acrylic), the
+//! Windows tweaks done from outside: the taskbar's look (clear, blurred or
+//! acrylic; on Windows 11 laid by the shell engine inside Explorer), the
 //! mouse wheel over the taskbar for the volume, Alt + drag to move a
 //! window, Ctrl + Shift + wheel to make a window see-through, and a key to
 //! keep a window on top.
@@ -313,6 +313,88 @@ mod win {
         out
     }
 
+    /// Windows 11: the taskbar is XAML inside Explorer, so the look is laid
+    /// by VANTA's shell engine loaded into Explorer (`vanta_shell.dll`).
+    /// It keeps the look on its own; here it is told of a change, and loaded
+    /// again when Explorer starts over.
+    fn shell_look(style: &str, code: u8) {
+        static LAST: AtomicU8 = AtomicU8::new(u8::MAX);
+        static WATCH: AtomicBool = AtomicBool::new(false);
+        if LAST.swap(code, Ordering::Relaxed) != code {
+            vanta_shell::host::set_style(style);
+            if code != 0 {
+                // Off the UI thread: loading into Explorer can take a moment.
+                let _ = std::thread::Builder::new()
+                    .name("shell-load".into())
+                    .spawn(load_shell);
+            } else if vanta_shell::host::refresh() {
+                // Windows' own look exactly as it draws it: Explorer starts
+                // over without the engine.
+                LOADED_IN.store(0, Ordering::Relaxed);
+                let _ = std::thread::Builder::new()
+                    .name("shell-normal".into())
+                    .spawn(tzt_core::tweaks::restart_explorer);
+            }
+        }
+        if code == 0 || WATCH.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let _ = std::thread::Builder::new()
+            .name("shell-engine".into())
+            .spawn(|| loop {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if LAST.load(Ordering::Relaxed) == 0 {
+                    continue;
+                }
+                let now = vanta_shell::host::explorer_pid().unwrap_or(0);
+                if now != 0 && now != LOADED_IN.load(Ordering::Relaxed) {
+                    // A new Explorer: give it a moment to build its taskbar.
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    load_shell();
+                }
+            });
+    }
+
+    /// The Explorer the engine was loaded into (its process id).
+    static LOADED_IN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    /// Loads the engine into Explorer once per Explorer, or just tells it
+    /// to read the look again.
+    fn load_shell() {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(pid) = vanta_shell::host::explorer_pid() else {
+            return;
+        };
+        if LOADED_IN.load(Ordering::Relaxed) == pid || vanta_shell::host::refresh() {
+            LOADED_IN.store(pid, Ordering::Relaxed);
+            vanta_shell::host::refresh();
+            return;
+        }
+        let Some(dll) = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|d| d.join("vanta_shell.dll")))
+        else {
+            return;
+        };
+        if !dll.exists() {
+            shell_log("shell engine: vanta_shell.dll is missing");
+            return;
+        }
+        match vanta_shell::host::inject(&dll) {
+            Ok(pid) => LOADED_IN.store(pid, Ordering::Relaxed),
+            Err(e) => shell_log(&format!("shell engine: {e}")),
+        }
+    }
+
+    fn shell_log(line: &str) {
+        if let Some(dir) = crate::windows::aesthetics_page::data_dir() {
+            tzt_core::debug::append_debug_log(&dir, line);
+        }
+    }
+
     pub fn set_taskbar(style: &str) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         let code = match style {
@@ -321,6 +403,10 @@ mod win {
             "acrylic" => 3,
             _ => 0,
         };
+        if super::is_windows_11() {
+            shell_look(style, code);
+            return;
+        }
         let before = STYLE.swap(code, Ordering::Relaxed);
         if before != code && code == 0 {
             // Back to Windows' own look once.

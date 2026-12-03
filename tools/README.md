@@ -4,20 +4,6 @@ Standalone PowerShell maintenance scripts for VANTA. These are developer/admin
 helpers — not part of the app build (build/test tasks live in `cargo xtask`).
 Run them with PowerShell 7+ (`pwsh`).
 
-## `dev-sidecar.ps1`
-
-Runs the **debug sensor sidecar** in place of the installed `vanta-service`
-service, so Control Center changes can be tested on real hardware. Needs an
-elevated PowerShell. Dry-run by default (UI works, nothing is written to the
-hardware); `-Live` for real writes. Ctrl+C hands everything back to the
-firmware and starts the installed service again. The full workflow is in
-"Live testing on real hardware" in
-[`docs/control-architecture.md`](../docs/control-architecture.md).
-
-```powershell
-pwsh -File tools\dev-sidecar.ps1 -Live
-```
-
 ## `smoke-app.ps1`
 
 **Start-up smoke test** for the egui app — run it before and after a change
@@ -82,28 +68,6 @@ pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\vanta.exe -Layer 
 pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\vanta.exe -At 1,12,24,36 -Window 10
 ```
 
-## `openrgb-asus-watch.ps1`
-
-Reports ASUS lighting devices **added to OpenRGB** since the last review, so
-VANTA can follow. Reads OpenRGB's ASUS detector sources (product ids and
-names only — protocol documentation, no code copied) and compares them with
-`openrgb-asus-baseline.json`, the list already reviewed. Each new entry says
-which VANTA driver handles its protocol family (keyboard table, monitor
-table, Aura USB) — then support is mostly a table entry plus a hardware check —
-or that none does yet (mice, AIO coolers, ...).
-
-```powershell
-pwsh -NoProfile -File tools/openrgb-asus-watch.ps1                  # report new entries
-pwsh -NoProfile -File tools/openrgb-asus-watch.ps1 -Json            # the same, as JSON
-pwsh -NoProfile -File tools/openrgb-asus-watch.ps1 -UpdateBaseline  # after review: mark all as seen
-```
-
-A new entry in a supported family becomes an issue and a pull request that
-adds it as **unverified** (`Verified` stays false in its model table) — it
-is marked verified only once someone has seen it work on the hardware. The
-supported-devices list (`docs/supported-devices.md`, the website) is
-generated from those tables, so it follows; see `LightingCatalog`.
-
 ## `clean-tray-ghosts.ps1`
 
 Removes ghost/orphaned VANTA entries from the Windows system-tray icon
@@ -116,38 +80,3 @@ for when to use it.
 ```powershell
 pwsh -ExecutionPolicy Bypass -File tools\clean-tray-ghosts.ps1
 ```
-
-## `keyboard-listen-guided.ps1`
-
-A guided, read-only live check of an ASUS keyboard (#457): opens a console
-with numbered steps in Swedish ("Håll ned Fn, tryck 2 …"), listens to every
-collection of the keyboard except `mi_00`, sends only the documented `12 00`
-and `12 01` at the start and the end, and writes prompts and input reports
-to a log. Found the Azoth X's profile event (`docs/keyboard-research.md`).
-
-```powershell
-pwsh -File toolskeyboard-listen-guided.ps1                         # on the ROG Omni receiver (report 0x02)
-pwsh -File toolskeyboard-listen-guided.ps1 -ProductId 1c24 -Report 0   # by cable
-```
-
-The log holds the key-state reports (`71`) of what was typed meanwhile —
-don't share it beyond the issue.
-
-## `hid-caps.ps1`
-
-Prints every HID collection of a device and what its report descriptor
-declares — usage page/usage, report lengths, each input/output/feature
-usage with its report id. Read-only (the collections are opened without
-access rights; nothing is sent), so it is the first step before any code
-for a new device: it shows what the device can be asked or told through
-*documented* HID usages — a telephony headset's LED outputs, a consumer
-control's buttons — and which collections are vendor-defined (page `0xFFxx`,
-whose commands must come from a schema, never from probing).
-
-```powershell
-pwsh -NoProfile -File tools/hid-caps.ps1 -Match "vid_0b05&pid_1afa"   # the ROG Delta II
-```
-
-Used for the Delta II's mute lamp (`docs/control-architecture.md`,
-"Microphone mute and the mute lamp"): the collection declares the standard
-LED usages, but the lamp doesn't follow them.

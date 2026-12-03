@@ -1,4 +1,4 @@
-//! `3zt-rig-fps`: the Windows service that measures frame rates.
+//! `vanta-fps`: the Windows service that measures frame rates.
 //!
 //! It starts a real-time ETW session (which needs LocalSystem or an
 //! administrator), enables the DXGI and Direct3D 9 runtime providers and
@@ -7,7 +7,7 @@
 //! Nothing is injected into any program, so anti-cheat systems are not
 //! involved.
 //!
-//! `3zt-rig-fps --console` runs the same loop in a console (elevated), and
+//! `vanta-fps --console` runs the same loop in a console (elevated), and
 //! prints what it measures, for testing; `--for <seconds>` ends it on its
 //! own.
 #![allow(unsafe_code)]
@@ -34,7 +34,7 @@ fn main() {
             });
         }
         if let Err(e) = etw::run(&stop, true) {
-            eprintln!("3zt-rig-fps: {e}");
+            eprintln!("vanta-fps: {e}");
             std::process::exit(1);
         }
         return;
@@ -71,7 +71,7 @@ mod etw {
     use tzt_fps::stats::FrameLog;
     use tzt_fps::{Block, MAPPING_NAME, MAX_APPS};
 
-    const SESSION: &str = "3zT-Rig-FPS";
+    const SESSION: &str = "VANTA-FPS";
 
     /// Microsoft-Windows-DXGI.
     const DXGI: GUID = GUID::from_u128(0xCA11C036_0102_4A2D_A6AD_F03CFED5D3C9);
@@ -376,7 +376,7 @@ mod service {
         SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
     };
 
-    const NAME: &str = "3zt-rig-fps";
+    const NAME: &str = "vanta-fps";
 
     fn stop_flag() -> &'static Arc<AtomicBool> {
         static STOP: OnceLock<Arc<AtomicBool>> = OnceLock::new();
@@ -453,7 +453,7 @@ mod service {
         // SAFETY: `table` ends with a null entry and outlives the call,
         // which returns when the service stops.
         if unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) }.is_err() {
-            eprintln!("3zt-rig-fps is a Windows service; use --console to run it by hand");
+            eprintln!("vanta-fps is a Windows service; use --console to run it by hand");
         }
     }
 }

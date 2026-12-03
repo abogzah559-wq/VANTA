@@ -15,6 +15,8 @@ pub struct Item {
     pub video: bool,
     /// The picture as RGBA, width and height.
     pub picture: Option<(Vec<u8>, u32, u32)>,
+    /// A clip's length in seconds.
+    pub duration: Option<f64>,
 }
 
 /// The gallery as last read; `None` while reading.
@@ -48,6 +50,7 @@ pub fn latest(folder: &Path, count: usize) -> Vec<Item> {
                 video: ext == "mp4" || ext == "mkv",
                 path,
                 picture: None,
+                duration: None,
             });
         }
     };
@@ -73,7 +76,10 @@ pub fn refresh(folder: PathBuf, count: usize, into: &Shared, ctx: eframe::egui::
         .spawn(move || {
             let mut items = latest(&folder, count);
             for item in &mut items {
-                item.picture = thumbnail(&item.path, 256);
+                item.picture = thumbnail(&item.path, 320);
+                if item.video {
+                    item.duration = crate::media_player::mp4_duration(&item.path);
+                }
             }
             *into.lock().unwrap_or_else(|e| e.into_inner()) = Some(items);
             ctx.request_repaint();

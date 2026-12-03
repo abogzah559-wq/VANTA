@@ -2,8 +2,8 @@ pub mod about;
 pub mod aesthetics_page;
 pub mod capture_page;
 pub mod control;
+pub mod display_page;
 pub mod history;
-pub mod mouse_drawing;
 pub mod profile_look;
 pub mod settings;
 pub mod status;
@@ -125,14 +125,7 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
             "overlay" => control::Page::Overlay,
             "alerts" => control::Page::Alerts,
             "desktop" => control::Page::Desktop,
-            "power" => control::Page::Power,
-            "fans" => control::Page::Fans,
-            "cpu" => control::Page::Cpu,
-            "gpu" => control::Page::Gpu,
-            "lighting" => control::Page::Lighting,
-            "headset" => control::Page::Headset,
-            "mouse" => control::Page::Mouse,
-            "keyboard" => control::Page::Keyboard,
+            "display" => control::Page::Display,
             _ => control::Page::Overview,
         })),
         "about" => Some(OpenRequest::About),

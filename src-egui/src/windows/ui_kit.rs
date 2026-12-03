@@ -381,6 +381,18 @@ pub fn callout(ui: &mut Ui, dc: &DialogColors, color: Color32, text: &str) {
     ui.add_space(8.0);
 }
 
+/// The clashes the conflict check found, one note each (nothing when
+/// there are none).
+pub fn conflict_notes(ui: &mut Ui, dc: &DialogColors) {
+    for c in crate::conflicts::current() {
+        let text = crate::i18n::trf(
+            "{} is running. {}",
+            &[&c.program, &crate::i18n::tr(c.detail)],
+        );
+        callout(ui, dc, C_WARN, &text);
+    }
+}
+
 /// A small muted line of explanation (a group's footnote, a hint).
 pub fn footnote(ui: &mut Ui, dc: &DialogColors, text: &str) {
     ui.with_layout(text_layout(), |ui| {
@@ -1581,12 +1593,43 @@ impl Icon {
 
 /// The icon in white on its tinted rounded square.
 pub fn icon_badge(p: &egui::Painter, rect: Rect, icon: Icon) {
-    p.rect_filled(
+    // VANTA's own look: brushed graphite with a faint hint of the page's
+    // colour, a soft sheen on top and a silver glyph — like the app icon.
+    let hint = icon.tint();
+    let mix = |base: (u8, u8, u8), k: f32| {
+        let m = |a: u8, b: u8| (f32::from(a) * (1.0 - k) + f32::from(b) * k).round() as u8;
+        Color32::from_rgb(
+            m(base.0, hint.r()),
+            m(base.1, hint.g()),
+            m(base.2, hint.b()),
+        )
+    };
+    let top = mix((70, 76, 88), 0.16);
+    let bottom = mix((30, 34, 42), 0.10);
+    let r = CornerRadius::same((rect.width() * 0.28) as u8);
+    p.rect_filled(rect, r, bottom);
+    // The sheen: a lighter top half fading down.
+    let mut mesh = egui::Mesh::default();
+    let mid = pos2(rect.right(), rect.center().y + rect.height() * 0.1);
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(mid, bottom);
+    mesh.colored_vertex(pos2(rect.left(), mid.y), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.with_clip_rect(rect.shrink(rect.width() * 0.08)).add(mesh);
+    p.rect_stroke(
         rect,
-        CornerRadius::same((rect.width() * 0.26) as u8),
-        icon.tint(),
+        r,
+        Stroke::new(1.0, Color32::from_white_alpha(34)),
+        egui::StrokeKind::Inside,
     );
-    paint_glyph(p, rect.shrink(rect.width() * 0.2), icon, Color32::WHITE);
+    paint_glyph(
+        p,
+        rect.shrink(rect.width() * 0.2),
+        icon,
+        Color32::from_rgb(222, 226, 233),
+    );
 }
 
 /// Paints `icon` into the square `rect`.

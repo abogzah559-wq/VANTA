@@ -21,8 +21,8 @@ use tzt_core::microphone;
 use tzt_rig::dialog_reveal::DialogReveal;
 use tzt_rig::lock_ext::LockSafe;
 use tzt_rig::menu_icons;
+use tzt_rig::theme;
 use tzt_rig::windows::ui_kit;
-use tzt_rig::{devices, theme};
 
 #[cfg(windows)]
 use tzt_rig::{geometry, win_opacity};
@@ -96,7 +96,6 @@ const TITLE: &str = "VANTA \u{2014} Tray card";
 const CARD_W: f32 = 380.0;
 const MARGIN: f32 = 10.0;
 const TITLE_H: f32 = 22.0;
-const ROW_H: f32 = 24.0;
 
 /// The card's hover anchor and its reveal state.
 #[derive(Default)]
@@ -135,9 +134,9 @@ impl TrayCard {
     }
 }
 
-/// Content height for `devices` rows (or the empty-state line).
-fn card_height(devices: usize) -> f32 {
-    MARGIN * 2.0 + TITLE_H + 4.0 + ROW_H * devices.max(1) as f32
+/// Content height: the title row only.
+fn card_height() -> f32 {
+    MARGIN * 2.0 + TITLE_H
 }
 
 impl TztRigApp {
@@ -192,7 +191,6 @@ impl TztRigApp {
         } else {
             0
         };
-        let devices = self.runtime.latest.peripherals.clone();
         let recording = self.recording.active;
         let mic_state = self.microphone;
         let mic_icon = self.tray_card.mic_icon(ctx, mic_state);
@@ -212,10 +210,9 @@ impl TztRigApp {
             None
         };
         let dc = theme::DialogColors::dark();
-        let (warn, crit) = self.runtime.thresholds.battery;
         let builder = egui::ViewportBuilder::default()
             .with_title(TITLE)
-            .with_inner_size([CARD_W, card_height(devices.len())])
+            .with_inner_size([CARD_W, card_height()])
             .with_decorations(false)
             // No DWM frame behind a transparent window (third_party/egui-winit).
             .with_has_shadow(false)
@@ -266,18 +263,6 @@ impl TztRigApp {
                             }
                         });
                     });
-                    ui.add_space(4.0);
-                    if devices.is_empty() {
-                        ui.label(
-                            egui::RichText::new("No wireless devices")
-                                .size(12.0)
-                                .color(egui::Color32::from_gray(140)),
-                        );
-                    }
-                    let inner_w = ui.available_width();
-                    for device in &devices {
-                        devices::paint_card_row(ui, inner_w, device, warn, crit);
-                    }
                 });
         });
         self.tray_card.reveal.rendered(ID);
@@ -350,11 +335,5 @@ mod tests {
             hover_step(hovered(false), Some([2410, 1410]), true),
             (false, hovered(false))
         );
-    }
-
-    #[test]
-    fn card_grows_with_the_device_list_and_keeps_room_for_the_empty_line() {
-        assert_eq!(card_height(0), card_height(1));
-        assert_eq!(card_height(3) - card_height(1), ROW_H * 2.0);
     }
 }

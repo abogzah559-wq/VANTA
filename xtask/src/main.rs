@@ -22,15 +22,13 @@ fn main() {
         _ => {
             eprintln!("Unknown task: `{task}`");
             eprintln!("Available tasks:");
-            eprintln!("  build      — publish sidecar + build egui release binary");
+            eprintln!("  build      — build every release binary");
             eprintln!("  test       — run Rust tests (backend + egui)");
             eprintln!("  clippy     — clippy with -D warnings");
-            eprintln!("  fmt        — format Rust and C# code (modifies files)");
-            eprintln!("  fmt-check  — check Rust and C# formatting without modifying");
+            eprintln!("  fmt        — format the Rust code (modifies files)");
+            eprintln!("  fmt-check  — check the Rust formatting without modifying");
             eprintln!("  setup      — install lefthook git hooks (run once after cloning)");
-            eprintln!(
-                "  verify     — full pipeline (sidecar + tests + clippy + fmt-check + audit)"
-            );
+            eprintln!("  verify     — full pipeline (tests + clippy + fmt-check + audit)");
             eprintln!("  notices    — regenerate THIRD-PARTY-NOTICES.txt (needs cargo-about)");
             eprintln!("  update-key — print the update signing public key (TZT_RIG_UPDATE_KEY)");
             eprintln!("  sign-update <latest.json> — sign the installer entry of a manifest");
@@ -62,26 +60,6 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 }
 
 fn task_build() -> Result<(), String> {
-    let mut publish = Command::new("dotnet");
-    publish.args([
-        "publish",
-        "sensor-sidecar/sensor-sidecar.csproj",
-        "-c",
-        "Release",
-        "-r",
-        "win-x64",
-        "--self-contained",
-        "true",
-        "-p:PublishSingleFile=true",
-    ]);
-    // The release workflow sets the tag's version (1.53.0-rc.3); the app
-    // takes it through `update_check::APP_VERSION`, the service as its
-    // version here — the csproj's only moves with real releases, so a
-    // release candidate's service said 1.52.0 in its log.
-    if let Ok(version) = std::env::var("TZT_RIG_VERSION") {
-        publish.arg(format!("-p:Version={version}"));
-    }
-    run(&mut publish)?;
     run(Command::new("cargo").args([
         "build",
         "--release",
@@ -100,6 +78,13 @@ fn task_build() -> Result<(), String> {
         "--manifest-path",
         "capture/Cargo.toml",
     ]))?;
+    // The Windows 11 taskbar engine (vanta_shell.dll).
+    run(Command::new("cargo").args([
+        "build",
+        "--release",
+        "--manifest-path",
+        "shell-engine/Cargo.toml",
+    ]))?;
     // The installer packs it next to the exes (#649).
     task_notices()
 }
@@ -117,6 +102,7 @@ fn task_clippy() -> Result<(), String> {
         "tzt-core/Cargo.toml",
         "fps-service/Cargo.toml",
         "capture/Cargo.toml",
+        "shell-engine/Cargo.toml",
         "src-egui/Cargo.toml",
         "xtask/Cargo.toml",
     ] {
@@ -137,6 +123,7 @@ fn task_fmt(check: bool) -> Result<(), String> {
         "tzt-core/Cargo.toml",
         "fps-service/Cargo.toml",
         "capture/Cargo.toml",
+        "shell-engine/Cargo.toml",
         "src-egui/Cargo.toml",
         "xtask/Cargo.toml",
     ] {
@@ -144,19 +131,6 @@ fn task_fmt(check: bool) -> Result<(), String> {
         cmd.args(["fmt", "--manifest-path", manifest]);
         if check {
             cmd.args(["--", "--check"]);
-        }
-        run(&mut cmd)?;
-    }
-    // C# layout (#381): indentation, spacing and LF line ends per .editorconfig.
-    // Code rules are checked by the build itself (analyzers, warnings as errors).
-    for project in [
-        "sensor-sidecar/sensor-sidecar.csproj",
-        "sensor-sidecar.Tests/sensor-sidecar.Tests.csproj",
-    ] {
-        let mut cmd = Command::new("dotnet");
-        cmd.args(["format", "whitespace", project]);
-        if check {
-            cmd.arg("--verify-no-changes");
         }
         run(&mut cmd)?;
     }
@@ -193,27 +167,6 @@ fn task_setup() -> Result<(), String> {
 fn task_verify() -> Result<(), String> {
     println!("── Cargo.lock version ──────────────────────────────────────────");
     check_cargo_lock_version()?;
-
-    println!("── sidecar ─────────────────────────────────────────────────────");
-    run(Command::new("dotnet").args([
-        "publish",
-        "sensor-sidecar/sensor-sidecar.csproj",
-        "-c",
-        "Release",
-        "-r",
-        "win-x64",
-        "--self-contained",
-        "true",
-        "-p:PublishSingleFile=true",
-    ]))?;
-
-    println!("── test: sidecar ───────────────────────────────────────────────");
-    run(Command::new("dotnet").args([
-        "test",
-        "sensor-sidecar.Tests/sensor-sidecar.Tests.csproj",
-        "-c",
-        "Release",
-    ]))?;
 
     println!("── test: tzt-core ──────────────────────────────────────");
     run(Command::new("cargo").args(["test", "--manifest-path", "tzt-core/Cargo.toml"]))?;
@@ -258,8 +211,8 @@ VANTA itself is MIT-licensed (LICENSE, https://github.com/abogzah559-wq/3zT-Rig)
 It includes the open-source components below, each with its licence text.
 ";
 
-/// Header + the sensor service's components (`build/notices/sidecar.txt`,
-/// kept by hand) + the Rust crates' licences from cargo-about. Fails on a
+/// Header + the CPU sensor modules (`build/notices/pawnio.txt`, kept by
+/// hand) + the Rust crates' licences from cargo-about. Fails on a
 /// licence `build/notices/about.toml` doesn't accept.
 fn notices_text() -> Result<String, String> {
     let root = project_root();
@@ -277,9 +230,9 @@ fn notices_text() -> Result<String, String> {
         "build/notices/about.hbs",
     ]))?;
     let rust = std::fs::read_to_string(&rust_file).map_err(|e| e.to_string())?;
-    let sidecar = std::fs::read_to_string(root.join("build/notices/sidecar.txt"))
-        .map_err(|e| format!("build/notices/sidecar.txt: {e}"))?;
-    Ok(format!("{NOTICES_HEADER}\n{sidecar}\n{rust}").replace("\r\n", "\n"))
+    let pawnio = std::fs::read_to_string(root.join("build/notices/pawnio.txt"))
+        .map_err(|e| format!("build/notices/pawnio.txt: {e}"))?;
+    Ok(format!("{NOTICES_HEADER}\n{pawnio}\n{rust}").replace("\r\n", "\n"))
 }
 
 fn cargo_about_installed() -> bool {
@@ -298,47 +251,10 @@ fn task_notices() -> Result<(), String> {
     Ok(())
 }
 
-/// What can break the notices before a release: a NuGet package that
-/// `build/notices/sidecar.txt` doesn't name (Microsoft's own .NET packages
-/// are covered by the runtime's entry), or a Rust licence `about.toml`
-/// doesn't accept. The second needs cargo-about: required in CI, skipped
+/// What can break the notices before a release: a Rust licence
+/// `about.toml` doesn't accept. Needs cargo-about: required in CI, skipped
 /// with a hint locally, like cargo-deny.
 fn check_notices() -> Result<(), String> {
-    let root = project_root();
-    let sidecar = std::fs::read_to_string(root.join("build/notices/sidecar.txt"))
-        .map_err(|e| format!("build/notices/sidecar.txt: {e}"))?;
-    let out = Command::new("dotnet")
-        .args([
-            "list",
-            "sensor-sidecar/sensor-sidecar.csproj",
-            "package",
-            "--include-transitive",
-        ])
-        .current_dir(&root)
-        .output()
-        .map_err(|e| format!("failed to run dotnet list package: {e}"))?;
-    if !out.status.success() {
-        return Err("dotnet list package failed".to_string());
-    }
-    let listing = String::from_utf8_lossy(&out.stdout);
-    let missing: Vec<&str> = listing
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix("> "))
-        .filter_map(|l| l.split_whitespace().next())
-        .filter(|name| {
-            !["Microsoft.", "System.", "runtime."]
-                .iter()
-                .any(|p| name.starts_with(p))
-        })
-        .filter(|name| !sidecar.contains(name))
-        .collect();
-    if !missing.is_empty() {
-        return Err(format!(
-            "NuGet packages missing from build/notices/sidecar.txt: {} — add each with its licence text",
-            missing.join(", ")
-        ));
-    }
-
     if !cargo_about_installed() {
         if env::var_os("CI").is_some() {
             return Err("cargo-about is not installed (required in CI)".to_string());
@@ -352,8 +268,7 @@ fn check_notices() -> Result<(), String> {
 }
 
 /// `cargo deny check advisories` against RustSec (#224; config in
-/// `deny.toml`). NuGet packages are audited by the restore itself
-/// (`NuGetAudit` in the csproj files). Required in CI; skipped with a hint
+/// `deny.toml`). Required in CI; skipped with a hint
 /// locally when cargo-deny isn't installed, so verify still runs.
 fn check_rust_advisories() -> Result<(), String> {
     let installed = Command::new("cargo")
