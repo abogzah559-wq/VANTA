@@ -71,11 +71,11 @@ jobs:
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
             Sort-Object FullName -Descending | Select-Object -First 1
           $files = @(
-            'target\release\3zt-rig.exe',
-            'target\release\3zt-rig-video.exe',
-            'target\release\3zt-rig-capture.exe',
-            'target\release\3zt-rig-fps.exe',
-            'sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe'
+            'target\release\vanta.exe',
+            'target\release\vanta-video.exe',
+            'target\release\vanta-capture.exe',
+            'target\release\vanta-fps.exe',
+            'sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\vanta-service.exe'
           )
           & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My $files
           if ($LASTEXITCODE -ne 0) { throw "signtool failed ($LASTEXITCODE)." }
@@ -92,7 +92,7 @@ jobs:
         run: |
           & makensis /DVERSION=$env:RELEASE_VERSION build\installer.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)." }
-          "INSTALLER=target\release\3zT-Rig_${env:RELEASE_VERSION}_x64-setup.exe" >> $env:GITHUB_ENV
+          "INSTALLER=target\release\VANTA_${env:RELEASE_VERSION}_x64-setup.exe" >> $env:GITHUB_ENV
 
       - name: Write release notes and latest.json
         shell: pwsh
@@ -129,6 +129,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $flags = @('--title', "3zT Rig $env:RELEASE_VERSION", '--notes-file', 'release-notes.md', '--verify-tag')
+          $flags = @('--title', "VANTA $env:RELEASE_VERSION", '--notes-file', 'release-notes.md', '--verify-tag')
           if ($env:PRERELEASE -eq 'true') { $flags += '--prerelease' } else { $flags += '--latest' }
           gh release create $env:RELEASE_TAG $env:INSTALLER latest.json @flags

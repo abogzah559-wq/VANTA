@@ -12,7 +12,7 @@ captured from contributors' machines. Each fixture is the exact input that
 
 ## What we check in (and what we do NOT)
 
-The diagnostics ZIP (`3zt-rig-diag-<ts>.zip`, from Status → *Collect Diagnostics…*)
+The diagnostics ZIP (`vanta-diag-<ts>.zip`, from Status → *Collect Diagnostics…*)
 contains many files. **Do not commit the ZIP** — several of its files contain
 personal data (`environment.txt` has the username/computer name, `event-log.txt`
 and `settings.json` may too).
@@ -178,7 +178,7 @@ On Windows PowerShell: `$env:TZT_RIG_WRITE_EXPECTED="1"; dotnet test …`.
 
 ### To contribute a machine
 
-1. *Collect Diagnostics…* in 3zT Rig (Status window).
+1. *Collect Diagnostics…* in VANTA (Status window).
 2. Open the ZIP, copy out `sensor-tree.txt` (and optionally `hardware.json`).
 3. Create `fixtures/<slug>/`, drop the files in, add `meta.json`.
 4. `dotnet test sensor-sidecar.Tests/sensor-sidecar.Tests.csproj` — your machine is

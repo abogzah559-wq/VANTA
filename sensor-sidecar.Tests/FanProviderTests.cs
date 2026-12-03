@@ -53,7 +53,7 @@ public class FanProviderTests
     public void The_fan_capability_serializes_as_the_shared_contract_example()
     {
         // One header measured by identify, so `drives` is in the example.
-        var map = Path.Combine(Path.GetTempPath(), $"3zt-rig-fan-map-{Guid.NewGuid():N}.json");
+        var map = Path.Combine(Path.GetTempPath(), $"vanta-fan-map-{Guid.NewGuid():N}.json");
         File.WriteAllText(map, JsonSerializer.Serialize(new Dictionary<string, string[]> { [FanSamples.HeaderId(0)] = ["Fan #2", "Fan #5"] }));
         try
         {
@@ -364,7 +364,7 @@ public class FanProviderTests
     [Fact]
     public async Task Identified_mapping_survives_a_restart_and_is_reported_by_probe()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"3zt-rig-fan-channels-{Guid.NewGuid()}.json");
+        var path = Path.Combine(Path.GetTempPath(), $"vanta-fan-channels-{Guid.NewGuid()}.json");
         try
         {
             var computer = FanSamples.Board(2);
@@ -392,7 +392,7 @@ public class FanProviderTests
     [Fact]
     public void An_unreadable_channel_map_is_ignored()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"3zt-rig-fan-channels-{Guid.NewGuid()}.json");
+        var path = Path.Combine(Path.GetTempPath(), $"vanta-fan-channels-{Guid.NewGuid()}.json");
         File.WriteAllText(path, "{ not json");
         try
         {

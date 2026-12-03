@@ -17,7 +17,7 @@ public enum RazerLayout
     StandardMatrix,
 }
 
-/// A Razer model 3zT Rig drives. `TransactionId` is the one byte the
+/// A Razer model VANTA drives. `TransactionId` is the one byte the
 /// device expects in every report, per model.
 public sealed record RazerModel(string Name, string Kind, RazerLayout Layout, byte TransactionId, bool Verified = false);
 
@@ -152,7 +152,7 @@ public interface IRazerTransport : IDisposable
 /// colour for now. `Verified = false` until a user with the device confirms.
 public sealed class RazerDevice : ILightingDevice, IDisposable
 {
-    /// Every Razer model 3zT Rig drives, by USB product id. Ids, LEDs and
+    /// Every Razer model VANTA drives, by USB product id. Ids, LEDs and
     /// transaction ids from openrazer (see `RazerProtocol`).
     public static readonly IReadOnlyDictionary<ushort, RazerModel> Models = new Dictionary<ushort, RazerModel>
     {
@@ -162,7 +162,7 @@ public sealed class RazerDevice : ILightingDevice, IDisposable
         [0x0233] = new("Razer Blade 15 (2018)", "keyboard", RazerLayout.StandardMatrix, 0xFF),
     };
 
-    /// Razer's own software — while it runs it owns the lights; 3zT Rig
+    /// Razer's own software — while it runs it owns the lights; VANTA
     /// leaves them alone. Process names not yet seen on a machine.
     public static readonly IReadOnlyList<string> RazerSoftware =
         ["Razer Synapse 3", "Razer Synapse Service", "RazerCentralService", "RazerAppEngine"];
@@ -216,10 +216,10 @@ public sealed class RazerDevice : ILightingDevice, IDisposable
                 continue;
             if (open(info) is not { } transport)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {Model(info.ProductId)!.Name} 0x{info.ProductId:X4} couldn't be opened.");
+                LightingLog.Discovery($"[vanta-control] Lighting: {Model(info.ProductId)!.Name} 0x{info.ProductId:X4} couldn't be opened.");
                 continue;
             }
-            LightingLog.Discovery($"[3zt-rig-control] Lighting: {Model(info.ProductId)!.Name} 0x{info.ProductId:X4} (Razer protocol).");
+            LightingLog.Discovery($"[vanta-control] Lighting: {Model(info.ProductId)!.Name} 0x{info.ProductId:X4} (Razer protocol).");
             found.Add(new RazerDevice(info, Model(info.ProductId)!, transport));
         }
         return found;
@@ -242,7 +242,7 @@ public sealed class RazerDevice : ILightingDevice, IDisposable
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
             Problem = e.Message;
-            SidecarLog.Log($"[3zt-rig-control] Lighting on {Name} failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Lighting on {Name} failed: {e.Message}");
         }
     }
 

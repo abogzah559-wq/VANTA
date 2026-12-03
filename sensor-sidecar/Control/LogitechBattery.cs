@@ -170,14 +170,14 @@ public sealed class LogitechBatteryReader
                 result[address] = r;
                 _failureLogged.Remove(address);
                 if (!_logged.TryGetValue(address, out var before) || before.Charging != r.Charging)
-                    SidecarLog.Log($"[3zt-rig-control] Battery: Logitech {info.ProductId:X4} ({address}) {(r.Percent is { } p ? $"{p} %" : "level only")}{(r.Charging ? ", charging" : "")} (HID++ 0x{found!.Value.Feature:X4}).");
+                    SidecarLog.Log($"[vanta-control] Battery: Logitech {info.ProductId:X4} ({address}) {(r.Percent is { } p ? $"{p} %" : "level only")}{(r.Charging ? ", charging" : "")} (HID++ 0x{found!.Value.Feature:X4}).");
                 _logged[address] = r;
             }
             catch (Exception e)
             {
                 _features.Remove(address);
                 if (_failureLogged.Add(address))
-                    SidecarLog.Log($"[3zt-rig-control] Battery: Logitech {info.ProductId:X4} ({address}) not read: {e.Message}");
+                    SidecarLog.Log($"[vanta-control] Battery: Logitech {info.ProductId:X4} ({address}) not read: {e.Message}");
             }
         }
         return result;

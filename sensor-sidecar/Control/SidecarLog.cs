@@ -1,13 +1,13 @@
 namespace SensorSidecar.Control;
 
-/// Shared `3zt-rig-service.log` writer — extracted from `SensorWorker`'s
+/// Shared `vanta-service.log` writer — extracted from `SensorWorker`'s
 /// original private `Log`/`TruncateLogIfNeeded` so `ControlPipeWorker` (and
 /// anything else under `Control/`) can log to the same file without
 /// duplicating the path/rotation logic.
 public static class SidecarLog
 {
     private static readonly LogFile Sink = new(
-        Path.Combine(DataDirectory.DefaultPath, "3zt-rig-service.log"));
+        Path.Combine(DataDirectory.DefaultPath, "vanta-service.log"));
 
     /// Off when the data folder could not be secured (`DataDirectory`): a
     /// SYSTEM process must not append to a file someone else may redirect.

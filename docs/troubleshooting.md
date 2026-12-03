@@ -5,7 +5,7 @@ step by step.
 
 ## Start here
 
-1. Open **Status** from the tray menu. Under **Problems** 3zT Rig lists
+1. Open **Status** from the tray menu. Under **Problems** VANTA lists
    everything it knows is wrong right now, what it means, and a button for the
    next step.
 2. If that doesn't help, find your problem on this page.
@@ -13,7 +13,7 @@ step by step.
    tells us what your PC looks like without you having to describe it.
 
 **Jump to:**
-[Values show `--`](#the-3zt-rig-service-isnt-answering-or-values-show---) ·
+[Values show `--`](#the-vanta-service-isnt-answering-or-values-show---) ·
 [CPU temperature missing](#cpu-temperature-or-package-power-missing) ·
 [Graphics card values missing](#graphics-card-values-missing-or-the-service-keeps-stopping) ·
 [Control Center](#control-center) ·
@@ -29,21 +29,21 @@ step by step.
 
 <a id="gpu-data-always-shows---"></a>
 
-## The 3zT Rig Service Isn't Answering, Or Values Show `--`
+## The VANTA Service Isn't Answering, Or Values Show `--`
 
 **What you see:** the dashboard shows `--` instead of values, Status says
-"The 3zT Rig service isn't answering", or the Control Center can't change
+"The VANTA service isn't answering", or the Control Center can't change
 anything.
 
-3zT Rig reads your hardware through its own Windows service,
-`3zt-rig-service`, which starts with Windows.
+VANTA reads your hardware through its own Windows service,
+`vanta-service`, which starts with Windows.
 
 **What to do:**
 
 1. Restart Windows. The service starts with it.
 2. Still `--`? Open **Status**: the **Sensor service** row should say
    **Running**.
-3. If it isn't running, install 3zT Rig again from
+3. If it isn't running, install VANTA again from
    [3zt.pages.dev](https://3zt.pages.dev/#download) — the installer sets the
    service up.
 4. Only CPU temperature or power missing? See the next section.
@@ -56,11 +56,11 @@ anything.
 
 **What you see:** CPU temperature shows `0` or `--`, and CPU power `0 W`.
 
-These values are read through **PawnIO**, a signed driver the 3zT Rig
+These values are read through **PawnIO**, a signed driver the VANTA
 installer installs (since version 1.21; older versions used a driver that
-Windows Defender could flag — update 3zT Rig if you see that). A PawnIO you
+Windows Defender could flag — update VANTA if you see that). A PawnIO you
 already had from another tool (FanControl, LibreHardwareMonitor, …) is kept,
-and uninstalling 3zT Rig leaves PawnIO in place.
+and uninstalling VANTA leaves PawnIO in place.
 
 PawnIO installs only on **Windows 10 version 1809 (build 17763) or newer**.
 On an older Windows the CPU values stay empty, and **Status** says so
@@ -70,14 +70,14 @@ run `winver` (#507).
 
 **What to do:**
 
-1. Install 3zT Rig again from [3zt.pages.dev](https://3zt.pages.dev/#download);
+1. Install VANTA again from [3zt.pages.dev](https://3zt.pages.dev/#download);
    the installer sets PawnIO up.
 2. If it still shows `0`, install PawnIO yourself. Open **Terminal (Admin)** and
    run:
 
    ```powershell
    winget install namazso.PawnIO
-   sc.exe stop 3zt-rig-service; sc.exe start 3zt-rig-service
+   sc.exe stop vanta-service; sc.exe start vanta-service
    ```
 
 3. Still missing? [Report it](#report-a-problem) with a diagnostics file.
@@ -95,24 +95,24 @@ run `winver` (#507).
   **Graphics card** page says "The graphics driver crashed" / "stopped
   answering".
 - On an AMD graphics card: the dashboard loses its values a few seconds after
-  3zT Rig starts, an update stops with *"Error opening file for writing:
-  C:\Program Files\3zT Rig\3zt-rig-service.exe"*, or AMD Software says
+  VANTA starts, an update stops with *"Error opening file for writing:
+  C:\Program Files\VANTA\vanta-service.exe"*, or AMD Software says
   **"Update Required"**.
 
 - A small **amber dot** next to the card dots in the GPU panel: the card you
   picked in Settings isn't read right now, so another card is shown. Hover the
   dot to see which. On a laptop this is normal while the graphics card sleeps
-  (Eco / iGPU-only mode). Once the card is read again, 3zT Rig shows it again
+  (Eco / iGPU-only mode). Once the card is read again, VANTA shows it again
   by itself.
 
-**Why:** almost always the graphics driver, not 3zT Rig. Some driver versions
+**Why:** almost always the graphics driver, not VANTA. Some driver versions
 give wrong answers or crash when asked about the card. A common cause on AMD:
 Windows Update replaced the driver AMD Software installed with an older one
 (seen in October 2026 with *"AMD Display Driver Update (32.0.21042.62)"*).
 
-3zT Rig keeps the rest working: since 1.49 a crash restarts only the part that
+VANTA keeps the rest working: since 1.49 a crash restarts only the part that
 reads the hardware, and after three crashes on the same card it stops reading
-that card until Windows or the 3zT Rig service restarts. The graphics card's power limit has run apart
+that card until Windows or the VANTA service restarts. The graphics card's power limit has run apart
 from the service since 1.48.1.
 
 **What to do:**
@@ -123,7 +123,7 @@ from the service since 1.48.1.
    - NVIDIA: [nvidia.com](https://www.nvidia.com/Download/index.aspx).
    - Install the latest chipset driver too.
 2. Restart Windows.
-3. If a 3zT Rig update had failed, run it again.
+3. If a VANTA update had failed, run it again.
 4. Still the same? [Report it](#report-a-problem) with a diagnostics file — it
    shows which drivers Windows Update installed.
 
@@ -139,11 +139,11 @@ updates still install.
   supported lighting device. Laptop graphics cards have no Graphics card page;
   the laptop's own performance modes decide their power.
 - **"Armoury Crate controls the fans"** — Armoury Crate's fan service is
-  running, so 3zT Rig leaves the fans to it instead of two programs fighting
+  running, so VANTA leaves the fans to it instead of two programs fighting
   over every fan. Everything else in a profile still applies.
   1. Remove Armoury Crate with ASUS's
      [Armoury Crate Uninstall Tool](https://rog.asus.com/support/FAQ/1041654)
-     (the **ASUS uninstall tool** button in 3zT Rig). Reinstalling Armoury
+     (the **ASUS uninstall tool** button in VANTA). Reinstalling Armoury
      Crate brings it back.
   2. Open the Control Center again.
 
@@ -158,13 +158,13 @@ updates still install.
   device has its own setting that decides whether it follows lighting from
   other programs.
   - ROG Harpe Ace Aim Lab Edition, Keris II Ace, Harpe Ace Mini and Harpe Ace
-    Extreme on the ROG Omni receiver: the Lighting page offers **Let 3zT Rig
+    Extreme on the ROG Omni receiver: the Lighting page offers **Let VANTA
     control it**.
   - Other devices: open [Gear Link](https://gearlink.asus.com) or Armoury
     Crate and set the device's **Cross-device Lighting Toggle** to **Aura Sync
     & Windows Dynamic Lighting**. The setting is kept in the device, so you can
     close or uninstall Gear Link / Armoury Crate afterwards.
-  - Leave Windows' own "Use Dynamic Lighting on my devices" off, or 3zT Rig
+  - Leave Windows' own "Use Dynamic Lighting on my devices" off, or VANTA
     leaves the device to Windows.
 - **A lighting device isn't listed** — check the
   [supported devices](supported-devices.md). A device plugged in or switched on
@@ -172,15 +172,15 @@ updates still install.
   [device report](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml)
   with a diagnostics file — the same form confirms a device marked "not yet
   verified" that works for you.
-- **"The 3zT Rig service refused this app" / changes don't apply** — only the
-  installed 3zT Rig may control fans, power and lighting; a copied or
-  self-built `3zt-rig.exe` is refused on purpose. Start 3zT Rig from the Start
+- **"The VANTA service refused this app" / changes don't apply** — only the
+  installed VANTA may control fans, power and lighting; a copied or
+  self-built `vanta.exe` is refused on purpose. Start VANTA from the Start
   menu, or install it again from [3zt.pages.dev](https://3zt.pages.dev/#download).
 - **"The graphics driver crashed" / "stopped answering"** — see
   [Graphics card values missing](#graphics-card-values-missing-or-the-service-keeps-stopping).
   The rest of your profiles (fans, CPU, lighting) keeps applying meanwhile.
 - **A CPU limit or Curve Optimizer change was undone after a restart** — if
-  Windows goes down shortly after such a change, 3zT Rig doesn't apply it again
+  Windows goes down shortly after such a change, VANTA doesn't apply it again
   at the next start, and the CPU page says so. Choose a milder value.
 
 ## Peripherals (Wireless Batteries)
@@ -193,17 +193,17 @@ Panels**) and the card over the tray icon show the battery of wireless devices
   or a 2.4 GHz device moved to its cable. Its last level stays in grey for 10
   minutes, then it disappears until it answers again. A greyed device raises no
   low-battery alert, since its level is old.
-- **A Bluetooth device doesn't show** — 3zT Rig shows what Windows has. If
+- **A Bluetooth device doesn't show** — VANTA shows what Windows has. If
   Windows' Settings → Bluetooth & devices shows no percentage for it, the device
   doesn't report its battery (common for older Bluetooth mice and keyboards). A
   device that was off when Windows started appears once it connects.
 - **No charging shown for a Bluetooth device** — Windows doesn't tell programs
-  whether a Bluetooth device is charging. 3zT Rig asks Logitech devices
+  whether a Bluetooth device is charging. VANTA asks Logitech devices
   themselves; other brands show only the percentage.
 - **A Logitech device on a receiver doesn't show** — check that its receiver is
   in [the list](supported-devices.md#battery). A device that is asleep or off
   doesn't answer until it wakes.
-- **Bluetooth devices keep disconnecting** — usually the signal, not 3zT Rig.
+- **Bluetooth devices keep disconnecting** — usually the signal, not VANTA.
   On a desktop PC, the Wi-Fi/Bluetooth antenna must be screwed onto **both**
   connectors on the back panel; without it Bluetooth reaches only a metre or
   two. Stand the antenna on the desk, not behind the case, and away from USB 3
@@ -221,17 +221,17 @@ considers current. Its spectrum is set per profile on the same page, under
 
 - **"NOTHING PLAYING" while music plays** — the player doesn't tell Windows
   what it plays. Check Windows' volume or media flyout (the volume icon in the
-  taskbar): if it shows no track either, 3zT Rig can't see one. Spotify,
+  taskbar): if it shows no track either, VANTA can't see one. Spotify,
   Apple Music and browsers (YouTube and most web players) do tell Windows;
   some players need a "media controls" or "system media transport" option
   turned on.
 - **It shows a different player than the one you listen to** — with several
-  players open, Windows picks one as current; 3zT Rig follows Windows' choice.
+  players open, Windows picks one as current; VANTA follows Windows' choice.
   Pause or close the other one.
 - **The artist line also holds the album** — some players (Apple Music) send
-  "artist — album" as the artist. 3zT Rig shows what the player sends.
+  "artist — album" as the artist. VANTA shows what the player sends.
 - **No cover picture** — the player sent none, or sent it a moment after the
-  title; 3zT Rig asks again a few times per track.
+  title; VANTA asks again a few times per track.
 - **The spectrum doesn't move** — it draws only while something plays and
   Spectrum isn't set to Off in the profile in use (in the compact layout it is
   the small one on the panel's title row). It listens to Windows' default playback device: if your music plays
@@ -248,7 +248,7 @@ considers current. Its spectrum is set per profile on the same page, under
   game.
 ## A Shortcut Doesn't Work
 
-3zT Rig' shortcuts are, unless you changed them, **Ctrl+Alt+O** (overlay),
+VANTA' shortcuts are, unless you changed them, **Ctrl+Alt+O** (overlay),
 **Ctrl+Alt+P** (next profile), **Ctrl+Alt+F1**…**F9** (a profile) and
 **Ctrl+Alt+M** (microphone). Windows gives each shortcut to the program that
 asked first, so another program can hold one. **Status → Problems** says which
@@ -258,7 +258,7 @@ under **Settings → Shortcuts**. The rest keep working.
 **What to do:** under **Settings → Shortcuts**, choose **New shortcut…** for
 that row and press other keys (two of Ctrl, Alt and Shift with a letter, digit
 or F-key), or turn it **Off**. It works at once. Or change it in the other
-program and restart 3zT Rig. A common one: **NVIDIA App** uses Ctrl+Alt+M for
+program and restart VANTA. A common one: **NVIDIA App** uses Ctrl+Alt+M for
 its own microphone switch. The tray menu does the same things.
 
 The tray menu's other actions (desk lamp, Control Center, Settings, Status,
@@ -267,18 +267,18 @@ one in the same place.
 
 ## Notifications Don't Show
 
-Alerts and other notifications come from **3zT Rig** (with its icon), and
-3zT Rig is listed under Windows **Settings → System → Notifications**.
+Alerts and other notifications come from **VANTA** (with its icon), and
+VANTA is listed under Windows **Settings → System → Notifications**.
 
-- **Turned off in Windows** — 3zT Rig says so under **Settings →
+- **Turned off in Windows** — VANTA says so under **Settings →
   Notifications** and in **Status**. **Open Windows settings** takes you to the
   right page (not shown when your organisation's policy decides — ask whoever
   manages the PC).
 - **Do Not Disturb is on** — Windows holds notifications back meanwhile; they
-  wait in the notification centre (Win+N). 3zT Rig can't tell, so it won't
+  wait in the notification centre (Win+N). VANTA can't tell, so it won't
   mention it.
 - **Not even the test shows** — **Settings → Notifications → Send Test** shows a
-  sample. If it doesn't appear and 3zT Rig reports nothing turned off, check
+  sample. If it doesn't appear and VANTA reports nothing turned off, check
   Do Not Disturb, then [report it](#report-a-problem).
 - **An alert you expected didn't come** — check that the kind is on (**Settings
   → Notifications**: Critical alerts / Warnings) and its level in the profile
@@ -295,7 +295,7 @@ Alerts and other notifications come from **3zT Rig** (with its icon), and
 ## The Dashboard Is On The Wrong Screen, Or The Wrong Size
 
 Open **Settings → Display** and pick a **Display profile** that matches the
-screen you want. 3zT Rig places the dashboard on the connected screen whose
+screen you want. VANTA places the dashboard on the connected screen whose
 resolution and orientation fit the profile best, otherwise on the main screen.
 Save to apply.
 
@@ -330,7 +330,7 @@ show a wallpaper on each screen, pause it, or turn it off. **Status** has a
 Wallpaper Engine row.
 
 - **"Not installed"** — install Wallpaper Engine (**Get it on Steam** on the
-  page), then start it once so 3zT Rig can find it.
+  page), then start it once so VANTA can find it.
 - **"Not running" / it doesn't start** — click **Start** on the Desktop page.
   If it hasn't started after 30 seconds, start it once by itself: it may be
   waiting for an answer (an update, or a question after a crash).
@@ -364,7 +364,7 @@ Wallpaper Engine row.
 
 ## The Display Still Goes To Sleep
 
-3zT Rig doesn't keep the display awake. Use Windows' power settings (Settings
+VANTA doesn't keep the display awake. Use Windows' power settings (Settings
 → System → Power & battery) or the monitor's own menu.
 
 <a id="how-do-i-report-a-bug-or-missing-sensor-support"></a>

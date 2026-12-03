@@ -11,14 +11,14 @@ public sealed record CrashEvent(DateTimeOffset Time, int Id, string Message);
 public sealed record CrashDump(string Name, DateTimeOffset Time, long Bytes);
 
 /// Earlier crashes of the service, from the Windows event log into
-/// `3zt-rig-service.log` at the next start (#242). A native fault — an access
+/// `vanta-service.log` at the next start (#242). A native fault — an access
 /// violation inside a driver call — ends the process before any .NET handler
 /// runs, so the service's own log only showed a new start. Windows records
 /// the crash with the stack; this copies it over once, so a diagnostics
 /// export shows it.
 public static class CrashReport
 {
-    public const string ServiceExe = "3zt-rig-service.exe";
+    public const string ServiceExe = "vanta-service.exe";
     public const int DotNetRuntimeId = 1026;
     public const int ApplicationErrorId = 1000;
 
@@ -44,11 +44,11 @@ public static class CrashReport
                 continue;
             var when = e.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
             if (e.Id == DotNetRuntimeId)
-                lines.Add($"[3zt-rig-service] An earlier run crashed at {when}: {Field(e.Message, "Description:") ?? "unknown cause"}"
+                lines.Add($"[vanta-service] An earlier run crashed at {when}: {Field(e.Message, "Description:") ?? "unknown cause"}"
                     + (Field(e.Message, "Exception Info:") is { } info ? $" {info}" : "")
                     + Stack(e.Message));
             else if (e.Id == ApplicationErrorId)
-                lines.Add($"[3zt-rig-service] An earlier run crashed at {when}: exception {Field(e.Message, "Exception code:") ?? "?"}"
+                lines.Add($"[vanta-service] An earlier run crashed at {when}: exception {Field(e.Message, "Exception code:") ?? "?"}"
                     + $" in {Field(e.Message, "Faulting module name:")?.Split(',')[0] ?? "?"}"
                     + $" at offset {Field(e.Message, "Fault offset:") ?? "?"}");
         }
@@ -62,7 +62,7 @@ public static class CrashReport
     public static List<string> DumpLines(IEnumerable<CrashDump> dumps, DateTimeOffset after, string folder) =>
         dumps.Where(d => d.Time > after)
             .OrderBy(d => d.Time)
-            .Select(d => $"[3zt-rig-service] Crash dump written at "
+            .Select(d => $"[vanta-service] Crash dump written at "
                 + $"{d.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)}: "
                 + $"{Path.Combine(folder, d.Name)} ({(d.Bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture)} MB, administrators only)")
             .ToList();
@@ -123,7 +123,7 @@ public static class CrashReport
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-service] Crash report mark not saved: {e.Message}");
+            SidecarLog.Log($"[vanta-service] Crash report mark not saved: {e.Message}");
         }
     }
 }

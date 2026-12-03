@@ -127,7 +127,7 @@ public class ControlContractTests
     [Fact]
     public void The_aura_capability_serializes_as_the_shared_contract_example()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"3zt-rig-hue-{Guid.NewGuid():N}.json");
+        var path = Path.Combine(Path.GetTempPath(), $"vanta-hue-{Guid.NewGuid():N}.json");
         File.WriteAllText(path, JsonSerializer.Serialize(new HueFile(
             new HueBridgeInfo("ecb5fafffe0a1b2c", "Hue Bridge", "BSB002", "1.68.1968145020", "192.168.1.224"),
             "not-a-real-key",

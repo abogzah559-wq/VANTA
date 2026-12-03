@@ -41,7 +41,7 @@ mod tests {
 
     #[tokio::test]
     async fn reports_the_session_of_the_serving_process() {
-        let name = format!(r"\\.\pipe\3zt-rig-test-session-{}", std::process::id());
+        let name = format!(r"\\.\pipe\vanta-test-session-{}", std::process::id());
         let server = ServerOptions::new().create(&name).unwrap();
         let client = ClientOptions::new().open(&name).unwrap();
         server.connect().await.unwrap();

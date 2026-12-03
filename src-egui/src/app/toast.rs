@@ -13,7 +13,7 @@ use std::time::Duration;
 use tzt_rig::capture_link::{self, Notice};
 
 const ID: &str = "notice-toast";
-const TITLE: &str = "3zT Rig \u{2014} Notice";
+const TITLE: &str = "VANTA \u{2014} Notice";
 /// The card, and the room around it for its shadow.
 const CARD: [f32; 2] = [356.0, 72.0];
 const PAD: f32 = 22.0;
@@ -206,7 +206,7 @@ impl TztRigApp {
             };
             let white = egui::Color32::from_rgb(245, 245, 247).gamma_multiply(alpha);
             let dim = egui::Color32::from_rgb(160, 160, 168).gamma_multiply(alpha);
-            // "3zT Rig" in small letters on the far side, as a system notice.
+            // "VANTA" in small letters on the far side, as a system notice.
             let far = if rtl {
                 card.left() + 16.0
             } else {
@@ -219,7 +219,7 @@ impl TztRigApp {
                 } else {
                     egui::Align2::RIGHT_CENTER
                 },
-                "3zT Rig",
+                "VANTA",
                 egui::FontId::proportional(10.5),
                 dim.gamma_multiply(0.8),
             );

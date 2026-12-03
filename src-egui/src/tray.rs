@@ -416,7 +416,7 @@ pub fn build_tray(
         // Left opens the app (see `app::background`), right the menu.
         .with_menu_on_left_click(false)
         .with_icon(icon)
-        .with_tooltip("3zT Rig")
+        .with_tooltip("VANTA")
         .build()
         .expect("tray icon");
 

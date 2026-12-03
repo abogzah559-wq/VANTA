@@ -6,9 +6,9 @@ namespace SensorSidecar.Control.Lighting;
 /// `keyboard-energy.json` in the service's data folder. A keyboard drops a
 /// written sleep time, power saving or low-battery level when it switches
 /// its own onboard profile — it loads the one saved in it (seen live on the
-/// ROG Azoth X, 2026-10-19) — so 3zT Rig writes the chosen ones again
+/// ROG Azoth X, 2026-10-19) — so VANTA writes the chosen ones again
 /// after each switch rather than saving them into the keyboard's flash
-/// (Gear Link's `50 55` save may also store the lighting 3zT Rig set —
+/// (Gear Link's `50 55` save may also store the lighting VANTA set —
 /// not tried).
 public sealed class KeyboardEnergyStore(string path)
 {
@@ -48,7 +48,7 @@ public sealed class KeyboardEnergyStore(string path)
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
-            SidecarLog.Log($"[3zt-rig-control] Keyboard energy settings not read ({e.Message}); starting without them.");
+            SidecarLog.Log($"[vanta-control] Keyboard energy settings not read ({e.Message}); starting without them.");
             _chosen = [];
         }
         return _chosen;

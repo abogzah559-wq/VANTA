@@ -13,7 +13,7 @@ window.
 **Why:** since egui-winit 0.35 (emilk/egui#8169, "Always enable windows
 undecorated shadows"), every undecorated window gets
 `with_undecorated_shadow(true)`. winit then extends the DWM frame into the
-whole client area, so a per-pixel-transparent window (3zT Rig' DComp
+whole client area, so a per-pixel-transparent window (VANTA' DComp
 dashboard, overlay, floating panels, wallpaper host) shows the light DWM
 frame through every transparent pixel, with rounded corners and a border —
 the dashboard turned light grey over a black desktop. Verified with a bare

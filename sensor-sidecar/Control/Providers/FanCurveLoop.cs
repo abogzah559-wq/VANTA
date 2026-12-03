@@ -32,7 +32,7 @@ public sealed class FanCurveLoop(IHardwareHost host, FanProvider fanProvider) : 
     private bool _criticalActive;
 
     private static readonly SensorPayload NoSample = new(null, null, [], [], null, [], [], [], null);
-    private readonly RepeatLog _sampleFailures = new("[3zt-rig-control] Fan curves have no temperatures, every curve header at full speed", "failed");
+    private readonly RepeatLog _sampleFailures = new("[vanta-control] Fan curves have no temperatures, every curve header at full speed", "failed");
 
     /// Raised synchronously on the loop's thread — handlers must not block
     /// (the pipe just queues the event for its own writer).
@@ -65,7 +65,7 @@ public sealed class FanCurveLoop(IHardwareHost host, FanProvider fanProvider) : 
                 // that throws out of ExecuteAsync stops the whole host (the
                 // default BackgroundServiceExceptionBehavior is StopHost) — one
                 // bad tick must not take the service down; the next tick retries.
-                SidecarLog.Log($"[3zt-rig-control] FanCurveLoop tick error: {e}");
+                SidecarLog.Log($"[vanta-control] FanCurveLoop tick error: {e}");
             }
         }
     }
@@ -86,7 +86,7 @@ public sealed class FanCurveLoop(IHardwareHost host, FanProvider fanProvider) : 
         {
             sample = await host.GetSampleAsync(ct);
             if (_sampleFailures.Reset())
-                SidecarLog.Log("[3zt-rig-control] Fan curves have temperatures again.");
+                SidecarLog.Log("[vanta-control] Fan curves have temperatures again.");
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
@@ -103,7 +103,7 @@ public sealed class FanCurveLoop(IHardwareHost host, FanProvider fanProvider) : 
         if (critical && !_criticalActive)
         {
             EventRaised?.Invoke(new FanEvent.SafetyTripped(criticalReason!));
-            SidecarLog.Log($"[3zt-rig-control] Critical temperature override ({criticalReason}): all active fan headers forced to 100%.");
+            SidecarLog.Log($"[vanta-control] Critical temperature override ({criticalReason}): all active fan headers forced to 100%.");
         }
         _criticalActive = critical;
 

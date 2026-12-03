@@ -3,14 +3,14 @@
 # starts rendering) from a steady cost. A 20 s window right after start only
 # ever measures the burst.
 #
-#   pwsh -File tools\measure-startup-cpu.ps1 -Exe "$env:ProgramFiles\3zT Rig\3zt-rig.exe"
-#   pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\3zt-rig.exe -Layer normal
-#   pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\3zt-rig.exe -Floating -At 15,60,120
+#   pwsh -File tools\measure-startup-cpu.ps1 -Exe "$env:ProgramFiles\VANTA\vanta.exe"
+#   pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\vanta.exe -Layer normal
+#   pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\vanta.exe -Floating -At 15,60,120
 #
-# Stops every running 3zt-rig.exe / 3zt-rig-wallpaper.exe first (the
+# Stops every running vanta.exe / vanta-wallpaper.exe first (the
 # installed app included), sets the window layer (default: the desktop
 # wallpaper), floating panels and no overlay, starts -Exe, and prints the CPU
-# of 3zt-rig and 3zt-rig-wallpaper (% of one core) over a 20 s window
+# of vanta and vanta-wallpaper (% of one core) over a 20 s window
 # starting at each of -At seconds after start. Then stops them and puts your
 # settings back; a copy stays next to them (.measure-backup-<pid>) if that
 # fails. A window the PC slept in is reported as invalid and ends the run.
@@ -25,14 +25,14 @@ param(
 )
 $times = @($At -split ',' | ForEach-Object { [int]$_ })
 
-$settingsPath = Join-Path $env:APPDATA 'com.3zt.rig\3zt-rig-settings.json'
+$settingsPath = Join-Path $env:APPDATA 'com.vanta.app\vanta-settings.json'
 $orig = [IO.File]::ReadAllBytes($settingsPath)
 # One backup per run: another run's clean-up must not delete this one's.
 $backup = "$settingsPath.measure-backup-$PID"
 [IO.File]::WriteAllBytes($backup, $orig)
 
 function Stop-TztRig {
-    Get-Process 3zt-rig, 3zt-rig-wallpaper -ErrorAction SilentlyContinue |
+    Get-Process vanta, vanta-wallpaper -ErrorAction SilentlyContinue |
         ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
 }
 
@@ -51,7 +51,7 @@ try {
     foreach ($t in $times) {
         $wait = $t - ((Get-Date) - $start).TotalSeconds
         if ($wait -gt 0) { Start-Sleep -Seconds $wait }
-        $procs = @(Get-Process 3zt-rig, 3zt-rig-wallpaper -ErrorAction SilentlyContinue)
+        $procs = @(Get-Process vanta, vanta-wallpaper -ErrorAction SilentlyContinue)
         $t0 = @{}
         $procs | ForEach-Object { $t0[$_.Id] = $_.TotalProcessorTime }
         $w0 = Get-Date

@@ -179,7 +179,7 @@ public sealed class ControlBroker(IEnumerable<IControlProvider> providers)
             {
                 if (DateTime.UtcNow >= deadline)
                 {
-                    SidecarLog.Log($"[3zt-rig-control] Profile '{profile.Id}': {string.Join(", ", still)} still didn't answer after {RetryFor.TotalMinutes:0} minutes; kept as they are.");
+                    SidecarLog.Log($"[vanta-control] Profile '{profile.Id}': {string.Join(", ", still)} still didn't answer after {RetryFor.TotalMinutes:0} minutes; kept as they are.");
                     ApplyResultChanged?.Invoke(ApplyResult.Success(profile.Id,
                         $"Profile {profile.Name} applied; {string.Join(" and ", still)} stayed asleep and kept {(still.Count == 1 ? "its" : "their")} own settings. Switch the profile again once {(still.Count == 1 ? "it is" : "they are")} awake."));
                     return;
@@ -202,7 +202,7 @@ public sealed class ControlBroker(IEnumerable<IControlProvider> providers)
                             if (!provider.Verify(profile.Part))
                                 throw new ControlApplyException($"{provider.Domain} did not take effect after applying.");
                             asleep.Remove(provider);
-                            SidecarLog.Log($"[3zt-rig-control] Profile '{profile.Id}': {provider.Domain} applied now that it answered.");
+                            SidecarLog.Log($"[vanta-control] Profile '{profile.Id}': {provider.Domain} applied now that it answered.");
                         }
                         catch (DeviceAsleepException e)
                         {
@@ -212,7 +212,7 @@ public sealed class ControlBroker(IEnumerable<IControlProvider> providers)
                         {
                             // Something else than sleep: stop trying that part.
                             asleep.Remove(provider);
-                            SidecarLog.Log($"[3zt-rig-control] Profile '{profile.Id}': {provider.Domain} not applied on retry: {e.Message}");
+                            SidecarLog.Log($"[vanta-control] Profile '{profile.Id}': {provider.Domain} not applied on retry: {e.Message}");
                         }
                     }
                 }
@@ -272,7 +272,7 @@ public sealed class ControlBroker(IEnumerable<IControlProvider> providers)
             {
                 preview.Timer.Cancel();
                 _preview = null;
-                SidecarLog.Log($"[3zt-rig-control] Preview of '{preview.Profile.Id}' kept.");
+                SidecarLog.Log($"[vanta-control] Preview of '{preview.Profile.Id}' kept.");
             }
             else
             {
@@ -322,7 +322,7 @@ public sealed class ControlBroker(IEnumerable<IControlProvider> providers)
         _preview = null;
         preview.Timer.Cancel();
         RestoreAll(preview.Snapshots);
-        SidecarLog.Log($"[3zt-rig-control] Preview of '{preview.Profile.Id}' reverted.");
+        SidecarLog.Log($"[vanta-control] Preview of '{preview.Profile.Id}' reverted.");
     }
 
     private List<IControlProvider> Affected(Profile profile, Func<string, bool> include) => DomainOrder
@@ -341,14 +341,14 @@ public sealed class ControlBroker(IEnumerable<IControlProvider> providers)
         if (affected.Count == 0)
             return (ApplyResult.Success(profile.Id), [], []);
 
-        // Every outcome lands in 3zt-rig-service.log, which ships in the
+        // Every outcome lands in vanta-service.log, which ships in the
         // diagnostics ZIP — the record of which boards/firmware accept which
         // writes (#207).
         var (result, snapshots, asleep) = Apply(profile, affected);
         var domains = string.Join(", ", affected.Select(p => p.Domain));
         SidecarLog.Log(result.Ok
-            ? $"[3zt-rig-control] Applied profile '{profile.Id}' ({domains}){(result.Message is { } note ? $" — {note}" : ".")}"
-            : $"[3zt-rig-control] Profile '{profile.Id}' not applied ({domains}), rolled back: {result.Message}");
+            ? $"[vanta-control] Applied profile '{profile.Id}' ({domains}){(result.Message is { } note ? $" — {note}" : ".")}"
+            : $"[vanta-control] Profile '{profile.Id}' not applied ({domains}), rolled back: {result.Message}");
         return (result, snapshots, asleep);
     }
 
@@ -456,7 +456,7 @@ public sealed class ControlBroker(IEnumerable<IControlProvider> providers)
             }
             catch (Exception restoreError)
             {
-                SidecarLog.Log($"[3zt-rig-control] Rollback of {provider.Domain} failed: {restoreError.Message}");
+                SidecarLog.Log($"[vanta-control] Rollback of {provider.Domain} failed: {restoreError.Message}");
             }
         }
     }

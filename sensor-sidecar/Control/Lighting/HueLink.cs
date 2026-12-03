@@ -36,7 +36,7 @@ public sealed class HueLink : IDisposable
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Hue: {Path.GetFileName(path)} not read ({e.Message}); pair the bridge again.");
+            SidecarLog.Log($"[vanta-control] Hue: {Path.GetFileName(path)} not read ({e.Message}); pair the bridge again.");
         }
     }
 
@@ -97,7 +97,7 @@ public sealed class HueLink : IDisposable
         using var bridge = new HueBridge(info.Ip, info.Id, key);
         var groups = await bridge.GroupsAsync(ct);
         Save(new HueFile(info, Protect(key), groups.ToList(), []));
-        SidecarLog.Log($"[3zt-rig-control] Hue: paired with {info.Name} ({info.Model}, {info.Ip}), {groups.Count} room(s)/zone(s).");
+        SidecarLog.Log($"[vanta-control] Hue: paired with {info.Name} ({info.Model}, {info.Ip}), {groups.Count} room(s)/zone(s).");
         return true;
     }
 
@@ -137,7 +137,7 @@ public sealed class HueLink : IDisposable
             _file = null;
             File.Delete(_path);
         }
-        SidecarLog.Log("[3zt-rig-control] Hue: bridge unpaired.");
+        SidecarLog.Log("[vanta-control] Hue: bridge unpaired.");
     }
 
     public void Dispose()
@@ -181,7 +181,7 @@ public sealed class HueLink : IDisposable
         if (found is null)
         {
             if (!_missingLogged)
-                SidecarLog.Log($"[3zt-rig-control] Hue: bridge {unreachable.BridgeId} not found on the network (last at {unreachable.Ip}); trying again later.");
+                SidecarLog.Log($"[vanta-control] Hue: bridge {unreachable.BridgeId} not found on the network (last at {unreachable.Ip}); trying again later.");
             _missingLogged = true;
             return null;
         }
@@ -189,7 +189,7 @@ public sealed class HueLink : IDisposable
         {
             if (_file is not { } file || file.Bridge.Id != found.Id)
                 return null; // unpaired or paired with another bridge meanwhile
-            SidecarLog.Log($"[3zt-rig-control] Hue: bridge moved from {unreachable.Ip} to {found.Ip}.");
+            SidecarLog.Log($"[vanta-control] Hue: bridge moved from {unreachable.Ip} to {found.Ip}.");
             Save(file with { Bridge = file.Bridge with { Ip = found.Ip } });
             return _bridge;
         }

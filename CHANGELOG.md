@@ -4,4 +4,4 @@
 
 ### Features
 
-* First release of 3zT Rig, based on RIGStats 1.54.0.
+* First release of VANTA, based on RIGStats 1.54.0.

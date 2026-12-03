@@ -4,9 +4,9 @@ using System.Text.Json.Nodes;
 namespace SensorSidecar.Control.Lighting;
 
 /// `lighting-devices.json` for the diagnostics export (#212): every device
-/// 3zT Rig drives with what a fixture or fix needs, plus a scan of every
+/// VANTA drives with what a fixture or fix needs, plus a scan of every
 /// HID collection on the machine — so support for a board, monitor or
-/// keyboard 3zT Rig doesn't know yet can be added from a user's export,
+/// keyboard VANTA doesn't know yet can be added from a user's export,
 /// without the hardware. HID paths and serial numbers are left out: they
 /// identify the machine and add nothing.
 public static class LightingDiagnostics
@@ -59,7 +59,7 @@ public static class LightingDiagnostics
                 }).ToArray()),
         };
 
-    /// What 3zT Rig takes a HID collection for, or null when it doesn't
+    /// What VANTA takes a HID collection for, or null when it doesn't
     /// know it — the null ones are the candidates for new support.
     public static string? KnownAs(HidDeviceInfo h)
     {
@@ -98,7 +98,7 @@ public static class LightingDiagnostics
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Lighting diagnostics not written: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Lighting diagnostics not written: {e.Message}");
         }
     }
 }

@@ -3,7 +3,7 @@ namespace SensorSidecar.Control;
 /// Throttles a log line that repeats (#231, #378). Something that fails over
 /// and over — a refused app that retries, a sensor read that keeps failing
 /// while the app reconnects every second — would otherwise fill the bounded
-/// `3zt-rig-service.log` with one line until the cause has rotated out. A line
+/// `vanta-service.log` with one line until the cause has rotated out. A line
 /// is logged when its reason changes or `Interval` has passed since it was
 /// last logged, with the repeats skipped in between. Thread-safe: telemetry
 /// clients fail from their own tasks.

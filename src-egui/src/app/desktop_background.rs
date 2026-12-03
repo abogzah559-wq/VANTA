@@ -32,7 +32,7 @@ pub(crate) struct DesktopBackgroundSync {
     we: Option<Install>,
     we_running: bool,
     we_checked: Option<Instant>,
-    /// What 3zT Rig last left it in (playing, paused, stopped); `None`
+    /// What VANTA last left it in (playing, paused, stopped); `None`
     /// until then, and again after it (re)started.
     we_playback: Option<Playback>,
     /// Whether it was found at the last check (`None` before the first):
@@ -186,14 +186,23 @@ impl TztRigApp {
             s.desktop_background_before = step.before;
             self.persist_settings_logged(&s);
         }
+        // Darkened or framed, the picture goes up finished
+        // (`update_picture_dim`): the plain one is never shown first.
+        let processed = s.desktop_background.is_some()
+            && (s.picture_dim > 0.005
+                || s.desktop_background
+                    .as_ref()
+                    .is_some_and(|b| b.fit == desktop_background::Fit::Custom));
         drop(s);
         if let Some(bg) = step.show {
-            let _ = self.desktop_background.tx.send(Job::Background(bg));
+            if !processed {
+                let _ = self.desktop_background.tx.send(Job::Background(bg));
+            }
         }
     }
 
     /// Commands only go to a running Wallpaper Engine. When it starts (after
-    /// 3zT Rig at boot, or restarted by the user) it shows its own
+    /// VANTA at boot, or restarted by the user) it shows its own
     /// wallpapers, so the profile's choice is applied again. Every change
     /// of state is logged once, for troubleshooting.
     fn sync_wallpaper_engine(&mut self) {

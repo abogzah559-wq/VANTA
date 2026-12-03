@@ -15,7 +15,7 @@
 
 ## Overview
 
-3zT Rig is a Windows-only **egui** desktop app (`src-egui/`) that displays
+VANTA is a Windows-only **egui** desktop app (`src-egui/`) that displays
 live hardware telemetry on a secondary portrait or landscape monitor. The UI is rendered
 natively via eframe/wgpu — no WebView2, no JavaScript at runtime. The backend
 is Rust and uses three data sources: a managed sensor sidecar (GPU/sensor data
@@ -27,7 +27,7 @@ The repository is a Cargo workspace with two members:
 | Crate | Path | Role |
 | --- | --- | --- |
 | `tzt-core` | `tzt-core/` | Shared lib — all backend modules, no framework coupling |
-| `tzt-rig-app` | `src-egui/` | egui library + two binaries: `3zt-rig` (main app — panels, tray, settings windows) and `3zt-rig-wallpaper` (the WorkerW desktop-wallpaper host process). Both embed `dashboard::DashboardRuntime` and render via `dashboard::DashboardView` |
+| `tzt-rig-app` | `src-egui/` | egui library + two binaries: `vanta` (main app — panels, tray, settings windows) and `vanta-wallpaper` (the WorkerW desktop-wallpaper host process). Both embed `dashboard::DashboardRuntime` and render via `dashboard::DashboardView` |
 
 ### Layered separation: shared core, swappable shell
 
@@ -35,14 +35,14 @@ The codebase is structured as a **shared telemetry+render core** with a thin,
 per-target **application shell** on top:
 
 ```
-3zt-rig-service.exe   ── Sensor   (separate .NET process, named pipe)
+vanta-service.exe   ── Sensor   (separate .NET process, named pipe)
         │
 tzt-core      ── Backend  (hardware, settings, logging, lhm pipe)
    poll.rs            ── poll_loop (the ~1 Hz telemetry loop)          ← shared
    dashboard.rs       ── DashboardRuntime (telemetry glue) + DashboardView (render core) ← shared
         │
    ┌────┴───────────────────────────┐
-3zt-rig (main.rs)            3zt-rig-wallpaper (bin/wallpaper.rs)
+vanta (main.rs)            vanta-wallpaper (bin/wallpaper.rs)
 TztRigApp shell             WallpaperHost shell
 ```
 
@@ -55,10 +55,10 @@ dashboard with a different shell.
 What differs between the two is only the **app shell**, and the difference is
 deliberate (not historical):
 
-- **`3zt-rig` (main)** — interactive: mouse, floating-panel drag/lock, the tray
+- **`vanta` (main)** — interactive: mouse, floating-panel drag/lock, the tray
   menu, the Settings/About/Status/Updater dialogs, live preview, and the
   wallpaper supervisor.
-- **`3zt-rig-wallpaper` (host)** — display-only: no mouse, reads settings from
+- **`vanta-wallpaper` (host)** — display-only: no mouse, reads settings from
   disk (~1 Hz), and reparents into the desktop `WorkerW` layer.
 
 A **separate process is mandatory**, not a convenience: a WorkerW child window is
@@ -76,17 +76,17 @@ shell embeds one instance and keeps only its own concerns on top.
 ## Data Flow
 
 ```text
-3zt-rig-service.exe  (sensor-sidecar/, .NET 10, Windows Service / LocalSystem)
-    ├─► 3zt-rig-service.exe --hardware-worker  (child process, restarted after a crash or hang)
+vanta-service.exe  (sensor-sidecar/, .NET 10, Windows Service / LocalSystem)
+    ├─► vanta-service.exe --hardware-worker  (child process, restarted after a crash or hang)
     │       └─► LibreHardwareMonitor NuGet → PawnIO kernel driver
-    ├─► 3zt-rig-service.exe --gpu-worker  (child process: ADLX / NVML for the GPU power limit)
+    ├─► vanta-service.exe --gpu-worker  (child process: ADLX / NVML for the GPU power limit)
     ├─► HardwareHost: one shared ≤1 Hz sample for every client
-    │       └─► named pipe \\.\pipe\3zt-rig-sensors  (newline-delimited JSON)
+    │       └─► named pipe \\.\pipe\vanta-sensors  (newline-delimited JSON)
     │               └─► lhm.rs (tzt-core): pipe client → LhmData struct
     └─► Control Center (same service; fan writes go through the hardware worker,
         under the same hardware lock as the sample):
             ControlBroker + providers (power plan, fans, CPU limits, Curve Optimizer, GPU power, lighting), FanCurveLoop (~1 Hz)
-            └─► named pipe \\.\pipe\3zt-rig-control  (duplex, request/response + events)
+            └─► named pipe \\.\pipe\vanta-control  (duplex, request/response + events)
                     └─► control.rs (tzt-core): control_task → ControlState
 
 sysinfo crate           CPU load/freq, RAM, disk space, network
@@ -147,24 +147,24 @@ and Settings switch only.
 
 ```text
 rig-dashboard/
-├── src-egui/               egui library + binaries (3zt-rig.exe, 3zt-rig-wallpaper.exe)
+├── src-egui/               egui library + binaries (vanta.exe, vanta-wallpaper.exe)
 │   ├── src/
 │   │   ├── lib.rs          Shared library root — re-exports the modules below
-│   │   ├── main.rs         `3zt-rig` bin: TztRigApp, eframe::App (ui() = list of calls into app/), alerts, profile cycling
-│   │   ├── app/            `3zt-rig`-only parts of TztRigApp split out of main.rs (#225):
+│   │   ├── main.rs         `vanta` bin: TztRigApp, eframe::App (ui() = list of calls into app/), alerts, profile cycling
+│   │   ├── app/            `vanta`-only parts of TztRigApp split out of main.rs (#225):
 │   │   │                   state.rs (field groups), main_window.rs, floating.rs, overlay_window.rs,
 │   │   │                   dialogs.rs, settings_reload.rs, tray_actions.rs, tray_card.rs (tray hover card,
 │   │   │                   #290), startup.rs, background.rs
 │   │   ├── update_flow.rs  run_check_and_download — the one check → download → verify path (unit-tested)
 │   │   ├── wallpaper_supervisor.rs  Wallpaper-mode enter/leave + host spawn/backoff behind a Host trait (unit-tested)
 │   │   ├── authenticode.rs WinVerifyTrust + signer subject, for the updater
-│   │   ├── bin/wallpaper.rs  `3zt-rig-wallpaper` bin: WorkerW desktop-wallpaper host
+│   │   ├── bin/wallpaper.rs  `vanta-wallpaper` bin: WorkerW desktop-wallpaper host
 │   │   ├── dashboard.rs    Shared DashboardView render core + PanelThresholds
 │   │   ├── geometry.rs     Profile dimensions, monitor selection, pinned position
 │   │   ├── poll.rs         Poll thread (PollMode Full/Light), PollStats/DriveInfo/ProcessInfo
 │   │   ├── alerts.rs       Pure threshold-breach detection (pending_alerts); cooldowns/notify in main.rs
 │   │   ├── problems.rs     Every problem the app reports, one wording; active_problems for Status (#373)
-│   │   ├── notify.rs       Windows toasts sent as 3zT Rig; app id registration; notifications-off watch (#447, #449)
+│   │   ├── notify.rs       Windows toasts sent as VANTA; app id registration; notifications-off watch (#447, #449)
 │   │   ├── dcomp_burst.rs  DcompRevealBurst — hidden reveal policy for per-pixel-transparent viewports
 │   │   ├── dialog_reveal.rs DialogReveal — dialogs hidden until rendered, hidden before torn down
 │   │   ├── gpu_process.rs  Per-process GPU engine % via PDH \GPU Engine counters + DXGI LUID→adapter map
@@ -199,7 +199,7 @@ rig-dashboard/
 │       ├── autostart.rs    Windows startup registry management
 │       ├── logging.rs      Session-based CSV stats logging, sessions.json index
 │       └── debug.rs        Debug log helpers
-├── sensor-sidecar/         .NET 10 C# sidecar (3zt-rig-service.exe)
+├── sensor-sidecar/         .NET 10 C# sidecar (vanta-service.exe)
 │   ├── Program.cs          Entry point (Windows service host)
 │   ├── SensorWorker.cs     Multi-client telemetry pipe server (a line a second per client)
 │   ├── SensorReader.cs     SensorPayload model + Extract() mapping
@@ -238,7 +238,7 @@ rig-dashboard/
 | `settings.rs` | `Settings` struct, JSON persistence, `atomic_write` |
 | `shortcut.rs` | The global shortcuts' chords (#569): `Shortcut` (modifiers + virtual-key code, stored as its name, `"Ctrl+Alt+O"`), `Shortcuts` (one per action, `null` = off; F1…F9 share one modifier set; a missing or unreadable value is that action's default, so older settings files change nothing), the rules a new chord must pass (`check`: two modifiers, not in use by another action) |
 | `profile_rules.rs` | App rules (#307): `AppRule` (program → profile, optional foreground-only, in `Settings.app_rules`) and the pure `RuleEngine::tick` — a program counts after `SETTLE_SECS`; of several, one in front beats one that only runs, otherwise the last started decides; when the deciding program stops counting, `RELEASE_SECS` later the next one's profile takes over, or — when none is left — the profile from before the first rule (not a fixed default); a profile picked by hand sets aside the rule programs running at that moment until they close (a program started later still switches, and its close brings the hand-picked profile back); an unconfirmed switch is not repeated. Fed by `src-egui/src/app_rules.rs` |
-| `microphone.rs` | The microphone's mute through Windows (#425): `current` / `set_muted` / `toggle` on the default *communications* capture endpoint via `IAudioEndpointVolume` (COM through the windows crate, #702 — the same `with_*` shape as `desktop_background`). Vendor-neutral, nothing written to a device: a headset's HID protocol has no microphone command (GearLink mutes through Windows too). The poll loop reads it each tick (`PollStats::microphone`) for the header, tray row and hover card. `level` / `set_level` (#427): Windows' input level, the Settings slider. `Meter` (#427): Windows meters a capture endpoint only while something records from it (verified: 0 without a stream, 0.04 silent / 0.5 talking with one), so reading a `Meter` opens a shared capture stream on its own thread — samples never read — and closes it a second after the last read, since Windows shows 3zT Rig as using the microphone meanwhile |
+| `microphone.rs` | The microphone's mute through Windows (#425): `current` / `set_muted` / `toggle` on the default *communications* capture endpoint via `IAudioEndpointVolume` (COM through the windows crate, #702 — the same `with_*` shape as `desktop_background`). Vendor-neutral, nothing written to a device: a headset's HID protocol has no microphone command (GearLink mutes through Windows too). The poll loop reads it each tick (`PollStats::microphone`) for the header, tray row and hover card. `level` / `set_level` (#427): Windows' input level, the Settings slider. `Meter` (#427): Windows meters a capture endpoint only while something records from it (verified: 0 without a stream, 0.04 silent / 0.5 talking with one), so reading a `Meter` opens a shared capture stream on its own thread — samples never read — and closes it a second after the last read, since Windows shows VANTA as using the microphone meanwhile |
 | `media.rs` | What is playing (#718): the title, artist, album, state and cover of the media session Windows considers current (the one its own media flyout shows), through `GlobalSystemMediaTransportControlsSessionManager` (WinRT through the windows crate; windows-core joins the MTA itself, so no `unsafe`). `Watcher` reads on a thread of its own once a second, started by the first `latest()` and ended 5 s after the last, so nothing runs while the panel is hidden or in `PollMode::Light`; the cover is read once per track and asked for again up to `COVER_TRIES` times while a player hasn't published it yet. Pure parts (`track`, `is_playing`, `read_cover`) are unit-tested. Nothing is logged, recorded or put in the diagnostics ZIP: what someone listens to is personal |
 | `spectrum.rs` | The Now Playing spectrum (#719): the default output's mix caught by WASAPI loopback (`AUDCLNT_STREAMFLAGS_LOOPBACK` on the default render endpoint; only a 32-bit float mix, which a shared-mode mix is in practice), mixed to mono in a 4096-sample `Ring` (85 ms at 48 kHz, 11.7 Hz a bin), Hann window and an FFT of its own (no crate), 24 log bands from 60 Hz to 16 kHz, the loudest bin of each in dB between −70 and −10, bars that jump up and fall at 2.5 heights a second (`smooth`). For the oscilloscope (#732), `wave()` hands out the newest 1024 samples (~21 ms) as 256 points (`waveform`: started at the newest rising zero crossing in the 1024 samples before them, so a steady tone stands still; scaled so its peak reaches 0.9, with no more gain than a 0.1 peak gets, so hiss stays small). `bars()` or `wave()` starts the capture thread on first use; it ends 1 s after the last call, and a failed device (headset unplugged) ends a run and the next opens the new default; so does another output becoming the default, checked once a second (#747). Silence delivers no packets: the window empties after 120 ms and the bars fall. It hears all sound on the output, not only music; an exclusive-mode app isn't heard. The audio stays in memory for one window, never written anywhere. Pure parts unit-tested with synthetic tones |
 | `autostart.rs` | Windows startup registry management (HKCU run key) |
@@ -250,14 +250,14 @@ rig-dashboard/
 | Module | Responsibility |
 | --- | --- |
 | `lib.rs` | Shared library root — declares + re-exports the modules below so both bins link them |
-| `main.rs` | `3zt-rig` bin: eframe `run_native`, `TztRigApp` + `eframe::App` impl, panel rendering, wallpaper-mode supervisor |
-| `bin/wallpaper.rs` | `3zt-rig-wallpaper` bin: minimal eframe host that renders the dashboard into the desktop WorkerW layer |
+| `main.rs` | `vanta` bin: eframe `run_native`, `TztRigApp` + `eframe::App` impl, panel rendering, wallpaper-mode supervisor |
+| `bin/wallpaper.rs` | `vanta-wallpaper` bin: minimal eframe host that renders the dashboard into the desktop WorkerW layer |
 | `dashboard.rs` | `DashboardRuntime` (owned telemetry→renderer glue: sparklines, theme, thresholds, textures, `drain`/`apply_settings`/`view`); `DashboardView` (borrowed per-frame render state + `draw_one_panel`/`render_landscape_grid`); `PanelThresholds` |
 | `geometry.rs` | Profile dimensions (`profile_to_size`), monitor enumeration/selection, pinned-position resolution (unit-tested) |
 | `poll.rs` | Background `poll_loop` (tokio), `PollStats`/`DriveInfo`/`ProcessInfo` data types, CSV log payload mapping. `PollMode` (shared via `PollModeHandle`): `Full` normally; `Light` in wallpaper mode (the host is the dashboard's poller) — enough for the overlay, the tray hover card and the alerts the main app still owns; no per-app lists, no session recording. There is no paused mode: it froze the hover card and silenced every alert in wallpaper mode (#299) |
 | `alerts.rs` | `pending_alerts` — pure warn/crit threshold-breach detection (no I/O, unit-tested); `notify_on_*` checks, per-alert cooldowns and sending the notification are the caller's job in `main.rs`. Wireless devices' batteries (#290) use the `battery` charge thresholds while discharging, each with its own cooldown key (`peripheral_<id>`) |
 | `problems.rs` | One place for every problem the app reports itself and the control connection's state words (#373): `Problem` builders (service not answering / refused / version mismatch, sensor readings lost, profile not or partly applied, fan safety override, service error, dry-run, update / Wallpaper Engine failed), `active_problems` — the service's `CapabilitySet::problem`s and the app's own, most serious first, for Status's Problems group — and `apply_notification` (one toast for a failed profile switch while the Control Center is closed). All shown with `ui_kit::notice` / `row_problem` (rules in `docs/ui-design-system.md`, "Problems") |
-| `notify.rs` | Windows notifications sent as 3zT Rig (#447): `send(title, message)` — a toast under the app id `com.3zt.rig`; `register(dir)` — that id's name and icon in HKCU, at start-up (the uninstaller removes the key). `watch_setting` / `off` — whether Windows has turned the notifications off and why (#449), shown by Settings and Status via `problems::notifications_off` |
+| `notify.rs` | Windows notifications sent as VANTA (#447): `send(title, message)` — a toast under the app id `com.vanta.app`; `register(dir)` — that id's name and icon in HKCU, at start-up (the uninstaller removes the key). `watch_setting` / `off` — whether Windows has turned the notifications off and why (#449), shown by Settings and Status via `problems::notifications_off` |
 | `dcomp_burst.rs` | `DcompRevealBurst` — decision logic for revealing a per-pixel-transparent (DComp) viewport only after its style/resize burst settles; used by the overlay and floating panels |
 | `dialog_reveal.rs` | `DialogReveal` — each dialog window is created hidden and revealed after it has rendered, and hidden for one frame before it's torn down (no white flash on open/close); see the dialog lifecycle under `windows/` below |
 | `gpu_process.rs` | `GpuEngineQuery` — persistent PDH query on `\GPU Engine(*)\Utilization Percentage` (Task Manager's data source); `adapter_luid_map()` maps each sample's LUID to a physical GPU via DXGI. Vendor-neutral, unelevated. Pure `parse_instance`/`aggregate` are unit-tested; the Win32 FFI carries a scoped `#![allow(unsafe_code)]` |
@@ -277,7 +277,7 @@ rig-dashboard/
 | `win32_behind.rs` | Always-Behind window layer: `apply_behind`, `prepare_for_drag` (called before a floating-panel drag so `SC_MOVE` works under `WS_EX_NOACTIVATE`), `keep_behind` |
 | `single_instance.rs` | `ensure_single_instance` — named kernel mutex (`CreateMutexW`) acquired first thing in `main()`; if already held, `FindWindowW` + `SetForegroundWindow` focuses the running instance's window and this process exits |
 | `panels/` | One file per panel — each exports `draw(ui, stats, opacity, th, sc, ...)` returning `egui::Rect`. Panels: `cpu`, `gpu`, `ram`, `net`, `disk`, `motherboard`, `process`, `gpu_processes`, `power`, `battery`, `peripherals`, `media`, `clock`, `header`. `spectrum` draws the Now Playing spectrum's styles (#732): bars, bars with falling peaks (the only one with state, kept in egui's memory), mirrored bars, neon lines (resampled to one line per ~3.5 px, a fixed texture per line, a glow under each), mountain (a Catmull-Rom resample filled with a vertex-coloured mesh), LED segments (always green/yellow/red), dots, a star field (round 2: 6 stars per band, placed by a fixed hash of their number, lit by their band's level, twinkling with the clock, so no state; a few big ones flare with the mean of the 4 lowest bands) and an oscilloscope (round 2: the wave from `spectrum::wave()`, not the bands, as one glowing line; the gradient through a `PathStroke::new_uv`), and two drawn around the cover (round 3, `paint_around`): a ring of 64 bars radiating from a round cover, and a pulse ring of 40 dots whose radius breathes with the mean of the 4 lowest bands (both mirrored, low notes at the top); colour is the theme's accent or a cyan–violet–pink gradient by pitch. The compact layout draws the same style small on its title row, right of NOW PLAYING and as tall as the title (the ring styles as bars and dots there, `compact_style`), so the shared compact height (#604) holds; LED blocks fit the height (3–10, `led_segments`). With a ring style, `media` lays itself out differently: the round cover (61 px radius at scale 1) in the middle of a square as wide as the panel up to 300 px, with the spectrum around it, title and artist centred below, about 390 px tall at scale 1 where the window or card grows with it. The cover keeps its size as the square grows, so the bars get ~85 px to grow in (they had 40 with the first 210 px square), and the pulse ring's dots reach 5 px. In the landscape grid, whose full rows are a fixed 224 px × scale and clip, the grid hands the cell's height to the panel (`theme::panel_budget_id`, read with `theme::panel_room`) and the ring shrinks so the text still fits. `media` (NOW PLAYING, #718) decodes the cover with the `image` crate once per picture (cut to a square, at most 256 px) and keeps the texture in egui's memory under the cover's id |
-| `windows/` | Secondary windows, all built from `ui_kit.rs` (the design system: hero, sidebar `nav_item`s with tinted `Icon`s, `page_header`, `group`s of `row`s, `toggle`, `segmented`, `dropdown`, `slider_pct`, `swatches`, `ordered_rows`, `chip`, `tile`; contract in `docs/ui-design-system.md`). `settings.rs` — app-wide settings: General, Display, Overlay (placement), Notifications and Shortcuts (#569: a dropdown per global shortcut — New shortcut… waits for the keys, Default, Off) pages. `control/` — the Control Center (`mod.rs`: the window, `ControlUi`, drafts and shared helpers; a file per page: `overview.rs`, `power.rs`, `fans.rs`, `cpu.rs`, `gpu.rs`, `lighting.rs` incl. Hue, `headset.rs`, `mouse.rs`, `keyboard.rs`, and `profile_bar.rs`): a profile bar (chips, + copy, ⋯ rename/delete/reset) over a sidebar of the profile's pages — Overview (a compact tile per page summarising what the profile does, the mouse's onboard profile included, #440), Dashboard / Overlay / Alerts (`profile_look.rs`, #305: accent colour, opacity, panels and order with a Full / Compact choice per panel (`ui_kit::ordered_rows_with`, #596, every panel since #604), overlay content, thresholds — live preview, Save/Revert in the footer) and the hardware pages Power (Windows power plan), Fans (curve editor, identify, "Automatic (BIOS)" / "Custom curve"), CPU (PPT/TDC/EDC, Eco presets, Curve Optimizer), Graphics card (power limit per adapter), Lighting (effect, colour dots, desk lamp, the devices — a wireless one with its connection and battery from the telemetry, matched by id — and Philips Hue #215; live preview of only what changed), Headset (#428: sidetone and noise reduction, kept in the headset, sent at once), Mouse (#431: the onboard profile the 3zT Rig profile uses, and that profile's DPI levels, performance, button bindings on a drawing of the mouse (`mouse_drawing.rs`, #433/#435) and energy, kept in the mouse, sent at once), and in an Automation section the App rules page (`rules_page.rs`, #307: a status line, a row per rule — the program's icon and own name (`app_icons.rs`: `SHGetFileInfo` icon, `FileDescription` from its version info, else the file name without .exe), profile, "Runs / In front", Remove — and an Add form: pick a running program, Choose… one with the Open dialog (it needn't be running), or type its file name); the Overview shows which programs start each profile; limit changes go Try → Keep/Undo. The two windows link to each other where a setting lives in the other (`windows::OpenRequest`, handled in `app/tray_actions.rs`); debug builds open either at start-up with `TZT_RIG_OPEN=control:<page>` / `settings:<page>`. Also `about.rs`, `status.rs`, `updater.rs`, `history.rs`. The Control Center opens from the tray, the header's profile chip, or a fan name in the Motherboard panel (the curve of the channel that drives that fan, as measured by identify — never matched by name) |
+| `windows/` | Secondary windows, all built from `ui_kit.rs` (the design system: hero, sidebar `nav_item`s with tinted `Icon`s, `page_header`, `group`s of `row`s, `toggle`, `segmented`, `dropdown`, `slider_pct`, `swatches`, `ordered_rows`, `chip`, `tile`; contract in `docs/ui-design-system.md`). `settings.rs` — app-wide settings: General, Display, Overlay (placement), Notifications and Shortcuts (#569: a dropdown per global shortcut — New shortcut… waits for the keys, Default, Off) pages. `control/` — the Control Center (`mod.rs`: the window, `ControlUi`, drafts and shared helpers; a file per page: `overview.rs`, `power.rs`, `fans.rs`, `cpu.rs`, `gpu.rs`, `lighting.rs` incl. Hue, `headset.rs`, `mouse.rs`, `keyboard.rs`, and `profile_bar.rs`): a profile bar (chips, + copy, ⋯ rename/delete/reset) over a sidebar of the profile's pages — Overview (a compact tile per page summarising what the profile does, the mouse's onboard profile included, #440), Dashboard / Overlay / Alerts (`profile_look.rs`, #305: accent colour, opacity, panels and order with a Full / Compact choice per panel (`ui_kit::ordered_rows_with`, #596, every panel since #604), overlay content, thresholds — live preview, Save/Revert in the footer) and the hardware pages Power (Windows power plan), Fans (curve editor, identify, "Automatic (BIOS)" / "Custom curve"), CPU (PPT/TDC/EDC, Eco presets, Curve Optimizer), Graphics card (power limit per adapter), Lighting (effect, colour dots, desk lamp, the devices — a wireless one with its connection and battery from the telemetry, matched by id — and Philips Hue #215; live preview of only what changed), Headset (#428: sidetone and noise reduction, kept in the headset, sent at once), Mouse (#431: the onboard profile the VANTA profile uses, and that profile's DPI levels, performance, button bindings on a drawing of the mouse (`mouse_drawing.rs`, #433/#435) and energy, kept in the mouse, sent at once), and in an Automation section the App rules page (`rules_page.rs`, #307: a status line, a row per rule — the program's icon and own name (`app_icons.rs`: `SHGetFileInfo` icon, `FileDescription` from its version info, else the file name without .exe), profile, "Runs / In front", Remove — and an Add form: pick a running program, Choose… one with the Open dialog (it needn't be running), or type its file name); the Overview shows which programs start each profile; limit changes go Try → Keep/Undo. The two windows link to each other where a setting lives in the other (`windows::OpenRequest`, handled in `app/tray_actions.rs`); debug builds open either at start-up with `TZT_RIG_OPEN=control:<page>` / `settings:<page>`. Also `about.rs`, `status.rs`, `updater.rs`, `history.rs`. The Control Center opens from the tray, the header's profile chip, or a fan name in the Motherboard panel (the curve of the channel that drives that fan, as measured by identify — never matched by name) |
 
 ### Module details
 
@@ -351,7 +351,7 @@ model name rather than by index (stable when USB drives are inserted/removed).
 
 #### `lhm.rs`
 
-Named pipe client that connects to `\\.\pipe\3zt-rig-sensors` (written by the
+Named pipe client that connects to `\\.\pipe\vanta-sensors` (written by the
 `sensor-sidecar` process) and deserialises the newline-delimited JSON stream
 into `LhmData`.
 
@@ -439,13 +439,13 @@ user-agnostic; with the app closed, no rules run.
 #### `settings.rs`
 
 `Settings` struct persisted as JSON to
-`%APPDATA%\com.3zt.rig\3zt-rig-settings.json`.
+`%APPDATA%\com.vanta.app\vanta-settings.json`.
 
 All fields use `#[serde(default)]` for backwards-compatible schema evolution —
 new fields deserialise cleanly from older settings files. The other way round
 — a value this build doesn't know, e.g. an enum variant a newer build added —
 fails the whole parse; `load_settings` then keeps the file as
-`3zt-rig-settings.json.corrupt` and takes every top-level field that still
+`vanta-settings.json.corrupt` and takes every top-level field that still
 parses on its own, so only that one setting falls back to its default (#676).
 `last_seen_version`
 is compared against `CARGO_PKG_VERSION` at startup to detect the first launch
@@ -499,7 +499,7 @@ own), Windows' own background included (the kept one, else what Windows
 shows now), and lists the connected screens left to right. The wallpaper host doesn't
 touch it.
 
-Wallpaper Engine per profile (#306, step 2): 3zT Rig doesn't draw live
+Wallpaper Engine per profile (#306, step 2): VANTA doesn't draw live
 wallpapers itself — that would mean a video player, a web renderer and a scene
 engine — it drives Wallpaper Engine through its documented command line
 (`wallpaper64.exe -control openWallpaper -file <project.json> -monitor N`,
@@ -521,7 +521,7 @@ reopens its own. `prune` follows the playback state (`Playback`: playing, paused
 already shows the wallpaper isn't reloaded, `play` isn't sent while playing).
 The main app's `sync_wallpaper_engine` checks every 5 s whether it is installed
 and running and applies the profile's choice again when it starts (after
-3zT Rig at boot, or restarted); the commands run on the same worker thread as
+VANTA at boot, or restarted); the commands run on the same worker thread as
 the Windows background. The Desktop page's "Wallpaper Engine" group (only when
 it is installed): As it is / Wallpapers / Paused, and per screen the wallpaper
 from the library with its preview (jpg or gif). The library is read on a thread
@@ -593,7 +593,7 @@ needed:
 - **`panel_layouts: HashMap<String, PanelLayout>`** — last known `outer_position`
   (`x: i32, y: i32`) per panel key. Positions are tracked directly in
   `render_floating_panels` (`src-egui/src/main.rs`) from each panel viewport's
-  `outer_rect` and persisted to `3zt-rig-settings.json`; no JavaScript or
+  `outer_rect` and persisted to `vanta-settings.json`; no JavaScript or
   debounce is involved. They are the active profile's (#599).
 - **`profile_panel_layouts: HashMap<String, HashMap<String, PanelLayout>>`** —
   the other Control Center profiles' panel positions, keyed by profile id.
@@ -607,7 +607,7 @@ needed:
   back to that place left the panel where it was dragged and the tracking stored
   that in the profile (seen live: Silent took Eco's places). Each switch logs
   `floating: profile A → B: leaving with …` and `floating: profile loaded … —
-  moving the panels` / `no move` in `3zt-rig-debug.log`.
+  moving the panels` / `no move` in `vanta-debug.log`.
   Kept beside `ProfileLook`, not in it, so the Control Center's preview and
   Revert never move a panel.
 
@@ -741,13 +741,13 @@ variants (all via `append_debug_log_lvl` + the `LogLevel` enum), `reset_debug_lo
 `run_hidden_command`, `unix_now_secs`. Log lines are formatted as
 `[YYYY-MM-DD HH:MM:SS] [LEVEL] message` using local time (`chrono`).
 
-`3zt-rig-debug.log` is rotated to `-prev` only at start, and the app can run
+`vanta-debug.log` is rotated to `-prev` only at start, and the app can run
 for days, so it is also bounded while running (#563): after each line the
 open handle's size is checked, and over 1 MB (a normal session writes a few KB)
 the file is cut to its newest 256 KB at a line boundary, through a temp file,
 behind a line `debug log: over … KB — older lines cut`. Both binaries append
 to the file, so every append and cut holds an OS lock (`File::try_lock`) on
-`3zt-rig-debug.lock` — a separate file, so readers aren't blocked; the OS
+`vanta-debug.lock` — a separate file, so readers aren't blocked; the OS
 frees it if a process dies. Without the lock within 250 ms a line is still
 written but no cut is made. Like the service's `LogFile` (#223). A cut drops
 the session's first lines (settings dir, hardware); `debug-prev.log` keeps the
@@ -856,26 +856,26 @@ thread). Produces a self-contained ZIP for bug reports.
 | --- | --- | --- |
 | `manifest.json` | inline | Unix timestamp + `update_check::APP_VERSION` (e.g. `1.51.0-rc.3`) |
 | `debug.log` | `std::fs::read(debug_log_path)` | Current session: first lines include `settings dir`, `os_dark_mode`, settings summary — unless the log grew past 1 MB and was cut to its newest 256 KB (first line `debug log: over … KB — older lines cut`, #563). Ends with `shutdown: clean` on normal exit. |
-| `debug-prev.log` | `3zt-rig-debug-prev.log` (renamed from `debug.log` on previous startup) | Previous session log — preserved so crash evidence survives restart. Missing `shutdown: clean` at end = crash. |
-| `install.log` | `%PROGRAMDATA%\com.3zt.rig\` | Written by NSIS installer |
-| `settings.json` | `3zt-rig-settings.json` read from disk | All persisted user settings |
-| `sidecar-log.txt` | `%PROGRAMDATA%\com.3zt.rig\3zt-rig-service.log` | Sidecar file log: start/stop, per-client connect/disconnect, and Control Center outcomes (#207): every profile apply/rollback with its reason, failed fan verifies (header, commanded vs. read-back duty), fan identify results (`control/1 -> Fan #2 (...), Fan #5 (...)`), safety overrides. Since #219 also fatal unhandled exceptions, start failures and unexpected pipe errors with stack traces; since #242 also earlier crashes no handler could log (a native access violation inside a driver call): at start the service copies its ".NET Runtime" 1026 / "Application Error" 1000 entries since the last one logged (`crash-report-mark.txt`) from the Windows event log, with the stack — plus a line per new crash dump (#220: WER `LocalDumps`, set by the installer, writes minidumps of `3zt-rig-service.exe` to `%PROGRAMDATA%\com.3zt.rig\dumps`, newest 3; the service locks that folder to SYSTEM/Administrators, so the dump itself is not in the ZIP). Local time with UTC offset. No parsed sensor values. Since #374 also the hardware worker's crashes and hangs (with the hardware it was reading), its restarts, and hardware left out after repeated crashes. Since #438 also each ROG mouse and headset settings read that differs from the last: what it was read as and the raw replies (zero padding left out), for verifying a model. |
+| `debug-prev.log` | `vanta-debug-prev.log` (renamed from `debug.log` on previous startup) | Previous session log — preserved so crash evidence survives restart. Missing `shutdown: clean` at end = crash. |
+| `install.log` | `%PROGRAMDATA%\com.vanta.app\` | Written by NSIS installer |
+| `settings.json` | `vanta-settings.json` read from disk | All persisted user settings |
+| `sidecar-log.txt` | `%PROGRAMDATA%\com.vanta.app\vanta-service.log` | Sidecar file log: start/stop, per-client connect/disconnect, and Control Center outcomes (#207): every profile apply/rollback with its reason, failed fan verifies (header, commanded vs. read-back duty), fan identify results (`control/1 -> Fan #2 (...), Fan #5 (...)`), safety overrides. Since #219 also fatal unhandled exceptions, start failures and unexpected pipe errors with stack traces; since #242 also earlier crashes no handler could log (a native access violation inside a driver call): at start the service copies its ".NET Runtime" 1026 / "Application Error" 1000 entries since the last one logged (`crash-report-mark.txt`) from the Windows event log, with the stack — plus a line per new crash dump (#220: WER `LocalDumps`, set by the installer, writes minidumps of `vanta-service.exe` to `%PROGRAMDATA%\com.vanta.app\dumps`, newest 3; the service locks that folder to SYSTEM/Administrators, so the dump itself is not in the ZIP). Local time with UTC offset. No parsed sensor values. Since #374 also the hardware worker's crashes and hangs (with the hardware it was reading), its restarts, and hardware left out after repeated crashes. Since #438 also each ROG mouse and headset settings read that differs from the last: what it was read as and the raw replies (zero padding left out), for verifying a model. |
 | `control-capabilities.json` | `ControlState.capabilities` (UI snapshot) | What the board supports: writable fan channels with min/max and their measured `drives` (channel→fan mapping, persisted in `fan-channels.json`), available curve sources, power schemes, CPU limit support (generation, PM table version, BIOS/min/current limits — or why unsupported), GPU power-limit adapters (name, PNP id, driver range, default/original/current), Curve Optimizer support (cores, per-core, BIOS/current offsets), lighting controller (firmware, zones — or why unavailable, e.g. Armoury Crate), the paired Hue Bridge (id, name, model, firmware, IP) with its rooms/zones and which follow the rig — never the key — and each device's `problem` (why its last background write failed, e.g. a Hue room whose bridge doesn't answer) |
-| `lighting-devices.json` | `%PROGRAMDATA%\com.3zt.rig\lighting-devices.json` (written by the service after every device discovery — at start and when devices change) | Lighting devices 3zT Rig drives (Aura USB firmware + config table, Aura monitor config reply, LampArray kind/lamp count/update interval/report layout), conflict state (OpenRGB, Armoury Crate, Windows Dynamic Lighting), chosen Hue rooms with the bridge's id, model and firmware, and a scan of every HID collection (VID/PID, interface, usage page/usage, report lengths, product name; `known_as` null = not supported yet; `asus_mouse_settings` = a ROG mouse's own settings collection, #438). No HID paths or serials. Enough to add or fix a device from a user's export (#212) |
-| `profiles.json` | `%PROGRAMDATA%\com.3zt.rig\profiles.json` | The service-owned profile store (power plan, fan curves, CPU limits, Curve Optimizer, GPU power limit, lighting incl. desk lamp) |
-| `hue.json` | `%PROGRAMDATA%\com.3zt.rig\hue.json` — **not** in the diagnostics ZIP | The paired Hue Bridge (#215): id, name, model, firmware, IP, rooms/zones, which are chosen, and the application key (DPAPI-encrypted, machine scope). File ACL: SYSTEM + Administrators only |
-| `sensor-tree.txt` | `%PROGRAMDATA%\com.3zt.rig\sensor-tree.txt` | Full LHM hardware/sensor tree written by the sidecar at service start — the raw input for `/sensor-fixture` |
+| `lighting-devices.json` | `%PROGRAMDATA%\com.vanta.app\lighting-devices.json` (written by the service after every device discovery — at start and when devices change) | Lighting devices VANTA drives (Aura USB firmware + config table, Aura monitor config reply, LampArray kind/lamp count/update interval/report layout), conflict state (OpenRGB, Armoury Crate, Windows Dynamic Lighting), chosen Hue rooms with the bridge's id, model and firmware, and a scan of every HID collection (VID/PID, interface, usage page/usage, report lengths, product name; `known_as` null = not supported yet; `asus_mouse_settings` = a ROG mouse's own settings collection, #438). No HID paths or serials. Enough to add or fix a device from a user's export (#212) |
+| `profiles.json` | `%PROGRAMDATA%\com.vanta.app\profiles.json` | The service-owned profile store (power plan, fan curves, CPU limits, Curve Optimizer, GPU power limit, lighting incl. desk lamp) |
+| `hue.json` | `%PROGRAMDATA%\com.vanta.app\hue.json` — **not** in the diagnostics ZIP | The paired Hue Bridge (#215): id, name, model, firmware, IP, rooms/zones, which are chosen, and the application key (DPAPI-encrypted, machine scope). File ACL: SYSTEM + Administrators only |
+| `sensor-tree.txt` | `%PROGRAMDATA%\com.vanta.app\sensor-tree.txt` | Full LHM hardware/sensor tree written by the sidecar at service start — the raw input for `/sensor-fixture` |
 | `sensor-tree-now.txt` | control pipe `sensor_tree`, asked when the ZIP is collected (`status::sensor_tree_now`) | The same tree read at collection time (#557). Next to `sensor-tree.txt` it shows a sensor that was there at start and went missing later (#556); without a control connection or an answer within 8 s it says why instead |
 | `sidecar-service.txt` | `sc query` + `sc qc` + legacy schtasks | Service status, config, and any lingering LHM scheduled tasks |
 | `hardware.json` | PowerShell `Get-CimInstance` | OS, CPU, GPU, board, RAM modules, disks |
 | `environment.txt` | `std::env::var` | `USERNAME`, `USERDOMAIN`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `COMPUTERNAME`, `PROCESSOR_ARCHITECTURE` — exposes child/standard account path redirections |
-| `event-log.txt` | PowerShell `Get-WinEvent` | Windows Application Event Log: first 3zT Rig crashes of the last 30 days (".NET Runtime" 1026 with the managed stack, "Application Error" 1000, WER 1001 — #242), then other 3zt-rig errors — catches crashes not recorded in the in-app log |
+| `event-log.txt` | PowerShell `Get-WinEvent` | Windows Application Event Log: first VANTA crashes of the last 30 days (".NET Runtime" 1026 with the managed stack, "Application Error" 1000, WER 1001 — #242), then other vanta errors — catches crashes not recorded in the in-app log |
 | `sysinfo.json` | sysinfo snapshot + WMI probe + RAM shell probe | See sysinfo diagnostics below |
 | `displays.json` | `geometry::win_monitor::list()` + `pick_window_rect_for_profile()` | Each monitor's position/resolution, `is_primary`, and `is_selected` for the active dashboard profile |
 | `gpu-engine.txt` | `gpu_process::dump_diagnostics()` | Raw PDH `\GPU Engine(*)` instance names/values + the full DXGI adapter list. The exact input `gpu_process::parse_instance`/`aggregate` consume — doubles as a ready-made fixture for `src-egui/fixtures/gpu-engine/` (see its README, and `/gpu-engine-fixture`). Blocks ~1s (PDH needs two collects spaced in time). |
 | `driver-updates.txt` | PowerShell `Get-CimInstance` + `Get-WinEvent` (System, WindowsUpdateClient 19/20) | The graphics drivers installed now, and every driver Windows Update installed or failed to install in the last 60 days — the clue to #370, where Windows Update replaced the Adrenalin driver and AMD's ADLX crashed the service. Since #559 also the last 7 days of System-log events: display driver resets (`Display` 4101), the graphics drivers' own events (`nvlddmkm`, `amdkmdag`, `amdwddmg`), sleep/wake (Kernel-Power 42/107, Power-Troubleshooter 1) and unexpected restarts (Kernel-Power 41), each provider queried alone (one that isn't installed fails a query naming it) |
 | `dashboard-now.json` | `lhm::diagnostics_now` (the last line `fetch_lhm_pipe` read, kept in `LAST_LINE`) | The last telemetry line the sensor service sent (`service_line`, as sent), its age, the `preferred_gpu` setting and `shown` — that line through `into_lhm_data`, i.e. what the dashboard shows (#559). With `sensor-tree.txt` it tells a value the service never read from one the app didn't show. The debug log's `gpu: showing <card> — temperature …, power …` lines (written when the shown card or whether its temperature/power are there changes) give the time it changed — at most 10 an hour, then `gpu: changes keep coming — next ones not logged until <time>` (#563) |
-| `gpu-worker.txt` | `%PROGRAMDATA%\com.3zt.rig\gpu-worker-crash.marker` via `status::gpu_worker_status` | Whether the GPU worker crashed or hung this boot, the driver files and the reason (#370) |
+| `gpu-worker.txt` | `%PROGRAMDATA%\com.vanta.app\gpu-worker-crash.marker` via `status::gpu_worker_status` | Whether the GPU worker crashed or hung this boot, the driver files and the reason (#370) |
 
 ### `sysinfo.json` — key fields
 
@@ -896,7 +896,7 @@ The detected startup values themselves (`ram_spec`, `ram_details`, `mb_board`,
 
 ## Resource Budget
 
-What 3zT Rig may cost the PC it watches (#463, part of #462), and what it
+What VANTA may cost the PC it watches (#463, part of #462), and what it
 costs today. Measure with `tools/measure-resources.ps1` (see `tools/README.md`).
 It only reads Windows' performance counters, so WmiPrvSE can be measured with it.
 
@@ -905,7 +905,7 @@ It only reads Windows' performance counters, so WmiPrvSE can be measured with it
 - About 1 % of one core in steady state for the app, with the dashboard showing
   and no dialog open.
 - No WMI query every second on a desktop. WMI work lands in `WmiPrvSE.exe`,
-  where Task Manager doesn't charge it to 3zT Rig.
+  where Task Manager doesn't charge it to VANTA.
 - Handles and threads stay flat over an hour, with no drift.
 
 **Baseline (2026-10-19)**
@@ -929,17 +929,17 @@ Results:
 - **Service.** The hardware worker uses about 2.2 % of one core and the service
   process about 0.35 %. The variants differ only in the app, so this is the
   service's own share.
-- **Startup burst: AMD's driver, not 3zT Rig (verified, #515).** For about
-  90 s after start, one thread takes a whole core. It is not 3zT Rig code: the
+- **Startup burst: AMD's driver, not VANTA (verified, #515).** For about
+  90 s after start, one thread takes a whole core. It is not VANTA code: the
   thread starts in AMD's driver (`amdxc64.dll` for D3D12, `amdvlk64.dll` for
   Vulkan), its `cdb` stacks hold only driver frames, and it polls, mostly in
   the kernel.
 
   | What runs | Burst |
   | --- | --- |
-  | 3zT Rig normally (D3D12 + DComp) | yes |
-  | 3zT Rig with DComp off (Vulkan) | yes |
-  | 3zT Rig on the iGPU, a different driver version | yes |
+  | VANTA normally (D3D12 + DComp) | yes |
+  | VANTA with DComp off (Vulkan) | yes |
+  | VANTA on the iGPU, a different driver version | yes |
   | A bare eframe window, D3D12 or Vulkan | yes |
   | A bare eframe window, OpenGL | no |
   | A wgpu device with no window | no |
@@ -1050,7 +1050,7 @@ it, not the app. No drift.
 (RX 9070 XT, 16 logical cores), release builds, the dashboard showing Clock,
 Now Playing and CPU with music playing; each variant 3 minutes, sampled every
 10 s, after 150 s (AMD's start-up burst, #515). CPU in % of one core, for the
-process that draws: the app in the Normal layer, `3zt-rig-wallpaper` in the
+process that draws: the app in the Normal layer, `vanta-wallpaper` in the
 desktop wallpaper.
 
 | | Off | Calm (10 fps) | Smooth (30 fps) |
@@ -1129,11 +1129,11 @@ Off column.
   across ticks, so LHM-derived fields go blank for the duration of an outage
   rather than holding the previous value — non-LHM data (sysinfo, WMI) is
   unaffected since it's sourced independently each tick.
-- **Notifications are Windows toasts sent as 3zT Rig** (`notify.rs`, #447).
+- **Notifications are Windows toasts sent as VANTA** (`notify.rs`, #447).
   Alerts (`alerts::pending_alerts`, fired from `main.rs` with per-alert
   cooldowns, #179), a profile switch that failed, the fan safety override and
   the microphone toggle call `notify::send` on a background thread. The toast
-  is sent under the app id `com.3zt.rig`; an unpackaged app gets that
+  is sent under the app id `com.vanta.app`; an unpackaged app gets that
   id's name and icon from `HKCU\Software\Classes\AppUserModelId\<id>`, which
   `notify::register` writes at start-up (icon file next to the settings) and
   the uninstaller deletes — `notify::tests` checks the two use the same key.
@@ -1141,13 +1141,13 @@ Off column.
   as "Windows PowerShell".
 - **Windows can turn the notifications off** (#449). `notify::watch_setting`
   reads `ToastNotifier.Setting` every 3 s on its own thread; when it is off
-  (for 3zT Rig, for all apps, or by policy) Settings → Notifications and
+  (for VANTA, for all apps, or by policy) Settings → Notifications and
   Status → Problems show `problems::notifications_off`, with "Open Windows
   settings" (`ms-settings:notifications`) unless a policy decides. Do Not
   Disturb isn't reported, checked on Windows 11 (2026-10-18): with it on,
   `ToastNotifier.Setting` stays `Enabled` and `SHQueryUserNotificationState`
   says `QUNS_ACCEPTS_NOTIFICATIONS`. Only undocumented state shows it, so
-  3zT Rig doesn't try; Troubleshooting tells the user instead.
+  VANTA doesn't try; Troubleshooting tells the user instead.
 - **A problem's button is decided in one place** (`windows::action_effect`):
   every window carries it out through `run_problem_action` or, without
   `OpenRequests` (Status, Updates), `perform_local` — so no window can miss a
@@ -1172,16 +1172,16 @@ Off column.
 
 - **Stats delivery** — the single egui window receives `StatsPayload` from the poll thread via `mpsc::Receiver` and passes data to each panel's `draw()` call. No separate broadcast needed.
 - **Drag** — panels in floating mode render a drag-zone overlay (three dots + padlock icon) painted directly onto the panel rect via `ui.painter()`. A click on the padlock toggles lock state via an egui temp-data key `"toggle_lock"`.
-- **Position persistence** — floating panel positions are stored in `settings.panel_layouts` (keyed by panel key), per Control Center profile (`profile_panel_layouts`, #599), and written to `3zt-rig-settings.json` when a panel moves.
+- **Position persistence** — floating panel positions are stored in `settings.panel_layouts` (keyed by panel key), per Control Center profile (`profile_panel_layouts`, #599), and written to `vanta-settings.json` when a panel moves.
 
 ### Desktop wallpaper mode (WorkerW)
 
-- **Why a separate process** — `window_layer == "wallpaper"` reparents a window into the desktop `WorkerW` (between wallpaper and icons) so it survives `Win+D`. A child window is destroyed when its parent is — cross-process included — so an Explorer restart would destroy the reparented window. Reparenting the *main* window would therefore kill the app; instead a dedicated **`3zt-rig-wallpaper`** host process owns the wallpaper window, and the main app supervises it.
+- **Why a separate process** — `window_layer == "wallpaper"` reparents a window into the desktop `WorkerW` (between wallpaper and icons) so it survives `Win+D`. A child window is destroyed when its parent is — cross-process included — so an Explorer restart would destroy the reparented window. Reparenting the *main* window would therefore kill the app; instead a dedicated **`vanta-wallpaper`** host process owns the wallpaper window, and the main app supervises it.
 - **Supervisor** (`TztRigApp::update_wallpaper_mode`, called each frame) — on entering wallpaper mode the main app parks its own window off-screen and spawns the host, which becomes the dashboard's poller. Each frame it also sets its own `poll_loop`'s `PollMode`: `Light` in wallpaper mode (the main app still renders the overlay and the tray hover card and checks the alerts, so it keeps polling — the sidecar serves both processes from one shared sample; per-app lists and session recording are skipped so the host alone records; a paused mode used to stop all of that, #299). Since the parked main window renders nothing by itself, the supervisor keeps a frame a second there (`request_repaint_after(1 s)`) — each frame drains the poll channel and checks the alerts — and fixed mode skips laying out the panels while parked. The poll loop hands samples over with `try_send`: with blocking `send`, a full 4-sample channel stalled it until the service dropped the client for not reading ("Client has not read for 10 s"). Cost measured on the owner's rig: ~1–3 % of one core for the main app in wallpaper mode, and `Full` outside wallpaper mode. It relaunches the host if it exits (covers an Explorer restart that destroyed the host's window) and kills it on leaving the mode or quitting. With floating panels on (#170) the host draws them instead of the dashboard, and the main app draws none of its own (`main_window.rs` forgets its panel windows while the layer is the wallpaper, so they open fresh at their saved places on leaving).
-- **Host** (`bin/wallpaper.rs`) — a minimal eframe app. Its own (root) window is a transparent 1×1 px anchor; the dashboard is drawn in a separate viewport (`render_windows`, `WindowContent::Dashboard`) so that it takes the same path as the floating panels — one way to create, reveal (DComp burst), attach and fit a window (#664). The CPU cost after AMD's start-up burst is the same as in 1.52.0, which drew the dashboard in the root window: ~1 % for the host on an RX 9070 XT (9800X3D) and 2–3 % on a Radeon 890M (#663; the ~100 % first reported was the burst, see "Startup burst" above). The dashboard window fits the dashboard rather than filling the monitor (that would break panel proportions): its width is the profile width, and its height the content's (`compute_window_height` / `compute_landscape_window_height` at creation, then a per-frame fit of the window's real height to the content's — otherwise the leftover of the full profile height renders as a black gap below). The content is measured in a `ui.scope` inside the `CentralPanel`, not with the panel's `ui.min_rect()`: egui's `CentralPanel` expands that to the whole window, so the fit could only grow, and a landscape dashboard of compact panels stayed at its 464 px estimate instead of 243 px (seen on the owner's desktop after #664; 1.52.0, drawing in the root window, had 243). The fit sends at most two `InnerSize` per window after start and then none — the second follows the DComp burst's own resize — at egui zoom 1.0, 1.25 and 1.5 (verified with temporary logging on the owner's 100 % monitors, before the `ui.scope` change; after it, a landscape window read back 10 times over 10 s stayed at 243 px; real Windows display scaling of 125 %/150 % not tested). Centred on the matching monitor, so the wallpaper shows around it. Once the host decides to close (wallpaper mode left, another profile or panel layout) it shows no window again in the frames before it exits: a viewport left out of one frame is destroyed, and showing it again created a fresh top-level window outside WorkerW — a white flash on leaving wallpaper mode after #664 (seen by the owner; a visible top-level `3zT Rig Wallpaper — dashboard` window for ~100 ms in 2 runs of 2, none in 1.52.0 or after the fix in 3 runs). Renders the shared `DashboardView`. On the first frame it caches its own HWND (via `FindWindow`, before reparenting — afterwards the window is a WorkerW *child* and `FindWindow` can no longer find it) and attaches. It re-attaches each tick if `is_attached` reports it was detached, and exits if its parent PID (`TZT_RIG_PARENT_PID`) disappears so it never orphans.
+- **Host** (`bin/wallpaper.rs`) — a minimal eframe app. Its own (root) window is a transparent 1×1 px anchor; the dashboard is drawn in a separate viewport (`render_windows`, `WindowContent::Dashboard`) so that it takes the same path as the floating panels — one way to create, reveal (DComp burst), attach and fit a window (#664). The CPU cost after AMD's start-up burst is the same as in 1.52.0, which drew the dashboard in the root window: ~1 % for the host on an RX 9070 XT (9800X3D) and 2–3 % on a Radeon 890M (#663; the ~100 % first reported was the burst, see "Startup burst" above). The dashboard window fits the dashboard rather than filling the monitor (that would break panel proportions): its width is the profile width, and its height the content's (`compute_window_height` / `compute_landscape_window_height` at creation, then a per-frame fit of the window's real height to the content's — otherwise the leftover of the full profile height renders as a black gap below). The content is measured in a `ui.scope` inside the `CentralPanel`, not with the panel's `ui.min_rect()`: egui's `CentralPanel` expands that to the whole window, so the fit could only grow, and a landscape dashboard of compact panels stayed at its 464 px estimate instead of 243 px (seen on the owner's desktop after #664; 1.52.0, drawing in the root window, had 243). The fit sends at most two `InnerSize` per window after start and then none — the second follows the DComp burst's own resize — at egui zoom 1.0, 1.25 and 1.5 (verified with temporary logging on the owner's 100 % monitors, before the `ui.scope` change; after it, a landscape window read back 10 times over 10 s stayed at 243 px; real Windows display scaling of 125 %/150 % not tested). Centred on the matching monitor, so the wallpaper shows around it. Once the host decides to close (wallpaper mode left, another profile or panel layout) it shows no window again in the frames before it exits: a viewport left out of one frame is destroyed, and showing it again created a fresh top-level window outside WorkerW — a white flash on leaving wallpaper mode after #664 (seen by the owner; a visible top-level `VANTA Wallpaper — dashboard` window for ~100 ms in 2 runs of 2, none in 1.52.0 or after the fix in 3 runs). Renders the shared `DashboardView`. On the first frame it caches its own HWND (via `FindWindow`, before reparenting — afterwards the window is a WorkerW *child* and `FindWindow` can no longer find it) and attaches. It re-attaches each tick if `is_attached` reports it was detached, and exits if its parent PID (`TZT_RIG_PARENT_PID`) disappears so it never orphans.
 - **Floating panels in the wallpaper** (#170) — when the profile uses floating panels, the host's own window is a transparent 1×1 px anchor and every visible panel gets its own window (`render_windows`, `WindowContent::Panel`), at its saved floating position (`panel_layouts`, else floating mode's default), with the floating panels' hide-until-settled DComp burst (#169). Each is reparented into WorkerW as soon as it exists, still hidden, and re-attached when Explorer rebuilds the hierarchy. A change of position, of the panels shown, of their size or compact state, or of floating on/off restarts the host (`panels_layout`): positions are only given while a window is still top-level, so a fresh host is the simple way to move them. Panels are placed in another layer first, as the dashboard is. **Known limit (seen on the owner's desktop):** panels that overlap clip each other — the upper one shows the wallpaper, not the panel under it — because they are sibling child windows of the WorkerW (hypothesis: Windows clips siblings), unlike top-level floating windows, which blend.
 - **Positioning** — the host window is placed at `Settings::wallpaper_position` (absolute screen coords, so it encodes both *which* monitor and *where*) when that point is still on a connected monitor, else centred on the profile-matching monitor. The supervisor captures that position from the main window's last on-screen position when **entering** wallpaper mode and persists it before spawning the host, so the workflow is: position the window in a normal layer, then switch to wallpaper. Leaving wallpaper mode restores the window to that spot. The host's dashboard leaves the main window's empty drag strip at its top (`DRAG_HANDLE_H` plus egui's item spacing, 17 px) and is 2 px narrower in portrait like it, so the two cover the same pixels: without the strip the panels sat 17 px higher in wallpaper mode (measured on the owner's desktop, portrait and landscape, also in 1.52.0). Verified to coexist with Wallpaper Engine (WE paints the wallpaper into the WorkerW; our child window sits above it).
 - **WorkerW discovery** (`win32_wallpaper::find_wallpaper_workerw`) — Windows 11 keeps the wallpaper `WorkerW` as a *child* of `Progman` (checked first, no spawn); older Windows 10 needs `SendMessageTimeout(Progman, 0x052C)` then the top-level `WorkerW` sibling after Progman; a legacy `SHELLDLL_DefView`-sibling enumeration is the final fallback. Reparented coordinates are translated to WorkerW-client space so the window stays on the correct monitor.
 - **v1 is display-only** — no mouse hook; drag/padlock are N/A, and the displayed GPU is chosen from the tray "GPU ▸" submenu or Settings → Display → Graphics card shown (the host picks the change up on its next settings refresh). The host binary is also the artifact a future Wallpaper Engine "Application wallpaper" integration (ROADMAP, v3.0) will reuse. While `window_layer == "wallpaper"` is selected, Settings disables the controls that have no effect in this mode — Fill Screen + Alignment — with an explanatory note; when the active profile uses floating panels, the Window layer row says they sit in the desktop background (#170). Opacity is supported (see below).
-- **Settings apply on Save, not live preview** — the host is a separate process that reads `3zt-rig-settings.json` from disk (~1 Hz), while Settings live-preview only pushes the draft to the main app's in-memory `current_settings`. So theme/panel/threshold changes appear on **Save**, not while dragging. (A future enhancement could persist the draft to disk during preview in wallpaper mode.) A **display-profile** change on Save is applied by the host **self-exiting** when its `refresh_settings` sees the disk `dashboard_profile` differ from the one it started with; the supervisor's respawn-if-exited path then relaunches a fresh host for the new profile (new size/orientation/monitor), so a profile change in wallpaper mode takes effect on Save with a brief ~1 s relaunch flicker.
+- **Settings apply on Save, not live preview** — the host is a separate process that reads `vanta-settings.json` from disk (~1 Hz), while Settings live-preview only pushes the draft to the main app's in-memory `current_settings`. So theme/panel/threshold changes appear on **Save**, not while dragging. (A future enhancement could persist the draft to disk during preview in wallpaper mode.) A **display-profile** change on Save is applied by the host **self-exiting** when its `refresh_settings` sees the disk `dashboard_profile` differ from the one it started with; the supervisor's respawn-if-exited path then relaunches a fresh host for the new profile (new size/orientation/monitor), so a profile change in wallpaper mode takes effect on Save with a brief ~1 s relaunch flicker.
 - **Opacity in wallpaper mode is per-pixel, via DirectComposition, not `WS_EX_LAYERED`** — `WS_EX_LAYERED`/`LWA_ALPHA` (used for window opacity in the normal/behind modes) cannot be applied to a WorkerW *child* window (`SetParent` strips the layered ex-style; setting it on a child is rejected — verified). Instead, the host forces the DX12 backend with `wgpu::Dx12SwapchainKind::DxgiFromVisual` (`NativeOptions.wgpu_options` in `bin/wallpaper.rs`), which makes wgpu create a DirectComposition-backed, per-pixel-alpha swap chain from the window's HWND automatically, and applies `WS_EX_NOREDIRECTIONBITMAP` after window creation (`win_opacity::set_no_redirection_bitmap`) — required for the swap chain to actually composite over the wallpaper instead of being masked by DWM's own opaque redirection bitmap. The dashboard window's fill and `theme::panel_frame()` premultiply the dashboard's fill/border colors by the opacity setting to match the swap chain's `PreMultiplied` composite alpha mode. Verified empirically (issue #131) that `WS_EX_NOREDIRECTIONBITMAP` can be applied *after* the wgpu surface already exists — despite Microsoft's docs suggesting creation-time-only — so no eframe replacement was needed.

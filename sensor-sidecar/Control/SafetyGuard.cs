@@ -47,8 +47,8 @@ public sealed class SafetyGuard(IEnumerable<IControlProvider> providers, bool dr
             {
                 // Best-effort: one provider failing to release must not stop
                 // the rest from getting a chance to — but it must show: this
-                // is when the hardware may be left on 3zT Rig' settings.
-                SidecarLog.Log($"[3zt-rig-control] {provider.Domain} could not be handed back to the firmware ({reason}): {e.Message}");
+                // is when the hardware may be left on VANTA' settings.
+                SidecarLog.Log($"[vanta-control] {provider.Domain} could not be handed back to the firmware ({reason}): {e.Message}");
             }
         }
         if (Line(reason, DryRun, handedBack) is { } line)
@@ -59,6 +59,6 @@ public sealed class SafetyGuard(IEnumerable<IControlProvider> providers, bool dr
     internal static string? Line(string reason, bool dryRun, IReadOnlyList<string> handedBack) =>
         handedBack.Count == 0
             ? null
-            : $"[3zt-rig-control] Handed back to the firmware because {reason}"
+            : $"[vanta-control] Handed back to the firmware because {reason}"
                 + $"{(dryRun ? " (dry-run: nothing written)" : "")}: {string.Join("; ", handedBack)}.";
 }

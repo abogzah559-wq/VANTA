@@ -170,7 +170,7 @@ public static class ControlProblems
         Id = $"{domain}_unavailable",
         Severity = ProblemSeverity.Error,
         Title = $"{Name(domain)} didn't answer",
-        Message = "3zT Rig asked the hardware behind this page and got no answer, so it is off for now. "
+        Message = "VANTA asked the hardware behind this page and got no answer, so it is off for now. "
             + "Everything else keeps working. Restarting Windows usually brings it back; if it doesn't, send diagnostics.",
         Actions = [Diagnostics()],
         Detail = error,
@@ -182,7 +182,7 @@ public static class ControlProblems
         Id = "cpu_limit_smu",
         Severity = ProblemSeverity.Attention,
         Title = "The CPU didn't answer",
-        Message = "3zT Rig couldn't read the CPU's power limits from its management unit (SMU), so CPU limits are off for now. "
+        Message = "VANTA couldn't read the CPU's power limits from its management unit (SMU), so CPU limits are off for now. "
             + "Everything else keeps working. It usually answers again after a restart; if not, send diagnostics.",
         Actions = [Diagnostics()],
         Detail = error,
@@ -207,7 +207,7 @@ public static class ControlProblems
     }
 
     /// Another program sets the fan speeds ("Armoury Crate
-    /// (AsusFanControlService)", #193): 3zT Rig leaves the fans to it. A
+    /// (AsusFanControlService)", #193): VANTA leaves the fans to it. A
     /// service can't be closed like an app, so the way forward is ASUS's
     /// uninstall tool.
     public static Problem FansTakenBy(string other)
@@ -222,7 +222,7 @@ public static class ControlProblems
             Severity = ProblemSeverity.Attention,
             Title = $"{program} controls the fans",
             Message = $"Only one program can set the fan speeds at a time, and {other} has them — two would fight over every fan. "
-                + "3zT Rig leaves the fans to it, so fan curves are off here; everything else keeps working. "
+                + "VANTA leaves the fans to it, so fan curves are off here; everything else keeps working. "
                 + fix,
             Actions = program == "Armoury Crate"
                 ? [ArmouryCrateUninstallTool(), ReadMore("#control-center")]
@@ -364,12 +364,12 @@ public sealed class CurveOptPart
 public sealed class GpuAdapterConfig
 {
     /// Offset from the driver default in % (0 = default). Null = the value
-    /// that was in force before 3zT Rig first changed it.
+    /// that was in force before VANTA first changed it.
     public int? PowerLimitPct { get; init; }
 }
 
 /// A profile's GPU part. Adapters missing from `Adapters` go back to the
-/// value they had before 3zT Rig changed them.
+/// value they had before VANTA changed them.
 public sealed class GpuPart
 {
     public Dictionary<string, GpuAdapterConfig>? Adapters { get; init; }

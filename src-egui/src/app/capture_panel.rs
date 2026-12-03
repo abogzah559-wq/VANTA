@@ -21,7 +21,7 @@ use tzt_rig::lock_ext::LockSafe;
 use tzt_rig::windows::capture_page::clock;
 
 const ID: &str = "capture-panel";
-const TITLE: &str = "3zT Rig \u{2014} Capture";
+const TITLE: &str = "VANTA \u{2014} Capture";
 const WIDTH: f32 = 400.0;
 /// The panel: near-black graphite, as the NVIDIA app's.
 const BG: egui::Color32 = egui::Color32::from_rgb(22, 22, 25);
@@ -38,7 +38,7 @@ const SLIDE: f32 = 0.2;
 
 /// The panel's pages: the main one and its settings.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-enum Page {
+pub(crate) enum Page {
     #[default]
     Main,
     Settings,
@@ -54,7 +54,7 @@ enum Page {
 impl Page {
     fn title(self) -> &'static str {
         match self {
-            Page::Main => "3zT Rig",
+            Page::Main => "VANTA",
             Page::Settings => "Settings",
             Page::Shortcuts => "Shortcuts",
             Page::Overlay => "Performance overlay",
@@ -83,7 +83,7 @@ pub(crate) struct CapturePanel {
     frames: u32,
     focused_once: bool,
     opened_at: Option<Instant>,
-    page: Page,
+    pub(crate) page: Page,
     /// When the page last changed, and which way it slid (+1 deeper).
     page_at: Option<(Instant, f32)>,
     gallery: gallery::Shared,
@@ -808,26 +808,6 @@ fn length_text(secs: u32) -> String {
 }
 
 /// The filter looks, as the settings name them.
-const LOOKS: [(&str, &str); 10] = [
-    ("none", "None"),
-    ("vivid", "Vivid"),
-    ("warm", "Warm"),
-    ("cool", "Cool"),
-    ("mono", "Black and white"),
-    ("sepia", "Old film"),
-    ("night", "Night"),
-    ("protan", "Colour blind: red"),
-    ("deutan", "Colour blind: green"),
-    ("tritan", "Colour blind: blue"),
-];
-
-fn look_name(key: &str) -> &'static str {
-    LOOKS
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map_or("None", |(_, n)| n)
-}
-
 impl TztRigApp {
     pub(crate) fn toggle_capture_panel(&mut self) {
         let p = &mut self.capture_panel;
@@ -1309,10 +1289,10 @@ fn main_page(
         ui,
         Some(Icon::Filter),
         "Game filters",
-        &if f.on {
-            tr(look_name(&f.preset)).to_owned()
-        } else {
+        &if f.is_neutral() {
             tr("Turned off").to_owned()
+        } else {
+            tr("On").to_owned()
         },
         End::Chevron,
     )
@@ -1373,7 +1353,7 @@ fn settings_page(ui: &mut egui::Ui, asks: &mut Asks) {
         ui,
         Some(Icon::Gear),
         "All capture settings",
-        tr("Opens 3zT Rig"),
+        tr("Opens VANTA"),
         End::Chevron,
     )
     .clicked()
@@ -1399,9 +1379,9 @@ fn shortcuts_page(ui: &mut egui::Ui, s: &Settings, asks: &mut Asks) {
         divider(ui);
         note(
             ui,
-            tr("The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in 3zT Rig."),
+            tr("The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in VANTA."),
         );
-        if row(ui, Some(Icon::Keys), "Change shortcuts", tr("Opens 3zT Rig"), End::Chevron).clicked() {
+        if row(ui, Some(Icon::Keys), "Change shortcuts", tr("Opens VANTA"), End::Chevron).clicked() {
             asks.open_app = true;
         }
     });
@@ -1749,6 +1729,148 @@ fn files_page(ui: &mut egui::Ui, s: &Settings, folder: &std::path::Path, asks: &
     );
 }
 
+/// One adjustment of the screen filter: its name, range, neutral value,
+/// how it reads, and where it lives in the settings.
+struct Adjust {
+    title: &'static str,
+    range: std::ops::RangeInclusive<f32>,
+    neutral: f32,
+    show: fn(f32) -> String,
+    field: fn(&mut tzt_core::settings::ScreenFilter) -> &mut f32,
+}
+
+fn field_brightness(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.brightness
+}
+
+fn field_contrast(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.contrast
+}
+
+fn field_saturation(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.saturation
+}
+
+fn field_temperature(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.temperature
+}
+
+fn field_tint(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.tint
+}
+
+fn field_hue(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.hue
+}
+
+fn field_red(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.red
+}
+
+fn field_green(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.green
+}
+
+fn field_blue(x: &mut tzt_core::settings::ScreenFilter) -> &mut f32 {
+    &mut x.blue
+}
+
+fn signed_pct(v: f32) -> String {
+    let n = (v * 100.0).round();
+    if n == 0.0 {
+        "0".to_owned()
+    } else {
+        format!("{n:+.0}")
+    }
+}
+
+fn pct(v: f32) -> String {
+    format!("{:.0} %", v * 100.0)
+}
+
+fn degrees(v: f32) -> String {
+    let n = v.round();
+    if n == 0.0 {
+        "0°".to_owned()
+    } else {
+        format!("{n:+.0}°")
+    }
+}
+
+const ADJUST_LIGHT: [Adjust; 2] = [
+    Adjust {
+        title: "Brightness",
+        range: -0.5..=0.5,
+        neutral: 0.0,
+        show: signed_pct,
+        field: field_brightness,
+    },
+    Adjust {
+        title: "Contrast",
+        range: 0.5..=1.5,
+        neutral: 1.0,
+        show: pct,
+        field: field_contrast,
+    },
+];
+
+const ADJUST_COLOUR: [Adjust; 4] = [
+    Adjust {
+        title: "Saturation",
+        range: 0.0..=2.0,
+        neutral: 1.0,
+        show: pct,
+        field: field_saturation,
+    },
+    Adjust {
+        title: "Temperature",
+        range: -1.0..=1.0,
+        neutral: 0.0,
+        show: signed_pct,
+        field: field_temperature,
+    },
+    Adjust {
+        title: "Tint",
+        range: -1.0..=1.0,
+        neutral: 0.0,
+        show: signed_pct,
+        field: field_tint,
+    },
+    Adjust {
+        title: "Hue",
+        range: -180.0..=180.0,
+        neutral: 0.0,
+        show: degrees,
+        field: field_hue,
+    },
+];
+
+const ADJUST_CHANNELS: [Adjust; 3] = [
+    Adjust {
+        title: "Red",
+        range: 0.0..=2.0,
+        neutral: 1.0,
+        show: pct,
+        field: field_red,
+    },
+    Adjust {
+        title: "Green",
+        range: 0.0..=2.0,
+        neutral: 1.0,
+        show: pct,
+        field: field_green,
+    },
+    Adjust {
+        title: "Blue",
+        range: 0.0..=2.0,
+        neutral: 1.0,
+        show: pct,
+        field: field_blue,
+    },
+];
+
+/// The screen filter, made by hand: every adjustment in one column, each
+/// on its own line, nothing ready-made.
 fn filters_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -1757,69 +1879,34 @@ fn filters_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
         if row(ui, Some(Icon::Filter), "Filters on", tr("Over the whole screen, games included"), End::Switch(on)).clicked() {
             edits.push((true, Box::new(move |s: &mut Settings| s.screen_filter.on = !on)));
         }
-        section(ui, "Look");
-        // The looks as a grid of tiles, each tinted the way it looks.
-        let cols = 2;
-        let w = (ui.available_width() - 48.0 - 8.0) / cols as f32;
-        for chunk in LOOKS.chunks(cols) {
-            let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), egui::Sense::hover());
-            for (i, (key, name)) in chunk.iter().enumerate() {
-                let rtl = tzt_rig::windows::ui_kit::rtl();
-                let x0 = if rtl {
-                    line.right() - 24.0 - (i as f32 + 1.0) * w - i as f32 * 8.0
-                } else {
-                    line.left() + 24.0 + i as f32 * (w + 8.0)
-                };
-                let r = egui::Rect::from_min_size(egui::pos2(x0, line.top() + 4.0), egui::vec2(w, 38.0));
-                let resp = ui.interact(r, ui.scope_id().with(("look", *key)), egui::Sense::click());
-                let chosen = on && f.preset == *key;
-                let fill = if chosen {
-                    ACCENT.gamma_multiply(0.28)
-                } else if resp.hovered() {
-                    egui::Color32::from_white_alpha(16)
-                } else {
-                    egui::Color32::from_white_alpha(7)
-                };
-                let p = ui.painter();
-                p.rect_filled(r, 9.0, fill);
-                if chosen {
-                    p.rect_stroke(r, 9.0, egui::Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside);
-                }
-                p.text(r.center(), egui::Align2::CENTER_CENTER, tr(name), tzt_rig::fonts::medium(13.0), TEXT);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    let key = (*key).to_owned();
-                    edits.push((true, Box::new(move |s: &mut Settings| {
+        for (title, group) in [
+            ("Light and contrast", &ADJUST_LIGHT[..]),
+            ("Colour", &ADJUST_COLOUR[..]),
+            ("Channels", &ADJUST_CHANNELS[..]),
+        ] {
+            section(ui, title);
+            for a in group {
+                let mut probe = f.clone();
+                let mut v = *(a.field)(&mut probe);
+                let (changed, done) =
+                    slider(ui, a.title, &(a.show)(v), &mut v, a.range.clone());
+                if changed || done {
+                    // A step a hand can see; near the middle it snaps home.
+                    let span = a.range.end() - a.range.start();
+                    let mut v = (v / span * 200.0).round() / 200.0 * span;
+                    if (v - a.neutral).abs() < span * 0.015 {
+                        v = a.neutral;
+                    }
+                    let field = a.field;
+                    edits.push((done, Box::new(move |s: &mut Settings| {
                         s.screen_filter.on = true;
-                        s.screen_filter.preset.clone_from(&key);
+                        *field(&mut s.screen_filter) = v;
                     })));
                 }
             }
         }
-        section(ui, "Adjust");
-        let mut b = f.brightness;
-        let (c1, d1) = slider(ui, "Brightness", &format!("{:+.0}", b * 100.0), &mut b, -0.5..=0.5);
-        let mut c = f.contrast;
-        let (c2, d2) = slider(ui, "Contrast", &format!("{:.0} %", c * 100.0), &mut c, 0.5..=1.5);
-        let mut sat = f.saturation;
-        let (c3, d3) = slider(ui, "Vibrance", &format!("{:.0} %", sat * 100.0), &mut sat, 0.0..=2.0);
-        let mut t = f.temperature;
-        let (c4, d4) = slider(ui, "Temperature", &format!("{:+.0}", t * 100.0), &mut t, -1.0..=1.0);
-        if c1 || c2 || c3 || c4 || d1 || d2 || d3 || d4 {
-            let done = d1 || d2 || d3 || d4;
-            edits.push((done, Box::new(move |s: &mut Settings| {
-                s.screen_filter.on = true;
-                s.screen_filter.brightness = (b * 100.0).round() / 100.0;
-                s.screen_filter.contrast = (c * 100.0).round() / 100.0;
-                s.screen_filter.saturation = (sat * 100.0).round() / 100.0;
-                s.screen_filter.temperature = (t * 100.0).round() / 100.0;
-            })));
-        }
-        if row(ui, None, "Reset", "", End::Nothing).clicked() {
-            edits.push((true, Box::new(|s: &mut Settings| {
-                let on = s.screen_filter.on;
-                s.screen_filter = tzt_core::settings::ScreenFilter::default();
-                s.screen_filter.on = on;
-            })));
+        if row(ui, None, "Reset every adjustment", "", End::Nothing).clicked() {
+            edits.push((true, Box::new(|s: &mut Settings| s.screen_filter.reset())));
         }
         note(
             ui,

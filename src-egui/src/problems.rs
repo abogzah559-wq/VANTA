@@ -18,7 +18,7 @@ pub const DOWNLOAD_URL: &str = "https://3zt.pages.dev/#download";
 
 /// The one wording for "no answer from the service yet", wherever a value or
 /// a page waits for it.
-pub const WAITING_FOR_SERVICE: &str = "Waiting for the 3zT Rig service…";
+pub const WAITING_FOR_SERVICE: &str = "Waiting for the VANTA service…";
 
 /// A change the Control Center couldn't hand to the service (#677) — the
 /// footer shows it until dismissed or the next change goes out.
@@ -78,15 +78,15 @@ pub fn service_unreachable() -> Problem {
     problem(
         "service_unreachable",
         Severity::Error,
-        "The 3zT Rig service isn't answering",
-        "Sensor readings, fan control and lighting come from the 3zT Rig sensor service, \
+        "The VANTA service isn't answering",
+        "Sensor readings, fan control and lighting come from the VANTA sensor service, \
          which starts with Windows. It isn't answering right now, so values show as -- and the \
          Control Center can't change anything. Restart Windows; if it stays away, reinstall \
-         3zT Rig."
+         VANTA."
             .to_owned(),
         vec![
             diagnostics(),
-            read_more("#the-3zt-rig-service-isnt-answering-or-values-show---"),
+            read_more("#the-vanta-service-isnt-answering-or-values-show---"),
         ],
         None,
     )
@@ -98,7 +98,7 @@ pub fn sensor_data_lost() -> Problem {
         "sensor_data_lost",
         Severity::Attention,
         "Sensor readings stopped",
-        "The 3zT Rig service is running, but its sensor readings stopped coming. 3zT Rig keeps \
+        "The VANTA service is running, but its sensor readings stopped coming. VANTA keeps \
          trying to reconnect; values show as -- until then."
             .to_owned(),
         vec![diagnostics()],
@@ -107,20 +107,20 @@ pub fn sensor_data_lost() -> Problem {
 }
 
 /// The service closes the control connection: this isn't the installed,
-/// signed 3zT Rig.
+/// signed VANTA.
 pub fn service_refused() -> Problem {
     problem(
         "service_refused",
         Severity::Error,
-        "The 3zT Rig service refused this app",
-        "Only the installed, signed 3zT Rig may control fans, power and lighting — a copied or \
-         self-built 3zt-rig.exe is refused on purpose. Start 3zT Rig from the Start menu, or \
+        "The VANTA service refused this app",
+        "Only the installed, signed VANTA may control fans, power and lighting — a copied or \
+         self-built vanta.exe is refused on purpose. Start VANTA from the Start menu, or \
          reinstall it."
             .to_owned(),
         vec![
             action(
                 ProblemActionKind::OpenUrl,
-                "Download 3zT Rig",
+                "Download VANTA",
                 Some(DOWNLOAD_URL),
             ),
             read_more("#control-center"),
@@ -135,12 +135,12 @@ pub fn version_mismatch(mismatch: &ProtocolMismatch) -> Problem {
         "version_mismatch",
         Severity::Error,
         "The app and the service don't match",
-        "This 3zT Rig and its sensor service are from different versions, so the Control Center \
-         is off. Install the latest 3zT Rig; it updates both."
+        "This VANTA and its sensor service are from different versions, so the Control Center \
+         is off. Install the latest VANTA; it updates both."
             .to_owned(),
         vec![action(
             ProblemActionKind::OpenUrl,
-            "Download 3zT Rig",
+            "Download VANTA",
             Some(DOWNLOAD_URL),
         )],
         Some(format!(
@@ -156,7 +156,7 @@ pub fn apply_failed(message: &str) -> Problem {
         "apply_failed",
         Severity::Error,
         "The profile wasn't applied",
-        "Nothing was changed: 3zT Rig put everything back as it was. Try again, or choose \
+        "Nothing was changed: VANTA put everything back as it was. Try again, or choose \
          another profile; if it keeps failing, send diagnostics."
             .to_owned(),
         vec![diagnostics()],
@@ -186,7 +186,7 @@ pub fn safety_tripped(reason: &str) -> Problem {
         Severity::Attention,
         "Fans ran at full speed to protect the hardware",
         format!(
-            "{reason}. 3zT Rig set every fan it controls to 100 % until the temperature came \
+            "{reason}. VANTA set every fan it controls to 100 % until the temperature came \
              down. If this happens often, check the cooler and the fan curves."
         ),
         Vec::new(),
@@ -199,7 +199,7 @@ pub fn service_error(message: &str) -> Problem {
     problem(
         "service_error",
         Severity::Attention,
-        "The 3zT Rig service reported an error",
+        "The VANTA service reported an error",
         "The last request didn't go through. Try again; if it keeps happening, send diagnostics."
             .to_owned(),
         vec![diagnostics()],
@@ -213,13 +213,13 @@ pub fn update_failed(error: &str) -> Problem {
         "update_failed",
         Severity::Error,
         "Couldn't update",
-        "3zT Rig couldn't check for or download the update. It tries again by itself; you can \
+        "VANTA couldn't check for or download the update. It tries again by itself; you can \
          also try again now, or download the latest version from 3zt.pages.dev."
             .to_owned(),
         // "Try Again" is the Updates window's own footer button.
         vec![action(
             ProblemActionKind::OpenUrl,
-            "Download 3zT Rig",
+            "Download VANTA",
             Some(DOWNLOAD_URL),
         )],
         Some(error.to_owned()),
@@ -264,10 +264,10 @@ pub fn dry_run() -> Problem {
     )
 }
 
-/// Why Windows doesn't show 3zT Rig' notifications (#449).
+/// Why Windows doesn't show VANTA' notifications (#449).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotificationsOff {
-    /// Turned off for 3zT Rig in Windows' notification settings.
+    /// Turned off for VANTA in Windows' notification settings.
     ForTztRig,
     /// Turned off for every app.
     ForAllApps,
@@ -286,18 +286,18 @@ pub fn notifications_off(why: NotificationsOff) -> Problem {
     };
     let (message, actions) = match why {
         NotificationsOff::ForTztRig => (
-            "Notifications from 3zT Rig are turned off in Windows, so alerts won't show. \
-             Everything else keeps working. Turn 3zT Rig back on under Notifications in Windows \
+            "Notifications from VANTA are turned off in Windows, so alerts won't show. \
+             Everything else keeps working. Turn VANTA back on under Notifications in Windows \
              settings.",
             vec![open_settings()],
         ),
         NotificationsOff::ForAllApps => (
-            "Notifications are turned off for all apps in Windows, so 3zT Rig' alerts won't show \
+            "Notifications are turned off for all apps in Windows, so VANTA' alerts won't show \
              either. Everything else keeps working. Turn notifications back on in Windows settings.",
             vec![open_settings()],
         ),
         NotificationsOff::ByPolicy => (
-            "Your organisation's policy turns notifications off on this PC, so 3zT Rig' alerts \
+            "Your organisation's policy turns notifications off on this PC, so VANTA' alerts \
              won't show. Everything else keeps working. Ask whoever manages this PC.",
             Vec::new(),
         ),
@@ -321,13 +321,13 @@ pub fn hotkey_taken_in_row(chords: &[String]) -> String {
         ("use", "they don't")
     };
     format!(
-        "Another program already {verb} {}, so {reach} reach 3zT Rig. Choose a new shortcut \
+        "Another program already {verb} {}, so {reach} reach VANTA. Choose a new shortcut \
          or turn it off.",
         chords.join(", ")
     )
 }
 
-/// Global shortcuts another program held when 3zT Rig registered them
+/// Global shortcuts another program held when VANTA registered them
 /// (#568): each chord with what it does. `None` when all registered. The
 /// fix is in Settings → Shortcuts (#569).
 pub fn hotkeys_taken(taken: &[(String, String)]) -> Option<Problem> {
@@ -352,10 +352,10 @@ pub fn hotkeys_taken(taken: &[(String, String)]) -> Option<Problem> {
         Severity::Attention,
         title,
         format!(
-            "Another program already uses {list}, so it doesn't reach 3zT Rig. Everything else \
+            "Another program already uses {list}, so it doesn't reach VANTA. Everything else \
              keeps working. Choose another shortcut or turn it off in Settings → Shortcuts — or \
              change it in that program (NVIDIA App, for one, uses Ctrl+Alt+M for its own \
-             microphone switch) and restart 3zT Rig."
+             microphone switch) and restart VANTA."
         ),
         vec![action(
             ProblemActionKind::OpenShortcutSettings,

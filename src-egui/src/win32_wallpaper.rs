@@ -5,7 +5,7 @@
 //! part of the wallpaper and survives `Win+D`, fullscreen apps and screen
 //! switches. This is the technique used by Wallpaper Engine and Lively.
 //!
-//! Used only by the standalone `3zt-rig-wallpaper` host process (never the main
+//! Used only by the standalone `vanta-wallpaper` host process (never the main
 //! app): if Explorer restarts, the WorkerW hierarchy is destroyed along with any
 //! child window, so reparenting our *main* window would kill the app. The host
 //! polls [`is_attached`] each tick and calls [`attach`] again if it has been
@@ -259,7 +259,7 @@ pub fn move_to_screen(hwnd: isize, pos: [f32; 2]) -> bool {
 }
 
 /// True if the process with id `pid` is still running. Used by the host to exit
-/// when its supervising parent (the main `3zt-rig` app) has gone, so it never
+/// when its supervising parent (the main `vanta` app) has gone, so it never
 /// lingers as an orphan painting the wallpaper.
 pub fn process_alive(pid: u32) -> bool {
     // SAFETY: OpenProcess/WaitForSingleObject/CloseHandle on a plain pid.

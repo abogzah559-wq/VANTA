@@ -13,7 +13,7 @@ public sealed class CrashReportTests
     private static readonly DateTimeOffset CrashTime = new(2026, 10, 6, 23, 6, 33, TimeSpan.FromHours(2));
 
     private const string DotNetRuntime = """
-        Application: 3zt-rig-service.exe
+        Application: vanta-service.exe
         CoreCLR Version: 10.0.1226.42308
         .NET Version: 10.0.12
         Description: The process was terminated due to an unhandled exception.
@@ -35,12 +35,12 @@ public sealed class CrashReportTests
         """;
 
     private const string ApplicationError = """
-        Faulting application name: 3zt-rig-service.exe, version: 1.43.0.0, time stamp: 0x6a890000
+        Faulting application name: vanta-service.exe, version: 1.43.0.0, time stamp: 0x6a890000
         Faulting module name: coreclr.dll, version: 10.0.1226.42308, time stamp: 0x6a89b724
         Exception code: 0xc0000005
         Fault offset: 0x00000000003596cf
         Faulting process id: 0x1A80
-        Faulting application path: C:\Program Files\3zT Rig\3zt-rig-service.exe
+        Faulting application path: C:\Program Files\VANTA\vanta-service.exe
         """;
 
     [Fact]
@@ -77,9 +77,9 @@ public sealed class CrashReportTests
     {
         var events = new[]
         {
-            new CrashEvent(CrashTime, 1026, DotNetRuntime.Replace("3zt-rig-service.exe", "SomeOtherApp.exe")),
+            new CrashEvent(CrashTime, 1026, DotNetRuntime.Replace("vanta-service.exe", "SomeOtherApp.exe")),
             new CrashEvent(CrashTime.AddDays(-2), 1026, DotNetRuntime), // before the mark
-            new CrashEvent(CrashTime, 1000, ApplicationError.Replace("3zt-rig-service.exe", "3zt-rig.exe")),
+            new CrashEvent(CrashTime, 1000, ApplicationError.Replace("vanta-service.exe", "vanta.exe")),
         };
 
         Assert.Empty(CrashReport.Lines(events, CrashTime.AddDays(-1)));
@@ -117,25 +117,25 @@ public sealed class CrashReportTests
     [Fact]
     public void New_crash_dumps_are_listed_with_path_and_size_oldest_first()
     {
-        var folder = @"C:\ProgramData\com.3zt.rig\dumps";
+        var folder = @"C:\ProgramData\com.vanta.app\dumps";
         var dumps = new[]
         {
-            new CrashDump("3zt-rig-service.exe.7712.dmp", CrashTime.AddSeconds(2), 3_250_000),
-            new CrashDump("3zt-rig-service.exe.4100.dmp", CrashTime.AddDays(-3), 2_000_000), // before the mark
-            new CrashDump("3zt-rig-service.exe.6012.dmp", CrashTime.AddHours(-1), 1_048_576),
+            new CrashDump("vanta-service.exe.7712.dmp", CrashTime.AddSeconds(2), 3_250_000),
+            new CrashDump("vanta-service.exe.4100.dmp", CrashTime.AddDays(-3), 2_000_000), // before the mark
+            new CrashDump("vanta-service.exe.6012.dmp", CrashTime.AddHours(-1), 1_048_576),
         };
 
         var lines = CrashReport.DumpLines(dumps, CrashTime.AddDays(-1), folder);
 
         Assert.Equal(2, lines.Count);
-        Assert.Contains(@"dumps\3zt-rig-service.exe.6012.dmp (1.0 MB, administrators only)", lines[0]);
-        Assert.Contains(@"dumps\3zt-rig-service.exe.7712.dmp (3.1 MB, administrators only)", lines[1]);
+        Assert.Contains(@"dumps\vanta-service.exe.6012.dmp (1.0 MB, administrators only)", lines[0]);
+        Assert.Contains(@"dumps\vanta-service.exe.7712.dmp (3.1 MB, administrators only)", lines[1]);
     }
 
     [Fact]
     public void The_mark_round_trips_and_a_missing_or_broken_one_is_null()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"3zt-rig-crash-mark-{Guid.NewGuid():N}.txt");
+        var path = Path.Combine(Path.GetTempPath(), $"vanta-crash-mark-{Guid.NewGuid():N}.txt");
         try
         {
             Assert.Null(CrashReport.ReadMark(path));

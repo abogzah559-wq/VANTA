@@ -1,6 +1,6 @@
-//! Windows notifications sent by 3zT Rig itself (#447): a toast under the
-//! app's own app id, so Windows shows "3zT Rig" and its icon as the sender
-//! and lists 3zT Rig in its notification settings. They used to come from a
+//! Windows notifications sent by VANTA itself (#447): a toast under the
+//! app's own app id, so Windows shows "VANTA" and its icon as the sender
+//! and lists VANTA in its notification settings. They used to come from a
 //! hidden PowerShell balloon, which showed as "Windows PowerShell".
 //!
 //! An unpackaged app gets a name and icon for its app id from
@@ -19,10 +19,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The app id toasts are sent under. The uninstaller (`build/installer.nsi`)
 /// deletes its registry key — keep the two in step.
-pub const APP_ID: &str = "com.3zt.rig";
+pub const APP_ID: &str = "com.vanta.app";
 
 const ICON_PNG: &[u8] = include_bytes!("../../assets/icon-256.png");
-const ICON_FILE: &str = "3zt-rig-notification-icon.png";
+const ICON_FILE: &str = "vanta-notification-icon.png";
 
 /// Gives the app id its name and icon: writes the icon next to the settings
 /// in `dir` and the registry key. Cheap — run once at start-up. Errors only
@@ -46,7 +46,7 @@ fn register_at(dir: &Path, key_path: &str) -> Result<(), String> {
     let (key, _) = hkcu
         .create_subkey(key_path)
         .map_err(|e| format!("registry: {e}"))?;
-    key.set_value("DisplayName", &"3zT Rig")
+    key.set_value("DisplayName", &"VANTA")
         .and_then(|()| key.set_value("IconUri", &icon.to_string_lossy().into_owned()))
         .map_err(|e| format!("registry: {e}"))
 }
@@ -79,11 +79,11 @@ pub fn send(title: &str, message: &str) -> Result<(), String> {
     show().map_err(|e| e.to_string())
 }
 
-/// Windows' notification setting for 3zT Rig, as last read by
+/// Windows' notification setting for VANTA, as last read by
 /// [`watch_setting`], stored with [`to_code`]: 0 on (or not read yet).
 static SETTING: AtomicU8 = AtomicU8::new(0);
 
-/// Why Windows doesn't show 3zT Rig' notifications, if it doesn't.
+/// Why Windows doesn't show VANTA' notifications, if it doesn't.
 pub fn off() -> Option<NotificationsOff> {
     from_code(SETTING.load(Ordering::Relaxed))
 }
@@ -106,7 +106,7 @@ fn from_code(code: u8) -> Option<NotificationsOff> {
     }
 }
 
-/// Reads Windows' notification setting for 3zT Rig every few seconds on a
+/// Reads Windows' notification setting for VANTA every few seconds on a
 /// thread of its own (a WinRT call; the setting changes in Windows' own
 /// window). Start once.
 pub fn watch_setting() {
@@ -143,7 +143,7 @@ fn off_for(setting: ::windows::UI::Notifications::NotificationSetting) -> Option
     }
 }
 
-/// Opens Windows' notification settings, where 3zT Rig is listed.
+/// Opens Windows' notification settings, where VANTA is listed.
 pub fn open_windows_settings() {
     use windows::core::w;
     // SAFETY: static NUL-terminated strings; no window.
@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn registering_writes_the_name_and_an_icon_that_exists() {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
-        let dir = std::env::temp_dir().join(format!("3zt-rig-notify-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vanta-notify-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // A key of its own, never the real app id's.
         let key_path = app_id_key(&format!("{APP_ID}.test-{}", std::process::id()));
@@ -210,7 +210,7 @@ mod tests {
 
         assert_eq!(result, Ok(()));
         let (name, icon) = read.expect("key written");
-        assert_eq!(name.unwrap(), "3zT Rig");
+        assert_eq!(name.unwrap(), "VANTA");
         assert_eq!(icon.unwrap(), dir.join(ICON_FILE).to_string_lossy());
         assert_eq!(icon_bytes.unwrap(), ICON_PNG);
     }

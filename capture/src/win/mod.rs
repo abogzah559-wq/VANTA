@@ -60,7 +60,7 @@ pub fn write_png(path: &Path, w: u32, h: u32, bgra: &[u8]) -> windows::core::Res
 }
 
 /// The name of the program in front ("Sekiro"), for the clip's folder.
-/// `None` for the desktop and for 3zT Rig itself.
+/// `None` for the desktop and for VANTA itself.
 pub fn foreground_name() -> Option<String> {
     // SAFETY: plain queries; the process handle is closed.
     unsafe {

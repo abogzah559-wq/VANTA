@@ -1,16 +1,16 @@
 ### Highlights	### أبرز الجديد
 +{} more	+{} أخرى
-3zT Rig opens when you sign in	يفتح 3zT Rig عند تسجيل دخولك
-3zT Rig — Control Center	3zT Rig — مركز التحكم
-3zT Rig — Session History	3zT Rig — سجل الجلسات
-3zT Rig — Settings	3zT Rig — الإعدادات
-3zT Rig — Status	3zT Rig — الحالة
-3zT Rig — Updates	3zT Rig — التحديثات
+VANTA opens when you sign in	يفتح VANTA عند تسجيل دخولك
+VANTA — Control Center	VANTA — مركز التحكم
+VANTA — Session History	VANTA — سجل الجلسات
+VANTA — Settings	VANTA — الإعدادات
+VANTA — Status	VANTA — الحالة
+VANTA — Updates	VANTA — التحديثات
 A frosted card behind the text	بطاقة شفافة مموّهة خلف النص
 A session of every reading, kept in Session History	جلسة لكل القراءات تُحفظ في سجل الجلسات
 A switch that failed or only partly applied; Status still lists it	تبديل فشل أو طُبّق جزئياً، ويبقى ظاهراً في الحالة
 About	حول
-About 3zT Rig	حول 3zT Rig
+About VANTA	حول VANTA
 Accent colour	لون التمييز
 Accent colour, panels, floating panels, overlay metrics and alerts belong to your profile — set them in the Control Center.	لون التمييز واللوحات واللوحات العائمة ومقاييس طبقة الأداء والتنبيهات تتبع ملفك الشخصي — اضبطها من مركز التحكم.
 Add Rule	إضافة قاعدة
@@ -134,7 +134,7 @@ Display profile	ملف العرض
 Display profile, window layer and full screen apply to every profile	ملف العرض وطبقة النافذة وملء الشاشة تنطبق على كل الملفات
 Distance from the edge	المسافة من الحافة
 Down	لأسفل
-Download 3zT Rig	تنزيل 3zT Rig
+Download VANTA	تنزيل VANTA
 Download speed	سرعة التنزيل
 Downloaded and checked — ready to install	تم التنزيل والتحقق — جاهز للتثبيت
 Downloading	جارٍ التنزيل
@@ -155,7 +155,7 @@ Equalizer in {}	المعادل الصوتي في {}
 Equalizer {}	المعادل الصوتي {}
 Every band to the middle	كل الترددات إلى المنتصف
 Every device below shows it. Changes show on the lights at once; Save keeps them.	كل الأجهزة بالأسفل تعرضه. تظهر التغييرات على الإضاءة فوراً، وحفظ يثبّتها.
-Every lighting device 3zT Rig drives, and which are verified	كل أجهزة الإضاءة التي يدعمها 3zT Rig، والمؤكّد منها
+Every lighting device VANTA drives, and which are verified	كل أجهزة الإضاءة التي يدعمها VANTA، والمؤكّد منها
 Everything this profile changes. Click a tile to change it.	كل ما يغيّره هذا الملف. اضغط على مربع لتعديله.
 Fan safety	حماية المراوح
 Fans	المراوح
@@ -243,7 +243,7 @@ Leave a field empty for no alert at that level.	اترك الحقل فارغاً
 Leave unchanged	بدون تغيير
 Left as it is	كما هو
 Left click	نقرة يسار
-Let 3zT Rig control it	دع 3zT Rig يتحكم به
+Let VANTA control it	دع VANTA يتحكم به
 Level	المستوى
 License	الرخصة
 Lift-off distance	مسافة الرفع
@@ -323,7 +323,7 @@ Not running	لا يعمل
 Not used for floating panels	لا يُستخدم مع اللوحات العائمة
 Notifications	الإشعارات
 Notifications are off in Windows	الإشعارات مطفأة في Windows
-Notifications from 3zT Rig show like this.	إشعارات 3zT Rig تظهر بهذا الشكل.
+Notifications from VANTA show like this.	إشعارات VANTA تظهر بهذا الشكل.
 Now	الآن
 Now Playing	يعمل الآن
 Now {} %	الآن {} %
@@ -528,9 +528,9 @@ Temperature °C	الحرارة °C
 Test	تجربة
 Test notification	إشعار تجريبي
 That program already has a rule	هذا البرنامج له قاعدة بالفعل
-The 3zT Rig service isn't answering	خدمة 3zT Rig لا تستجيب
-The 3zT Rig service refused this app	خدمة 3zT Rig رفضت هذا البرنامج
-The 3zT Rig service reported an error	خدمة 3zT Rig أبلغت عن خطأ
+The VANTA service isn't answering	خدمة VANTA لا تستجيب
+The VANTA service refused this app	خدمة VANTA رفضت هذا البرنامج
+The VANTA service reported an error	خدمة VANTA أبلغت عن خطأ
 The RGB lighting of your devices in {}.	إضاءة RGB لأجهزتك في {}.
 The ROG light bar's lamp; does nothing without one	مصباح شريط إضاءة ROG، لا يعمل بدونه
 The Windows background shows until you start it again	تظهر خلفية Windows حتى تشغّله مجدداً
@@ -594,7 +594,7 @@ Unsaved changes to {}	تغييرات غير محفوظة في {}
 Up	لأعلى
 Update	تحديث
 Update refused: {}	رُفض التحديث: {}
-Update refused: it is not signed by 3zT Rig	رُفض التحديث: غير موقّع من 3zT Rig
+Update refused: it is not signed by VANTA	رُفض التحديث: غير موقّع من VANTA
 Updated to v{}	تم التحديث إلى v{}
 Updates	التحديثات
 Upload speed	سرعة الرفع
@@ -618,7 +618,7 @@ What the microphone hears	ما يسمعه الميكروفون
 What the overlay shows	ما يعرضه طبقة الأداء
 What's new	الجديد
 What's wrong, the logs and diagnostics	المشاكل والسجلات والتشخيص
-When 3zT Rig notifies you in {}.	متى ينبّهك 3zT Rig في {}.
+When VANTA notifies you in {}.	متى ينبّهك VANTA في {}.
 When a value passes its critical level	عندما تتجاوز قيمة مستوى الخطر
 When a value passes its warning level	عندما تتجاوز قيمة مستوى التحذير
 When alerts fire	متى تعمل التنبيهات
@@ -627,7 +627,7 @@ Where and how the dashboard window appears, for every profile.	مكان وطري
 Where the game overlay sits and how it looks, for every profile.	مكان طبقة الأداء وشكله لكل الملفات.
 Where the lighting alert and power saving start	متى يبدأ تنبيه الإضاءة وتوفير الطاقة
 Where the overlay sits, its size and click-through apply to every profile	مكان طبقة الأداء وحجمه وتمرير النقرات تنطبق على كل الملفات
-Which notifications 3zT Rig shows, for every profile.	الإشعارات التي يعرضها 3zT Rig لكل الملفات.
+Which notifications VANTA shows, for every profile.	الإشعارات التي يعرضها VANTA لكل الملفات.
 Which of the keyboard's own profiles this profile uses. Saved at once.	أي ملفات لوحة المفاتيح يستخدمها هذا الملف. يُحفظ فوراً.
 While it shows a wallpaper, Wallpaper Engine covers the Windows background. Paused freezes the wallpaper and frees the graphics card — handy for gaming. Off shows the Windows background in this profile; the others start it again.	أثناء عرض خلفية، يغطي Wallpaper Engine خلفية Windows. الإيقاف المؤقت يجمّد الخلفية ويريح بطاقة الرسومات — مفيد للألعاب. الإطفاء يعرض خلفية Windows في هذا الملف، والملفات الأخرى تعيد تشغيله.
 Window	النافذة
@@ -678,9 +678,9 @@ what's changed	ما الذي تغيّر
 {}. All controlled fans set to 100 %.	{}. كل المراوح المتحكم بها على 100 %.
 {}: {} to {} rpm	{}: من {} إلى {} rpm
 · floating	· عائم
-Choose New shortcut…, then press the keys: two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.	اختر اختصار جديد… ثم اضغط الأزرار: اثنان من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى 3zT Rig.
-For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once.	لكل الملفات — يعيد 3zT Rig ضبطها كلما بدّل لوحة المفاتيح ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً.
-For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once — not yet verified on this model.	لكل الملفات — يعيد 3zT Rig ضبطها كلما بدّل لوحة المفاتيح ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً — غير مؤكد على هذا الطراز بعد.
+Choose New shortcut…, then press the keys: two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches VANTA.	اختر اختصار جديد… ثم اضغط الأزرار: اثنان من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى VANTA.
+For every profile — VANTA sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once.	لكل الملفات — يعيد VANTA ضبطها كلما بدّل لوحة المفاتيح ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً.
+For every profile — VANTA sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once — not yet verified on this model.	لكل الملفات — يعيد VANTA ضبطها كلما بدّل لوحة المفاتيح ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً — غير مؤكد على هذا الطراز بعد.
 Hear your own voice in the headset while you talk, so you don't raise it. The headset plays it only while a program uses the microphone — a call, a recording, or the level meter in Settings.	اسمع صوتك في السماعة وأنت تتكلم حتى لا ترفعه. السماعة تشغّله فقط أثناء استخدام برنامج للميكروفون — مكالمة أو تسجيل أو مقياس المستوى في الإعدادات.
 The one Windows uses for calls	الذي يستخدمه Windows للمكالمات
 Automatic	تلقائي
@@ -711,14 +711,14 @@ How softly the notch joins the screen edge	مدى نعومة اتصال النو
 Outline	إطار
 A thin line in the accent colour; it turns red while a value is critical	خط رفيع بلون التمييز، ويصير أحمر إذا وصلت قيمة لحد الخطر
 Behaviour	السلوك
-FPS, 1% LOW and FT come from the 3zT Rig FPS service, installed with the app. They show for the program in front while it draws.	FPS و 1% LOW و FT تأتي من خدمة 3zT Rig FPS المثبتة مع البرنامج، وتظهر للبرنامج الذي في المقدمة أثناء رسمه.
+FPS, 1% LOW and FT come from the VANTA FPS service, installed with the app. They show for the program in front while it draws.	FPS و 1% LOW و FT تأتي من خدمة VANTA FPS المثبتة مع البرنامج، وتظهر للبرنامج الذي في المقدمة أثناء رسمه.
 Show	الإظهار
 Always	دائماً
 In full screen	في ملء الشاشة
 Hide from captures	إخفاء من التسجيل ولقطات الشاشة
 Not in screenshots, recordings or streams	لا يظهر في لقطات الشاشة ولا التسجيلات ولا البث
 Use Alt with a letter or digit, or two of Ctrl, Alt and Shift with the key, so the shortcut doesn't take a key other programs use.	استخدم Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع الزر، حتى لا يأخذ الاختصار زراً تستخدمه برامج أخرى.
-Choose New shortcut…, then press the keys: Alt with a letter or digit, or two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.	اختر اختصار جديد… ثم اضغط الأزرار: Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى 3zT Rig.
+Choose New shortcut…, then press the keys: Alt with a letter or digit, or two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches VANTA.	اختر اختصار جديد… ثم اضغط الأزرار: Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى VANTA.
 A video behind your desktop icons, and picture backgrounds at full quality.	فيديو خلف أيقونات سطح المكتب، وخلفيات الصور بجودتها الكاملة.
 Video background	خلفية فيديو
 Played by the graphics card, the way a video player does, and decoded once for every screen. MP4, MOV, WMV and other formats Windows plays; HEVC needs Windows' HEVC extension.	تشغّله بطاقة الرسومات كما تفعل مشغّلات الفيديو، ويُفك ترميزه مرة واحدة لجميع الشاشات. يدعم MP4 وMOV وWMV وسائر الصيغ التي يشغّلها Windows، وتتطلب صيغة HEVC إضافة HEVC من Windows.
@@ -756,12 +756,12 @@ Warning colours	ألوان التنبيه
 Values past their warning or critical level turn amber or red	القيم التي تتجاوز حد التحذير أو الخطر تصير برتقالية أو حمراء
 Show the dashboard	إظهار اللوحة
 The panels of live readings on the desktop	لوحات القراءات الحية على سطح المكتب
-Off, 3zT Rig stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى 3zT Rig في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة أخرى.
+Off, VANTA stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى VANTA في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة أخرى.
 App	التطبيق
 The strip over your games: what it shows, where it sits and how it looks. Every change shows at once.	طبقة الأداء فوق ألعابك: ما تعرضه، وموضعها، ومظهرها. يظهر كل تغيير فوراً.
-When 3zT Rig warns you about heat, load or a low battery, and how.	متى وكيف ينبّهك 3zT Rig بشأن الحرارة أو الضغط على العتاد أو انخفاض البطارية.
+When VANTA warns you about heat, load or a low battery, and how.	متى وكيف ينبّهك VANTA بشأن الحرارة أو الضغط على العتاد أو انخفاض البطارية.
 Your desktop's background: a picture, a video or Wallpaper Engine.	خلفية سطح المكتب: صورة أو فيديو أو Wallpaper Engine.
-Waiting for the 3zT Rig service…	بانتظار خدمة 3zT Rig…
+Waiting for the VANTA service…	بانتظار خدمة VANTA…
 Classic notch	نوتش كلاسيكي
 Trapezoid	شبه منحرف
 Island	الجزيرة
@@ -777,7 +777,7 @@ The program in front	البرنامج في الواجهة
 Frame rate shows while a game is in front	يظهر عند تشغيل لعبة
 No game running	لا توجد لعبة قيد التشغيل
 Your PC right now, and what the active profile changes.	جهازك الآن، وما يغيّره الملف النشط.
-Fans, power, lighting and profiles appear once the 3zT Rig service is running. It is installed with the app.	تظهر المراوح والطاقة والإضاءة والملفات عند تشغيل خدمة 3zT Rig، وتُثبَّت مع البرنامج.
+Fans, power, lighting and profiles appear once the VANTA service is running. It is installed with the app.	تظهر المراوح والطاقة والإضاءة والملفات عند تشغيل خدمة VANTA، وتُثبَّت مع البرنامج.
 Profile: {}	الملف: {}
 Low {}	الأدنى {}
 1 minute	دقيقة
@@ -826,7 +826,7 @@ Stop recording	أوقف التسجيل
 The last {}	آخر {}
 The screen's own	دقة الشاشة نفسها
 The whole screen	الشاشة كاملة
-Turn it on in 3zT Rig → Capture to save clips	فعّلها من 3zT Rig ← التسجيل لحفظ المقاطع
+Turn it on in VANTA → Capture to save clips	فعّلها من VANTA ← التسجيل لحفظ المقاطع
 Turn the replay on first	شغّل الإعادة أولاً
 What the PC plays	ما يشغّله الجهاز من صوت
 While it's on, the last minutes are kept on the drive (or in memory) and nothing is saved until you ask.	وهي تعمل تُحفظ آخر الدقائق على القرص (أو في الذاكرة)، ولا يُحفظ أي مقطع إلا إذا طلبت.
@@ -900,7 +900,7 @@ Files deleted in step 1 don't come back (Windows makes them again as it needs)	�
 Step {} is done. A restart finishes it.	اكتملت الخطوة {}. أعد تشغيل الجهاز لإتمامها.
 Restart now	أعد التشغيل الآن
 Taskbar and windows	شريط المهام والنوافذ
-Done by 3zT Rig while it runs; nothing in Windows is changed, and turning them off is instant.	يتولاها 3zT Rig أثناء عمله دون تعديل أي شيء في Windows، وإيقافها فوري.
+Done by VANTA while it runs; nothing in Windows is changed, and turning them off is instant.	يتولاها VANTA أثناء عمله دون تعديل أي شيء في Windows، وإيقافها فوري.
 Taskbar look	مظهر شريط المهام
 Clear shows the desktop through the taskbar; blur and acrylic frost it	«شفاف» يُظهر سطح المكتب من خلال الشريط، و«ضبابي» و«أكريليك» يمنحانه مظهراً زجاجياً
 Clear	شفاف
@@ -930,7 +930,7 @@ System and updates	النظام والتحديثات
 Game Mode	وضع الألعاب
 Windows puts the game first: fewer background tasks and updates while you play.	يمنح Windows الأولوية للعبة: مهام خلفية وتحديثات أقل أثناء اللعب.
 Turn off Xbox Game Bar recording	إيقاف تسجيل Xbox Game Bar
-Stops Windows recording games in the background (Game DVR). 3zT Rig records instead, on the graphics card.	يوقف تسجيل Windows للألعاب في الخلفية (Game DVR)، ويتولى 3zT Rig التسجيل عبر بطاقة الرسومات.
+Stops Windows recording games in the background (Game DVR). VANTA records instead, on the graphics card.	يوقف تسجيل Windows للألعاب في الخلفية (Game DVR)، ويتولى VANTA التسجيل عبر بطاقة الرسومات.
 Ultimate Performance power plan	خطة الطاقة «الأداء الفائق»
 The processor never slows down to save power. Uses more electricity; best for desktops.	يعمل المعالج بأقصى سرعته دون خفضها لتوفير الطاقة. يستهلك كهرباء أكثر، وهو الأنسب للحواسيب المكتبية.
 Turn off full-screen optimizations	إيقاف تحسينات ملء الشاشة
@@ -1290,7 +1290,7 @@ Notifications appear in the top-right corner of the main screen and never show i
 Off · switch it on to keep the last moments	متوقفة · شغّلها لتحتفظ بآخر اللحظات
 Old film	فيلم قديم
 Open this panel	فتح هذه اللوحة
-Opens 3zT Rig	يفتح 3zT Rig
+Opens VANTA	يفتح VANTA
 Output format	صيغة الإخراج
 Over the whole screen, games included	على الشاشة كلها، والألعاب معها
 Reset	إعادة الضبط
@@ -1301,7 +1301,7 @@ Show notifications	إظهار الإشعارات
 Show the overlay	إظهار طبقة الأداء
 Spares the drive; uses more memory	يريح القرص ويستهلك ذاكرة أكثر
 Temperature	حرارة اللون
-The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in 3zT Rig.	تطبيق NVIDIA يستخدم Alt+F9 وAlt+F10 وAlt+F1 أيضاً. أطفئ اختصاراته، أو غيّر هذه من 3zT Rig.
+The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in VANTA.	تطبيق NVIDIA يستخدم Alt+F9 وAlt+F10 وAlt+F1 أيضاً. أطفئ اختصاراته، أو غيّر هذه من VANTA.
 Unknown	غير معروف
 Vibrance	حيوية الألوان
 Video capture	تسجيل الفيديو
@@ -1359,3 +1359,20 @@ Start over	البدء من جديد
 Drag the picture to move it; scroll over it to zoom.	اسحب الصورة لتحريكها، ومرّر العجلة فوقها للتكبير.
 Zoom in first: at this size the picture fills the screen's width exactly	كبّر أولاً: بهذا الحجم تملأ الصورة عرض الشاشة تماماً
 Zoom in first: at this size the picture fills the screen's height exactly	كبّر أولاً: بهذا الحجم تملأ الصورة ارتفاع الشاشة تماماً
+Windows Security blocked the save	أمان Windows منع الحفظ
+Open VANTA → Capture and press “Allow VANTA to save”	افتح VANTA ← التصوير، واضغط «السماح لـ VANTA بالحفظ»
+Windows Security (controlled folder access) is stopping VANTA from saving clips and screenshots.	أمان Windows (الوصول المتحكَّم فيه للمجلدات) يمنع VANTA من حفظ المقاطع ولقطات الشاشة.
+Allowed — clips and screenshots save again.	تم السماح — المقاطع واللقطات تنحفظ الحين.
+Allow VANTA to save	السماح لـ VANTA بالحفظ
+Light and contrast	الإضاءة والتباين
+Channels	القنوات
+Tint	الصبغة
+Hue	تدرّج اللون
+Saturation	التشبّع
+Reset every adjustment	إعادة كل التعديلات للافتراضي
+Reset everything VANTA changed	إعادة كل ما غيّره VANTA
+What VANTA changes in Windows stays when VANTA is closed or removed. This puts all of it back: every tweak, the taskbar and the colours, the background and the filters.	تعديلات VANTA على Windows تبقى حتى لو قفلته أو حذفته. هذا الزر يرجّعها كلها: كل التويكس، وشريط المهام والألوان، والخلفية والفلاتر.
+Reset everything	إعادة ضبط كل شي
+Yes, reset	نعم، أعد الضبط
+Everything goes back to how Windows was before VANTA. Sure?	كل شي بيرجع مثل ما كان Windows قبل VANTA. متأكد؟
+Done — Windows is back to how it was.	تم — رجع Windows مثل ما كان.

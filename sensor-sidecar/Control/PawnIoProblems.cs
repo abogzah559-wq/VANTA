@@ -27,7 +27,7 @@ public static class PawnIoProblems
                 Id = "pawnio_windows_too_old",
                 Severity = ProblemSeverity.Attention,
                 Title = "CPU temperature and power need a newer Windows",
-                Message = $"3zT Rig reads the CPU's temperature, clocks and power through PawnIO, a driver that installs on Windows 10 version 1809 (build {MinimumBuild}) or newer. "
+                Message = $"VANTA reads the CPU's temperature, clocks and power through PawnIO, a driver that installs on Windows 10 version 1809 (build {MinimumBuild}) or newer. "
                     + $"This PC runs build {windowsBuild}, so those values stay empty. "
                     + "Everything else — the graphics card, drives, fans, lighting — works. Update Windows to read the CPU too.",
                 Actions = [ControlProblems.ReadMore(ReadMoreAnchor)],
@@ -39,8 +39,8 @@ public static class PawnIoProblems
             Id = "pawnio_missing",
             Severity = ProblemSeverity.Attention,
             Title = "CPU temperature and power can't be read",
-            Message = "3zT Rig reads the CPU's temperature, clocks and power through PawnIO, a driver its installer sets up — and it isn't there. "
-                + "Everything else works. Install 3zT Rig again, or install PawnIO yourself (winget install namazso.PawnIO), then restart the PC.",
+            Message = "VANTA reads the CPU's temperature, clocks and power through PawnIO, a driver its installer sets up — and it isn't there. "
+                + "Everything else works. Install VANTA again, or install PawnIO yourself (winget install namazso.PawnIO), then restart the PC.",
             Actions = [ControlProblems.ReadMore(ReadMoreAnchor), ControlProblems.Diagnostics()],
             Detail = windowsBuild > 0 ? $"PawnIO driver not available; Windows build {windowsBuild}" : "PawnIO driver not available",
         };

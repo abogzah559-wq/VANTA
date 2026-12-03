@@ -1,7 +1,7 @@
 # StdUtils 1.14 — NSIS plug-in
 
 Used by `build/installer.nsi` for `ExecShellAsUser` only: the installer runs as
-the administrator who approved UAC, and starts 3zT Rig (finish page, and after
+the administrator who approved UAC, and starts VANTA (finish page, and after
 an in-app update with `--just-updated=VERSION`) through the desktop's Explorer,
 so the app runs as the signed-in user, not elevated and not as that
 administrator (#416).

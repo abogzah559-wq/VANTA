@@ -9,7 +9,7 @@ use tzt_core::control::{
 };
 use tzt_core::lhm::Peripheral;
 
-/// The Headset page (#428): each connected headset with settings 3zT Rig
+/// The Headset page (#428): each connected headset with settings VANTA
 /// knows — sidetone and microphone noise reduction — read from the headset
 /// when the page opens and sent to it as soon as one changes (they are kept
 /// in the headset, like GearLink's, not in a profile).
@@ -182,7 +182,7 @@ pub(super) fn headset_page(
 }
 
 /// The Headset page's profile group (#483): which equalizer preset the
-/// 3zT Rig profile switches the headsets to, saved at once in the profile.
+/// VANTA profile switches the headsets to, saved at once in the profile.
 /// Shown while the `headset` domain lists a headset with an equalizer.
 fn headset_eq_profile(
     ui: &mut egui::Ui,

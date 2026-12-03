@@ -10,7 +10,7 @@ namespace SensorSidecar.Control.Lighting;
 /// The protocol comes from OpenRGB's `CorsairPeripheralV2Controller` (GPL-2,
 /// read as documentation, no code copied); the frames, their sources and
 /// every open question are in `docs/corsair-v2-protocol.md`, and only what
-/// its "What 3zT Rig will and won't send" section allows is sent:
+/// its "What VANTA will and won't send" section allows is sent:
 /// - first use: the endpoint check (START `0D 00 22`, START `0D 00 01` only
 ///   when the device answers the first with a non-zero status, then STOP
 ///   `05 01 00`), SET mode = software `01 03 00 02`, GET `5F` — in OpenRGB's
@@ -131,11 +131,11 @@ public sealed class CorsairV2Device : ILightingDevice, IDisposable
             try
             {
                 found.Add(new CorsairV2Device(info, model, open(info)));
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model.Name} {info.VendorId:X4}:{info.ProductId:X4} (Corsair V2 protocol).");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model.Name} {info.VendorId:X4}:{info.ProductId:X4} (Corsair V2 protocol).");
             }
             catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model.Name} couldn't be opened: {e.Message}");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model.Name} couldn't be opened: {e.Message}");
             }
         }
         return found;
@@ -159,14 +159,14 @@ public sealed class CorsairV2Device : ILightingDevice, IDisposable
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or InvalidOperationException or OperationCanceledException)
         {
             Problem = e.Message;
-            SidecarLog.Log($"[3zt-rig-control] Lighting on {Name} failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Lighting on {Name} failed: {e.Message}");
         }
     }
 
     /// Back to the device's own lighting: SET mode = hardware, as OpenRGB
     /// does on close (a device left in software mode stays there until it
     /// is plugged in again). Only when this instance took control — a device
-    /// 3zT Rig never wrote (or one iCUE owns) is left alone. Best-effort.
+    /// VANTA never wrote (or one iCUE owns) is left alone. Best-effort.
     public bool Release()
     {
         lock (_write)
@@ -181,7 +181,7 @@ public sealed class CorsairV2Device : ILightingDevice, IDisposable
             }
             catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or InvalidOperationException or OperationCanceledException)
             {
-                SidecarLog.Log($"[3zt-rig-control] Lighting release on {Name} failed: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Lighting release on {Name} failed: {e.Message}");
                 return false;
             }
         }
@@ -223,13 +223,13 @@ public sealed class CorsairV2Device : ILightingDevice, IDisposable
             }
             Send(StopTransactionReport(), ReplyTimeout);
             _endpoint = endpoint;
-            SidecarLog.Log($"[3zt-rig-control] Lighting: {Name} endpoint {endpoint:X2} (START 22 → {ReplyText(first)}"
+            SidecarLog.Log($"[vanta-control] Lighting: {Name} endpoint {endpoint:X2} (START 22 → {ReplyText(first)}"
                 + (second is null ? "" : $", START 01 → {ReplyText(second)}") + ").");
         }
         var mode = Send(SetModeReport(ModeSoftware), ReplyTimeout);
         _softwareMode = true;
         var init = Send(GetReport(PropertyLightingInit), ReplyTimeout);
-        SidecarLog.Log($"[3zt-rig-control] Lighting: {Name} software mode → {ReplyText(mode)}, GET 5F → {ReplyText(init)}.");
+        SidecarLog.Log($"[vanta-control] Lighting: {Name} software mode → {ReplyText(mode)}, GET 5F → {ReplyText(init)}.");
     }
 
     private void WriteColour(byte red, byte green, byte blue)

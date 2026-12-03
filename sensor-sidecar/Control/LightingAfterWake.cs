@@ -48,7 +48,7 @@ public sealed class LightingAfterWake(ProfileStore profiles, ControlBroker broke
         var error = PowerSettingRegisterNotification(ref setting, DeviceNotifyCallback, ref recipient, out var handle);
         if (error != 0)
         {
-            SidecarLog.Log($"[3zt-rig-control] Lighting after wake: display notifications not available (error {error}); the lighting is written again only when a profile is applied.");
+            SidecarLog.Log($"[vanta-control] Lighting after wake: display notifications not available (error {error}); the lighting is written again only when a profile is applied.");
             return;
         }
         try
@@ -74,7 +74,7 @@ public sealed class LightingAfterWake(ProfileStore profiles, ControlBroker broke
             waited = WriteAt[i];
             if (broker.Transactions != since)
             {
-                SidecarLog.Log("[3zt-rig-control] Display on: a profile was applied since; the later lighting writes are skipped.");
+                SidecarLog.Log("[vanta-control] Display on: a profile was applied since; the later lighting writes are skipped.");
                 return;
             }
             if (!await ReapplyAsync($"{i + 1}/{WriteAt.Count}, {waited.TotalSeconds:0} s after display on", ct))
@@ -92,9 +92,9 @@ public sealed class LightingAfterWake(ProfileStore profiles, ControlBroker broke
         var result = await broker.ReapplyLightingAsync(profile, ct);
         SidecarLog.Log(result switch
         {
-            null => "[3zt-rig-control] Display on: lighting left as it is during a preview.",
-            { Ok: true } => $"[3zt-rig-control] Display on: lighting of profile '{id}' written again ({when}).",
-            _ => $"[3zt-rig-control] Display on: lighting of profile '{id}' not written again ({when}): {result.Message}",
+            null => "[vanta-control] Display on: lighting left as it is during a preview.",
+            { Ok: true } => $"[vanta-control] Display on: lighting of profile '{id}' written again ({when}).",
+            _ => $"[vanta-control] Display on: lighting of profile '{id}' not written again ({when}): {result.Message}",
         });
         return result is not null;
     }

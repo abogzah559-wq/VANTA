@@ -149,7 +149,7 @@ public sealed class BluetoothBatteryTracker
             // not every read.
             if (!_logged.TryGetValue(node.Address, out var before) || Math.Abs(before - node.Battery) >= 10)
             {
-                SidecarLog.Log($"[3zt-rig-control] Battery: {node.Name} {node.Battery} % (Bluetooth).");
+                SidecarLog.Log($"[vanta-control] Battery: {node.Name} {node.Battery} % (Bluetooth).");
                 _logged[node.Address] = node.Battery;
             }
             result.Add(new PeripheralStatus($"bt:{node.Address}", node.Name, BluetoothBatteries.KindOf(node.Category),

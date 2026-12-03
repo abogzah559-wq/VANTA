@@ -34,6 +34,36 @@ fn original(map: &BTreeMap<String, String>, path: &str) -> String {
     map.get(path).cloned().unwrap_or_else(|| path.to_owned())
 }
 
+/// Pictures decoded lately, by path: decoding a large photo takes longer
+/// than a hand on a slider waits, so each is decoded once.
+type Decoded = std::sync::Arc<(image::DynamicImage, std::sync::Arc<crate::wallpaper_preview::Source>)>;
+
+fn decoded(path: &str) -> Result<Decoded, String> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Vec<(String, std::time::SystemTime, Decoded)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    let stamp = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .unwrap_or(std::time::UNIX_EPOCH);
+    {
+        let c = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, _, d)) = c.iter().find(|(p, t, _)| p == path && *t == stamp) {
+            return Ok(Arc::clone(d));
+        }
+    }
+    let img = image::open(path).map_err(|e| format!("{path}: {e}"))?;
+    let src = Arc::new(crate::wallpaper_preview::Source::from_image(&img));
+    let d: Decoded = Arc::new((img, src));
+    let mut c = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    c.retain(|(p, _, _)| p != path);
+    c.push((path.to_owned(), stamp, Arc::clone(&d)));
+    // A few screens' pictures; older ones go.
+    while c.len() > 4 {
+        c.remove(0);
+    }
+    Ok(d)
+}
+
 /// A copy of `src` darkened by `dim` (0–1) and, with a `view`, cut to it
 /// for a `screen`-sized screen; made if it isn't there yet.
 fn dimmed_copy(
@@ -59,7 +89,8 @@ fn dimmed_copy(
     let pct = (dim * 100.0).round() as u32;
     let out = folder(dir).join(format!("{:016x}-{pct}.jpg", h.finish()));
     if !out.is_file() {
-        let img = image::open(src).map_err(|e| format!("{src}: {e}"))?;
+        let dec = decoded(src)?;
+        let img = &dec.0;
         let img = match view {
             Some((v, (sw, sh))) => {
                 let (w, h) = (img.width() as f32, img.height() as f32);
@@ -78,7 +109,7 @@ fn dimmed_copy(
                 };
                 cut.resize_exact(sw.max(1), sh.max(1), filter)
             }
-            None => img,
+            None => img.clone(),
         };
         let mut rgb = img.to_rgb8();
         let keep = 1.0 - dim.clamp(0.0, 0.9);
@@ -106,10 +137,23 @@ pub type Framing = (View, Vec<ScreenView>);
 /// Shows every screen's picture darkened by `dim` (0 = as it is) and, with
 /// a `framing`, cut as each screen's framing says. `fast` while a slider
 /// still moves (a quicker, slightly softer copy).
-pub fn apply(dir: &Path, dim: f32, framing: Option<&Framing>, fast: bool) -> Result<(), String> {
-    let Some(mut bg): Option<DesktopBackground> = desktop_background::current() else {
+pub fn apply(
+    dir: &Path,
+    chosen: Option<&DesktopBackground>,
+    dim: f32,
+    framing: Option<&Framing>,
+    fast: bool,
+) -> Result<(), String> {
+    // The profile's own pictures; without one, what Windows shows.
+    let Some(mut bg): Option<DesktopBackground> =
+        chosen.cloned().or_else(desktop_background::current)
+    else {
         return Err("no desktop background to read".into());
     };
+    if bg.paths().any(desktop_background::is_video) {
+        // A video background is darkened by its own player.
+        return Ok(());
+    }
     let screens = desktop_background::screens();
     let size = |s: &desktop_background::Screen| {
         let (w, h) = s.size();
@@ -167,6 +211,54 @@ pub fn apply(dir: &Path, dim: f32, framing: Option<&Framing>, fast: bool) -> Res
     }
     save_map(dir, &map);
     desktop_background::show(&bg)
+}
+
+/// What the live preview shows on each screen for this background,
+/// darkening and framing; empty when the preview can't match what Windows
+/// will show (a fit other than Fill, Stretch or a custom framing).
+pub fn preview_frames(
+    dir: &Path,
+    chosen: Option<&DesktopBackground>,
+    dim: f32,
+    framing: Option<&Framing>,
+) -> Vec<crate::wallpaper_preview::Frame> {
+    use desktop_background::Fit;
+    let Some(bg) = chosen.cloned().or_else(desktop_background::current) else {
+        return Vec::new();
+    };
+    if framing.is_none() && !matches!(bg.fit, Fit::Fill | Fit::Stretch) {
+        return Vec::new();
+    }
+    let map = load_map(dir);
+    let mut out = Vec::new();
+    for s in desktop_background::screens() {
+        let path = original(&map, bg.path_for(&s.id));
+        if path.is_empty() || desktop_background::is_video(&path) {
+            continue;
+        }
+        let Ok(dec) = decoded(&path) else {
+            continue;
+        };
+        let (w, h) = (dec.0.width() as f32, dec.0.height() as f32);
+        let (sw, sh) = s.size();
+        let size = (sw.max(1) as f32, sh.max(1) as f32);
+        let crop = match framing {
+            Some((all, each)) => each
+                .iter()
+                .find(|v| v.screen == s.id)
+                .map_or(*all, |v| v.view)
+                .crop((w, h), size),
+            None if bg.fit == Fit::Stretch => [0.0, 0.0, 1.0, 1.0],
+            None => View::default().crop((w, h), size),
+        };
+        out.push(crate::wallpaper_preview::Frame {
+            screen: s.rect,
+            source: std::sync::Arc::clone(&dec.1),
+            crop,
+            dim,
+        });
+    }
+    out
 }
 
 #[cfg(test)]

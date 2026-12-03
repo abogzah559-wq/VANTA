@@ -56,7 +56,7 @@ pub fn register_autostart() -> Result<(), String> {
     if is_cargo_build_artifact(&exe) {
         return Ok(());
     }
-    // Started with Windows, 3zT Rig waits in the tray instead of opening.
+    // Started with Windows, VANTA waits in the tray instead of opening.
     let value = format!("\"{}\" --background", exe.to_string_lossy());
 
     let run = hkcu()
@@ -166,17 +166,17 @@ mod tests {
     #[test]
     fn detects_debug_and_release_build_artifacts() {
         assert!(is_cargo_build_artifact(&PathBuf::from(
-            r"C:\repo\target\debug\3zt-rig.exe"
+            r"C:\repo\target\debug\vanta.exe"
         )));
         assert!(is_cargo_build_artifact(&PathBuf::from(
-            r"C:\repo\target\release\3zt-rig.exe"
+            r"C:\repo\target\release\vanta.exe"
         )));
     }
 
     #[test]
     fn does_not_flag_installed_exe() {
         assert!(!is_cargo_build_artifact(&PathBuf::from(
-            r"C:\Program Files\3zT Rig\3zt-rig.exe"
+            r"C:\Program Files\VANTA\vanta.exe"
         )));
     }
 }

@@ -162,7 +162,7 @@ public sealed class RyzenSmu : IRyzenSmu, ICurveOptimizerSmu, IDisposable
         if (!AmdSmuMap.IsAuthenticAmd(X86Base.CpuId(0, 0)))
         {
             reason = "CPU power limits are only available on AMD Ryzen for now.";
-            SidecarLog.Log("[3zt-rig-control] CPU limits: not an AMD CPU.");
+            SidecarLog.Log("[vanta-control] CPU limits: not an AMD CPU.");
             return null;
         }
         var (eax, _, _, _) = X86Base.CpuId(1, 0);
@@ -175,7 +175,7 @@ public sealed class RyzenSmu : IRyzenSmu, ICurveOptimizerSmu, IDisposable
         if (AmdSmuMap.Generation(family, model, pkgType) is not { } generation)
         {
             reason = "CPU power limits are not supported on this CPU.";
-            SidecarLog.Log($"[3zt-rig-control] CPU limits: unsupported CPU ({cpu}).");
+            SidecarLog.Log($"[vanta-control] CPU limits: unsupported CPU ({cpu}).");
             return null;
         }
 
@@ -187,7 +187,7 @@ public sealed class RyzenSmu : IRyzenSmu, ICurveOptimizerSmu, IDisposable
         catch (Exception e)
         {
             reason = "CPU power limits need the PawnIO driver.";
-            SidecarLog.Log($"[3zt-rig-control] CPU limits: RyzenSMU module not loaded: {e.Message}");
+            SidecarLog.Log($"[vanta-control] CPU limits: RyzenSMU module not loaded: {e.Message}");
             return null;
         }
 
@@ -209,7 +209,7 @@ public sealed class RyzenSmu : IRyzenSmu, ICurveOptimizerSmu, IDisposable
             if (AmdSmuMap.Layout(tableVersion) is { } layout)
             {
                 reason = "";
-                SidecarLog.Log($"[3zt-rig-control] CPU limits: {generation} ({cpu}), PM table 0x{tableVersion:X}.");
+                SidecarLog.Log($"[vanta-control] CPU limits: {generation} ({cpu}), PM table 0x{tableVersion:X}.");
                 return new RyzenSmu(module, generation, commands, tableVersion, layout, pciMutexName);
             }
 
@@ -218,14 +218,14 @@ public sealed class RyzenSmu : IRyzenSmu, ICurveOptimizerSmu, IDisposable
             module.Execute("ioctl_update_pm_table", [], 0);
             var head = module.Execute("ioctl_read_pm_table", [], 64);
             var floats = Enumerable.Range(0, 128).Select(i => $"[{i}]={AmdSmuMap.PmFloat(head, i):F1}");
-            SidecarLog.Log($"[3zt-rig-control] CPU limits: {generation} ({cpu}) PM table 0x{tableVersion:X} " +
+            SidecarLog.Log($"[vanta-control] CPU limits: {generation} ({cpu}) PM table 0x{tableVersion:X} " +
                 $"not verified yet; head: {string.Join(" ", floats)}");
             reason = $"CPU power limits are not verified for this CPU yet (PM table 0x{tableVersion:X}).";
         }
         catch (Exception e)
         {
             reason = "CPU power limits are unavailable: the SMU did not answer.";
-            SidecarLog.Log($"[3zt-rig-control] CPU limits: PM table probe failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] CPU limits: PM table probe failed: {e.Message}");
         }
         finally
         {
@@ -272,7 +272,7 @@ public sealed class RyzenSmu : IRyzenSmu, ICurveOptimizerSmu, IDisposable
                 _module.Execute("ioctl_update_pm_table", [], 0);
                 // Two is the usual case on the 9800X3D (#711); only more says anything.
                 if (attempt > 2)
-                    SidecarLog.Log($"[3zt-rig-control] CPU limits: PM table transfer needed {attempt} attempts.");
+                    SidecarLog.Log($"[vanta-control] CPU limits: PM table transfer needed {attempt} attempts.");
                 return;
             }
             catch (System.ComponentModel.Win32Exception e)

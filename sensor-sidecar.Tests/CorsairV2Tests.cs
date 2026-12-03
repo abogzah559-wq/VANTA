@@ -7,7 +7,7 @@ namespace SensorSidecar.Tests;
 /// Corsair M65 RGB Ultra (wired) and MM700 on Corsair's V2 protocol (#620)
 /// against a fake device: exactly the frames `docs/corsair-v2-protocol.md`
 /// allows, byte for byte and nothing else; the endpoint fallback only on a
-/// refused START; release only after 3zT Rig took control; yielding to
+/// refused START; release only after VANTA took control; yielding to
 /// iCUE; and discovery on a beta tester's real collections — nothing sent
 /// while looking.
 /// </summary>

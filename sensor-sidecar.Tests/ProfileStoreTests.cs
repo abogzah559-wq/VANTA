@@ -10,7 +10,7 @@ namespace SensorSidecar.Tests;
 /// </summary>
 public sealed class ProfileStoreTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "3zt-rig-profilestore-tests-" + Guid.NewGuid());
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "vanta-profilestore-tests-" + Guid.NewGuid());
     private readonly string _path;
     private readonly ProfileStore _store;
 

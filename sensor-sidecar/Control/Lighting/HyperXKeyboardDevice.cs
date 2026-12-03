@@ -92,11 +92,11 @@ public sealed class HyperXKeyboardDevice : ILightingDevice, IDisposable
             try
             {
                 found.Add(new HyperXKeyboardDevice(info, model, open(info)));
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model.Name} {info.VendorId:X4}:{info.ProductId:X4} (HyperX protocol).");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model.Name} {info.VendorId:X4}:{info.ProductId:X4} (HyperX protocol).");
             }
             catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model.Name} couldn't be opened: {e.Message}");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model.Name} couldn't be opened: {e.Message}");
             }
         }
         return found;
@@ -116,7 +116,7 @@ public sealed class HyperXKeyboardDevice : ILightingDevice, IDisposable
         {
             _loop.Stop();
             Problem = e.Message;
-            SidecarLog.Log($"[3zt-rig-control] Lighting on {Name} failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Lighting on {Name} failed: {e.Message}");
         }
     }
 
@@ -274,7 +274,7 @@ public sealed class SoftwareKeepAlive : IDisposable
                     }
                     catch (Exception e)
                     {
-                        SidecarLog.Log($"[3zt-rig-control] Lighting on {_name} stopped: {e.Message}");
+                        SidecarLog.Log($"[vanta-control] Lighting on {_name} stopped: {e.Message}");
                         _failed(e.Message);
                         return;
                     }
@@ -308,7 +308,7 @@ public sealed class SoftwareKeepAlive : IDisposable
             cts.Dispose();
             return;
         }
-        SidecarLog.Log($"[3zt-rig-control] Lighting on {_name} did not stop within {StopTimeout.TotalSeconds:0} s.");
+        SidecarLog.Log($"[vanta-control] Lighting on {_name} did not stop within {StopTimeout.TotalSeconds:0} s.");
     }
 
     public void Dispose() => Stop();

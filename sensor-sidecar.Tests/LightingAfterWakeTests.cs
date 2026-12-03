@@ -10,7 +10,7 @@ namespace SensorSidecar.Tests;
 /// </summary>
 public sealed class LightingAfterWakeTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "3zt-rig-wake-tests-" + Guid.NewGuid());
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "vanta-wake-tests-" + Guid.NewGuid());
     private readonly ProfileStore _store;
 
     public LightingAfterWakeTests()

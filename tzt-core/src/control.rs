@@ -1,4 +1,4 @@
-//! Control pipe client (`\\.\pipe\3zt-rig-control`) — Control Center phase 0
+//! Control pipe client (`\\.\pipe\vanta-control`) — Control Center phase 0
 //! foundation (#187, Stage 2 of the plan). Duplex, newline-delimited JSON,
 //! request/response correlated by `id`, plus server-pushed `event` lines.
 //! Runs on its own tokio task (`control_task`), the same way `poll_loop`
@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufRea
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use tokio::sync::mpsc::Receiver as AsyncReceiver;
 
-const PIPE_NAME: &str = r"\\.\pipe\3zt-rig-control";
+const PIPE_NAME: &str = r"\\.\pipe\vanta-control";
 const PROTOCOL_VERSION: u32 = 1;
 const RECONNECT_BACKOFF: Duration = Duration::from_secs(2);
 /// Upper bound of the retry delay while the service keeps refusing this app
@@ -444,7 +444,7 @@ pub struct KeyboardSettingsInfo {
     pub settings: Option<KeyboardSettings>,
 }
 
-/// A connected headset with settings 3zT Rig knows (`headset_settings`).
+/// A connected headset with settings VANTA knows (`headset_settings`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
 pub struct HeadsetInfo {
@@ -461,7 +461,7 @@ pub struct HeadsetInfo {
     /// `None` while the headset doesn't answer (off behind its dongle).
     pub settings: Option<HeadsetSettings>,
     /// Its equalizer's scale (0–`eq_max`, flat in the middle); 0 = no
-    /// equalizer 3zT Rig knows (#483).
+    /// equalizer VANTA knows (#483).
     #[serde(default)]
     pub eq_max: u8,
     /// The first band shown and written (the Delta II family starts at
@@ -607,7 +607,7 @@ pub struct CurveOptCaps {
 }
 
 /// A profile's GPU power limits (#190). Adapters missing from `adapters`
-/// (or a `None` value) go back to what was in force before 3zT Rig changed
+/// (or a `None` value) go back to what was in force before VANTA changed
 /// them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GpuPart {
@@ -642,7 +642,7 @@ pub struct GpuAdapterCap {
     pub step: i32,
     #[serde(default)]
     pub default: i32,
-    /// In force before 3zT Rig changed it — what "no value" means.
+    /// In force before VANTA changed it — what "no value" means.
     #[serde(default)]
     pub original: i32,
     #[serde(default)]
@@ -837,7 +837,7 @@ pub struct ControlState {
     /// and show why, per the design doc, rather than keep retrying.
     pub protocol_mismatch: Option<ProtocolMismatch>,
     /// The service keeps closing the connection before answering `hello` —
-    /// it refuses this app (e.g. not the installed, signed `3zt-rig.exe`).
+    /// it refuses this app (e.g. not the installed, signed `vanta.exe`).
     pub refused: bool,
     pub capabilities: Vec<CapabilitySet>,
     pub profiles: Vec<Profile>,
@@ -1007,7 +1007,7 @@ impl ControlState {
             .any(|c| c.domain == "mouse" && c.supported)
     }
 
-    /// A headset with settings 3zT Rig knows is connected (#428) — the
+    /// A headset with settings VANTA knows is connected (#428) — the
     /// Control Center's Headset page.
     pub fn has_headset(&self) -> bool {
         self.aura_caps()
@@ -1515,7 +1515,7 @@ async fn control_task_on(
         append_debug_log(
             &dir,
             &format!(
-                "control: connected to 3zt-rig-control (service {service_version}, app {app_version}, protocol {PROTOCOL_VERSION})"
+                "control: connected to vanta-control (service {service_version}, app {app_version}, protocol {PROTOCOL_VERSION})"
             ),
         );
         let _ = event_tx.send(ControlEvent::Connected);
@@ -1576,7 +1576,7 @@ async fn connect(pipe_name: &str, dir: &Path) -> Option<NamedPipeClient> {
         Ok(client) if !crate::pipe_server::is_service_pipe(&client) => {
             log_pipe_trouble_throttled(
                 dir,
-                "control: 3zt-rig-control is not served by the 3zT Rig service — ignoring it",
+                "control: vanta-control is not served by the VANTA service — ignoring it",
             );
             None
         }
@@ -2317,7 +2317,7 @@ fn hue_done(
 ) -> Result<(), RequestError> {
     if result.is_err() {
         let _ = event_tx.send(ControlEvent::Error(
-            "The 3zT Rig service didn't answer in time. Try again in a moment.".to_owned(),
+            "The VANTA service didn't answer in time. Try again in a moment.".to_owned(),
         ));
     }
     let _ = event_tx.send(ControlEvent::HueBusy(false));
@@ -3076,7 +3076,7 @@ mod tests {
 
         assert!(parse_reply::<MiceReply>(&renamed, "mouse_settings", dir.path()).is_none());
 
-        let log = std::fs::read_to_string(dir.path().join("3zt-rig-debug.log")).unwrap();
+        let log = std::fs::read_to_string(dir.path().join("vanta-debug.log")).unwrap();
         assert!(
             log.contains("control: the mouse_settings answer didn't parse — missing field `mice`"),
             "{log}"
@@ -3250,7 +3250,7 @@ mod tests {
         };
         publish_apply_result(failed.clone(), &tx, dir.path());
         assert!(matches!(rx.try_recv(), Ok(ControlEvent::ApplyResult(r)) if r == failed));
-        let log = std::fs::read_to_string(dir.path().join("3zt-rig-debug.log")).unwrap();
+        let log = std::fs::read_to_string(dir.path().join("vanta-debug.log")).unwrap();
         assert!(log.contains("applying profile 'gaming' failed"), "{log}");
         assert!(log.contains("did not accept 40 %"), "{log}");
     }
@@ -3265,7 +3265,7 @@ mod tests {
             profile_id: Some("gaming".into()),
         };
         publish_apply_result(ok, &tx, dir.path());
-        let log = std::fs::read_to_string(dir.path().join("3zt-rig-debug.log")).unwrap_or_default();
+        let log = std::fs::read_to_string(dir.path().join("vanta-debug.log")).unwrap_or_default();
         assert!(!log.contains("failed"), "{log}");
     }
 
@@ -3350,7 +3350,7 @@ mod tests {
         use tokio::net::windows::named_pipe::ServerOptions;
 
         let name: &'static str = Box::leak(
-            format!(r"\\.\pipe\3zt-rig-control-test-{}", std::process::id()).into_boxed_str(),
+            format!(r"\\.\pipe\vanta-control-test-{}", std::process::id()).into_boxed_str(),
         );
         let first = ServerOptions::new()
             .first_pipe_instance(true)

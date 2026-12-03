@@ -6,7 +6,7 @@ using LibreHardwareMonitor.Hardware;
 namespace SensorSidecar.Control.Workers;
 
 // LibreHardwareMonitor runs in a child process of the service,
-// `3zt-rig-service.exe --hardware-worker` (#374). It loads vendor libraries
+// `vanta-service.exe --hardware-worker` (#374). It loads vendor libraries
 // (NVIDIA's NVAPI and NVML, AMD's ADL) for the GPU sensors, and a native
 // fault in one ends the process it runs in — #338: NVML crashed the whole
 // service whenever a laptop switched its NVIDIA GPU off. In the worker, a
@@ -135,7 +135,7 @@ public static class HardwareWorkerLoop
     }
 }
 
-/// `3zt-rig-service.exe --hardware-worker`: opens LibreHardwareMonitor and
+/// `vanta-service.exe --hardware-worker`: opens LibreHardwareMonitor and
 /// answers the service on stdin/stdout. Debug builds take
 /// `--crash-after <seconds>` / `--hang-after <seconds>` to prove the service
 /// survives both, and restarts the worker.

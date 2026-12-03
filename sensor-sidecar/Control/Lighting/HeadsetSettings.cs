@@ -1,8 +1,8 @@
 namespace SensorSidecar.Control.Lighting;
 
-/// A headset's own settings that 3zT Rig can change (#428): sidetone (hear
+/// A headset's own settings that VANTA can change (#428): sidetone (hear
 /// your own voice) and microphone noise reduction. They live in the
-/// headset's memory, like GearLink's — 3zT Rig reads them, writes only what
+/// headset's memory, like GearLink's — VANTA reads them, writes only what
 /// changed and reads them back; nothing is kept in a profile.
 public sealed record HeadsetSettings(bool SidetoneOn, int SidetoneLevel, bool NoiseReductionOn, int NoiseReductionLevel);
 

@@ -25,7 +25,7 @@ public sealed class BackgroundStartupTask(string name, Action work) : IHostedSer
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-service] {name} failed: {e.Message}");
+                SidecarLog.Log($"[vanta-service] {name} failed: {e.Message}");
             }
         }, CancellationToken.None);
         return Task.CompletedTask;

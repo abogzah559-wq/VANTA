@@ -104,7 +104,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-control] Lighting: device scan failed: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Lighting: device scan failed: {e.Message}");
                 return;
             }
             var fingerprint = string.Join("\n", hid.Select(h => h.Path).Order(StringComparer.OrdinalIgnoreCase));
@@ -125,7 +125,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
             {
                 // Each driver guards its own devices; this is the backstop, so
                 // a surprise here can't stop the service (it runs at start).
-                SidecarLog.Log($"[3zt-rig-control] Lighting: device discovery failed: {e}");
+                SidecarLog.Log($"[vanta-control] Lighting: device discovery failed: {e}");
                 _stale = true; // look again in full next time
                 return;
             }
@@ -163,7 +163,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
                 (device as IDisposable)?.Dispose();
             if (!first && (added.Count > 0 || gone.Count > 0))
             {
-                SidecarLog.Log("[3zt-rig-control] Lighting devices changed: " + string.Join(", ",
+                SidecarLog.Log("[vanta-control] Lighting devices changed: " + string.Join(", ",
                     added.Select(d => $"+ {d.Name}").Concat(gone.Select(d => $"- {d.Name}"))) + ".");
             }
             _scanned?.Invoke(hid, merged, _unavailableReason);
@@ -197,7 +197,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-control] Lighting on {device.Name} failed: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Lighting on {device.Name} failed: {e.Message}");
             }
         }
     }
@@ -339,7 +339,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-control] Lighting release on {device.Name} failed: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Lighting release on {device.Name} failed: {e.Message}");
             }
         }
         return handedBack.Count == 0 ? null : $"{string.Join(", ", handedBack)} back on {(handedBack.Count == 1 ? "its" : "their")} own effect";
@@ -363,14 +363,14 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
             return asleep;
         if (_conflict() is { } other)
         {
-            SidecarLog.Log($"[3zt-rig-control] Lighting skipped: {other} controls the lighting.");
+            SidecarLog.Log($"[vanta-control] Lighting skipped: {other} controls the lighting.");
             return asleep;
         }
         if (_dryRun)
         {
             var (effect, red, green, blue) = Resolve(aura);
             var lamp = aura.Lamp is { } l ? $", lamp {Lamp.Channels(l)}" : "";
-            SidecarLog.Log($"[3zt-rig-control] dry-run: lighting -> {(SetsRgb(aura) ? $"{effect} #{red:x2}{green:x2}{blue:x2}" : "RGB as is")}{lamp} on {devices.Count} device(s)");
+            SidecarLog.Log($"[vanta-control] dry-run: lighting -> {(SetsRgb(aura) ? $"{effect} #{red:x2}{green:x2}{blue:x2}" : "RGB as is")}{lamp} on {devices.Count} device(s)");
         }
         else
         {
@@ -388,12 +388,12 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
                 catch (DeviceSilentException)
                 {
                     asleep.Add(device);
-                    SidecarLog.Log($"[3zt-rig-control] Lighting on {device.Name}: it didn't answer (asleep?); tried again when it wakes.");
+                    SidecarLog.Log($"[vanta-control] Lighting on {device.Name}: it didn't answer (asleep?); tried again when it wakes.");
                 }
                 catch (Exception e)
                 {
                     failures.Add($"{device.Name}: {e.Message}");
-                    SidecarLog.Log($"[3zt-rig-control] Lighting on {device.Name} failed: {e.Message}");
+                    SidecarLog.Log($"[vanta-control] Lighting on {device.Name} failed: {e.Message}");
                 }
             }
             if (targets.Count > 0 && failures.Count == targets.Count)
@@ -417,7 +417,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         var on = !lamps.Any(l => l.LampOn());
         if (_dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: lamp -> {(on ? "on" : "off")}");
+            SidecarLog.Log($"[vanta-control] dry-run: lamp -> {(on ? "on" : "off")}");
             return on;
         }
         foreach (var lamp in lamps)
@@ -433,7 +433,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         return _devices.OfType<IKeyboardProfileDevice>().ToList();
     }
 
-    /// Every connected headset with settings 3zT Rig knows (#428), with its
+    /// Every connected headset with settings VANTA knows (#428), with its
     /// limits and current settings (null when it doesn't answer — a headset
     /// switched off behind its dongle). Read from the headsets each call.
     public JsonArray Headsets()
@@ -455,11 +455,11 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         wanted = HeadsetCommands.Clamp(wanted, limits);
         if (_dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: {headset.Name} settings -> {wanted}");
+            SidecarLog.Log($"[vanta-control] dry-run: {headset.Name} settings -> {wanted}");
             return HeadsetJson(headset, wanted, SafeReadEq(headset));
         }
         var back = headset.WriteSettings(wanted);
-        SidecarLog.Log($"[3zt-rig-control] Headset: {headset.Name} sidetone {(back.SidetoneOn ? "on" : "off")} {back.SidetoneLevel}, "
+        SidecarLog.Log($"[vanta-control] Headset: {headset.Name} sidetone {(back.SidetoneOn ? "on" : "off")} {back.SidetoneLevel}, "
             + $"noise reduction {(back.NoiseReductionOn ? "on" : "off")} {back.NoiseReductionLevel}.");
         return HeadsetJson(headset, back, SafeReadEq(headset));
     }
@@ -475,15 +475,15 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         wanted = HeadsetEqCommands.Clamp(wanted, limits);
         if (_dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: {headset.Name} equalizer -> {(wanted.On ? "on" : "off")} {string.Join(",", wanted.Gains)}");
+            SidecarLog.Log($"[vanta-control] dry-run: {headset.Name} equalizer -> {(wanted.On ? "on" : "off")} {string.Join(",", wanted.Gains)}");
             return HeadsetJson(settings, SafeRead(settings), wanted);
         }
         var back = headset.WriteEq(wanted);
-        SidecarLog.Log($"[3zt-rig-control] Headset: {headset.Name} equalizer {(back.On ? "on" : "off")} {string.Join(",", back.Gains)}.");
+        SidecarLog.Log($"[vanta-control] Headset: {headset.Name} equalizer {(back.On ? "on" : "off")} {string.Join(",", back.Gains)}.");
         return HeadsetJson(settings, SafeRead(settings), back);
     }
 
-    /// The headsets whose equalizer 3zT Rig knows (#483) — the `headset`
+    /// The headsets whose equalizer VANTA knows (#483) — the `headset`
     /// profile domain's devices.
     public IReadOnlyList<IHeadsetEqDevice> HeadsetEqs()
     {
@@ -501,7 +501,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Headset: {headset.Name} equalizer not read: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Headset: {headset.Name} equalizer not read: {e.Message}");
             return null;
         }
     }
@@ -527,11 +527,11 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         wanted = KeyboardSettingsCommands.Clamp(wanted);
         if (_dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: {keyboard.Name} settings -> {wanted}");
+            SidecarLog.Log($"[vanta-control] dry-run: {keyboard.Name} settings -> {wanted}");
             return KeyboardJson(keyboard, wanted);
         }
         var back = keyboard.WriteSettings(wanted);
-        SidecarLog.Log($"[3zt-rig-control] Keyboard: {keyboard.Name} idle {back.IdleCode}, power saving {back.PowerSaving}, low battery {back.LowBatteryLevel} %.");
+        SidecarLog.Log($"[vanta-control] Keyboard: {keyboard.Name} idle {back.IdleCode}, power saving {back.PowerSaving}, low battery {back.LowBatteryLevel} %.");
         KeyboardEnergy?.Set(keyboard.Id, back);
         return KeyboardJson(keyboard, back);
     }
@@ -553,11 +553,11 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
                 if (keyboard.ReadSettings() is not { } now || now == chosen)
                     continue;
                 keyboard.WriteSettings(chosen);
-                SidecarLog.Log($"[3zt-rig-control] Keyboard: {keyboard.Name} energy settings set again after its profile switch (it had idle {now.IdleCode}, power saving {now.PowerSaving}, low battery {now.LowBatteryLevel} %).");
+                SidecarLog.Log($"[vanta-control] Keyboard: {keyboard.Name} energy settings set again after its profile switch (it had idle {now.IdleCode}, power saving {now.PowerSaving}, low battery {now.LowBatteryLevel} %).");
             }
             catch (Exception e) when (e is IOException or InvalidOperationException)
             {
-                SidecarLog.Log($"[3zt-rig-control] Keyboard: {keyboard.Name} energy settings not set again: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Keyboard: {keyboard.Name} energy settings not set again: {e.Message}");
             }
         }
     }
@@ -570,7 +570,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Keyboard: {keyboard.Name} settings not read: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Keyboard: {keyboard.Name} settings not read: {e.Message}");
             return null;
         }
     }
@@ -596,7 +596,7 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Headset: {headset.Name} settings not read: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Headset: {headset.Name} settings not read: {e.Message}");
             return null;
         }
     }
@@ -649,11 +649,11 @@ public sealed class LightingProvider : IControlProvider, IRetryPart
         var name = ((ILightingDevice)device).Name;
         if (_dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: {name} lighting mode -> Aura Sync & Windows Dynamic Lighting");
+            SidecarLog.Log($"[vanta-control] dry-run: {name} lighting mode -> Aura Sync & Windows Dynamic Lighting");
             return;
         }
         device.EnableWdl();
-        SidecarLog.Log($"[3zt-rig-control] Lighting: {name} switched to Aura Sync & Windows Dynamic Lighting.");
+        SidecarLog.Log($"[vanta-control] Lighting: {name} switched to Aura Sync & Windows Dynamic Lighting.");
         ApplyCurrent([(ILightingDevice)device]);
     }
 

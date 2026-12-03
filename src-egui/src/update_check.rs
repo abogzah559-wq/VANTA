@@ -131,7 +131,7 @@ pub struct UpdateInfo {
 /// (`cargo xtask sign-update`): version, download URL and checksum.
 fn signed_message(version: &str, url: &str, sha256: &str) -> String {
     format!(
-        "3zT-Rig-update\n{}\n{url}\n{}",
+        "VANTA-update\n{}\n{url}\n{}",
         version.trim().trim_start_matches('v'),
         sha256.to_ascii_lowercase()
     )
@@ -241,7 +241,7 @@ fn newest_candidate_manifest() -> Result<Option<String>, String> {
     let releases: Vec<ApiRelease> = agent()
         .get(RELEASES_API_URL)
         .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "3zT Rig")
+        .header("User-Agent", "VANTA")
         .call()
         .map_err(|e| format!("HTTP error: {e}"))?
         .body_mut()
@@ -281,7 +281,7 @@ fn update_info(
 
     let url = field("url").ok_or_else(|| "No windows-x86_64 URL in manifest".to_string())?;
     if !any_url && !is_release_url(url) {
-        return Err("The update manifest points outside the 3zT Rig releases".to_string());
+        return Err("The update manifest points outside the VANTA releases".to_string());
     }
     let sha256 = field("sha256")
         .map(str::to_ascii_lowercase)
@@ -289,7 +289,7 @@ fn update_info(
         .ok_or_else(|| "No installer checksum in manifest".to_string())?;
     let signature = field("signature").unwrap_or_default();
     if !signature_valid(public_key, &manifest.version, url, &sha256, signature) {
-        return Err("Update refused: it is not signed by 3zT Rig".to_string());
+        return Err("Update refused: it is not signed by VANTA".to_string());
     }
 
     Ok(UpdateInfo {
@@ -362,7 +362,7 @@ pub fn download(
     on_progress: impl Fn(u64, u64),
 ) -> Result<VerifiedInstaller, String> {
     let dir = fresh_download_dir()?;
-    let path = dir.join("3zt-rig-setup.exe");
+    let path = dir.join("vanta-setup.exe");
     let result = download_to(&info.url, &path, on_progress)
         .and_then(|()| lock_and_verify(path, &info.sha256));
     if result.is_err() {
@@ -376,7 +376,7 @@ pub fn download(
 fn fresh_download_dir() -> Result<PathBuf, String> {
     use ring::rand::SecureRandom;
 
-    let base = std::env::temp_dir().join("3zt-rig-update");
+    let base = std::env::temp_dir().join("vanta-update");
     let _ = std::fs::remove_dir_all(&base);
     let mut random = [0u8; 16];
     ring::rand::SystemRandom::new()
@@ -571,7 +571,7 @@ mod tests {
             "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v1.50.0/latest.json";
         let releases = [
             // A release still being built: held back as a pre-release, no manifest yet.
-            api_release(true, false, &[("3zT-Rig_1.52.0_x64-setup.exe", "x")]),
+            api_release(true, false, &[("VANTA_1.52.0_x64-setup.exe", "x")]),
             api_release(true, true, &[("latest.json", RC2)]),
             api_release(false, false, &[("latest.json", STABLE)]),
             api_release(true, false, &[("latest.json", RC2)]),
@@ -642,7 +642,7 @@ mod tests {
     }
 
     const GOOD_URL: &str =
-        "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v9.9.9/3zT-Rig_9.9.9_x64-setup.exe";
+        "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v9.9.9/VANTA_9.9.9_x64-setup.exe";
     const GOOD_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     #[test]
@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn manifest_pointing_elsewhere_is_refused() {
         for url in [
-            "https://example.com/3zT-Rig_9.9.9_x64-setup.exe",
+            "https://example.com/VANTA_9.9.9_x64-setup.exe",
             "http://github.com/abogzah559-wq/3zT-Rig/releases/download/v9.9.9/setup.exe",
             "https://github.com/abogzah559-wq/3zT-Rig/releases/download/../../../other/repo/setup.exe",
             "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v9.9.9/setup.exe?x=1",
@@ -706,7 +706,7 @@ mod tests {
     /// A download folder of its own — `fresh_download_dir` clears the shared
     /// one, which parallel tests must not do to each other.
     fn test_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("3zt-rig-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vanta-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -715,7 +715,7 @@ mod tests {
     #[test]
     fn a_changed_download_fails_the_checksum() {
         let dir = test_dir("checksum");
-        let path = dir.join("3zt-rig-setup.exe");
+        let path = dir.join("vanta-setup.exe");
         std::fs::write(&path, b"installer").unwrap();
         let digest = ring::digest::digest(&ring::digest::SHA256, b"installer");
         let installer = VerifiedInstaller {
@@ -735,7 +735,7 @@ mod tests {
     /// test binary is unsigned, so only the checksum is checked.
     fn verify_copy(name: &str, source: &Path) -> Result<(), String> {
         let dir = test_dir(name);
-        let path = dir.join("3zt-rig-setup.exe");
+        let path = dir.join("vanta-setup.exe");
         std::fs::copy(source, &path).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let sha = hex(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref());
@@ -765,7 +765,7 @@ mod tests {
     #[test]
     fn a_locked_download_cannot_be_replaced() {
         let dir = test_dir("lock");
-        let path = dir.join("3zt-rig-setup.exe");
+        let path = dir.join("vanta-setup.exe");
         std::fs::write(&path, b"installer").unwrap();
         let lock = std::fs::OpenOptions::new()
             .read(true)
@@ -832,7 +832,7 @@ mod tests {
         let body = vec![0x5a; 200_000];
         let url = serve_once(http_ok(&body));
         let dir = test_dir("download");
-        let path = dir.join("3zt-rig-setup.exe");
+        let path = dir.join("vanta-setup.exe");
         let last = std::cell::Cell::new((0, 0));
         download_to(&url, &path, |done, total| last.set((done, total))).unwrap();
         assert_eq!(last.get(), (200_000, 200_000));
@@ -868,7 +868,7 @@ mod tests {
             println!("{} downloaded and verified", info.version);
             drop(installer);
         }
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("3zt-rig-update"));
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("vanta-update"));
     }
 
     const HIGHLIGHTS: &str = "<!--

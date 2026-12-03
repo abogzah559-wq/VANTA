@@ -98,7 +98,7 @@ public sealed class PeripheralBatteryMonitor(LightingProvider lighting, Peripher
         catch (Exception e)
         {
             if (!_receiversFailureLogged)
-                SidecarLog.Log($"[3zt-rig-control] Battery: Logitech receivers not read: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Battery: Logitech receivers not read: {e.Message}");
             _receiversFailureLogged = true;
             return [];
         }
@@ -117,7 +117,7 @@ public sealed class PeripheralBatteryMonitor(LightingProvider lighting, Peripher
         catch (Exception e)
         {
             if (!_baseStationsFailureLogged)
-                SidecarLog.Log($"[3zt-rig-control] Battery: SteelSeries base stations not read: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Battery: SteelSeries base stations not read: {e.Message}");
             _baseStationsFailureLogged = true;
             return [];
         }
@@ -142,7 +142,7 @@ public sealed class PeripheralBatteryMonitor(LightingProvider lighting, Peripher
             catch (Exception e)
             {
                 if (!_logitechFailureLogged)
-                    SidecarLog.Log($"[3zt-rig-control] Battery: Logitech devices not read: {e.Message}");
+                    SidecarLog.Log($"[vanta-control] Battery: Logitech devices not read: {e.Message}");
                 _logitechFailureLogged = true;
                 return result;
             }
@@ -150,7 +150,7 @@ public sealed class PeripheralBatteryMonitor(LightingProvider lighting, Peripher
         catch (Exception e)
         {
             if (!_bluetoothFailureLogged)
-                SidecarLog.Log($"[3zt-rig-control] Battery: Bluetooth devices not read: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Battery: Bluetooth devices not read: {e.Message}");
             _bluetoothFailureLogged = true;
             return [];
         }
@@ -177,7 +177,7 @@ public sealed class PeripheralBatteryMonitor(LightingProvider lighting, Peripher
                     // Logged when first read and when charging starts or stops,
                     // not every minute.
                     if (!_lastKnown.TryGetValue(device.Id, out var before) || before.Charging != status.Charging)
-                        SidecarLog.Log($"[3zt-rig-control] Battery: {device.Name} {status.Percent} %{(status.Charging ? ", charging" : "")}.");
+                        SidecarLog.Log($"[vanta-control] Battery: {device.Name} {status.Percent} %{(status.Charging ? ", charging" : "")}.");
                     _lastKnown[device.Id] = new PeripheralStatus(device.Id, device.Name, device.Kind, status.Percent, status.Charging, battery.Connection);
                     _failureLogged.Remove(device.Id);
                 }
@@ -185,7 +185,7 @@ public sealed class PeripheralBatteryMonitor(LightingProvider lighting, Peripher
             catch (Exception e)
             {
                 if (_failureLogged.Add(device.Id))
-                    SidecarLog.Log($"[3zt-rig-control] Battery: {device.Name} not read: {e.Message}");
+                    SidecarLog.Log($"[vanta-control] Battery: {device.Name} not read: {e.Message}");
             }
             var misses = fresh ? 0 : _misses.GetValueOrDefault(device.Id) + 1;
             _misses[device.Id] = misses;

@@ -116,7 +116,7 @@ pub fn peak(device: Option<&str>) -> Option<f32> {
 /// meter opens a shared capture stream on a thread — its samples are never
 /// read — and publishes the peak about 20 times a second.
 ///
-/// While the stream is open Windows shows 3zT Rig as using the microphone,
+/// While the stream is open Windows shows VANTA as using the microphone,
 /// so it runs only while someone looks: the first [`Meter::level`] starts the
 /// thread, and it closes the stream by itself once `level` hasn't been
 /// called for a second (a window closed, the tray card hidden). Nothing to

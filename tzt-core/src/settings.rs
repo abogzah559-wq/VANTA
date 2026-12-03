@@ -137,15 +137,12 @@ pub fn default_language() -> String {
     "ar".to_owned()
 }
 
-/// A colour filter over the whole screen: a look (`preset`) and the fine
-/// adjustments laid on top of it. Neutral values change nothing.
+/// A colour filter over the whole screen, built from the adjustments the
+/// user sets — no ready-made looks. Neutral values change nothing.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ScreenFilter {
     pub on: bool,
-    /// "none", "vivid", "warm", "cool", "mono", "sepia", "night",
-    /// "protan", "deutan" or "tritan".
-    pub preset: String,
     /// −0.5 … 0.5, added to every channel.
     pub brightness: f32,
     /// 0.5 … 1.5, around mid-grey.
@@ -154,17 +151,29 @@ pub struct ScreenFilter {
     pub saturation: f32,
     /// −1 (cool) … 1 (warm).
     pub temperature: f32,
+    /// −1 (green) … 1 (magenta).
+    pub tint: f32,
+    /// −180 … 180 degrees around the colour wheel.
+    pub hue: f32,
+    /// 0 … 2 each: how much of red, green and blue.
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
 }
 
 impl Default for ScreenFilter {
     fn default() -> Self {
         Self {
             on: false,
-            preset: "none".to_owned(),
             brightness: 0.0,
             contrast: 1.0,
             saturation: 1.0,
             temperature: 0.0,
+            tint: 0.0,
+            hue: 0.0,
+            red: 1.0,
+            green: 1.0,
+            blue: 1.0,
         }
     }
 }
@@ -172,12 +181,26 @@ impl Default for ScreenFilter {
 impl ScreenFilter {
     /// Whether it changes anything at all.
     pub fn is_neutral(&self) -> bool {
+        let d = Self::default();
+        let near = |a: f32, b: f32| (a - b).abs() < 0.005;
         !self.on
-            || (self.preset == "none"
-                && self.brightness.abs() < 0.005
-                && (self.contrast - 1.0).abs() < 0.005
-                && (self.saturation - 1.0).abs() < 0.005
-                && self.temperature.abs() < 0.005)
+            || (near(self.brightness, d.brightness)
+                && near(self.contrast, d.contrast)
+                && near(self.saturation, d.saturation)
+                && near(self.temperature, d.temperature)
+                && near(self.tint, d.tint)
+                && self.hue.abs() < 0.5
+                && near(self.red, d.red)
+                && near(self.green, d.green)
+                && near(self.blue, d.blue))
+    }
+
+    /// Back to no change at all (still on).
+    pub fn reset(&mut self) {
+        *self = Self {
+            on: self.on,
+            ..Self::default()
+        };
     }
 
     /// The 5×5 colour matrix (rows: what each source channel adds to
@@ -187,7 +210,13 @@ impl ScreenFilter {
         if self.is_neutral() {
             return None;
         }
-        let mut m = preset_matrix(&self.preset);
+        // Channel amounts first.
+        let mut m = [
+            [self.red.clamp(0.0, 2.0), 0.0, 0.0],
+            [0.0, self.green.clamp(0.0, 2.0), 0.0],
+            [0.0, 0.0, self.blue.clamp(0.0, 2.0)],
+        ];
+        m = mul3(&m, &hue_matrix(self.hue.clamp(-180.0, 180.0)));
         // Saturation around Rec. 709 luminance.
         let (lr, lg, lb) = (0.2126, 0.7152, 0.0722);
         let s = self.saturation.clamp(0.0, 2.0);
@@ -198,11 +227,17 @@ impl ScreenFilter {
         ];
         m = mul3(&m, &sat);
         // Temperature: warm lifts red and lowers blue, cool the reverse.
+        // Tint: magenta lowers green, green lifts it.
         let t = self.temperature.clamp(-1.0, 1.0);
-        let gains = [1.0 + 0.10 * t, 1.0 + 0.02 * t, 1.0 - 0.18 * t];
+        let g = self.tint.clamp(-1.0, 1.0);
+        let gains = [
+            1.0 + 0.10 * t + 0.04 * g,
+            1.0 + 0.02 * t - 0.12 * g,
+            1.0 - 0.18 * t + 0.04 * g,
+        ];
         for row in &mut m {
-            for (c, g) in gains.iter().enumerate() {
-                row[c] *= g;
+            for (c, k) in gains.iter().enumerate() {
+                row[c] *= k;
             }
         }
         // Contrast around mid-grey, then brightness.
@@ -220,61 +255,33 @@ impl ScreenFilter {
     }
 }
 
-/// A look's own 3×3 matrix (source channel rows → red, green, blue).
-fn preset_matrix(name: &str) -> [[f32; 3]; 3] {
-    match name {
-        "vivid" => {
-            let s = 1.35;
-            let (lr, lg, lb) = (0.2126, 0.7152, 0.0722);
-            [
-                [lr * (1.0 - s) + s, lr * (1.0 - s), lr * (1.0 - s)],
-                [lg * (1.0 - s), lg * (1.0 - s) + s, lg * (1.0 - s)],
-                [lb * (1.0 - s), lb * (1.0 - s), lb * (1.0 - s) + s],
-            ]
-        }
-        "warm" => [[1.08, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.84]],
-        "cool" => [[0.9, 0.0, 0.0], [0.0, 0.98, 0.0], [0.0, 0.0, 1.1]],
-        "mono" => [
-            [0.2126, 0.2126, 0.2126],
-            [0.7152, 0.7152, 0.7152],
-            [0.0722, 0.0722, 0.0722],
+/// Turning every colour `deg` degrees around the wheel, keeping its
+/// brightness (rows: source channels).
+fn hue_matrix(deg: f32) -> [[f32; 3]; 3] {
+    let (sin, cos) = deg.to_radians().sin_cos();
+    // The usual output-row matrix…
+    let o = [
+        [
+            0.213 + cos * 0.787 - sin * 0.213,
+            0.715 - cos * 0.715 - sin * 0.715,
+            0.072 - cos * 0.072 + sin * 0.928,
         ],
-        "sepia" => [
-            [0.393, 0.349, 0.272],
-            [0.769, 0.686, 0.534],
-            [0.189, 0.168, 0.131],
+        [
+            0.213 - cos * 0.213 + sin * 0.143,
+            0.715 + cos * 0.285 + sin * 0.140,
+            0.072 - cos * 0.072 - sin * 0.283,
         ],
-        // Less blue light, for the evening.
-        "night" => [[1.0, 0.0, 0.0], [0.0, 0.82, 0.0], [0.0, 0.0, 0.55]],
-        // Colour-blind aids: the colours a type of colour blindness
-        // confuses are moved where they can be told apart (daltonizing).
-        "protan" => daltonize(&[
-            [0.567, 0.433, 0.0],
-            [0.558, 0.442, 0.0],
-            [0.0, 0.242, 0.758],
-        ]),
-        "deutan" => daltonize(&[[0.625, 0.375, 0.0], [0.7, 0.3, 0.0], [0.0, 0.3, 0.7]]),
-        "tritan" => daltonize(&[[0.95, 0.05, 0.0], [0.0, 0.433, 0.567], [0.0, 0.475, 0.525]]),
-        _ => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-    }
-}
-
-/// The correcting matrix for a simulation `sim` (output rows, as
-/// usually written): `I + E·(I − sim)`, turned to source-channel rows.
-fn daltonize(sim: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
-    const SHIFT: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [0.7, 1.0, 0.0], [0.7, 0.0, 1.0]];
-    let mut lost = [[0.0f32; 3]; 3];
-    for r in 0..3 {
-        for c in 0..3 {
-            lost[r][c] = f32::from(u8::from(r == c)) - sim[r][c];
-        }
-    }
+        [
+            0.213 - cos * 0.213 - sin * 0.787,
+            0.715 - cos * 0.715 + sin * 0.715,
+            0.072 + cos * 0.928 + sin * 0.072,
+        ],
+    ];
+    // …turned to source-channel rows.
     let mut out = [[0.0f32; 3]; 3];
     for r in 0..3 {
         for c in 0..3 {
-            let shifted: f32 = (0..3).map(|k| SHIFT[r][k] * lost[k][c]).sum();
-            // Transposed: row = source channel.
-            out[c][r] = f32::from(u8::from(r == c)) + shifted;
+            out[c][r] = o[r][c];
         }
     }
     out
@@ -384,7 +391,7 @@ pub struct Settings {
     #[serde(default)]
     pub shortcuts: Shortcuts,
     /// Show the dashboard (the panels of live readings) on the desktop. Off
-    /// by default: 3zT Rig then lives in the tray, with the overlay, the
+    /// by default: VANTA then lives in the tray, with the overlay, the
     /// Control Center and Settings a click or a shortcut away.
     #[serde(default)]
     pub dashboard_enabled: bool,
@@ -414,7 +421,7 @@ pub struct Settings {
     pub preferred_gpu: Option<String>,
     /// Window z-layer mode: `"normal"`, `"on_top"` (always on top), `"behind"`
     /// (HWND_BOTTOM), or `"wallpaper"` (reparented into the desktop WorkerW layer
-    /// via the `3zt-rig-wallpaper` host process — survives Win+D).
+    /// via the `vanta-wallpaper` host process — survives Win+D).
     #[serde(default = "default_window_layer")]
     pub window_layer: String,
     /// When true, floating panel windows cannot be moved by dragging.
@@ -441,7 +448,7 @@ pub struct Settings {
     pub pinned_positions: HashMap<String, [i32; 2]>,
     /// Screen position `[x, y]` for the wallpaper-mode host window. Captured from
     /// the main window when switching into wallpaper mode (so the user positions it
-    /// in a normal layer, then switches), and used by the `3zt-rig-wallpaper` host
+    /// in a normal layer, then switches), and used by the `vanta-wallpaper` host
     /// instead of centring on the monitor. `None` until first set.
     #[serde(default)]
     pub wallpaper_position: Option<[i32; 2]>,
@@ -520,7 +527,7 @@ pub struct Settings {
     /// Values past their warning or critical level turn amber or red.
     #[serde(default = "default_true")]
     pub overlay_state_colors: bool,
-    /// A video as the desktop background, played by `3zt-rig-video`
+    /// A video as the desktop background, played by `vanta-video`
     /// behind the desktop icons (and behind the dashboard in wallpaper mode).
     #[serde(default)]
     pub video_wallpaper_enabled: bool,
@@ -611,7 +618,7 @@ pub struct Settings {
     /// The microphone's level in recordings, 0.1–2.
     #[serde(default = "default_one")]
     pub capture_mic_volume: f32,
-    /// Where clips and screenshots go; empty = Videos\3zT Rig.
+    /// Where clips and screenshots go; empty = Videos\VANTA.
     #[serde(default)]
     pub capture_folder: String,
     /// The replay kept in memory instead of on the drive.
@@ -644,10 +651,6 @@ pub struct Settings {
     /// Id of the profile the current look belongs to.
     #[serde(default)]
     pub look_profile: Option<String>,
-    /// Programs that switch the Control Center profile while they run
-    /// (#307), checked in order; see `profile_rules`.
-    #[serde(default)]
-    pub app_rules: Vec<crate::profile_rules::AppRule>,
     /// The active profile's desktop background (#306); `None` = Windows'
     /// own. Part of the profile's look.
     #[serde(default)]
@@ -934,7 +937,6 @@ impl Default for Settings {
             overlay_enabled: false,
             profile_looks: HashMap::new(),
             look_profile: None,
-            app_rules: Vec::new(),
             desktop_background: None,
             desktop_background_before: None,
             wallpaper_engine: None,
@@ -1235,7 +1237,7 @@ fn migrate_overlay_layout(s: &mut Settings) {
 // --- File I/O --------------------------------------------------------------
 
 pub fn settings_path(dir: &Path) -> PathBuf {
-    dir.join("3zt-rig-settings.json")
+    dir.join("vanta-settings.json")
 }
 
 pub fn load_settings(dir: &Path) -> Settings {
@@ -1255,7 +1257,7 @@ pub fn load_settings(dir: &Path) -> Settings {
                 };
                 crate::debug::log_error(
                     dir,
-                    &format!("settings: parse error — {e}, {note}; the file is kept as 3zt-rig-settings.json.corrupt"),
+                    &format!("settings: parse error — {e}, {note}; the file is kept as vanta-settings.json.corrupt"),
                 );
                 s
             }
@@ -1387,21 +1389,47 @@ mod tests {
     }
 
     #[test]
-    fn every_look_keeps_white_close_to_white() {
-        for look in [
-            "vivid", "warm", "cool", "mono", "sepia", "protan", "deutan", "tritan",
-        ] {
-            let f = super::ScreenFilter {
-                on: true,
-                preset: look.to_owned(),
-                ..super::ScreenFilter::default()
-            };
+    fn every_adjustment_keeps_white_close_to_white() {
+        let base = super::ScreenFilter {
+            on: true,
+            ..super::ScreenFilter::default()
+        };
+        let cases = [
+            super::ScreenFilter { temperature: 1.0, ..base.clone() },
+            super::ScreenFilter { temperature: -1.0, ..base.clone() },
+            super::ScreenFilter { tint: 1.0, ..base.clone() },
+            super::ScreenFilter { tint: -1.0, ..base.clone() },
+            super::ScreenFilter { hue: 120.0, ..base.clone() },
+            super::ScreenFilter { saturation: 0.0, ..base.clone() },
+            super::ScreenFilter { saturation: 2.0, ..base.clone() },
+        ];
+        for f in cases {
             let m = f.matrix().unwrap();
             for (c, offset) in m[4].iter().take(3).enumerate() {
                 let white: f32 = m.iter().take(3).map(|row| row[c]).sum::<f32>() + offset;
-                assert!(white > 0.6, "{look}: channel {c} of white is {white}");
+                assert!(white > 0.75, "{f:?}: channel {c} of white is {white}");
             }
         }
+    }
+
+    #[test]
+    fn a_hue_turn_all_the_way_round_changes_nothing() {
+        let m = super::hue_matrix(0.0);
+        for r in 0..3 {
+            for c in 0..3 {
+                let want = if r == c { 1.0 } else { 0.0 };
+                assert!((m[r][c] - want).abs() < 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn a_filter_from_before_loads_without_its_look() {
+        let f: super::ScreenFilter =
+            serde_json::from_str(r#"{"on":true,"preset":"sepia","contrast":1.2}"#).unwrap();
+        assert!(f.on);
+        assert!((f.contrast - 1.2).abs() < 1e-6);
+        assert!((f.red - 1.0).abs() < 1e-6);
     }
 
     #[test]

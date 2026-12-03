@@ -32,7 +32,7 @@ public class SafetyGuardTests
     public void The_line_says_why_and_what_each_domain_handed_back()
     {
         Assert.Equal(
-            "[3zt-rig-control] Handed back to the firmware because the service stops: fan: 2 headers to the BIOS (Fan #1, Fan #2); cpu_limit: the BIOS limits (PPT 162 W, TDC 120 A, EDC 180 A).",
+            "[vanta-control] Handed back to the firmware because the service stops: fan: 2 headers to the BIOS (Fan #1, Fan #2); cpu_limit: the BIOS limits (PPT 162 W, TDC 120 A, EDC 180 A).",
             SafetyGuard.Line(SafetyGuard.ServiceStops, dryRun: false,
                 ["fan: 2 headers to the BIOS (Fan #1, Fan #2)", "cpu_limit: the BIOS limits (PPT 162 W, TDC 120 A, EDC 180 A)"]));
     }

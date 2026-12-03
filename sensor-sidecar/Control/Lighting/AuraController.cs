@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace SensorSidecar.Control.Lighting;
 
-/// One lighting device 3zT Rig can drive — the motherboard's controller
+/// One lighting device VANTA can drive — the motherboard's controller
 /// today; monitors and peripherals later (#212 and follow-ups). Aura Sync:
 /// a profile's one effect goes to every device, each translating it into
 /// its own protocol.
@@ -132,7 +132,7 @@ public sealed class AuraController : ILightingDevice, IDisposable
         catch (Exception e)
         {
             reason = "Lighting is unavailable: USB devices could not be listed.";
-            LightingLog.Discovery($"[3zt-rig-control] Aura: HID enumeration failed: {e.Message}");
+            LightingLog.Discovery($"[vanta-control] Aura: HID enumeration failed: {e.Message}");
             return null;
         }
 
@@ -156,21 +156,21 @@ public sealed class AuraController : ILightingDevice, IDisposable
                 var table = device.Read(ReplyTimeout) is { } cfg ? AuraUsb.ParseConfigTable(cfg) : null;
                 if (table is null)
                 {
-                    LightingLog.Discovery($"[3zt-rig-control] Aura: 0x{info.ProductId:X4} gave no config table.");
+                    LightingLog.Discovery($"[vanta-control] Aura: 0x{info.ProductId:X4} gave no config table.");
                     device.Dispose();
                     continue;
                 }
                 var zones = AuraUsb.Zones(family, table);
                 // The firmware and table are what a fixture needs to add or
                 // fix a board — they land in the diagnostics ZIP via this log.
-                LightingLog.Discovery($"[3zt-rig-control] Aura: 0x{info.ProductId:X4} {family} firmware '{firmware}', " +
+                LightingLog.Discovery($"[vanta-control] Aura: 0x{info.ProductId:X4} {family} firmware '{firmware}', " +
                     $"config {Convert.ToHexString(table)}, zones {string.Join(", ", zones.Select(z => $"{z.Id}({z.Leds})"))}.");
                 reason = "";
                 return new AuraController(info, device, family, firmware, zones, table);
             }
             catch (Exception e)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Aura: 0x{info.ProductId:X4} not usable: {e.Message}");
+                LightingLog.Discovery($"[vanta-control] Aura: 0x{info.ProductId:X4} not usable: {e.Message}");
                 device?.Dispose();
             }
         }

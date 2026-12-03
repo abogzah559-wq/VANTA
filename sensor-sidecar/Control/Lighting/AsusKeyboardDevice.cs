@@ -257,7 +257,7 @@ public sealed class AsusKeyboardDevice : ILightingDevice, IBatteryDevice, IKeybo
                 {
                     // The mouse's or the receiver's own channel — or a keyboard
                     // that answers differently; the reply shows which.
-                    LightingLog.Discovery($"[3zt-rig-control] Lighting: receiver channel 0x{info.ProductId:X4} report 0x{reportId:X2} " +
+                    LightingLog.Discovery($"[vanta-control] Lighting: receiver channel 0x{info.ProductId:X4} report 0x{reportId:X2} " +
                         $"is not a keyboard (layout reply {Hex(layout, 8)}).");
                     device.Dispose();
                     continue;
@@ -267,7 +267,7 @@ public sealed class AsusKeyboardDevice : ILightingDevice, IBatteryDevice, IKeybo
                 // receiver the name is the paired keyboard's own, like the mouse's.
                 var nth = found.Count(f => f._model.Name == model.Name) + 1;
                 var name = model.Receiver ? PairedKeyboardName(paired, reportId) ?? model.Name : model.Name;
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model.Name} 0x{info.ProductId:X4} report 0x{reportId:X2}" +
+                LightingLog.Discovery($"[vanta-control] Lighting: {model.Name} 0x{info.ProductId:X4} report 0x{reportId:X2}" +
                     (name != model.Name ? $" ({name})" : "") + $", layout {Hex(layout, 8)}, version {Hex(version, 16)}.");
                 var batteryId = model.Receiver ? PairedKeyboardProductId(paired, reportId) : info.ProductId;
                 found.Add(new AsusKeyboardDevice(info, device, model, reportId,
@@ -278,7 +278,7 @@ public sealed class AsusKeyboardDevice : ILightingDevice, IBatteryDevice, IKeybo
             }
             catch (Exception e)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model.Name} 0x{info.ProductId:X4} not usable: {e.Message}");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model.Name} 0x{info.ProductId:X4} not usable: {e.Message}");
                 device?.Dispose();
             }
         }
@@ -287,7 +287,7 @@ public sealed class AsusKeyboardDevice : ILightingDevice, IBatteryDevice, IKeybo
         var keep = KeepIndices(found.Select(k => (k._model.Receiver, k.Name)).ToList());
         foreach (var dropped in found.Where((_, i) => !keep.Contains(i)))
         {
-            LightingLog.Discovery($"[3zt-rig-control] Lighting: {dropped.Name} is connected by cable too — the receiver's entry is left out.");
+            LightingLog.Discovery($"[vanta-control] Lighting: {dropped.Name} is connected by cable too — the receiver's entry is left out.");
             dropped.Dispose();
         }
         var kept = found.Where((_, i) => keep.Contains(i)).ToList();
@@ -545,12 +545,12 @@ public sealed class AsusKeyboardDevice : ILightingDevice, IBatteryDevice, IKeybo
         var settings = KeyboardSettingsCommands.Parse(reply, _reportId);
         var raw = reply is null ? "nothing" : Hid.ReplyHex(reply);
         if (settings is null && raw != _loggedPower)
-            SidecarLog.Log($"[3zt-rig-control] Keyboard: {Name} 0x{_info.ProductId:X4} energy settings not read from {raw}.");
+            SidecarLog.Log($"[vanta-control] Keyboard: {Name} 0x{_info.ProductId:X4} energy settings not read from {raw}.");
         // Each read whose settings differ from the last, with its reply: a
         // setting that changed with no write from here shows in the log (a
         // sleep setting seen back at its old value after an app restart).
         if (settings is not null && settings != _loggedSettings)
-            SidecarLog.Log($"[3zt-rig-control] Keyboard: {Name} 0x{_info.ProductId:X4} read idle {settings.IdleCode}, power saving {settings.PowerSaving}, low battery {settings.LowBatteryLevel} % from {raw}.");
+            SidecarLog.Log($"[vanta-control] Keyboard: {Name} 0x{_info.ProductId:X4} read idle {settings.IdleCode}, power saving {settings.PowerSaving}, low battery {settings.LowBatteryLevel} % from {raw}.");
         _loggedPower = settings is null ? raw : null;
         if (settings is not null)
             _loggedSettings = settings;
@@ -569,7 +569,7 @@ public sealed class AsusKeyboardDevice : ILightingDevice, IBatteryDevice, IKeybo
             var writes = KeyboardSettingsCommands.Writes(_reportId, _info.OutputReportLength, now, wanted);
             if (writes.Count == 0)
                 return now;
-            SidecarLog.Log($"[3zt-rig-control] Keyboard: {Name} writes {string.Join(" ", writes.Select(Hid.ReplyHex))}.");
+            SidecarLog.Log($"[vanta-control] Keyboard: {Name} writes {string.Join(" ", writes.Select(Hid.ReplyHex))}.");
             foreach (var write in writes)
                 SendAcknowledged(write, $"setting {write[2]:X2}");
             var back = ParseLogged(AskLocked(GetPower))
@@ -590,7 +590,7 @@ public sealed class AsusKeyboardDevice : ILightingDevice, IBatteryDevice, IKeybo
         Send(frame);
         if (AwaitEcho(frame[1], frame[2]))
             return;
-        SidecarLog.Log($"[3zt-rig-control] Keyboard: {Name} didn't acknowledge {what}, sending it again.");
+        SidecarLog.Log($"[vanta-control] Keyboard: {Name} didn't acknowledge {what}, sending it again.");
         Send(frame);
         if (!AwaitEcho(frame[1], frame[2]))
             throw new IOException($"{Name} didn't acknowledge {what}.");

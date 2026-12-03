@@ -19,8 +19,8 @@ public sealed class ControlPipeWorkerTests : IAsyncLifetime
 {
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(5);
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"3zt-rig-controlpipe-{Guid.NewGuid():N}");
-    private readonly string _pipeName = $"3zt-rig-control-test-{Guid.NewGuid():N}";
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"vanta-controlpipe-{Guid.NewGuid():N}");
+    private readonly string _pipeName = $"vanta-control-test-{Guid.NewGuid():N}";
     private readonly IPipeClientVerifier _verifier = Substitute.For<IPipeClientVerifier>();
     private readonly IControlProvider _powerPlan = Substitute.For<IControlProvider>();
     private readonly FanProvider _fans;
@@ -217,7 +217,7 @@ public sealed class ControlPipeWorkerTests : IAsyncLifetime
     public async Task A_denied_client_is_closed_unanswered_and_the_next_one_is_served()
     {
         _verifier.Verify(Arg.Any<NamedPipeServerStream>())
-            .Returns(VerifyResult.Deny("not the installed 3zt-rig.exe"), VerifyResult.Allow());
+            .Returns(VerifyResult.Deny("not the installed vanta.exe"), VerifyResult.Allow());
 
         using (var denied = await ConnectAsync())
             Assert.Null(await denied.ReadLineAsync());

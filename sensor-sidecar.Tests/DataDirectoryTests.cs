@@ -15,13 +15,13 @@ public sealed class DataDirectoryTests : IDisposable
     private static readonly SecurityIdentifier Me = WindowsIdentity.GetCurrent().User!;
     private static readonly SecurityIdentifier Users = new(WellKnownSidType.BuiltinUsersSid, null);
 
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "3zt-rig-datadir-tests-" + Guid.NewGuid());
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "vanta-datadir-tests-" + Guid.NewGuid());
     private readonly string _dir;
 
     public DataDirectoryTests()
     {
         Directory.CreateDirectory(_root);
-        _dir = Path.Combine(_root, "com.3zt.rig");
+        _dir = Path.Combine(_root, "com.vanta.app");
     }
 
     public void Dispose()
@@ -75,13 +75,13 @@ public sealed class DataDirectoryTests : IDisposable
         Assert.Null(DataDirectory.EnsureSecure(_dir, Me));
         var dumps = Path.Combine(_dir, "dumps");
         Directory.CreateDirectory(dumps); // inherits "Users read" from the data folder
-        File.WriteAllText(Path.Combine(dumps, "3zt-rig-service.exe.1234.dmp"), "dump");
+        File.WriteAllText(Path.Combine(dumps, "vanta-service.exe.1234.dmp"), "dump");
         Assert.Contains(RulesOf(dumps, inherited: true), r => r.IdentityReference.Equals(Users));
 
         Assert.Null(DataDirectory.EnsureDumpFolder(dumps, Me));
 
         Assert.DoesNotContain(RulesOf(dumps, inherited: true), r => r.IdentityReference.Equals(Users));
-        var fileRules = new FileInfo(Path.Combine(dumps, "3zt-rig-service.exe.1234.dmp")).GetAccessControl()
+        var fileRules = new FileInfo(Path.Combine(dumps, "vanta-service.exe.1234.dmp")).GetAccessControl()
             .GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>();
         Assert.DoesNotContain(fileRules, r => r.IdentityReference.Equals(Users));
     }

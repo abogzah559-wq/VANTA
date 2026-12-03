@@ -26,7 +26,7 @@ public static class DllSearchPath
     public static void Restrict()
     {
         if (!SetDefaultDllDirectories(LoadLibrarySearchApplicationDir | LoadLibrarySearchSystem32))
-            SidecarLog.Log($"[3zt-rig-service] DLL search path not restricted (error {Marshal.GetLastPInvokeError()}).");
+            SidecarLog.Log($"[vanta-service] DLL search path not restricted (error {Marshal.GetLastPInvokeError()}).");
     }
 
     /// A driver library from System32, by bare name. Use this, not

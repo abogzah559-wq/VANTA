@@ -19,7 +19,7 @@
 //!
 //! [`apply`] hands the thread new chords; it unregisters the old ones and
 //! registers the new ones without a restart. [`set_paused`] holds them all
-//! off while Settings waits for a new chord, so pressing one 3zT Rig holds
+//! off while Settings waits for a new chord, so pressing one VANTA holds
 //! reaches the window instead of firing.
 
 #![allow(unsafe_code)]
@@ -799,7 +799,7 @@ mod win32_tests {
         shortcuts.set(Action::Overlay, Some(overlay));
         assert!(free(overlay), "the test chord is free to begin with");
 
-        let dir = std::env::temp_dir().join(format!("3zt-rig-hotkey-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vanta-hotkey-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let _thread = spawn(dir.clone(), shortcuts.clone(), tx, egui::Context::default());

@@ -1,6 +1,6 @@
 # Headset equalizer — research (#483)
 
-What ASUS headsets' equalizer is, which commands set it, and what 3zT Rig can
+What ASUS headsets' equalizer is, which commands set it, and what VANTA can
 build on. Sources were read as text and never run. Nothing in this document
 has been sent to a headset yet.
 
@@ -17,9 +17,9 @@ Gear Link marks an equalizer that runs in the headset with
 `deviceProps.hardwareEffect.equalizer`. Its other audio effects — reverb,
 virtual surround, the parametric EQ, the "audio profiles" — run in ASUS's
 own Windows audio service (`window.service`, `SetAudioEffects`), not in the
-headset, so 3zT Rig leaves them out.
+headset, so VANTA leaves them out.
 
-| Model | USB id | In 3zT Rig | Hardware EQ | Schema | Bands shown | Gain scale (flat) |
+| Model | USB id | In VANTA | Hardware EQ | Schema | Bands shown | Gain scale (flat) |
 |---|---|---|---|---|---|---|
 | ROG Delta II | 1AFA | yes (verified) | yes | legacy | 8: 125 Hz – 16 kHz | 0–100 (50) |
 | ROG Delta II KJP | 1D41 | yes | yes | legacy | 8 | 0–100 (50) |
@@ -29,7 +29,7 @@ headset, so 3zT Rig leaves them out.
 | ROG Gjallar | 1CB0 | no | yes | newer | 10 | 0–24 |
 | ROG Pelta Core | 1D62 | no | **no** (`hasHWAudioEffects: false`) | — | — | — |
 
-The five models 3zT Rig already supports are exactly the five with the
+The five models VANTA already supports are exactly the five with the
 legacy schema, so the EQ can be built for all of them with one set of
 frames.
 
@@ -57,7 +57,7 @@ caps give no EQ range — its 0–100 sliders there belong to the reverb, so
 the live read must confirm this); Pelta
 0–24 with 12 flat (G-Helper's `Pelta.MaxEqualizerGain`, Gear Link's
 `slider: {start: 0, end: 24}`). Neither source labels the steps in dB, so
-3zT Rig shouldn't either.
+VANTA shouldn't either.
 
 **Quirk (G-Helper):** the firmware ignores an all-bands table sent right
 after the EQ is switched on — G-Helper pauses 100 ms and then sends every
@@ -76,7 +76,7 @@ tables of its own:
 - Pelta (0–24): the same eight plus Communication, Immersive, Movie, Music,
   CS2, FPS.
 
-A preset in 3zT Rig would write those gains band by band. They are
+A preset in VANTA would write those gains band by band. They are
 G-Helper's numbers, not ASUS's — to be labelled as such.
 
 ## Newer schema (Cetra Open Wireless, Gjallar) — not built
@@ -86,11 +86,11 @@ These keep EQ settings per *audio profile* inside the headset:
 key 37 `[audioProfileId, equalizerProfileId, bandCount, (index, gain)…]`,
 `equalizerProfile` key 45, `audioProfileConfig` key 46, phantom bass key 39
 (Cetra Open). The command byte these keys go with is set elsewhere in the
-newer protocol and wasn't settled here, and 3zT Rig doesn't support
+newer protocol and wasn't settled here, and VANTA doesn't support
 either headset yet (no battery, lighting or settings). Left for when one of
 them is added.
 
-## What 3zT Rig can build (proposal)
+## What VANTA can build (proposal)
 
 1. **Equalizer group on the Headset page** for the five supported models:
    on/off, one slider per band the model shows (8 or 10, labelled in Hz /

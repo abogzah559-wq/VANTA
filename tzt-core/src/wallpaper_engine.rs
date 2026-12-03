@@ -2,7 +2,7 @@
 //! Wallpaper Engine wallpapers — one per screen — or pause Wallpaper Engine
 //! (to free the graphics card while gaming), or leave it alone.
 //!
-//! 3zT Rig doesn't draw live wallpapers itself; it drives Wallpaper Engine
+//! VANTA doesn't draw live wallpapers itself; it drives Wallpaper Engine
 //! through its documented command line
 //! (<https://help.wallpaperengine.io/en/functionality/cli.html>):
 //! `wallpaper64.exe -control openWallpaper -file <project.json> -monitor N`,
@@ -250,7 +250,7 @@ pub fn parse_project(folder: &Path, json: &str) -> Option<Wallpaper> {
     })
 }
 
-/// What 3zT Rig reads from Wallpaper Engine's `config.json`.
+/// What VANTA reads from Wallpaper Engine's `config.json`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Config {
     /// Windows monitor id (normalized, see [`normalize_id`]) → its number.
@@ -548,7 +548,7 @@ mod tests {
             .to_string_lossy()
             .to_ascii_lowercase();
         assert!(process_running(&[own.as_str()]), "{own} runs this test");
-        assert!(!process_running(&["3zt-rig-no-such-process-702.exe"]));
+        assert!(!process_running(&["vanta-no-such-process-702.exe"]));
     }
 
     fn pic(screen: &str, path: &str) -> ScreenPicture {
@@ -826,7 +826,7 @@ mod tests {
 
     #[test]
     fn a_project_gives_its_title_kind_and_preview() {
-        let dir = std::env::temp_dir().join("3zt-rig-we-project-test");
+        let dir = std::env::temp_dir().join("vanta-we-project-test");
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("preview.gif"), b"GIF89a").unwrap();
         let w = parse_project(
@@ -843,7 +843,7 @@ mod tests {
         assert!(w.file.ends_with("project.json"));
         // No title: the folder's name; a missing preview file: none.
         let w = parse_project(&dir, r#"{"preview":"missing.jpg"}"#).unwrap();
-        assert_eq!(w.title, "3zt-rig-we-project-test");
+        assert_eq!(w.title, "vanta-we-project-test");
         assert_eq!(w.preview, None);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(parse_project(&dir, "{"), None);

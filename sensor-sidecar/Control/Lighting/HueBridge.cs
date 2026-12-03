@@ -104,7 +104,7 @@ public sealed class HueBridge : IDisposable
     private static async Task<JsonArray> ReadAsync(HttpResponseMessage response, CancellationToken ct)
     {
         if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
-            throw new InvalidOperationException("The Hue Bridge no longer knows 3zT Rig — pair it again.");
+            throw new InvalidOperationException("The Hue Bridge no longer knows VANTA — pair it again.");
         var body = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
         if (body?["errors"]?.AsArray().FirstOrDefault()?["description"]?.GetValue<string>() is { } error)
             throw new InvalidOperationException($"Hue Bridge: {error}");
@@ -127,7 +127,7 @@ public sealed class HueBridge : IDisposable
             }
             catch (Exception e) when (ip is null)
             {
-                SidecarLog.Log($"[3zt-rig-control] Hue: {a} answered mDNS but not as a bridge: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Hue: {a} answered mDNS but not as a bridge: {e.Message}");
                 return null;
             }
         }));
@@ -164,7 +164,7 @@ public sealed class HueBridge : IDisposable
         var reply = await Call(bridge.Ip, tls, async () =>
         {
             using var response = await http.PostAsJsonAsync($"https://{bridge.Ip}/api",
-                new JsonObject { ["devicetype"] = $"3zt-rig#{device}" }, ct);
+                new JsonObject { ["devicetype"] = $"vanta#{device}" }, ct);
             return (await response.Content.ReadFromJsonAsync<JsonArray>(ct))?.FirstOrDefault();
         });
         if (reply?["success"]?["username"]?.GetValue<string>() is { } key)
@@ -202,7 +202,7 @@ public sealed class HueBridge : IDisposable
         }
         catch (SocketException e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Hue: mDNS search failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Hue: mDNS search failed: {e.Message}");
         }
         return found;
     }

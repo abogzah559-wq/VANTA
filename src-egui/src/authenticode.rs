@@ -131,7 +131,7 @@ mod tests {
     #[test]
     fn unsigned_file_is_rejected() {
         let path =
-            std::env::temp_dir().join(format!("3zt-rig-unsigned-{}.exe", std::process::id()));
+            std::env::temp_dir().join(format!("vanta-unsigned-{}.exe", std::process::id()));
         std::fs::write(&path, b"MZ not really an executable").unwrap();
         let result = verified_signer_subject(&path);
         let _ = std::fs::remove_file(&path);
@@ -168,7 +168,7 @@ mod tests {
         // The installed app, on a machine that has it (not CI) and when it
         // is a release (a local build is signed with an untrusted
         // certificate Windows doesn't verify).
-        let installed = Path::new(r"C:\Program Files\3zT Rig\3zt-rig.exe");
+        let installed = Path::new(r"C:\Program Files\VANTA\vanta.exe");
         if installed.exists() && verified_signer_subject(installed).is_ok() {
             files.push(installed.to_path_buf());
         }
@@ -185,7 +185,7 @@ mod tests {
         let mut bytes = std::fs::read(pawnio_setup()).unwrap();
         let middle = bytes.len() / 2;
         bytes[middle] ^= 0xFF;
-        let path = std::env::temp_dir().join(format!("3zt-rig-changed-{}.exe", std::process::id()));
+        let path = std::env::temp_dir().join(format!("vanta-changed-{}.exe", std::process::id()));
         std::fs::write(&path, &bytes).unwrap();
         let result = verified_signer_subject(&path);
         let _ = std::fs::remove_file(&path);
@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_rejected() {
-        let path = std::env::temp_dir().join(format!("3zt-rig-missing-{}.exe", std::process::id()));
+        let path = std::env::temp_dir().join(format!("vanta-missing-{}.exe", std::process::id()));
         assert!(verified_signer_subject(&path).is_err());
     }
 }

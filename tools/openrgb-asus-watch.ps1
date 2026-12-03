@@ -4,7 +4,7 @@
 #   pwsh -NoProfile -File tools/openrgb-asus-watch.ps1                  -> report new entries
 #   pwsh -NoProfile -File tools/openrgb-asus-watch.ps1 -Json            -> the same, as JSON
 #   pwsh -NoProfile -File tools/openrgb-asus-watch.ps1 -UpdateBaseline  -> mark everything as reviewed
-# Each new entry says whether 3zT Rig already has the driver for its protocol
+# Each new entry says whether VANTA already has the driver for its protocol
 # family (then adding it is mostly a table entry plus a hardware check) or not.
 param([switch]$Json, [switch]$UpdateBaseline)
 
@@ -35,7 +35,7 @@ $files = @($paths | Where-Object { $_ -like '*Detect.cpp' })
 $headers = @($paths | Where-Object { $_ -like '*Devices.h' })
 if ($files.Count -eq 0) { throw "No *Detect.cpp found under $($folders -join ', ') - did OpenRGB move them?" }
 
-# OpenRGB detector -> the 3zT Rig driver for that protocol family, if any.
+# OpenRGB detector -> the VANTA driver for that protocol family, if any.
 $drivers = @{
     'DetectAsusAuraUSBKeyboard'     = 'AsusKeyboardDevice.Model (keyboard table)'
     'DetectAsusMonitorControllers'  = 'AsusMonitorDevice.Model (monitor table)'
@@ -43,7 +43,7 @@ $drivers = @{
     'DetectAsusAuraUSBAddressable'  = 'AuraUsb.Family (Aura USB controller)'
 }
 
-# Every product id 3zT Rig' lighting code mentions.
+# Every product id VANTA' lighting code mentions.
 $known = @{}
 Get-ChildItem (Join-Path $root 'sensor-sidecar/Control/Lighting') -Filter *.cs | ForEach-Object {
     foreach ($m in [regex]::Matches((Get-Content $_.FullName -Raw), '0x([0-9A-Fa-f]{4})\b')) {

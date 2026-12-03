@@ -1,4 +1,4 @@
-//! The app's side of the capture: runs `3zt-rig-capture.exe` while the
+//! The app's side of the capture: runs `vanta-capture.exe` while the
 //! instant replay is on (or for one recording or screenshot), sends it the
 //! shortcuts' and the panel's commands and keeps what it reports for the
 //! Capture page and the panel.
@@ -44,6 +44,9 @@ pub struct Status {
     pub error: Option<(String, Instant)>,
     /// When the replay started filling (how far back it reaches yet).
     pub replay_since: Option<Instant>,
+    /// Windows Security's controlled folder access refused a save: the
+    /// capture page offers to allow the capture program.
+    pub blocked_by_security: bool,
 }
 
 pub struct CaptureLink {
@@ -66,11 +69,18 @@ impl CaptureLink {
     pub fn status(&self) -> Status {
         self.status.lock_safe().clone()
     }
+
+    /// After the capture program was allowed to save.
+    pub fn clear_security_block(&self) {
+        let mut st = self.status.lock_safe();
+        st.blocked_by_security = false;
+        st.error = None;
+    }
 }
 
-/// Where clips go when no folder is chosen: Videos\3zT Rig.
+/// Where clips go when no folder is chosen: Videos\VANTA.
 pub fn default_folder() -> PathBuf {
-    videos_folder().join("3zT Rig")
+    videos_folder().join("VANTA")
 }
 
 #[cfg(windows)]
@@ -146,9 +156,13 @@ pub fn toast(e: &Event) {
         ),
         Event::RecordingSaved(p) => (tr("Recording saved"), name(p)),
         Event::Screenshot(p) => (tr("Screenshot saved"), name(p)),
+        Event::Error(msg) if msg == SECURITY_BLOCK => (
+            tr("Windows Security blocked the save"),
+            tr("Open VANTA → Capture and press “Allow VANTA to save”").to_owned(),
+        ),
         Event::Error(msg) if msg == "replay-off" => (
             tr("Instant replay is off"),
-            tr("Turn it on in 3zT Rig → Capture to save clips").to_owned(),
+            tr("Turn it on in VANTA → Capture to save clips").to_owned(),
         ),
         Event::Error(msg) => (tr("Capture"), msg.clone()),
         Event::Ready { .. } => return,
@@ -160,6 +174,10 @@ pub fn toast(e: &Event) {
     };
     show_notice(title, &message, kind);
 }
+
+/// The error a save gets while Windows Security's controlled folder access
+/// keeps the capture out of its folder.
+pub const SECURITY_BLOCK: &str = "security-block";
 
 /// What kind of on-screen notice: its colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,7 +273,7 @@ impl Running {
 fn spawn(opts: &Options, dir: &Path, events: &Sender<Event>) -> std::io::Result<Running> {
     let exe = std::env::current_exe()?
         .parent()
-        .map(|d| d.join("3zt-rig-capture.exe"))
+        .map(|d| d.join("vanta-capture.exe"))
         .unwrap_or_default();
     let mut cmd = Process::new(&exe);
     cmd.args(opts.args())
@@ -413,9 +431,23 @@ fn run(
                 Event::Error(msg) => {
                     debug::log_warn(dir, &format!("capture: {msg}"));
                     st.error = Some((msg.clone(), Instant::now()));
+                    if crate::folder_guard::blocked(msg) {
+                        st.blocked_by_security = true;
+                    }
                 }
             }
+            if matches!(
+                e,
+                Event::Saved(_) | Event::RecordingSaved(_) | Event::Screenshot(_)
+            ) {
+                st.blocked_by_security = false;
+            }
+            let blocked = st.blocked_by_security;
             drop(st);
+            let e = match e {
+                Event::Error(_) if blocked => Event::Error(SECURITY_BLOCK.to_owned()),
+                other => other,
+            };
             on_event(&e);
         }
 
@@ -541,6 +573,6 @@ mod tests {
     #[test]
     fn an_empty_folder_is_videos() {
         let s = settings::Settings::default();
-        assert!(options(&s, Path::new("x")).folder.ends_with("3zT Rig"));
+        assert!(options(&s, Path::new("x")).folder.ends_with("VANTA"));
     }
 }

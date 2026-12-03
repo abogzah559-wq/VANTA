@@ -177,31 +177,20 @@ pub fn title_bar(ui: &mut Ui, dc: &DialogColors, id: &str, middle: impl FnOnce(&
                 ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
             }
             let p = ui.painter();
-            // The mark: a rounded square in the brand colour with the name.
+            // The mark: VANTA's icon.
             let mark =
                 Rect::from_center_size(pos2(bar.left() + 30.0, bar.center().y), vec2(24.0, 24.0));
-            p.rect_filled(mark, CornerRadius::same(7), dc.toggle_on);
-            p.rect_filled(
-                Rect::from_min_max(mark.min, pos2(mark.max.x, mark.center().y)),
-                CornerRadius {
-                    nw: 7,
-                    ne: 7,
-                    sw: 0,
-                    se: 0,
-                },
-                Color32::from_white_alpha(28),
-            );
-            p.text(
-                mark.center(),
-                egui::Align2::CENTER_CENTER,
-                "3z",
-                crate::fonts::heading(11.5),
+            let icon = crate::brand::app_icon(ui.ctx());
+            p.image(
+                icon.id(),
+                mark,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                 Color32::WHITE,
             );
             p.text(
                 pos2(mark.right() + 10.0, bar.center().y),
                 egui::Align2::LEFT_CENTER,
-                "3zT Rig",
+                "VANTA",
                 crate::fonts::heading(15.0),
                 dc.title,
             );

@@ -11,12 +11,12 @@
 ## Sensor Sidecar
 
 Hardware sensor data (GPU temp, CPU temp, fan speeds, voltages, disk temps) is
-collected by `3zt-rig-service.exe` — a self-contained .NET 10 executable that
+collected by `vanta-service.exe` — a self-contained .NET 10 executable that
 embeds `LibreHardwareMonitorLib` and streams readings over a Windows named pipe.
 LibreHardwareMonitor runs in a worker process of the service (the same exe with
 `--hardware-worker`), which the service restarts if a driver crashes it.
 
-The sidecar is installed and managed as a **Windows Service** (`3zt-rig-service`,
+The sidecar is installed and managed as a **Windows Service** (`vanta-service`,
 LocalSystem, auto-start at boot). The NSIS installer registers it with `sc create`
 and starts it immediately. It restarts automatically on crash (5 s / 10 s / 30 s).
 
@@ -35,7 +35,7 @@ The published exe is bundled into the NSIS installer automatically.
 
    ```powershell
    git clone https://github.com/abogzah559-wq/3zT-Rig
-   cd 3zt-rig
+   cd vanta
    ```
 
 2. Install git hooks (run once after cloning):
@@ -48,7 +48,7 @@ The published exe is bundled into the NSIS installer automatically.
 
    ```powershell
    cargo build --manifest-path src-egui/Cargo.toml
-   .\target\debug\3zt-rig.exe
+   .\target\debug\vanta.exe
    ```
 
 ## Display Profiles
@@ -83,7 +83,7 @@ The **Window Layer** control on the same tab places the dashboard as `Normal`,
 `Always on Top`, `Always Behind`, or **Desktop Wallpaper** (reparented into the
 desktop WorkerW layer — see [architecture.md](architecture.md) “Desktop wallpaper
 mode”). In wallpaper mode the dashboard is rendered by the separate
-`3zt-rig-wallpaper.exe` host, so settings apply on Save and the Display Profile is
+`vanta-wallpaper.exe` host, so settings apply on Save and the Display Profile is
 locked while that layer is active.
 
 ## Local Builds
@@ -107,13 +107,13 @@ On first run this can take 5–10 minutes because Rust dependencies are compiled
 Output:
 
 ```text
-target\release\3zT-Rig_1.x.x_x64-setup.exe
+target\release\VANTA_1.x.x_x64-setup.exe
 ```
 
 Default install location:
 
 ```text
-C:\Program Files\3zT Rig\
+C:\Program Files\VANTA\
 ```
 
 ## Windows Auto Start
@@ -124,5 +124,5 @@ Open the Settings window (right-click the tray icon → Settings) and enable the
 **Launch at Startup** toggle. The app registers itself under
 `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`.
 
-The sensor sidecar (`3zt-rig-service` Windows Service) is installed and started
+The sensor sidecar (`vanta-service` Windows Service) is installed and started
 by the NSIS installer during setup.

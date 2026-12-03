@@ -19,11 +19,11 @@ public class RepeatLogTests
     {
         var log = Refusals();
         var lines = Enumerable.Range(0, 100)
-            .Select(i => log.Line("not the installed 3zt-rig.exe", T0.AddSeconds(2 * i)))
+            .Select(i => log.Line("not the installed vanta.exe", T0.AddSeconds(2 * i)))
             .Where(l => l is not null)
             .ToList();
 
-        Assert.Equal(["Client rejected: not the installed 3zt-rig.exe"], lines);
+        Assert.Equal(["Client rejected: not the installed vanta.exe"], lines);
     }
 
     [Fact]

@@ -4,7 +4,7 @@ using SensorSidecar.Control.Lighting;
 
 namespace SensorSidecar.Control;
 
-/// The devices whose battery 3zT Rig shows, built from the code that reads
+/// The devices whose battery VANTA shows, built from the code that reads
 /// them — the ROG model tables, the Logitech receiver table — so the
 /// "Battery" list in docs/supported-devices.md and on the website can't drift
 /// from it. `SupportedDevicesTests` compares both files with what this
@@ -89,7 +89,7 @@ public static class BatteryCatalog
             md.Append(CultureInfo.InvariantCulture, $"| {row.Name} | {row.Type} | {row.UsbIds} | {row.Status} | {row.Notes} |\n");
         md.Append("\nNot read: ROG mice on their own 2.4 GHz dongle or cable, Logitech Nano and Lightspeed receivers, ");
         md.Append("and Logitech devices that report only a coarse level, not a percentage. A device that doesn't show, or one that works: ");
-        md.Append("the service log (`3zt-rig-service.log`, in the diagnostics ZIP) has a line starting with `Battery:` for every device it found — ");
+        md.Append("the service log (`vanta-service.log`, in the diagnostics ZIP) has a line starting with `Battery:` for every device it found — ");
         md.Append("send it with a [device report](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml).\n");
         return md.ToString();
     }

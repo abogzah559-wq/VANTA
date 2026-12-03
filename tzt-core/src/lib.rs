@@ -11,7 +11,6 @@ pub mod microphone;
 pub mod nvml;
 pub mod pipe_server;
 pub mod process_list;
-pub mod profile_rules;
 pub mod settings;
 pub mod shortcut;
 pub mod spectrum;

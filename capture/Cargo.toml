@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
 publish = false
-description = "Instant replay, recording and screenshots for 3zT Rig."
+description = "Instant replay, recording and screenshots for VANTA."
 
 # The library is what runs anywhere (MP4 writer, replay buffer, messages)
 # plus the Windows capture; the binary runs it in its own process.
@@ -13,7 +13,7 @@ name = "tzt_capture"
 path = "src/lib.rs"
 
 [[bin]]
-name = "3zt-rig-capture"
+name = "vanta-capture"
 path = "src/bin/capture.rs"
 
 [target.'cfg(windows)'.dependencies]

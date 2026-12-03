@@ -5,7 +5,6 @@ pub mod control;
 pub mod history;
 pub mod mouse_drawing;
 pub mod profile_look;
-pub mod rules_page;
 pub mod settings;
 pub mod status;
 pub mod tweaks_page;
@@ -134,7 +133,6 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
             "headset" => control::Page::Headset,
             "mouse" => control::Page::Mouse,
             "keyboard" => control::Page::Keyboard,
-            "rules" => control::Page::Rules,
             _ => control::Page::Overview,
         })),
         "about" => Some(OpenRequest::About),

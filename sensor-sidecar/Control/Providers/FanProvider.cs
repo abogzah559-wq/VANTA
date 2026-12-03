@@ -161,8 +161,8 @@ public sealed class FanProvider(IHardwareHost host, bool dryRun, string? channel
         if (conflict?.Invoke() is { } other)
         {
             // The rest of the profile applies; the fans stay with the other
-            // program (and with the BIOS, as far as 3zT Rig is concerned).
-            SidecarLog.Log($"[3zt-rig-control] Fan curves skipped: {other} controls the fans");
+            // program (and with the BIOS, as far as VANTA is concerned).
+            SidecarLog.Log($"[vanta-control] Fan curves skipped: {other} controls the fans");
             throw new DomainUnavailableException($"{other} controls the fans, so the fan curves were skipped.");
         }
 
@@ -202,7 +202,7 @@ public sealed class FanProvider(IHardwareHost host, bool dryRun, string? channel
         }
 
         if (failure is not null)
-            SidecarLog.Log($"[3zt-rig-control] Fan verify failed: {failure}");
+            SidecarLog.Log($"[vanta-control] Fan verify failed: {failure}");
         return failure is null;
     }
 
@@ -322,7 +322,7 @@ public sealed class FanProvider(IHardwareHost host, bool dryRun, string? channel
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
-            SidecarLog.Log($"[3zt-rig-control] Ignoring unreadable fan channel map: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Ignoring unreadable fan channel map: {e.Message}");
         }
         return new ConcurrentDictionary<string, string[]>();
     }
@@ -341,7 +341,7 @@ public sealed class FanProvider(IHardwareHost host, bool dryRun, string? channel
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            SidecarLog.Log($"[3zt-rig-control] Could not save the fan channel map: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Could not save the fan channel map: {e.Message}");
         }
     }
 

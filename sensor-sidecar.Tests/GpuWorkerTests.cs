@@ -23,7 +23,7 @@ public sealed class GpuWorkerTests : IDisposable
     private static readonly DateTimeOffset Boot = new(2026, 10, 15, 16, 31, 35, TimeSpan.Zero);
     private const string Drivers = "amdadlx64.dll 1.5.0.124; nvml.dll -";
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "3zt-rig-gpuworker-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "vanta-gpuworker-" + Guid.NewGuid().ToString("N"));
     private string Marker => Path.Combine(_dir, "gpu-worker-crash.marker");
 
     public GpuWorkerTests() => Directory.CreateDirectory(_dir);
@@ -618,7 +618,7 @@ public sealed class GpuWorkerTests : IDisposable
         Assert.Equal("The graphics driver crashed", problem.Title);
         Assert.Contains("Sensors, fans and lighting keep working", problem.Message);
         Assert.Contains("install the latest driver, then restart Windows", problem.Message);
-        Assert.DoesNotContain("3zT Rig had changed", problem.Message);
+        Assert.DoesNotContain("VANTA had changed", problem.Message);
         Assert.Equal(
             [
                 (ProblemActionKind.OpenUrl, "Get the AMD driver", GpuProblems.AmdDriverUrl),
@@ -656,8 +656,8 @@ public sealed class GpuWorkerTests : IDisposable
     [Fact]
     public void A_power_limit_tzt_rig_changed_is_mentioned()
     {
-        Assert.Contains("3zT Rig had changed the power limit", GpuProblems.DriverDown(Crashed(), AmdOnly, limitChanged: true).Message);
-        Assert.Contains("3zT Rig had changed the power limit", GpuProblems.DriverFailed("ADLX_FAIL", AmdOnly, limitChanged: true).Message);
+        Assert.Contains("VANTA had changed the power limit", GpuProblems.DriverDown(Crashed(), AmdOnly, limitChanged: true).Message);
+        Assert.Contains("VANTA had changed the power limit", GpuProblems.DriverFailed("ADLX_FAIL", AmdOnly, limitChanged: true).Message);
     }
 
     [Fact]

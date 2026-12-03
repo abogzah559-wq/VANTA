@@ -1,6 +1,6 @@
 <div align="center">
 
-# 3zT Rig
+# VANTA
 
 **A lightweight hardware monitor, game overlay and control center for Windows gaming PCs.**
 
@@ -10,7 +10,7 @@
 
 </div>
 
-3zT Rig shows what your PC is doing without getting in the way: a small bar
+VANTA shows what your PC is doing without getting in the way: a small bar
 at the top of the screen with the numbers you pick, instant replay and
 recording for your games, and the controls for fans, power and lighting in
 one window. It is a
@@ -45,7 +45,7 @@ native Rust app — no browser engine, no account, no telemetry.
   darken it, slow it down, give it sound; it pauses on its own while you
   game, while a maximised window covers it or on battery.
 - **Sharp picture backgrounds** — Windows re-saves JPEG backgrounds at 85 %
-  quality; 3zT Rig keeps them at full quality.
+  quality; VANTA keeps them at full quality.
 - **Profiles that follow you** — switch automatically while a program runs,
   with a wallpaper per profile or per screen.
 - **Windows tweaks** — turn the volume with the mouse wheel over the
@@ -53,7 +53,7 @@ native Rust app — no browser engine, no account, no telemetry.
 - **Peripherals** — battery levels of wireless headsets, keyboards, mice and
   Bluetooth devices, with a low-battery alert.
 - **Session history** — record a session and chart it afterwards.
-- **Updates in the app** — when a new version is out, 3zT Rig tells you and
+- **Updates in the app** — when a new version is out, VANTA tells you and
   lets you install it now or later. Every update is checked against a
   signature before it is installed.
 
@@ -88,7 +88,7 @@ More in [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/](docs/).
 
 ## Privacy
 
-Everything stays on your PC. 3zT Rig makes one kind of network request on
+Everything stays on your PC. VANTA makes one kind of network request on
 its own: checking GitHub for a newer release, which you can turn off in
 Settings.
 
@@ -100,7 +100,7 @@ Found a bug or want a feature? Open an
 
 ## Credits
 
-3zT Rig is built on [RIGStats](https://github.com/dvalfrid/rigstats) 1.54.0
+VANTA is built on [RIGStats](https://github.com/dvalfrid/rigstats) 1.54.0
 by Daniel Valfridsson (MIT License). Sensor readings use
 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
 and the [PawnIO](https://github.com/namazso/PawnIO) driver. Third-party

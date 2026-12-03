@@ -4,6 +4,7 @@
 //! saved at once (`apply_live`). Built from `ui_kit`: columns of grouped
 //! rows.
 
+use crate::i18n::tr;
 use crate::lock_ext::LockSafe;
 use crate::theme::{self, DialogColors};
 use crate::windows::control;
@@ -149,7 +150,6 @@ fn carry_live(dst: &mut settings::Settings, live: &settings::Settings) {
     ProfileLook::capture(live).apply_to(dst);
     dst.profile_looks = live.profile_looks.clone();
     dst.look_profile = live.look_profile.clone();
-    dst.app_rules = live.app_rules.clone();
     dst.desktop_background_before = live.desktop_background_before.clone();
     dst.wallpaper_engine_before = live.wallpaper_engine_before.clone();
 }
@@ -185,10 +185,22 @@ pub fn page(
         capture,
         shortcut_note,
         video_pick,
+        last_preview,
+        original,
         ..
     } = st;
     match page {
-        Page::General => general_page(ui, dc, draft, &microphones, mic, saved_at),
+        Page::General => {
+            general_page(ui, dc, draft, &microphones, mic, saved_at);
+            if reset_group(ui, dc, dir) {
+                for s in [&mut *draft, &mut *last_preview, &mut *original] {
+                    crate::system_reset::reset_settings(s);
+                }
+                let mut live = saved.lock_safe();
+                crate::system_reset::reset_settings(&mut live);
+                let _ = settings::persist_settings(dir, &live);
+            }
+        }
         Page::Overlay => overlay_page(ui, dc, draft, saved, reload, dir, dcomp_available, saved_at),
         Page::Background => background_page(ui, dc, draft, video_pick),
         Page::Notifications => notifications_page(ui, dc, draft, requests),
@@ -220,7 +232,7 @@ pub fn apply_live(
     if !on_shortcuts {
         st.capture = None;
     }
-    // A chord 3zT Rig holds would fire instead of reaching the capture.
+    // A chord VANTA holds would fire instead of reaching the capture.
     #[cfg(windows)]
     crate::hotkey::set_paused(st.capture.is_some());
 
@@ -350,6 +362,83 @@ pub fn refresh(state: &Arc<Mutex<SettingsWindow>>, saved: &Arc<Mutex<settings::S
 
 // ── General ───────────────────────────────────────────────────────────────────
 
+/// The reset of everything VANTA changed: asked twice, then done. True on
+/// the frame the settings part should be reset too.
+fn reset_group(ui: &mut egui::Ui, dc: &DialogColors, dir: &Path) -> bool {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    // 0 idle, 1 asking, 2 working, 3 done, 4 done with problems.
+    static STATE: AtomicU8 = AtomicU8::new(0);
+    static PROBLEMS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut go = false;
+    ui_kit::group(
+        ui,
+        dc,
+        Some("Reset"),
+        Some("What VANTA changes in Windows stays when VANTA is closed or removed. This puts all of it back: every tweak, the taskbar and the colours, the background and the filters."),
+        |g| {
+            g.row("Reset everything VANTA changed", None, |ui| {
+                match STATE.load(Ordering::Relaxed) {
+                    0 | 3 | 4 => {
+                        if theme::dialog_btn_secondary(ui, tr("Reset everything"), dc).clicked() {
+                            STATE.store(1, Ordering::Relaxed);
+                        }
+                    }
+                    1 => {
+                        if theme::dialog_btn_primary(ui, tr("Yes, reset")).clicked() {
+                            STATE.store(2, Ordering::Relaxed);
+                            go = true;
+                            let dir = dir.to_path_buf();
+                            std::thread::spawn(move || {
+                                let r = crate::system_reset::reset_windows(&dir);
+                                if r.restart_explorer {
+                                    tzt_core::tweaks::restart_explorer();
+                                }
+                                let bad = !r.failed.is_empty();
+                                *PROBLEMS.lock_safe() = r.failed;
+                                STATE.store(if bad { 4 } else { 3 }, Ordering::Relaxed);
+                            });
+                        }
+                        if theme::dialog_btn_secondary(ui, tr("Cancel"), dc).clicked() {
+                            STATE.store(0, Ordering::Relaxed);
+                        }
+                    }
+                    _ => {
+                        ui.spinner();
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+                    }
+                }
+            });
+        },
+    );
+    match STATE.load(Ordering::Relaxed) {
+        1 => {
+            ui.label(
+                egui::RichText::new(tr("Everything goes back to how Windows was before VANTA. Sure?"))
+                    .size(12.0)
+                    .color(egui::Color32::from_rgb(255, 159, 10)),
+            );
+        }
+        3 => {
+            ui.label(
+                egui::RichText::new(tr("Done — Windows is back to how it was."))
+                    .size(12.0)
+                    .color(egui::Color32::from_rgb(52, 199, 89)),
+            );
+        }
+        4 => {
+            for p in PROBLEMS.lock_safe().iter() {
+                ui.label(
+                    egui::RichText::new(p)
+                        .size(11.5)
+                        .color(egui::Color32::from_rgb(255, 99, 88)),
+                );
+            }
+        }
+        _ => {}
+    }
+    go
+}
+
 fn general_page(
     ui: &mut egui::Ui,
     dc: &DialogColors,
@@ -367,7 +456,7 @@ fn general_page(
     ui_kit::group(ui, dc, None, None, |g| {
         g.row(
             "Start with Windows",
-            Some("3zT Rig opens when you sign in"),
+            Some("VANTA opens when you sign in"),
             |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.autostart_enabled);
             },
@@ -1045,7 +1134,7 @@ fn overlay_page(
         ui,
         dc,
         Some("Behaviour"),
-        Some("FPS, 1% LOW and FT come from the 3zT Rig FPS service, installed with the app. They show for the program in front while it draws."),
+        Some("FPS, 1% LOW and FT come from the VANTA FPS service, installed with the app. They show for the program in front while it draws."),
         |g| {
             g.row("Show", None, |ui| {
                 let mut when = draft.overlay_show_when.clone();
@@ -1120,7 +1209,7 @@ fn notifications_page(
         ui,
         dc,
         "Notifications",
-        "Which notifications 3zT Rig shows, for every profile.",
+        "Which notifications VANTA shows, for every profile.",
     );
     // Turned off in Windows: say so here, where someone looks first (#449).
     #[cfg(windows)]
@@ -1577,7 +1666,7 @@ fn shortcuts_page(
     ui_kit::footnote(
         ui,
         dc,
-        "Choose New shortcut…, then press the keys: Alt with a letter or digit, or two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches 3zT Rig.",
+        "Choose New shortcut…, then press the keys: Alt with a letter or digit, or two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches VANTA.",
     );
 }
 
@@ -1630,7 +1719,7 @@ fn shortcut_rows(
 fn send_test_notification() {
     let _ = crate::notify::send(
         "Test notification",
-        "Notifications from 3zT Rig show like this.",
+        "Notifications from VANTA show like this.",
     );
 }
 
@@ -1647,14 +1736,6 @@ mod tests {
         live.theme = "red".into();
         live.overlay_enabled = true;
         settings::switch_profile_look(&mut live, "gaming");
-        // Edited in the Control Center while this window was open.
-        live.app_rules = vec![tzt_core::profile_rules::AppRule {
-            exe: "cs2.exe".into(),
-            profile_id: "gaming".into(),
-            foreground_only: false,
-            path: None,
-            name: None,
-        }];
         let own = tzt_core::desktop_background::DesktopBackground {
             path: r"C:own.jpg".into(),
             fit: Default::default(),
@@ -1679,10 +1760,6 @@ mod tests {
         assert!(written.overlay_enabled);
         assert_eq!(written.look_profile.as_deref(), Some("gaming"));
         assert!(written.profile_looks.contains_key("gaming"));
-        assert_eq!(
-            written.app_rules, live.app_rules,
-            "rules aren't edited here"
-        );
         assert_eq!(written.desktop_background, live.desktop_background);
         assert_eq!(
             written.desktop_background_before, live.desktop_background_before,

@@ -2,11 +2,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <AssemblyName>3zt-rig-service</AssemblyName>
+    <AssemblyName>vanta-service</AssemblyName>
     <RootNamespace>SensorSidecar</RootNamespace>
     <Company>3zT</Company>
-    <Product>3zT Rig</Product>
-    <Description>3zT Rig Hardware Sensor Service</Description>
+    <Product>VANTA</Product>
+    <Description>VANTA Hardware Sensor Service</Description>
     <!-- Bumped by release-please with the app (release-please-config.json extra-files). -->
     <Version>0.1.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

@@ -11,5 +11,5 @@
   "gpu_driver": "32.0.15.6094",
   "gpu_state": "all-active",
   "variant_of": "asus-b450m-ryzen5-2600-gtx1070",
-  "differs": "GPU GTX 1070 -> RTX 3060; IT8655E Super I/O, DIMM and SATA drive sensors now present (3zT Rig 1.50.0 with PawnIO)"
+  "differs": "GPU GTX 1070 -> RTX 3060; IT8655E Super I/O, DIMM and SATA drive sensors now present (VANTA 1.50.0 with PawnIO)"
 }

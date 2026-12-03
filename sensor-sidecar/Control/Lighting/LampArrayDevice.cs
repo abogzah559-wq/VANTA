@@ -142,7 +142,7 @@ public sealed class LampArrayDevice : ILightingDevice, IWdlDevice, IBatteryDevic
                 }
                 catch (Exception e)
                 {
-                    LightingLog.Discovery($"[3zt-rig-control] Lighting: Omni receiver mouse not read: {e.Message}");
+                    LightingLog.Discovery($"[vanta-control] Lighting: Omni receiver mouse not read: {e.Message}");
                 }
             }
             try
@@ -153,7 +153,7 @@ public sealed class LampArrayDevice : ILightingDevice, IWdlDevice, IBatteryDevic
             }
             catch (Exception e)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: LampArray 0x{info.VendorId:X4}:0x{info.ProductId:X4} not usable: {e.Message}");
+                LightingLog.Discovery($"[vanta-control] Lighting: LampArray 0x{info.VendorId:X4}:0x{info.ProductId:X4} not usable: {e.Message}");
             }
         }
         return found;
@@ -182,7 +182,7 @@ public sealed class LampArrayDevice : ILightingDevice, IWdlDevice, IBatteryDevic
                 || !fields.TryGetValue(LampIdStart, out var rangeUpdate)
                 || !fields.TryGetValue(AutonomousMode, out var control))
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: LampArray 0x{info.ProductId:X4} lacks a range update or control report.");
+                LightingLog.Discovery($"[vanta-control] Lighting: LampArray 0x{info.ProductId:X4} lacks a range update or control report.");
                 return null;
             }
 
@@ -194,7 +194,7 @@ public sealed class LampArrayDevice : ILightingDevice, IWdlDevice, IBatteryDevic
             var baseName = DisplayName(info.VendorId, info.ProductId, product, kind, omni?.Name);
             var same = namesSoFar.Count(n => n == baseName);
             var name = same == 0 ? baseName : $"{baseName} ({same + 1})";
-            LightingLog.Discovery($"[3zt-rig-control] Lighting: LampArray '{product}' 0x{info.VendorId:X4}:0x{info.ProductId:X4}, " +
+            LightingLog.Discovery($"[vanta-control] Lighting: LampArray '{product}' 0x{info.VendorId:X4}:0x{info.ProductId:X4}, " +
                 $"{kind}, {lamps} lamp(s), min update {interval} µs.");
             ok = true;
             var diagnostics = new JsonObject
@@ -263,7 +263,7 @@ public sealed class LampArrayDevice : ILightingDevice, IWdlDevice, IBatteryDevic
     public void EnableWdl() =>
         (_omni ?? throw new InvalidOperationException($"{Name} has no lighting mode to switch.")).SetWdl(true);
 
-    /// Back to the device's own effect — true when 3zT Rig had taken it.
+    /// Back to the device's own effect — true when VANTA had taken it.
     public bool Release()
     {
         _loop.Stop();

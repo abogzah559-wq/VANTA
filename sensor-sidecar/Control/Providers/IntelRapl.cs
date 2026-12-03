@@ -77,7 +77,7 @@ public static class IntelRapl
 
     /// `raw610` with only the two limit fields replaced and both enable bits
     /// set; the clamp bits and time windows stay as the BIOS set them, and the
-    /// lock bit is always cleared — 3zT Rig never locks the register.
+    /// lock bit is always cleared — VANTA never locks the register.
     public static ulong WithLimits(ulong raw610, uint pl1Raw, uint pl2Raw)
     {
         var value = raw610 & ~((ulong)FieldMask | ((ulong)FieldMask << 32) | (1UL << 63));
@@ -116,7 +116,7 @@ public static class IntelRapl
                 }
                 catch (Exception e)
                 {
-                    SidecarLog.Log($"[3zt-rig-control] Intel RAPL: MSR 0x{msr:X} not read: {e.Message}");
+                    SidecarLog.Log($"[vanta-control] Intel RAPL: MSR 0x{msr:X} not read: {e.Message}");
                     return null;
                 }
             }
@@ -125,7 +125,7 @@ public static class IntelRapl
                 .Select(msr => (Msr: msr, Value: Read(msr)))
                 .ToArray();
             var line = string.Join(" ", raw.Select(r => $"0x{r.Msr:X}={(r.Value is { } v ? $"0x{v:X16}" : "-")}"));
-            SidecarLog.Log($"[3zt-rig-control] Intel RAPL ({cpu}), read-only: {line}");
+            SidecarLog.Log($"[vanta-control] Intel RAPL ({cpu}), read-only: {line}");
 
             if (raw[0].Value is not { } unitsRaw)
                 return;
@@ -139,11 +139,11 @@ public static class IntelRapl
                 decoded += $"; power info TDP {Watts(info.ThermalSpecRaw, units):0.###} W, " +
                     $"min {Watts(info.MinRaw, units):0.###} W, max {Watts(info.MaxRaw, units):0.###} W";
             }
-            SidecarLog.Log($"[3zt-rig-control] Intel RAPL decoded: {decoded}");
+            SidecarLog.Log($"[vanta-control] Intel RAPL decoded: {decoded}");
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Intel RAPL: not read: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Intel RAPL: not read: {e.Message}");
         }
     }
 }

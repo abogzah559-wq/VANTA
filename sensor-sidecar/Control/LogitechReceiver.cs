@@ -275,7 +275,7 @@ public sealed class LogitechReceivers
                     var paired = LogitechReceiver.Paired(hid, receiver.Family);
                     known = (count, [.. paired.Select(p => new LogitechReceiverDevice(receiver, p.Slot, p.Name, p.Kind))]);
                     _known[receiver.Key] = known;
-                    SidecarLog.Log($"[3zt-rig-control] Battery: Logitech {receiver.Family} receiver {receiver.ShortReports.ProductId:X4}: "
+                    SidecarLog.Log($"[vanta-control] Battery: Logitech {receiver.Family} receiver {receiver.ShortReports.ProductId:X4}: "
                         + (paired.Count == 0 ? "nothing paired" : string.Join(", ", paired.Select(p => $"slot {p.Slot} {p.Name} ({p.Kind})"))) + ".");
                 }
                 result.AddRange(known.Devices);
@@ -284,7 +284,7 @@ public sealed class LogitechReceivers
             catch (Exception e)
             {
                 if (_failureLogged.Add(receiver.Key))
-                    SidecarLog.Log($"[3zt-rig-control] Battery: Logitech receiver {receiver.ShortReports.ProductId:X4} not read: {e.Message}");
+                    SidecarLog.Log($"[vanta-control] Battery: Logitech receiver {receiver.ShortReports.ProductId:X4} not read: {e.Message}");
             }
         }
         foreach (var gone in _known.Keys.Where(k => !present.Contains(k)).ToList())

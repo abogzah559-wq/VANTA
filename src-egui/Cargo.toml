@@ -10,15 +10,15 @@ name = "tzt_rig"
 path = "src/lib.rs"
 
 [[bin]]
-name = "3zt-rig"
+name = "vanta"
 path = "src/main.rs"
 
 [[bin]]
-name = "3zt-rig-video"
+name = "vanta-video"
 path = "src/bin/video.rs"
 
 [dependencies]
-# Frame rates from the 3zt-rig-fps service (the overlay's FPS).
+# Frame rates from the vanta-fps service (the overlay's FPS).
 tzt-fps = { path = "../fps-service" }
 tzt-core = { path = "../tzt-core" }
 tzt-capture = { path = "../capture" }

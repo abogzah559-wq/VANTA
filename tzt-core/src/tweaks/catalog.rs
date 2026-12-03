@@ -100,7 +100,7 @@ pub fn all() -> Vec<Tweak> {
             "game_dvr_off",
             Gaming,
             "Turn off Xbox Game Bar recording",
-            "Stops Windows recording games in the background (Game DVR). 3zT Rig records instead, on the graphics card.",
+            "Stops Windows recording games in the background (Game DVR). VANTA records instead, on the graphics card.",
             None,
             vec![
                 u(r"System\GameConfigStore", "GameDVR_Enabled", 0, 1),

@@ -142,7 +142,7 @@ pub fn window_pos(hwnd: isize) -> Option<[i32; 2]> {
 
 /// Find the HWND of this process's top-level window with the given title.
 /// Returns 0 if not found. Other programs' windows don't count: the title
-/// match ignores case, and an editor or Explorer window showing a "3zt-rig"
+/// match ignores case, and an editor or Explorer window showing a "vanta"
 /// folder was found instead of ours — so repaints, focus and window styles
 /// went to that window, and the app stopped reacting to the tray menu (#366).
 pub fn find_hwnd(title: &str) -> isize {
@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(find_hwnd(&w.title), w.raw());
         // The title match ignores case (#366) — still ours.
         assert_eq!(find_hwnd(&w.title.to_uppercase()), w.raw());
-        assert_eq!(find_hwnd("3zt-rig-test-702-no-such-window"), 0);
+        assert_eq!(find_hwnd("vanta-test-702-no-such-window"), 0);
         // Explorer's desktop window is another process's.
         assert_eq!(find_hwnd("Program Manager"), 0);
     }

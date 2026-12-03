@@ -3,7 +3,7 @@
 <!-- Generated from the sensor sidecar's model tables by LightingCatalog — do not edit by hand.
      Regenerate: $env:TZT_RIG_UPDATE_SUPPORTED_DEVICES=1; dotnet test sensor-sidecar.Tests --filter SupportedDevices -->
 
-3zT Rig drives these lighting devices natively — no Armoury Crate, OpenRGB or other software needed. **Verified on hardware**: seen working on real hardware. **From OpenRGB, not yet verified**: same protocol as a verified device, listed from OpenRGB's device list (read as documentation) — it should work; **From Gear Link, not yet verified**: from ASUS Gear Link's own device definitions, same commands as a verified device — likewise; **From openrazer, not yet verified**: Razer's protocol as documented by the openrazer project, for that model — not yet seen on a device; **From OpenRGB, new protocol, not yet verified**: a protocol as OpenRGB documents it for that model, not yet seen on any device; [report it](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml) with your diagnostics ZIP if it doesn't, or to confirm it does. A device that isn't listed and whose protocol isn't documented anywhere can still be added from a [USB recording of its maker's software](usb-capture.md).
+VANTA drives these lighting devices natively — no Armoury Crate, OpenRGB or other software needed. **Verified on hardware**: seen working on real hardware. **From OpenRGB, not yet verified**: same protocol as a verified device, listed from OpenRGB's device list (read as documentation) — it should work; **From Gear Link, not yet verified**: from ASUS Gear Link's own device definitions, same commands as a verified device — likewise; **From openrazer, not yet verified**: Razer's protocol as documented by the openrazer project, for that model — not yet seen on a device; **From OpenRGB, new protocol, not yet verified**: a protocol as OpenRGB documents it for that model, not yet seen on any device; [report it](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml) with your diagnostics ZIP if it doesn't, or to confirm it does. A device that isn't listed and whose protocol isn't documented anywhere can still be added from a [USB recording of its maker's software](usb-capture.md).
 
 ## Lighting
 
@@ -12,11 +12,11 @@
 | ASUS Aura USB motherboard controller (ROG, Strix, TUF, Prime boards, 2019+) | Motherboard | 18F3, 1939, 19AF, 1AA6, 1BED | Verified on hardware (19AF); the others from OpenRGB | Onboard LEDs and every ARGB header, as the controller describes them |
 | ASUS Aura USB addressable controller (older boards) | Motherboard | 1867, 1872, 18A3, 18A5 | From OpenRGB, not yet verified | ARGB headers |
 | ROG Strix XG27AQDMG | Monitor | 1BA3 | Verified on hardware | Runs its own effects |
-| ROG Strix XG27ACDNG | Monitor | 1BC9 | From OpenRGB, not yet verified | Effects drawn by 3zT Rig |
-| ROG Strix XG27UCG | Monitor | 1BB4 | From OpenRGB, not yet verified | Effects drawn by 3zT Rig |
-| ROG Swift PG32UCDM | Monitor | 1B2B | From OpenRGB, not yet verified | Effects drawn by 3zT Rig |
-| ROG Swift PG32UCDMR | Monitor | 1C9B | From OpenRGB, not yet verified | Effects drawn by 3zT Rig |
-| ROG Swift PG32UCDP | Monitor | 1BCA | From OpenRGB, not yet verified | Effects drawn by 3zT Rig |
+| ROG Strix XG27ACDNG | Monitor | 1BC9 | From OpenRGB, not yet verified | Effects drawn by VANTA |
+| ROG Strix XG27UCG | Monitor | 1BB4 | From OpenRGB, not yet verified | Effects drawn by VANTA |
+| ROG Swift PG32UCDM | Monitor | 1B2B | From OpenRGB, not yet verified | Effects drawn by VANTA |
+| ROG Swift PG32UCDMR | Monitor | 1C9B | From OpenRGB, not yet verified | Effects drawn by VANTA |
+| ROG Swift PG32UCDP | Monitor | 1BCA | From OpenRGB, not yet verified | Effects drawn by VANTA |
 | ROG Aura Monitor Light Bar | Light bar | 1AC8 | Verified on hardware | Runs its own effects; Desk lamp: on/off, brightness, colour temperature |
 | Keyboards paired to the ROG Omni receiver (e.g. ROG Azoth X) | Keyboard | 1ACE | Verified on hardware | Found on whichever receiver channel the keyboard answers |
 | ROG Azoth | Keyboard | 1A83 | Verified on hardware | Runs its own effects |
@@ -67,11 +67,11 @@
 | ROG Pelta | Headset | 1B82, 1B84 | From Gear Link, not yet verified | Through its 2.4 GHz dongle; found when switched on; every write read back |
 | Razer Blade 15 (2018) | Keyboard | 1532:0233 | From openrazer, not yet verified | Keyboard backlight: off or one colour; breathing and spectrum show as the colour; skipped while Razer Synapse runs |
 | Razer DeathAdder 2013 | Mouse | 1532:0037 | From openrazer, not yet verified | Scroll wheel and logo: off or on (single-colour LEDs); breathing and spectrum show as the colour; skipped while Razer Synapse runs |
-| HyperX Alloy Origins Core | Keyboard | 0951:16E6 | From OpenRGB, new protocol, not yet verified | Every key in one colour, breathing and spectrum drawn by 3zT Rig; the colour is sent again every 50 ms (the keyboard shows its own effect otherwise); left alone while HyperX NGENUITY runs |
-| HyperX Alloy Origins Core (HP) | Keyboard | 03F0:098F | From OpenRGB, new protocol, not yet verified | Every key in one colour, breathing and spectrum drawn by 3zT Rig; the colour is sent again every 50 ms (the keyboard shows its own effect otherwise); left alone while HyperX NGENUITY runs |
+| HyperX Alloy Origins Core | Keyboard | 0951:16E6 | From OpenRGB, new protocol, not yet verified | Every key in one colour, breathing and spectrum drawn by VANTA; the colour is sent again every 50 ms (the keyboard shows its own effect otherwise); left alone while HyperX NGENUITY runs |
+| HyperX Alloy Origins Core (HP) | Keyboard | 03F0:098F | From OpenRGB, new protocol, not yet verified | Every key in one colour, breathing and spectrum drawn by VANTA; the colour is sent again every 50 ms (the keyboard shows its own effect otherwise); left alone while HyperX NGENUITY runs |
 | SteelSeries Siberia 350 | Headset | 1038:1229 | From OpenRGB, new protocol, not yet verified | One colour; off is black; breathing and spectrum show as the colour; left alone while SteelSeries GG runs |
-| Corsair M65 RGB Ultra (wired) | Mouse | 1B1C:1B9E | Verified on hardware | By cable; one colour on all three LEDs; off is black; breathing and spectrum show as the colour; back on its own lighting when 3zT Rig stops; left alone while Corsair iCUE runs |
-| Corsair MM700 RGB | Mousepad | 1B1C:1B9B | Verified on hardware | By cable; one colour on all three LEDs; off is black; breathing and spectrum show as the colour; back on its own lighting when 3zT Rig stops; left alone while Corsair iCUE runs |
+| Corsair M65 RGB Ultra (wired) | Mouse | 1B1C:1B9E | Verified on hardware | By cable; one colour on all three LEDs; off is black; breathing and spectrum show as the colour; back on its own lighting when VANTA stops; left alone while Corsair iCUE runs |
+| Corsair MM700 RGB | Mousepad | 1B1C:1B9B | Verified on hardware | By cable; one colour on all three LEDs; off is black; breathing and spectrum show as the colour; back on its own lighting when VANTA stops; left alone while Corsair iCUE runs |
 | Any Windows Dynamic Lighting (HID LampArray) device, any brand | Keyboard, mouse, other | — | Verified on hardware (ROG Harpe Ace on the Omni receiver) | Skipped while Windows Dynamic Lighting controls it; keyboards above use their own protocol instead. ASUS devices: set the device's Cross-device Lighting Toggle to "Aura Sync & Windows Dynamic Lighting" in Gear Link or Armoury Crate, otherwise it ignores every lighting change |
 | ROG Harpe Ace Aim Lab Edition | Mouse | 1A94 | Verified on hardware | Through the ROG Omni receiver; its Cross-device Lighting Toggle can be switched from the Lighting tab |
 | ROG Harpe Ace Mini | Mouse | 1B65 | Verified on hardware | Through the ROG Omni receiver; its Cross-device Lighting Toggle can be switched from the Lighting tab |
@@ -177,7 +177,7 @@ The Control Center's **Headset**, **Keyboard** and **Mouse** pages change these 
 | TX Gaming Mouse | Mouse | 1A8D | From G-Helper, not yet verified | Own 2.4 GHz dongle |
 | TX Gaming Mouse Mini | Mouse | 1AF3, 1AF5 | From G-Helper, not yet verified | Cable, own 2.4 GHz dongle |
 
-The older models (Gladius II, Strix Impact I / II, Pugio I / II, Chakram / Core, Keris, Strix Carry, TUF Gaming M5) use their own variants of the commands, each as G-Helper documents it (#432). To confirm a model, or if one doesn't work: open its page once, then collect diagnostics — the service log (`3zt-rig-service.log`) has a `Mouse: … read …` or `Headset: … read …` line with what the device answered — and send the ZIP with a [device report](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml).
+The older models (Gladius II, Strix Impact I / II, Pugio I / II, Chakram / Core, Keris, Strix Carry, TUF Gaming M5) use their own variants of the commands, each as G-Helper documents it (#432). To confirm a model, or if one doesn't work: open its page once, then collect diagnostics — the service log (`vanta-service.log`) has a `Mouse: … read …` or `Headset: … read …` line with what the device answered — and send the ZIP with a [device report](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml).
 
 ## Battery
 
@@ -224,4 +224,4 @@ The PERIPHERALS panel and the tray icon's hover card show the battery of these d
 | Logitech devices on a Unifying receiver | Mouse, keyboard | C52B, C532 (receiver) | From Solaar, not yet verified | Battery and charging, asked in Logitech's HID++ protocol, up to six devices per receiver |
 | SteelSeries Arctis Nova Pro Wireless / Wireless X | Headset | 12E0, 12E5 (base station) | Verified on hardware (Arctis Nova Pro Wireless) | Battery and charging, asked at the base station |
 
-Not read: ROG mice on their own 2.4 GHz dongle or cable, Logitech Nano and Lightspeed receivers, and Logitech devices that report only a coarse level, not a percentage. A device that doesn't show, or one that works: the service log (`3zt-rig-service.log`, in the diagnostics ZIP) has a line starting with `Battery:` for every device it found — send it with a [device report](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml).
+Not read: ROG mice on their own 2.4 GHz dongle or cable, Logitech Nano and Lightspeed receivers, and Logitech devices that report only a coarse level, not a percentage. A device that doesn't show, or one that works: the service log (`vanta-service.log`, in the diagnostics ZIP) has a line starting with `Battery:` for every device it found — send it with a [device report](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml).

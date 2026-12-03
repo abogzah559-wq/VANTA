@@ -40,7 +40,7 @@ public static class LightingCatalog
                 m.Value.Verified ? Verified : FromOpenRgb,
                 string.Join("; ", new[]
                 {
-                    m.Value.BuiltInEffects ? "Runs its own effects" : "Effects drawn by 3zT Rig",
+                    m.Value.BuiltInEffects ? "Runs its own effects" : "Effects drawn by VANTA",
                     m.Value.Kind == "light_bar" ? "Desk lamp: on/off, brightness, colour temperature" : null,
                 }.OfType<string>()))));
 
@@ -76,7 +76,7 @@ public static class LightingCatalog
             .OrderBy(m => m.Value.Name)
             .Select(m => new SupportedDevice(m.Value.Name, "Keyboard", $"{m.Key.Vendor:X4}:{m.Key.Product:X4}",
                 m.Value.Verified ? Verified : FromOpenRgbNewProtocol,
-                "Every key in one colour, breathing and spectrum drawn by 3zT Rig; the colour is sent again every 50 ms " +
+                "Every key in one colour, breathing and spectrum drawn by VANTA; the colour is sent again every 50 ms " +
                 "(the keyboard shows its own effect otherwise); left alone while HyperX NGENUITY runs")));
         rows.AddRange(SteelSeriesHeadsetDevice.Models
             .OrderBy(m => m.Value.Name)
@@ -91,7 +91,7 @@ public static class LightingCatalog
                 $"{CorsairV2Device.CorsairVendorId:X4}:{m.Key:X4}",
                 m.Value.Verified ? Verified : FromOpenRgbNewProtocol,
                 "By cable; one colour on all three LEDs; off is black; breathing and spectrum show as the colour; " +
-                "back on its own lighting when 3zT Rig stops; left alone while Corsair iCUE runs")));
+                "back on its own lighting when VANTA stops; left alone while Corsair iCUE runs")));
 
         rows.Add(new SupportedDevice(
             "Any Windows Dynamic Lighting (HID LampArray) device, any brand",
@@ -135,7 +135,7 @@ public static class LightingCatalog
         md.Append("# Supported devices\n\n");
         md.Append("<!-- Generated from the sensor sidecar's model tables by LightingCatalog — do not edit by hand.\n");
         md.Append("     Regenerate: $env:TZT_RIG_UPDATE_SUPPORTED_DEVICES=1; dotnet test sensor-sidecar.Tests --filter SupportedDevices -->\n\n");
-        md.Append("3zT Rig drives these lighting devices natively — no Armoury Crate, OpenRGB or other software needed. ");
+        md.Append("VANTA drives these lighting devices natively — no Armoury Crate, OpenRGB or other software needed. ");
         md.Append(CultureInfo.InvariantCulture, $"**{Verified}**: seen working on real hardware. **{FromOpenRgb}**: same protocol as a verified device, ");
         md.Append("listed from OpenRGB's device list (read as documentation) — it should work; ");
         md.Append(CultureInfo.InvariantCulture, $"**{FromGearLink}**: from ASUS Gear Link's own device definitions, same commands as a verified device — likewise; ");

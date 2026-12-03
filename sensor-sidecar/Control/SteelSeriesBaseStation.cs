@@ -125,7 +125,7 @@ public sealed class SteelSeriesBaseStations
             if (!_firstSeen.TryGetValue(station.Path, out var since))
             {
                 _firstSeen[station.Path] = since = now;
-                SidecarLog.Log($"[3zt-rig-control] Battery: {name} base station {station.ProductId:X4} found (usage page {station.UsagePage:X4}, not yet verified).");
+                SidecarLog.Log($"[vanta-control] Battery: {name} base station {station.ProductId:X4} found (usage page {station.UsagePage:X4}, not yet verified).");
             }
             if (now - since >= SteelSeriesBaseStation.Settle)
                 result.Add(new SteelSeriesBaseStationDevice(station, name));

@@ -206,13 +206,13 @@ public sealed class PowerPlanProvider(IPowerPlanApi api) : IControlProvider
         var resolved = ResolveScheme(part.PowerPlan, available);
         if (resolved is null)
         {
-            SidecarLog.Log($"[3zt-rig-control] Power plan '{part.PowerPlan}' not on this PC and no stand-in either; left unchanged.");
+            SidecarLog.Log($"[vanta-control] Power plan '{part.PowerPlan}' not on this PC and no stand-in either; left unchanged.");
             return;
         }
         if (FindExact(part.PowerPlan, available) is null)
         {
             var name = available.First(s => s.Guid == resolved).Name;
-            SidecarLog.Log($"[3zt-rig-control] Power plan '{part.PowerPlan}' not on this PC, using {name}.");
+            SidecarLog.Log($"[vanta-control] Power plan '{part.PowerPlan}' not on this PC, using {name}.");
         }
         api.SetActiveScheme(resolved.Value);
     }

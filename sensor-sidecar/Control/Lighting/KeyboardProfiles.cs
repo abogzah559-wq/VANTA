@@ -117,7 +117,7 @@ public static class KeyboardProfileCommands
     /// receiver, 2026-10-18; G-Helper reads `1 << n`, Gear Link `PROFILE_n`).
     /// Anything else on the same collection — the key-state reports `71` —
     /// is null and never looked at further. A switch from the host raises no
-    /// such event (Gear Link's and 3zT Rig', verified).
+    /// such event (Gear Link's and VANTA', verified).
     public static int? ProfileFromEvent(byte[]? report, int length)
     {
         if (report is null || length < 5 || report[1] != 0x70 || report[2] != 0 || report[3] != 0)

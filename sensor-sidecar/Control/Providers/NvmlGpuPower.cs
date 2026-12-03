@@ -105,7 +105,7 @@ public sealed class NvmlGpuPower : IGpuPowerApi, IDisposable
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] GPU power: NVML unusable: {e.Message}");
+            SidecarLog.Log($"[vanta-control] GPU power: NVML unusable: {e.Message}");
             NativeLibrary.Free(library);
             return null;
         }
@@ -232,7 +232,7 @@ public sealed class NvmlGpuPower : IGpuPowerApi, IDisposable
         {
             // Firmware-owned budget: not offered again this service run.
             _refused.Add(device.Id);
-            SidecarLog.Log($"[3zt-rig-control] GPU power: {device.Name} refused a power limit ({NvmlResultName(result)}); no longer offered.");
+            SidecarLog.Log($"[vanta-control] GPU power: {device.Name} refused a power limit ({NvmlResultName(result)}); no longer offered.");
         }
         Check(result, "SetPowerManagementLimit");
     }
@@ -308,7 +308,7 @@ public sealed class NvmlGpuPower : IGpuPowerApi, IDisposable
         if (result != NvmlSuccess)
         {
             _retryAfterTick = Environment.TickCount64 + (long)InitRetryDelay.TotalMilliseconds;
-            SidecarLog.Log($"[3zt-rig-control] GPU power: nvmlInit answered {NvmlResultName(result)} — " +
+            SidecarLog.Log($"[vanta-control] GPU power: nvmlInit answered {NvmlResultName(result)} — " +
                 $"NVIDIA power limits unavailable, not tried again for {InitRetryDelay.TotalSeconds:0} s.");
             Check(result, "Init");
         }

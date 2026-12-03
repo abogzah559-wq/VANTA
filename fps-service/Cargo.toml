@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
 publish = false
-description = "Frame rates of the programs on screen, for the 3zT Rig overlay."
+description = "Frame rates of the programs on screen, for the VANTA overlay."
 
 # The library is the shared memory layout and its reader (used by the app);
 # the binary is the Windows service that fills it from ETW.
@@ -13,7 +13,7 @@ name = "tzt_fps"
 path = "src/lib.rs"
 
 [[bin]]
-name = "3zt-rig-fps"
+name = "vanta-fps"
 path = "src/bin/service.rs"
 
 [target.'cfg(windows)'.dependencies]

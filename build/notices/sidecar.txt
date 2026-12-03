@@ -1,4 +1,4 @@
-SENSOR SERVICE (3zt-rig-service.exe, a self-contained .NET application)
+SENSOR SERVICE (vanta-service.exe, a self-contained .NET application)
 
 Components, their licences and where their source code is:
 
@@ -15,7 +15,7 @@ Components, their licences and where their source code is:
   HidSharp - Apache-2.0 - https://software.seekye.com/hidsharp
   Mono.Posix.NETStandard - MIT, Microsoft Corporation - https://github.com/mono/mono
 
-3zT Rig uses these components unmodified; their source code is at the
+VANTA uses these components unmodified; their source code is at the
 addresses above.
 
 ------------------------------------------------------------------------

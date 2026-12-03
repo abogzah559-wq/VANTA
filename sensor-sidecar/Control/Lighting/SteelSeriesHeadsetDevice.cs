@@ -67,11 +67,11 @@ public sealed class SteelSeriesHeadsetDevice : ILightingDevice, IDisposable
             try
             {
                 found.Add(new SteelSeriesHeadsetDevice(info, model, open(info)));
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model.Name} {info.VendorId:X4}:{info.ProductId:X4} (SteelSeries protocol).");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model.Name} {info.VendorId:X4}:{info.ProductId:X4} (SteelSeries protocol).");
             }
             catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model.Name} couldn't be opened: {e.Message}");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model.Name} couldn't be opened: {e.Message}");
             }
         }
         return found;
@@ -91,7 +91,7 @@ public sealed class SteelSeriesHeadsetDevice : ILightingDevice, IDisposable
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or InvalidOperationException or OperationCanceledException)
         {
             Problem = e.Message;
-            SidecarLog.Log($"[3zt-rig-control] Lighting on {Name} failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Lighting on {Name} failed: {e.Message}");
         }
     }
 

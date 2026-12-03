@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document defines the coding, formatting, and architectural standards for this project. All contributors must follow these rules when writing, modifying, or reviewing code. 3zT Rig is a Windows-only native Rust/egui desktop app — there is no web frontend — so these standards cover Rust, the egui dialog design system (`ui_kit.rs`) for secondary windows, and C# for the sensor/control service (`sensor-sidecar/`).
+This document defines the coding, formatting, and architectural standards for this project. All contributors must follow these rules when writing, modifying, or reviewing code. VANTA is a Windows-only native Rust/egui desktop app — there is no web frontend — so these standards cover Rust, the egui dialog design system (`ui_kit.rs`) for secondary windows, and C# for the sensor/control service (`sensor-sidecar/`).
 
 ## Contents
 
@@ -138,8 +138,8 @@ Analyzers (#381): both projects build with the SDK's `latest-recommended` rule s
 
 ### C# security
 
-- Pipe ACLs are part of the contract: `3zt-rig-sensors` is read-only for Users; `3zt-rig-control` is Interactive read/write and every connection goes through `PipeClientVerifier`. New control methods clamp their parameters and never take a file path.
-- Files under `%ProgramData%\com.3zt.rig` are trusted only after `DataDirectory.EnsureSecure`. Secrets are DPAPI-encrypted.
+- Pipe ACLs are part of the contract: `vanta-sensors` is read-only for Users; `vanta-control` is Interactive read/write and every connection goes through `PipeClientVerifier`. New control methods clamp their parameters and never take a file path.
+- Files under `%ProgramData%\com.vanta.app` are trusted only after `DataDirectory.EnsureSecure`. Secrets are DPAPI-encrypted.
 
 ### C# tests
 

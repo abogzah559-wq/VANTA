@@ -26,10 +26,10 @@ fn main() {
     {
         let mut res = winres::WindowsResource::new();
         res.set_icon("../assets/icon.ico");
-        res.set("ProductName", "3zT Rig");
-        res.set("FileDescription", "3zT Rig");
+        res.set("ProductName", "VANTA");
+        res.set("FileDescription", "VANTA");
         res.set("CompanyName", "3zT");
-        res.set("InternalName", "3zt-rig");
+        res.set("InternalName", "vanta");
         res.compile().expect("failed to embed Windows resources");
     }
 }

@@ -22,13 +22,13 @@ public sealed class ActiveProfileApplier(ProfileStore profiles, ControlBroker br
                 profile = WithoutRiskyParts(profile);
             var result = await broker.ApplyProfileAsync(profile, cancellationToken);
             SidecarLog.Log(result.Ok
-                ? $"[3zt-rig-control] Re-applied active profile '{id}' at start-up."
-                : $"[3zt-rig-control] Active profile '{id}' not re-applied at start-up: {result.Message}");
+                ? $"[vanta-control] Re-applied active profile '{id}' at start-up."
+                : $"[vanta-control] Active profile '{id}' not re-applied at start-up: {result.Message}");
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // Never take the service (and with it telemetry) down over this.
-            SidecarLog.Log($"[3zt-rig-control] Start-up profile apply failed: {e}");
+            SidecarLog.Log($"[vanta-control] Start-up profile apply failed: {e}");
         }
     }
 

@@ -1,10 +1,10 @@
-# cargo-about (#649): licence texts of the Rust crates in 3zt-rig.exe and
-# 3zt-rig-wallpaper.exe, for THIRD-PARTY-NOTICES.txt. Run through
+# cargo-about (#649): licence texts of the Rust crates in vanta.exe and
+# vanta-wallpaper.exe, for THIRD-PARTY-NOTICES.txt. Run through
 # `cargo xtask notices`, never by hand.
 targets = ["x86_64-pc-windows-msvc"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
-# Our own crates (publish = false) are 3zT Rig itself, under LICENSE.
+# Our own crates (publish = false) are VANTA itself, under LICENSE.
 private = { ignore = true }
 
 # Every licence that appears in the dependency tree. A new one fails the

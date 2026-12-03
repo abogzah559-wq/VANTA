@@ -1,5 +1,5 @@
 //! The tray icon's hover card (#290): while the pointer is over the tray
-//! icon, a small borderless window above it shows "3zT Rig", the recording
+//! icon, a small borderless window above it shows "VANTA", the recording
 //! state and each wireless device's battery — name left, value right, in the
 //! PERIPHERALS panel's charge colours. Replaces the native tooltip, which is
 //! plain text and cut at 63 characters.
@@ -87,12 +87,12 @@ pub(crate) fn watchdog(anchor: &TrayAnchor, ctx: &egui::Context) {
     } else {
         win_opacity::hide_window_async(win_opacity::find_hwnd(TITLE));
         // Let the UI thread catch up and tear the viewport down properly.
-        win_opacity::force_repaint(win_opacity::find_hwnd("3zT Rig"));
+        win_opacity::force_repaint(win_opacity::find_hwnd("VANTA"));
     }
 }
 
 const ID: &str = "tray_card";
-const TITLE: &str = "3zT Rig \u{2014} Tray card";
+const TITLE: &str = "VANTA \u{2014} Tray card";
 const CARD_W: f32 = 380.0;
 const MARGIN: f32 = 10.0;
 const TITLE_H: f32 = 22.0;
@@ -235,7 +235,7 @@ impl TztRigApp {
                     ui.set_min_size(ui.available_size());
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new("3zT Rig")
+                            egui::RichText::new("VANTA")
                                 .strong()
                                 .size(14.0)
                                 .color(theme::C_PANEL_TITLE),

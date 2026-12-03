@@ -23,7 +23,7 @@ voltage/undervolting, laptops (see "Laptops and OEM tools").
 
 ## Summary
 
-1. **The write-capable module is already in the build.** 3zT Rig uses
+1. **The write-capable module is already in the build.** VANTA uses
    `LibreHardwareMonitorLib` 0.9.7-pre749 (`sensor-sidecar/sensor-sidecar.csproj`
    line 24, since #256), not 0.9.6. Its embedded `IntelMSR.bin` is
    byte-identical to the signed PawnIO.Modules 0.2.11 release (SHA-256
@@ -182,7 +182,7 @@ All on IntelMSR's read allow-list (0.2.11, `IntelMSR.p` lines 70–87),
 
 **Not allowed:** 0x64F `MSR_CORE_PERF_LIMIT_REASONS` (bit 10 PL1, bit 11
 PL2/PL3 limiting, SDM vol. 4 Table 2-39) and 0x690. Calling `ioctl_read_msr`
-with them returns `STATUS_ACCESS_DENIED` (`IntelMSR.p` line 110) — 3zT Rig
+with them returns `STATUS_ACCESS_DENIED` (`IntelMSR.p` line 110) — VANTA
 must not try. Getting 0x64F would take an upstream PR to PawnIO.Modules (there
 is precedent: #109 added a read of 0x650) and a new signed release.
 
@@ -206,13 +206,13 @@ the existing `PawnIoModule.Execute(fn, input, outCount)` fits as it is.
   0x620, 0x621, 0x638, 0x639, 0x63A, 0x63B, 0x640, 0x641, 0x642, 0x64D, 0x606,
   0xCE, 0x2A, 0x1AD, 0x150, 0x607, 0x608, 0x1A4 (0x650 is master-only too).
 - **Write list:** 0x601 (`VR_CURRENT_CONFIG`), **0x610**, 0x150 (OC mailbox),
-  0x607/0x608 (VR mailbox), 0x1A4 (prefetchers). 3zT Rig would write 0x610
+  0x607/0x608 (VR mailbox), 0x1A4 (prefetchers). VANTA would write 0x610
   only; the others stay unused.
 
 `msr_write` in the driver is `__writemsr` inside `__try/__except`, returning
 the exception code as the NTSTATUS (`natives_impl_windows.cpp` lines
 457–467) — **verified**. Whether a #GP from a bad value is really caught there
-in kernel mode is **unconfirmed**; 3zT Rig only writes values it read from
+in kernel mode is **unconfirmed**; VANTA only writes values it read from
 the same register with two fields changed, so it should never send a value
 the CPU rejects.
 
@@ -223,7 +223,7 @@ The MSR is executed on whatever core the calling thread is on. 0x606, 0x610,
 single-socket desktop. **Verified.**
 
 LHM's own `IntelMsr` wrapper takes no mutex around MSR reads (`IntelMsr.cs`);
-3zT Rig' write needs none either — one `wrmsr` is atomic and LHM never
+VANTA' write needs none either — one `wrmsr` is atomic and LHM never
 writes 0x610. **Hypothesis**, low risk.
 
 ### Which binary
@@ -267,11 +267,11 @@ PawnIO.Modules wiki ("Using PawnIO Modules") just says to take the release
 binary and "include its contents in your software"; it says nothing about
 notices. **Verified.**
 
-3zT Rig already ships LGPL modules today (inside LHM's DLL, and loads
+VANTA already ships LGPL modules today (inside LHM's DLL, and loads
 `RyzenSMU.bin` directly), but the installer ships no third-party notice file
 (`build/installer.nsi` lines 167–190: the exes, `CHANGELOG.md`, PawnIO's
 setup). Using `IntelMSR.bin` from LHM changes nothing here. Embedding
-`IntelMCHBAR.bin` directly would make 3zT Rig a distributor of that file on
+`IntelMCHBAR.bin` directly would make VANTA a distributor of that file on
 its own; the conservative way is the StdUtils one (`build/nsis-plugins/StdUtils/README.md`):
 unmodified, hash-pinned, `COPYING` beside it, and a notice. That a notice for
 LHM and PawnIO.Modules is owed already today is a **hypothesis** (not legal
@@ -319,7 +319,7 @@ wins" (a 45 W MMIO PL1 overriding a higher MSR setting) and ThrottleStop
 offers "Sync MMIO" (copy the MSR values to MMIO) and "MMIO Lock" (since 9.4).
 **Unconfirmed** — user reports, no Intel document read here says it.
 
-**What it means for 3zT Rig.** 3zT Rig only lowers. Let `msr` and `mmio`
+**What it means for VANTA.** VANTA only lowers. Let `msr` and `mmio`
 be the BIOS values at boot and `eff = min(msr, mmio enabled ? mmio : ∞)`:
 
 - a target ≤ `eff` should take effect;
@@ -355,7 +355,7 @@ from the SDM; that they show this cleanly on a desktop part is not).
   ASUS sets PL1/PL2 through ATKACPI (G-Helper's `AsusACPI.cs`: `0x001200A3`
   SPL/PL1, `0x001200A0` sPPT/PL2 — GPL, read as documentation only; #234),
   and MSI Center / Dragon Center and Lenovo Vantage have their own modes.
-  Any of them may rewrite 0x610 or MMIO at runtime and undo 3zT Rig' value.
+  Any of them may rewrite 0x610 or MMIO at runtime and undo VANTA' value.
   **Hypothesis** (well-known behaviour, not checked here). Leave laptops out,
   as phase 3 does for laptop GPUs. Mobile code names (`_L`, `_P`, `_H`, `_U`,
   Lunar Lake) are easy to exclude; HX laptop chips share the desktop model
@@ -374,7 +374,7 @@ from the SDM; that they show this cleanly on a desktop part is not).
   rows until their process names are seen on a machine. **Unconfirmed** names.
 - **Sleep.** The datasheet says the BIOS typically sets the MMIO lock "during
   boot time or resume from Sx", so after S3/S4 resume the BIOS has probably
-  rewritten 0x610 too and 3zT Rig' limit is gone. **Hypothesis.** The service
+  rewritten 0x610 too and VANTA' limit is gone. **Hypothesis.** The service
   has no resume hook today (only `FanWatchdog` tracks resumes); the AMD SMU
   limits have the same question. Modern Standby (S0ix) is not a firmware
   resume and should keep the value — also **hypothesis**.
@@ -456,8 +456,8 @@ value — the same contract as `AmdCpuLimit`, pinned by a shared JSON fixture.
 2. If the target equals what is in force → no write (no crash-guard window).
 3. `BootCrashGuard.Arm()` when the target is not the baseline.
 4. New value = the value just read with **only** bits 14:0 and 46:32 replaced,
-   bit 15 / 47 set for a limit 3zT Rig now sets, and bit 63 **forced to 0**
-   — 3zT Rig never locks the register (a lock would make the way back
+   bit 15 / 47 set for a limit VANTA now sets, and bit 63 **forced to 0**
+   — VANTA never locks the register (a lock would make the way back
    impossible until a reboot). Clamp bits and both time windows are kept as
    the BIOS set them. Dry-run logs instead.
 5. `ioctl_write_msr(0x610, value)`.
@@ -476,14 +476,14 @@ for AMD. If MMIO was read and the target sits above it, report that the value
   RMW rule).
 - `ReleaseToFirmware()`: only if this service wrote; writes the **baseline
   raw fields** back (not re-encoded watts), never throws.
-- Crash/kill: the register keeps 3zT Rig' (lower) value until the next
+- Crash/kill: the register keeps VANTA' (lower) value until the next
   reboot or until the restarted service releases it — the same known limit
   as AMD, in the safe direction. `BootCrashGuard`'s marker makes the next
   start apply the BIOS values.
 
 ### UI text (proposals)
 
-- Locked: "Your BIOS has locked the CPU power limits, so 3zT Rig can show
+- Locked: "Your BIOS has locked the CPU power limits, so VANTA can show
   them but not change them. The setting is usually called *Package Power
   Limit Lock* in the BIOS." (The BIOS option name is **unconfirmed** — it
   varies by vendor.)
@@ -491,7 +491,7 @@ for AMD. If MMIO was read and the target sits above it, report that the value
   limit of *X* W. Values above that have no effect." The slider's top is
   then *X*.
 - MCHBAR not read: a short line under the sliders: "Some motherboards enforce
-  a second limit that 3zT Rig can't change; if a value has no effect, the
+  a second limit that VANTA can't change; if a value has no effect, the
   board's own limit is lower."
 - Rewritten by another program: "Another program changed the CPU power
   limits." with the `OtherSoftware` conflict when one is known.
@@ -545,7 +545,7 @@ question. The raw values become a fixture
 `locked = false`. The RC offers the CPU tab for model `0xC6`:
 
 1. Start a sustained all-core load (Cinebench R23 multi-core, 10 min mode)
-   and note "CPU Package" power in 3zT Rig (expected near his PL2/PL1).
+   and note "CPU Package" power in VANTA (expected near his PL2/PL1).
 2. In the CPU tab, set PL1 and PL2 to 150 W and press **Try new limits**
    (15 s preview, auto-revert).
 3. Within the 15 s, "CPU Package" should drop to about 150 W or below
@@ -555,15 +555,15 @@ question. The raw values become a fixture
    release, and 0x610 read back equal to the baseline raw value.
 
 Stop and report if anything looks wrong — the PC needs only a reboot to be
-back at BIOS values in any case (MSRs reset; 3zT Rig never sets the lock).
+back at BIOS values in any case (MSRs reset; VANTA never sets the lock).
 
 **Step 3 — profile and restart behaviour** (later, same consent): apply a
-profile with PL1 150 W, restart the 3zT Rig service (Services or reboot
+profile with PL1 150 W, restart the VANTA service (Services or reboot
 prompt), check the limit is restored to the BIOS value at stop and
 re-applied at start; sleep and wake the PC and note whether the limit is
 still 150 W (answers the sleep question).
 
-## What 3zT Rig will and won't send
+## What VANTA will and won't send
 
 **Will (only on an offered CPU, only on an apply):**
 

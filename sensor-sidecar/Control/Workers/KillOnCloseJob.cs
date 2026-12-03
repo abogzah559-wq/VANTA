@@ -20,7 +20,7 @@ public sealed class KillOnCloseJob : IDisposable
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-service] Worker job object not created: {e.Message}");
+            SidecarLog.Log($"[vanta-service] Worker job object not created: {e.Message}");
             return null;
         }
     });

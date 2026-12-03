@@ -1,12 +1,12 @@
-# Measures what 3zT Rig costs the PC it runs on (#463, part of #462).
+# Measures what VANTA costs the PC it runs on (#463, part of #462).
 # Read-only: it only reads Windows' performance counters — no WMI while
 # measuring (WmiPrvSE is one of the processes measured), nothing changed.
 #
 #   pwsh -File tools\measure-resources.ps1 -Minutes 30 -Label release-normal
 #
-# Every -Interval seconds it samples each 3zt-rig* process and WmiPrvSE:
+# Every -Interval seconds it samples each vanta* process and WmiPrvSE:
 # CPU (% of one core, averaged over the whole interval by Windows), working
-# set, private bytes, threads, handles — and for the app (3zt-rig.exe) its
+# set, private bytes, threads, handles — and for the app (vanta.exe) its
 # GPU dedicated memory and GPU engine utilization. Writes one CSV row per
 # process per sample to -Out and prints a summary per process at the end:
 # average and peak CPU, min/max working set, private bytes and GPU memory,
@@ -17,20 +17,20 @@ param(
     [double]$Minutes = 10,
     [int]$Interval = 10,
     [string]$Label = 'run',
-    [string]$Out = (Join-Path $env:TEMP "3zt-rig-resources-$(Get-Date -Format yyyyMMdd-HHmmss).csv")
+    [string]$Out = (Join-Path $env:TEMP "vanta-resources-$(Get-Date -Format yyyyMMdd-HHmmss).csv")
 )
 
 $cores = [Environment]::ProcessorCount
-$names = @('3zt-rig', '3zt-rig-wallpaper', '3zt-rig-service', 'wmiprvse')
+$names = @('vanta', 'vanta-wallpaper', 'vanta-service', 'wmiprvse')
 
 # Roles of the service's processes, read once (CIM is WMI — not in the loop).
 $roles = @{}
 try {
-    Get-CimInstance Win32_Process -Filter "Name LIKE '3zt-rig%'" -ErrorAction Stop | ForEach-Object {
+    Get-CimInstance Win32_Process -Filter "Name LIKE 'vanta%'" -ErrorAction Stop | ForEach-Object {
         $role = switch -Regex ($_.CommandLine) {
             '--hardware-worker' { 'sensor-hardware-worker' }
             '--gpu-worker' { 'sensor-gpu-worker' }
-            '3zt-rig-service' { 'sensor-service' }
+            'vanta-service' { 'sensor-service' }
             default { $null }
         }
         if ($role) { $roles[[int]$_.ProcessId] = $role }
@@ -38,12 +38,12 @@ try {
 } catch { }
 
 function Name-Of([string]$proc, [int]$id) {
-    if ($proc -eq '3zt-rig-service') { if ($roles.ContainsKey($id)) { return $roles[$id] } return "sensor-$id" }
+    if ($proc -eq 'vanta-service') { if ($roles.ContainsKey($id)) { return $roles[$id] } return "sensor-$id" }
     if ($proc -eq 'wmiprvse') { return "WmiPrvSE-$id" }
     return $proc
 }
 
-# "\\pc\process(3zt-rig-service#1)\working set" -> ("3zt-rig-service#1", "working set").
+# "\\pc\process(vanta-service#1)\working set" -> ("vanta-service#1", "working set").
 # The instance comes from the path: InstanceName drops the "#1" that tells
 # same-named processes apart.
 function Split-Path-Of([string]$path) {
@@ -80,7 +80,7 @@ Get-Counter -Counter $paths -SampleInterval $Interval -MaxSamples $count -ErrorA
         $id = [int]$v['id process']
         # A process that came or went mid-sample has only some of its fields.
         if (-not $id -or -not $v['working set']) { continue }
-        $app = $v.proc -eq '3zt-rig'
+        $app = $v.proc -eq 'vanta'
         $rows.Add([pscustomobject]@{
             Time = $at; Label = $Label; Process = Name-Of $v.proc $id; Pid = $id
             # % Processor Time adds up the logical CPUs: 100 = one core.

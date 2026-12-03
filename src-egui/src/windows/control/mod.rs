@@ -1,7 +1,7 @@
 //! Control Center window: everything a profile does, in one place. A
 //! profile bar on top (chips to switch, + to copy, ⋯ to rename/delete/reset)
 //! says which profile the rest belongs to; the sidebar lists its pages —
-//! an Overview of tiles, the profile's 3zT Rig look (Dashboard, Overlay,
+//! an Overview of tiles, the profile's VANTA look (Dashboard, Overlay,
 //! Alerts — `profile_look.rs`, #305) and its hardware (Power #187, Fans
 //! #188, CPU #189, Graphics card, Lighting), hardware pages only when the
 //! service reports the capability. Built from `ui_kit` and the dialog
@@ -76,7 +76,6 @@ pub enum Page {
     Headset,
     Mouse,
     Keyboard,
-    Rules,
     Shortcuts,
     General,
 }
@@ -193,7 +192,6 @@ pub struct ControlUi {
     /// says so until it is dismissed or the next change goes out.
     unsent: bool,
     /// The App rules page's "Add a rule" form (#307).
-    rule_form: crate::windows::rules_page::RulesPage,
     /// The Headset page asked the service for the headsets' settings since
     /// it was opened (#428).
     headsets_asked: bool,
@@ -445,7 +443,7 @@ fn problem_notice(ui: &mut egui::Ui, dc: &DialogColors, problem: &Problem, open:
 }
 
 /// Why the Control Center can't change anything, when it's a problem rather
-/// than a moment of connecting: refused (not the installed 3zT Rig), or the
+/// than a moment of connecting: refused (not the installed VANTA), or the
 /// app and the service are different versions.
 fn connection_problem(control: &ControlState) -> Option<Problem> {
     match (&control.protocol_mismatch, control.refused) {
@@ -990,7 +988,6 @@ pub fn show(
                         &saved_gpu,
                         saved_aura.as_ref(),
                         ui_state,
-                        &look_link.settings.lock_safe().app_rules.clone(),
                         settings_link.latest,
                     ),
                     Page::Overlay => {
@@ -1173,17 +1170,6 @@ pub fn show(
                             gpu_tab(ui, dc, control, caps, &saved_gpu, ui_state);
                         }
                     }
-                    Page::Rules => {
-                        if crate::windows::rules_page::rules_page(
-                            ui,
-                            dc,
-                            &control.profiles,
-                            look_link,
-                            &mut ui_state.rule_form,
-                        ) {
-                            ui_state.saved_at = Some((Instant::now(), "Saved"));
-                        }
-                    }
                     // Here only when the fan domain failed: the curve editor
                     // takes the page above otherwise.
                     Page::Fans => {
@@ -1240,7 +1226,7 @@ pub fn show(
 }
 
 /// The Control Center's pages, in sidebar order: the overview, the
-/// profile's 3zT Rig look, its Windows desktop, its hardware, then the
+/// profile's VANTA look, its Windows desktop, its hardware, then the
 /// app rules.
 const PAGES: &[(Page, Icon, &str)] = &[
     (Page::Overview, Icon::Overview, "Overview"),
@@ -1258,7 +1244,6 @@ const PAGES: &[(Page, Icon, &str)] = &[
     (Page::Headset, Icon::Headset, "Headset"),
     (Page::Mouse, Icon::Mouse, "Mouse"),
     (Page::Keyboard, Icon::Keyboard, "Keyboard"),
-    (Page::Rules, Icon::Rules, "App rules"),
     (Page::Shortcuts, Icon::Keyboard, "Shortcuts"),
     (Page::General, Icon::General, "General"),
 ];
@@ -1289,9 +1274,8 @@ fn settings_section(
 /// tile groups use the same names.
 fn nav_section(page: Page) -> Option<&'static str> {
     match page {
-        Page::Overlay => Some("3zT Rig"),
+        Page::Overlay => Some("VANTA"),
         Page::Power => Some("Hardware"),
-        Page::Rules => Some("Automation"),
         Page::General => Some("App"),
         _ => None,
     }

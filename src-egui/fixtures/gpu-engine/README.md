@@ -27,7 +27,7 @@ corpus if you're looking for LHM sensor data instead.
 ## Where the data comes from
 
 **Status → Collect Diagnostics…** writes `gpu-engine.txt` into the diagnostics
-ZIP (`3zt-rig-diag-<ts>.zip`) — the exact output of
+ZIP (`vanta-diag-<ts>.zip`) — the exact output of
 `gpu_process::dump_diagnostics()`. That file's format is *already* what a
 fixture folder wants, so contributing one is just: export, copy the one file
 in, done.
@@ -123,7 +123,7 @@ commit the fixture alongside the fix — same order as the sidecar corpus's
 
 ### To contribute a machine
 
-1. **Status → Collect Diagnostics…** in 3zT Rig.
+1. **Status → Collect Diagnostics…** in VANTA.
 2. Open the ZIP, copy out `gpu-engine.txt`.
 3. Create `fixtures/gpu-engine/<slug>/`, drop the file in, add `meta.json`.
 4. `cargo test --manifest-path src-egui/Cargo.toml -q gpu_process` — your

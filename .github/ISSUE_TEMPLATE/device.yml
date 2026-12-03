@@ -19,7 +19,7 @@ body:
 
         It also holds your computer and Windows user name (`environment.txt`); look through it before attaching.
 
-        For a device 3zT Rig doesn't support yet, we may ask for a short USB recording of what its maker's software
+        For a device VANTA doesn't support yet, we may ask for a short USB recording of what its maker's software
         sends — [how to make one](https://github.com/abogzah559-wq/3zT-Rig/blob/main/docs/usb-capture.md).
 
   - type: dropdown
@@ -51,7 +51,7 @@ body:
     attributes:
       label: What did you try, and what happened?
       description: |
-        Lighting: the effect and colour you picked, what the device showed. For ASUS mice, also whether the Lighting tab offered "Let 3zT Rig control it".
+        Lighting: the effect and colour you picked, what the device showed. For ASUS mice, also whether the Lighting tab offered "Let VANTA control it".
         Battery: what the Peripherals panel shows, and what Windows or the maker's own app shows for the same device.
         Sensors: which reading, and what another tool (HWiNFO, the BIOS) says it should be.
     validations:
@@ -62,7 +62,7 @@ body:
     attributes:
       label: Gear Link console log (optional, ASUS lighting devices)
       description: |
-        For an ASUS device that 3zT Rig doesn't drive yet: open https://gearlink.asus.com in Chrome or Edge,
+        For an ASUS device that VANTA doesn't drive yet: open https://gearlink.asus.com in Chrome or Edge,
         press F12 → Console, type `HID` in the filter box, connect the device and change its lighting once.
         Paste the `HID OUT` / `HID IN` lines here.
       render: text
@@ -80,7 +80,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: 3zT Rig version
+      label: VANTA version
       description: Shown in the About window (tray → About).
     validations:
       required: true

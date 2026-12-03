@@ -11,7 +11,7 @@ workspace `Cargo.toml`.
 enumerates and the `wgpu::Adapter` keeps it alive. Holding the list kept a
 device open on the NVIDIA dGPU of a hybrid laptop even while rendering on the
 iGPU — so the dGPU couldn't power down, and tools that switch to Eco mode
-(G-Helper, Armoury Crate) terminated 3zT Rig as a "GPU app". 3zT Rig never
+(G-Helper, Armoury Crate) terminated VANTA as a "GPU app". VANTA never
 reads `available_adapters`.
 
 **Remove when** upstream egui no longer holds the enumerated adapters (upstream

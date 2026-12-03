@@ -1,5 +1,5 @@
 # clean-tray-ghosts.ps1
-# Removes ghost 3zT Rig entries from:
+# Removes ghost VANTA entries from:
 #   - Windows system tray icon settings (HKCU)
 #   - Installed Apps / Programs & Features (HKLM) when the uninstaller is missing
 #
@@ -25,7 +25,7 @@ $uninstallRoots = @(
 $orphaned = @()
 foreach ($root in $uninstallRoots) {
     Get-ChildItem $root -ErrorAction SilentlyContinue | Where-Object {
-        (Get-ItemProperty $_.PSPath -Name "DisplayName" -ErrorAction SilentlyContinue).DisplayName -match "3zT Rig|TztRig"
+        (Get-ItemProperty $_.PSPath -Name "DisplayName" -ErrorAction SilentlyContinue).DisplayName -match "VANTA|TztRig"
     } | ForEach-Object {
         $uninstallStr = (Get-ItemProperty $_.PSPath -Name "UninstallString" -ErrorAction SilentlyContinue).UninstallString
         $exePath = $uninstallStr -replace '"', '' -replace ' /.*$', ''
@@ -34,7 +34,7 @@ foreach ($root in $uninstallRoots) {
         if ($isOrphaned) {
             $orphaned += [PSCustomObject]@{ Key = $_.PSPath; Version = $version; Uninstaller = $exePath }
         } else {
-            Write-Host "  OK: 3zT Rig $version — uninstaller present" -ForegroundColor Green
+            Write-Host "  OK: VANTA $version — uninstaller present" -ForegroundColor Green
         }
     }
 }
@@ -55,14 +55,14 @@ $trayBase = "HKCU:\Control Panel\NotifyIconSettings"
 $all = Get-ChildItem $trayBase -ErrorAction SilentlyContinue
 $tztRigTray = $all | Where-Object {
     $exe = (Get-ItemProperty $_.PSPath -Name "ExecutablePath" -ErrorAction SilentlyContinue).ExecutablePath
-    $exe -match "3zt-rig|TztRig|3zT Rig|LibreHardware"
+    $exe -match "vanta|TztRig|VANTA|LibreHardware"
 }
 
 $keep   = @()
 $delete = @()
 foreach ($entry in $tztRigTray) {
     $exe = (Get-ItemProperty $entry.PSPath -Name "ExecutablePath" -ErrorAction SilentlyContinue).ExecutablePath
-    $isValid = ($exe -match "3zT Rig\\3zt-rig\.exe$") -and ($exe -notmatch "\\target\\")
+    $isValid = ($exe -match "VANTA\\vanta\.exe$") -and ($exe -notmatch "\\target\\")
     if ($isValid) {
         $keep += [PSCustomObject]@{ Id = $entry.PSChildName; Exe = $exe }
     } else {

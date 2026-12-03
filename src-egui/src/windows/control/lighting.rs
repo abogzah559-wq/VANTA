@@ -249,7 +249,7 @@ pub(super) fn lighting_tab(
                     ui_kit::footnote(
                         ui,
                         dc,
-                        "Shows this effect as a steady colour: 3zT Rig can only set one colour on \
+                        "Shows this effect as a steady colour: VANTA can only set one colour on \
                          this device.",
                     );
                 }
@@ -262,7 +262,7 @@ pub(super) fn lighting_tab(
                          \"Device Lighting\".",
                     );
                     ui.horizontal(|ui| {
-                        if theme::dialog_btn_secondary(ui, "Let 3zT Rig control it", dc)
+                        if theme::dialog_btn_secondary(ui, "Let VANTA control it", dc)
                             .on_hover_text(
                                 "Switches the device to \"Aura Sync & Windows Dynamic Lighting\", \
                                  saved in the device.",
@@ -277,15 +277,15 @@ pub(super) fn lighting_tab(
                     ui_kit::footnote(
                         ui,
                         dc,
-                        "No change on the device? Its own lighting setting may be on; 3zT Rig \
-                         switches it when you choose \"Let 3zT Rig control it\".",
+                        "No change on the device? Its own lighting setting may be on; VANTA \
+                         switches it when you choose \"Let VANTA control it\".",
                     );
                 }
             });
         }
         g.row(
             "Supported devices",
-            Some("Every lighting device 3zT Rig drives, and which are verified"),
+            Some("Every lighting device VANTA drives, and which are verified"),
             |ui| {
                 if theme::dialog_btn_secondary(ui, "Open list", dc).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(

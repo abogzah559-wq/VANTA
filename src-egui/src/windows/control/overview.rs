@@ -195,7 +195,6 @@ pub(super) fn overview_page(
     _gpu: &BTreeMap<String, i32>,
     _aura: Option<&AuraPart>,
     _ui_state: &mut ControlUi,
-    _rules: &[tzt_core::profile_rules::AppRule],
     latest: &crate::PollStats,
 ) {
     ui_kit::page_header(ui, dc, "Overview", "Your PC right now.");
@@ -216,7 +215,7 @@ pub(super) fn overview_page(
         ui.add_space(10.0);
         ui.label(
             egui::RichText::new(
-                "Fans, power, lighting and profiles appear once the 3zT Rig service is running. It is installed with the app.",
+                "Fans, power, lighting and profiles appear once the VANTA service is running. It is installed with the app.",
             )
             .size(11.5)
             .color(dc.muted),

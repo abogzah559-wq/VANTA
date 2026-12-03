@@ -655,7 +655,7 @@ mod tests {
         let mut tracker = UsageTracker::default();
         tracker.update(Instant::now(), 1, &reader.read().unwrap());
         // Write and read back 4 MB, unbuffered by us.
-        let path = std::env::temp_dir().join(format!("3zt-rig-io-{}.bin", std::process::id()));
+        let path = std::env::temp_dir().join(format!("vanta-io-{}.bin", std::process::id()));
         let chunk = vec![7u8; 4 * 1024 * 1024];
         std::fs::File::create(&path)
             .unwrap()

@@ -10,11 +10,11 @@ use tzt_rig::tray::load_app_icon;
 use tzt_rig::win32_dark_mode;
 
 /// Starts this session's debug log (the previous one is kept as
-/// `3zt-rig-debug-prev.log`) and logs every panic to it.
+/// `vanta-debug-prev.log`) and logs every panic to it.
 pub(crate) fn init_logging(dir: &Path) {
     debug::reset_debug_log(dir);
     debug::install_panic_logger(dir);
-    debug::append_debug_log(dir, "3zt-rig starting");
+    debug::append_debug_log(dir, "vanta starting");
     debug::append_debug_log(dir, &format!("settings dir: {}", dir.display()));
 
     #[cfg(windows)]

@@ -14,10 +14,10 @@ DllSearchPath.Restrict();
 // ends. The service manager restarts the service; without this the reason
 // would only be in the Windows event log (#219).
 AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-    SidecarLog.Log($"[3zt-rig-service] Fatal unhandled exception{(e.IsTerminating ? " — the service stops" : "")}: {e.ExceptionObject}");
+    SidecarLog.Log($"[vanta-service] Fatal unhandled exception{(e.IsTerminating ? " — the service stops" : "")}: {e.ExceptionObject}");
 TaskScheduler.UnobservedTaskException += (_, e) =>
 {
-    SidecarLog.Log($"[3zt-rig-service] Unobserved task exception: {e.Exception}");
+    SidecarLog.Log($"[vanta-service] Unobserved task exception: {e.Exception}");
     e.SetObserved();
 };
 
@@ -50,13 +50,13 @@ if (DataDirectory.EnsureSecure(DataDirectory.DefaultPath) is { } insecure)
 {
     SidecarLog.FileEnabled = false;
     dryRun = true;
-    SidecarLog.Log($"[3zt-rig-service] The data folder could not be secured ({insecure}) — running without hardware control.");
+    SidecarLog.Log($"[vanta-service] The data folder could not be secured ({insecure}) — running without hardware control.");
 }
 
 // The crash dump folder (#220) is locked to administrators before Windows
 // ever writes into it.
 if (SidecarLog.FileEnabled && DataDirectory.EnsureDumpFolder(DataDirectory.DumpPath) is { } dumpFolderProblem)
-    SidecarLog.Log($"[3zt-rig-service] The crash dump folder could not be secured ({dumpFolderProblem}).");
+    SidecarLog.Log($"[vanta-service] The crash dump folder could not be secured ({dumpFolderProblem}).");
 
 // Nothing slow may run before host.Run() (#383): the service manager gives a
 // starting service 30 s to connect, and it connects inside Run(), before the
@@ -66,7 +66,7 @@ if (SidecarLog.FileEnabled && DataDirectory.EnsureDumpFolder(DataDirectory.DumpP
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(options =>
 {
-    options.ServiceName = "3zT Rig Sensor";
+    options.ServiceName = "VANTA Sensor";
 });
 
 // One-off start-up work in the background once the service has started
@@ -80,7 +80,7 @@ if (SidecarLog.FileEnabled)
 {
     builder.Services.AddHostedService(_ => new BackgroundStartupTask("Start-up checks", () =>
     {
-        SidecarLog.Log($"[3zt-rig-control] {OtherSoftware.Summary()}");
+        SidecarLog.Log($"[vanta-control] {OtherSoftware.Summary()}");
         // ASUS laptops (#234): read-only for now, for the first live test.
         AsusAcpi.LogSnapshot();
         LogEarlierCrashes(Path.Combine(DataDirectory.DefaultPath, "crash-report-mark.txt"), DataDirectory.DumpPath);
@@ -88,7 +88,7 @@ if (SidecarLog.FileEnabled)
 }
 
 // The host's own warnings and errors (a worker that failed, a slow stop) in
-// 3zt-rig-service.log too, not only the Windows event log (#378).
+// vanta-service.log too, not only the Windows event log (#378).
 builder.Logging.AddProvider(new SidecarLoggerProvider());
 
 // HardwareHost is the one way to the hardware LibreHardwareMonitor reads and
@@ -232,12 +232,12 @@ builder.Services.AddSingleton(sp => new LightingProvider(
 });
 builder.Services.AddSingleton<IControlProvider>(sp => sp.GetRequiredService<LightingProvider>());
 
-// ROG mice (#431): the onboard profile per 3zT Rig profile, and the Mouse
+// ROG mice (#431): the onboard profile per VANTA profile, and the Mouse
 // page's settings. Found lazily (nothing opened before host.Run(), #383).
 builder.Services.AddSingleton(_ => new SensorSidecar.Control.Mice.MouseProvider(Hid.Enumerate, SensorSidecar.Control.Mice.MouseProvider.Discover, dryRun));
 builder.Services.AddSingleton<IControlProvider>(sp => sp.GetRequiredService<SensorSidecar.Control.Mice.MouseProvider>());
 
-// ASUS keyboards (#458): the onboard profile per 3zT Rig profile, through
+// ASUS keyboards (#458): the onboard profile per VANTA profile, through
 // the keyboards the lighting side found (the same command channel).
 builder.Services.AddSingleton<IControlProvider>(sp => new SensorSidecar.Control.Keyboards.KeyboardProvider(
     () => sp.GetRequiredService<LightingProvider>().Keyboards(), dryRun,
@@ -265,7 +265,7 @@ try
 }
 catch (Exception e)
 {
-    SidecarLog.Log($"[3zt-rig-service] Service failed to start: {e}");
+    SidecarLog.Log($"[vanta-service] Service failed to start: {e}");
     throw;
 }
 try
@@ -276,7 +276,7 @@ catch (Exception e)
 {
     // E.g. a provider that can't be constructed, or the hardware (LHM/PawnIO)
     // not opening in a hosted service's start.
-    SidecarLog.Log($"[3zt-rig-service] Service stopped by an error: {e}");
+    SidecarLog.Log($"[vanta-service] Service stopped by an error: {e}");
     throw;
 }
 finally
@@ -334,6 +334,6 @@ static void LogEarlierCrashes(string markPath, string dumpFolder)
     }
     catch (Exception e)
     {
-        SidecarLog.Log($"[3zt-rig-service] Earlier crashes not read from the event log: {e.Message}");
+        SidecarLog.Log($"[vanta-service] Earlier crashes not read from the event log: {e.Message}");
     }
 }

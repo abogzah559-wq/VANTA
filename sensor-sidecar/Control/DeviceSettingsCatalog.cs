@@ -100,7 +100,7 @@ public static class DeviceSettingsCatalog
         md.Append("\nThe older models (Gladius II, Strix Impact I / II, Pugio I / II, Chakram / Core, Keris, Strix Carry, TUF Gaming M5) ");
         md.Append("use their own variants of the commands, each as G-Helper documents it (#432). ");
         md.Append("To confirm a model, or if one doesn't work: open its page once, then collect diagnostics — the service log ");
-        md.Append("(`3zt-rig-service.log`) has a `Mouse: … read …` or `Headset: … read …` line with what the device answered — and send the ZIP ");
+        md.Append("(`vanta-service.log`) has a `Mouse: … read …` or `Headset: … read …` line with what the device answered — and send the ZIP ");
         md.Append("with a [device report](https://github.com/abogzah559-wq/3zT-Rig/issues/new?template=device.yml).\n\n");
         return md.ToString();
     }

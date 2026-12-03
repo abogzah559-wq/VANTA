@@ -32,13 +32,13 @@ public sealed partial class ControlPipeWorker
             var result = await fanProvider.IdentifyAsync(header, FanProvider.IdentifyDuration, CancellationToken.None);
             if (result is null)
                 return; // superseded or released before it finished.
-            SidecarLog.Log($"[3zt-rig-control] Identify {DescribeIdentify(result)}");
+            SidecarLog.Log($"[vanta-control] Identify {DescribeIdentify(result)}");
             if (connection.Subscribed)
                 connection.Events.Writer.TryWrite(ToIdentifiedMessage(result));
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] identify_fan {header} failed: {e}");
+            SidecarLog.Log($"[vanta-control] identify_fan {header} failed: {e}");
         }
     }
 

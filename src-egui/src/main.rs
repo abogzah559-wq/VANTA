@@ -23,7 +23,38 @@ use tzt_rig::{win32_dark_mode, win_opacity};
 
 fn app_data_dir() -> PathBuf {
     let appdata = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(appdata).join("com.3zt.rig")
+    let dir = PathBuf::from(appdata).join("com.vanta.app");
+    move_old_data(&dir);
+    dir
+}
+
+/// The settings and files from before the app was called VANTA, moved over
+/// once, so nothing set up is lost.
+fn move_old_data(dir: &std::path::Path) {
+    let Some(parent) = dir.parent() else {
+        return;
+    };
+    let old = parent.join("com.3zt.rig");
+    if dir.exists() || !old.is_dir() {
+        return;
+    }
+    fn copy(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)?.flatten() {
+            let name = entry.file_name().to_string_lossy().replace("3zt-rig", "vanta");
+            let target = to.join(name);
+            if entry.file_type()?.is_dir() {
+                copy(&entry.path(), &target)?;
+            } else {
+                std::fs::copy(entry.path(), target)?;
+            }
+        }
+        Ok(())
+    }
+    if copy(&old, dir).is_err() {
+        // Half a copy would hide the old settings: start clean instead.
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 // ── eframe application ────────────────────────────────────────────────────────
@@ -67,7 +98,6 @@ struct TztRigApp {
     active_profile_shared: Arc<Mutex<Option<String>>>,
     /// App rules (#307): the watcher thread's shared state — profile ids in,
     /// status and running programs out.
-    rules: tzt_rig::app_rules::RulesHandle,
     /// The active profile's desktop background (#306).
     desktop_background: app::desktop_background::DesktopBackgroundSync,
     dir: Arc<PathBuf>,
@@ -107,75 +137,102 @@ struct TztRigApp {
     alert_cooldowns: HashMap<String, Instant>,
 }
 
+/// What the picture background should look like: the profile's pictures
+/// (without their framing), how dark, and the custom framing.
+#[derive(Clone, PartialEq)]
+pub(crate) struct PictureWant {
+    background: Option<tzt_core::desktop_background::DesktopBackground>,
+    dim: f32,
+    framing: Option<tzt_rig::picture_dim::Framing>,
+}
+
 /// The picture background's darkening and framing: what is shown, what
-/// is wanted (and since when), when the last quick copy went up, and
-/// whether a copy is being made.
+/// is wanted (and since when), and whether a picture or a preview is being
+/// made.
 #[derive(Default)]
 pub(crate) struct PictureDim {
-    shown: Option<(f32, Option<tzt_rig::picture_dim::Framing>)>,
-    wanted: Option<(
-        (f32, Option<tzt_rig::picture_dim::Framing>),
-        std::time::Instant,
-    )>,
-    drafted: Option<std::time::Instant>,
+    shown: Option<PictureWant>,
+    wanted: Option<(PictureWant, std::time::Instant)>,
     busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    previewing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Bumped on every change: a finished picture only takes the preview
+    /// away when nothing moved since.
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl TztRigApp {
-    /// Darkens and frames the picture background as its settings change:
-    /// a quick copy every quarter second while a slider moves, so the
-    /// desktop follows the hand, then the best copy once it settles. Copies
-    /// are made on a thread of their own, one at a time. The first frame
-    /// only records what is already shown.
-    fn update_picture_dim(&mut self, dim: f32, framing: Option<tzt_rig::picture_dim::Framing>) {
+    /// Keeps the picture background darkened and framed as set. While the
+    /// setting moves, a live preview behind the icons follows it at once
+    /// (`wallpaper_preview`); once it rests, the finished picture goes to
+    /// Windows — one change, so the desktop fades once — and the preview
+    /// steps aside when Windows shows it.
+    fn update_picture_dim(&mut self, want: PictureWant) {
         use std::sync::atomic::Ordering;
         use std::time::{Duration, Instant};
-        let want = (dim, framing);
         let pd = &mut self.picture_dim;
         let Some(shown) = &pd.shown else {
             pd.shown = Some(want);
             return;
         };
-        let same = |a: &(f32, Option<tzt_rig::picture_dim::Framing>),
-                    b: &(f32, Option<tzt_rig::picture_dim::Framing>)| {
-            (a.0 - b.0).abs() < 0.005 && a.1 == b.1
-        };
-        if same(shown, &want) {
+        if *shown == want {
             pd.wanted = None;
-            return;
-        }
-        if pd.busy.load(Ordering::Relaxed) {
             return;
         }
         let changed_at = match &pd.wanted {
-            Some((w, at)) if same(w, &want) => *at,
+            Some((w, at)) if *w == want => *at,
             _ => {
                 pd.wanted = Some((want.clone(), Instant::now()));
+                pd.generation.fetch_add(1, Ordering::Relaxed);
+                // The preview follows every move, one at a time.
+                if !pd.previewing.swap(true, Ordering::Relaxed) {
+                    let dir = self.dir.clone();
+                    let flag = std::sync::Arc::clone(&pd.previewing);
+                    let w = want.clone();
+                    std::thread::spawn(move || {
+                        let frames = tzt_rig::picture_dim::preview_frames(
+                            &dir,
+                            w.background.as_ref(),
+                            w.dim,
+                            w.framing.as_ref(),
+                        );
+                        if !frames.is_empty() {
+                            tzt_rig::wallpaper_preview::show(frames);
+                        }
+                        flag.store(false, Ordering::Relaxed);
+                    });
+                } else {
+                    // Picked up on a later frame.
+                    pd.wanted = None;
+                }
                 Instant::now()
             }
         };
-        let settled = changed_at.elapsed() >= Duration::from_millis(350);
-        let draft_due = pd
-            .drafted
-            .is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
-        if !settled && !draft_due {
+        if changed_at.elapsed() < Duration::from_millis(300) || pd.busy.load(Ordering::Relaxed) {
             return;
         }
-        let fast = !settled;
-        if settled {
-            pd.shown = Some(want.clone());
-            pd.wanted = None;
-        } else {
-            pd.drafted = Some(Instant::now());
-        }
+        pd.shown = Some(want.clone());
+        pd.wanted = None;
         let dir = self.dir.clone();
         let busy = std::sync::Arc::clone(&pd.busy);
+        let generation = std::sync::Arc::clone(&pd.generation);
+        let this = generation.load(Ordering::Relaxed);
         busy.store(true, Ordering::Relaxed);
         std::thread::spawn(move || {
-            if let Err(e) = tzt_rig::picture_dim::apply(&dir, want.0, want.1.as_ref(), fast) {
+            if let Err(e) = tzt_rig::picture_dim::apply(
+                &dir,
+                want.background.as_ref(),
+                want.dim,
+                want.framing.as_ref(),
+                false,
+            ) {
                 tzt_core::debug::log_warn(&dir, &format!("picture dim: {e}"));
             }
             busy.store(false, Ordering::Relaxed);
+            // Windows fades the new picture in; the preview leaves after.
+            std::thread::sleep(Duration::from_millis(900));
+            if generation.load(Ordering::Relaxed) == this {
+                tzt_rig::wallpaper_preview::hide();
+            }
         });
     }
 
@@ -221,15 +278,6 @@ impl TztRigApp {
                 flag.store(present, Ordering::Relaxed);
             });
         }
-        // App rules (#307): switch profile while a listed program runs.
-        let rules = tzt_rig::app_rules::RulesHandle::default();
-        tzt_rig::app_rules::spawn(
-            current_settings.clone(),
-            active_profile_shared.clone(),
-            rules.clone(),
-            control_cmd_tx.clone(),
-            dir.as_ref().clone(),
-        );
         Self {
             runtime,
             receiver,
@@ -251,7 +299,6 @@ impl TztRigApp {
             settings_reload,
             preferred_gpu,
             active_profile_shared,
-            rules,
             desktop_background: app::desktop_background::DesktopBackgroundSync::new(
                 dir.as_ref().clone(),
             ),
@@ -335,7 +382,7 @@ impl TztRigApp {
             debug::log_error(
                 &self.dir,
                 "gpu: device error repeated too quickly — giving up on relaunch \
-                 (reopen 3zT Rig manually once the GPU state has settled)",
+                 (reopen VANTA manually once the GPU state has settled)",
             );
         } else {
             match std::env::current_exe().and_then(|exe| {
@@ -669,14 +716,19 @@ impl eframe::App for TztRigApp {
         {
             static ONCE: std::sync::Once = std::sync::Once::new();
             if std::env::var_os("TZT_RIG_OPEN_PANEL").is_some() {
-                ONCE.call_once(|| self.toggle_capture_panel());
+                ONCE.call_once(|| {
+                    self.toggle_capture_panel();
+                    if std::env::var("TZT_RIG_OPEN_PANEL").is_ok_and(|v| v == "filters") {
+                        self.capture_panel.page = app::capture_panel::Page::Filters;
+                    }
+                });
             }
         }
 
         // Global hotkeys — drained here, before `render_overlay_viewport`
         // below, so a keypress takes effect the same frame it's noticed
         // instead of one frame late.
-        let (wheel, alt_drag, wheel_opacity, taskbar, hide_start, dim, view) = {
+        let (wheel, alt_drag, wheel_opacity, taskbar, hide_start, picture) = {
             let s = self.current_settings.lock_safe();
             (
                 s.tweak_volume_wheel,
@@ -684,17 +736,25 @@ impl eframe::App for TztRigApp {
                 s.tweak_wheel_opacity,
                 s.taskbar_style.clone(),
                 s.tweak_hide_start,
-                s.picture_dim as f32,
-                s.desktop_background.as_ref().and_then(|b| {
-                    (b.fit == tzt_core::desktop_background::Fit::Custom)
-                        .then(|| (b.view.unwrap_or_default(), b.views.clone()))
-                }),
+                PictureWant {
+                    background: s.desktop_background.clone().map(|mut b| {
+                        b.view = None;
+                        b.views.clear();
+                        b
+                    }),
+                    // Rounded to the step a hand can see.
+                    dim: (s.picture_dim as f32 * 100.0).round() / 100.0,
+                    framing: s.desktop_background.as_ref().and_then(|b| {
+                        (b.fit == tzt_core::desktop_background::Fit::Custom)
+                            .then(|| (b.view.unwrap_or_default(), b.views.clone()))
+                    }),
+                },
             )
         };
         tzt_rig::tweaks::set_mouse(wheel, alt_drag, wheel_opacity);
         tzt_rig::tweaks::set_taskbar(&taskbar);
         tzt_rig::tweaks::set_hide_start(hide_start && !tzt_rig::tweaks::is_windows_11());
-        self.update_picture_dim(dim, view);
+        self.update_picture_dim(picture);
         let capture = |r| {
             if let Some(link) = tzt_rig::capture_link::get() {
                 link.request(r);
@@ -784,13 +844,6 @@ impl eframe::App for TztRigApp {
             // Hand off to poll_loop for the session-recording CSV column —
             // poll_loop runs on its own tokio task with no access to `runtime`.
             *self.active_profile_shared.lock_safe() = self.runtime.control.active_profile.clone();
-            self.rules.lock_safe().profile_ids = self
-                .runtime
-                .control
-                .profiles
-                .iter()
-                .map(|p| p.id.clone())
-                .collect();
             self.follow_profile_look();
             self.notify_fan_safety_trip();
             self.notify_profile_result();
@@ -975,7 +1028,7 @@ fn main() {
     let options = app::startup::native_options(dcomp_available);
 
     eframe::run_native(
-        // eframe's app id, not a window title (those are "3zT Rig …"):
+        // eframe's app id, not a window title (those are "VANTA …"):
         // kept as it was.
         "TztRig",
         options,

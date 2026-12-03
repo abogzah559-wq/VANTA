@@ -4,7 +4,7 @@ using SensorSidecar.Control.Lighting;
 namespace SensorSidecar.Control.Headsets;
 
 /// ASUS headsets (#483): the `headset` profile domain — the equalizer preset
-/// a 3zT Rig profile switches the headsets to. The headsets are the ones
+/// a VANTA profile switches the headsets to. The headsets are the ones
 /// the lighting side found (`LightingProvider.HeadsetEqs`), so the dongle's
 /// channel is shared, not opened twice. A preset a model doesn't have is
 /// left out for that headset.
@@ -71,22 +71,22 @@ public sealed class HeadsetProvider(Func<IReadOnlyList<IHeadsetEqDevice>> headse
         {
             if (HeadsetEqCommands.Preset(headset.EqLimits!, name) is not { } preset)
             {
-                SidecarLog.Log($"[3zt-rig-control] Headset: {headset.Name} has no '{name}' preset; its equalizer is left as it is.");
+                SidecarLog.Log($"[vanta-control] Headset: {headset.Name} has no '{name}' preset; its equalizer is left as it is.");
                 continue;
             }
             if (dryRun)
             {
-                SidecarLog.Log($"[3zt-rig-control] dry-run: {headset.Name} -> equalizer preset {preset.Name}");
+                SidecarLog.Log($"[vanta-control] dry-run: {headset.Name} -> equalizer preset {preset.Name}");
                 continue;
             }
             try
             {
                 headset.WriteEq(new HeadsetEq(true, preset.Gains));
-                SidecarLog.Log($"[3zt-rig-control] Headset: {headset.Name} on equalizer preset {preset.Name}.");
+                SidecarLog.Log($"[vanta-control] Headset: {headset.Name} on equalizer preset {preset.Name}.");
             }
             catch (IOException e)
             {
-                SidecarLog.Log($"[3zt-rig-control] Headset: {headset.Name} equalizer not set: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Headset: {headset.Name} equalizer not set: {e.Message}");
                 silent.Add(headset.Name);
             }
         }
@@ -125,6 +125,6 @@ public sealed class HeadsetProvider(Func<IReadOnlyList<IHeadsetEqDevice>> headse
         }
     }
 
-    /// The headset keeps its equalizer — nothing 3zT Rig holds.
+    /// The headset keeps its equalizer — nothing VANTA holds.
     public string? ReleaseToFirmware() => null;
 }

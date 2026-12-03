@@ -1,10 +1,9 @@
-//! The 3zT Rig app's library: everything the `3zt-rig` tray app and the
-//! `3zt-rig-video` background player share. See `docs/architecture.md`.
+//! The VANTA app's library: everything the `vanta` tray app and the
+//! `vanta-video` background player share. See `docs/architecture.md`.
 
 pub mod aesthetics;
 pub mod alerts;
 pub mod app_icons;
-pub mod app_rules;
 #[cfg(windows)]
 pub mod authenticode;
 pub mod brand;
@@ -13,6 +12,7 @@ pub mod dcomp_burst;
 pub mod devices;
 pub mod dialog_reveal;
 pub mod elevation;
+pub mod folder_guard;
 pub mod fonts;
 pub mod gallery;
 #[cfg(windows)]
@@ -30,6 +30,7 @@ pub mod menu_icons;
 pub mod notify;
 pub mod overlay;
 pub mod picture_dim;
+pub mod wallpaper_preview;
 pub mod poll;
 pub mod problems;
 pub mod ring;
@@ -38,6 +39,7 @@ pub mod screen_color;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod spark;
+pub mod system_reset;
 pub mod tempcolor;
 #[cfg(all(test, windows))]
 mod test_win;
@@ -61,5 +63,5 @@ pub mod windows;
 pub use poll::PollStats;
 
 /// The title of the app's hidden host window (the root viewport, kept
-/// off-screen); the window people see is titled "3zT Rig".
-pub const HOST_TITLE: &str = "3zT Rig Host";
+/// off-screen); the window people see is titled "VANTA".
+pub const HOST_TITLE: &str = "VANTA Host";

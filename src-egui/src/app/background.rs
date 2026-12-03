@@ -37,7 +37,7 @@ pub(crate) fn spawn_gpu_name_detection(
 }
 
 /// Control Center (#187): `control_task` owns the duplex
-/// `\\.\pipe\3zt-rig-control` connection on its own tokio task, the same
+/// `\\.\pipe\vanta-control` connection on its own tokio task, the same
 /// way `poll_loop` owns the telemetry pipe. Commands go in over an
 /// async-native channel (the task awaits them); events come back over a
 /// std channel the UI drains with `try_recv()`, mirroring `PollStats`.
@@ -231,7 +231,7 @@ pub(crate) fn spawn_tray_event_thread(
             _ => {}
         }
         #[cfg(windows)]
-        win_opacity::force_repaint(win_opacity::find_hwnd("3zT Rig"));
+        win_opacity::force_repaint(win_opacity::find_hwnd("VANTA"));
     }));
 
     let ids = TrayMenuIds::of(tray);
@@ -265,7 +265,7 @@ pub(crate) fn spawn_tray_event_thread(
                     let _ = ::windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
                         ::windows::Win32::UI::WindowsAndMessaging::ASFW_ANY,
                     );
-                    let parent_hwnd = win_opacity::find_hwnd("3zT Rig");
+                    let parent_hwnd = win_opacity::find_hwnd("VANTA");
                     if parent_hwnd != 0 {
                         let _ = ::windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(
                             ::windows::Win32::Foundation::HWND(parent_hwnd as _),
@@ -301,7 +301,7 @@ pub(crate) fn spawn_tray_event_thread(
             // is — lands a real WM_PAINT no matter how it closed.
             if recording_active.load(Ordering::Relaxed) {
                 #[cfg(windows)]
-                win_opacity::force_repaint(win_opacity::find_hwnd("3zT Rig"));
+                win_opacity::force_repaint(win_opacity::find_hwnd("VANTA"));
             }
             // The tray hover card's guard, independent of the UI thread's
             // frames (see `tray_card::watchdog`).
@@ -460,12 +460,12 @@ mod tests {
     fn just_updated_version_is_read_from_the_arguments() {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
-            just_updated_version(args(&["3zt-rig.exe", "--just-updated=1.45.0"])),
+            just_updated_version(args(&["vanta.exe", "--just-updated=1.45.0"])),
             Some("1.45.0".into())
         );
-        assert_eq!(just_updated_version(args(&["3zt-rig.exe"])), None);
+        assert_eq!(just_updated_version(args(&["vanta.exe"])), None);
         assert_eq!(
-            just_updated_version(args(&["3zt-rig.exe", "--just-updated="])),
+            just_updated_version(args(&["vanta.exe", "--just-updated="])),
             None
         );
     }

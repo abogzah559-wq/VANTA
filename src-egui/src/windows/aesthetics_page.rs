@@ -649,7 +649,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
         ui,
         dc,
         Some("Handy extras"),
-        Some("Done by 3zT Rig while it runs; nothing in Windows is changed, and turning them off is instant."),
+        Some("Done by VANTA while it runs; nothing in Windows is changed, and turning them off is instant."),
         |g| {
             g.row("Volume on the taskbar", Some("Scroll the mouse wheel over the taskbar to turn the volume up or down"), |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.tweak_volume_wheel);
@@ -710,6 +710,9 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                                 .color(dc.title),
                         );
                         if theme::dialog_btn_primary(ui, tr("Apply")).clicked() {
+                            if let Some(dir) = crate::windows::aesthetics_page::data_dir() {
+                                crate::system_reset::remember_looks(&dir);
+                            }
                             st.restart |= aesthetics::apply(&have, &want);
                             draft.taskbar_style.clone_from(&style);
                             st.have = Some(want.clone());
@@ -737,4 +740,9 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                 });
             });
     }
+}
+
+/// The app's data folder (where the looks from before VANTA are kept).
+pub fn data_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("com.vanta.app"))
 }

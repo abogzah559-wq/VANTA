@@ -21,7 +21,7 @@ public sealed record HeadsetEqLimits(int Max, int FirstBand, IReadOnlyList<Heads
     public int Flat => Max / 2;
 }
 
-/// A headset whose equalizer 3zT Rig can change (#483).
+/// A headset whose equalizer VANTA can change (#483).
 public interface IHeadsetEqDevice
 {
     string Id { get; }

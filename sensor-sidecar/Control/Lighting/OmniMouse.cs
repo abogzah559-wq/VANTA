@@ -155,7 +155,7 @@ public sealed class OmniMouse
             var wdl = mouse.HasWdl || mouse.Name is null ? mouse.WdlOn() : null;
             if (mouse.Name is not null || wdl is not null)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: Omni receiver mouse 0x{p.ProductId:X4} " +
+                LightingLog.Discovery($"[vanta-control] Lighting: Omni receiver mouse 0x{p.ProductId:X4} " +
                     $"({mouse.Name ?? "unknown model"}) on report 0x{p.ReportId:X2}" +
                     (wdl is { } on ? $", WDL {(on ? "on" : "off")}." : "."));
                 return mouse;

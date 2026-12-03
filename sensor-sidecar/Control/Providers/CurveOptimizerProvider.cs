@@ -66,7 +66,7 @@ public sealed class CurveOptimizerProvider(
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Curve Optimizer: SMU read failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Curve Optimizer: SMU read failed: {e.Message}");
             return Unsupported("Curve Optimizer is unavailable: the SMU did not answer.");
         }
     }
@@ -102,7 +102,7 @@ public sealed class CurveOptimizerProvider(
         if (smu is null)
         {
             if (part.CurveOpt.AllCore is not null || part.CurveOpt.PerCore is { Count: > 0 })
-                SidecarLog.Log($"[3zt-rig-control] Curve Optimizer skipped: {unsupportedReason}");
+                SidecarLog.Log($"[vanta-control] Curve Optimizer skipped: {unsupportedReason}");
             return;
         }
         var cores = smu.Cores();
@@ -124,7 +124,7 @@ public sealed class CurveOptimizerProvider(
         var actual = Read();
         if (actual.SequenceEqual(targets))
             return true;
-        SidecarLog.Log($"[3zt-rig-control] Curve Optimizer verify failed: set [{string.Join(", ", targets)}], " +
+        SidecarLog.Log($"[vanta-control] Curve Optimizer verify failed: set [{string.Join(", ", targets)}], " +
             $"readback [{string.Join(", ", actual)}].");
         return false;
     }
@@ -168,7 +168,7 @@ public sealed class CurveOptimizerProvider(
             return; // already in force — no write, no crash-guard window.
         if (dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: Curve Optimizer -> [{string.Join(", ", targets)}]");
+            SidecarLog.Log($"[vanta-control] dry-run: Curve Optimizer -> [{string.Join(", ", targets)}]");
             return;
         }
         // Back at the BIOS values is not a risky state worth guarding.
@@ -219,7 +219,7 @@ public sealed class CurveOptimizerProvider(
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Curve Optimizer baseline unreadable, re-reading: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Curve Optimizer baseline unreadable, re-reading: {e.Message}");
             return null;
         }
     }
@@ -240,7 +240,7 @@ public sealed class CurveOptimizerProvider(
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Curve Optimizer baseline not saved: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Curve Optimizer baseline not saved: {e.Message}");
         }
     }
 

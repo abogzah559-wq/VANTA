@@ -14,7 +14,7 @@ use std::env;
 /// `update_check::signed_message` in the app.
 pub fn signed_message(version: &str, url: &str, sha256: &str) -> String {
     format!(
-        "3zT-Rig-update\n{}\n{url}\n{}",
+        "VANTA-update\n{}\n{url}\n{}",
         version.trim().trim_start_matches('v'),
         sha256.to_ascii_lowercase()
     )

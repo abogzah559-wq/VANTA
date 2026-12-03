@@ -4,7 +4,7 @@ using Xunit;
 namespace SensorSidecar.Tests;
 
 /// <see cref="LampArrayDevice.DynamicLightingOn"/>: whose Windows Dynamic
-/// Lighting setting decides whether 3zT Rig leaves LampArray devices alone
+/// Lighting setting decides whether VANTA leaves LampArray devices alone
 /// (#636).
 public class DynamicLightingUserTests
 {

@@ -7,7 +7,7 @@ namespace SensorSidecar.Tests;
 
 /// <summary>
 /// GPU power limits (#190): clamped to the driver's range, verified by
-/// readback, and the value in force before 3zT Rig is what a profile
+/// readback, and the value in force before VANTA is what a profile
 /// without a value, a release and a restart go back to.
 /// </summary>
 public sealed class GpuPowerProviderTests : IDisposable
@@ -15,7 +15,7 @@ public sealed class GpuPowerProviderTests : IDisposable
     private const string Id = @"PCI\VEN_1002&DEV_7550&SUBSYS_06331043&REV_C0\6&196380D0&0&00000009";
     private static readonly GpuPowerAdapter Rx9070Xt = new(Id, "AMD Radeon RX 9070 XT", -30, 10, 1, 0);
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "3zt-rig-gpu-tests-" + Guid.NewGuid());
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "vanta-gpu-tests-" + Guid.NewGuid());
 
     public GpuPowerProviderTests() => Directory.CreateDirectory(_dir);
 

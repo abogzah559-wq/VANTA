@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace SensorSidecar.Control;
 
-/// The host's own warnings and errors in `3zt-rig-service.log` (#378): a
+/// The host's own warnings and errors in `vanta-service.log` (#378): a
 /// background worker that failed, the host stopping because of one, a hosted
 /// service that didn't stop in time. Otherwise they only reach the Windows
 /// event log, which a diagnostics export doesn't carry.

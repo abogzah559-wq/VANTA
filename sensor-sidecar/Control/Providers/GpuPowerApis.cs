@@ -73,7 +73,7 @@ public sealed class GpuPowerApis : IGpuPowerApi
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-control] GPU power: ending a driver session failed: {e.Message}");
+                SidecarLog.Log($"[vanta-control] GPU power: ending a driver session failed: {e.Message}");
             }
         }
     }

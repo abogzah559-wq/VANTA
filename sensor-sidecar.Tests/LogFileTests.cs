@@ -9,7 +9,7 @@ namespace SensorSidecar.Tests;
 /// </summary>
 public sealed class LogFileTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"3zt-rig-logfile-{Guid.NewGuid():N}");
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"vanta-logfile-{Guid.NewGuid():N}");
     private string LogPath => Path.Combine(_dir, "test.log");
 
     public void Dispose()

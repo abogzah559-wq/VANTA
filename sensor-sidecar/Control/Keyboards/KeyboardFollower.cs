@@ -4,12 +4,12 @@ namespace SensorSidecar.Control.Keyboards;
 
 /// Follows a profile switched on the keyboard itself (#459): Fn + 1…6 on an
 /// ASUS keyboard sends `70 00 00 <bit>` on one of its input-only collections,
-/// and 3zT Rig switches to the Control Center profile that uses that onboard
+/// and VANTA switches to the Control Center profile that uses that onboard
 /// profile (its keyboard part, #458) — the first in the list when several
 /// do, nothing when none does. Only listens: nothing is sent to the keyboard
 /// here. The same collection carries the key-state reports (`71`, every key
 /// press); they are dropped unread, never logged or kept. A switch from the
-/// host raises no event, so 3zT Rig' own switch doesn't come back here.
+/// host raises no event, so VANTA' own switch doesn't come back here.
 public sealed class KeyboardFollower(LightingProvider lighting, ProfileStore profiles, ControlBroker broker)
     : GuardedBackgroundService
 {
@@ -117,18 +117,18 @@ public sealed class KeyboardFollower(LightingProvider lighting, ProfileStore pro
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Keyboard energy settings not set again: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Keyboard energy settings not set again: {e.Message}");
         }
         var target = PickProfile(await profiles.ListAsync(ct), onboard);
         if (target is null)
         {
-            SidecarLog.Log($"[3zt-rig-control] Keyboard: switched to its profile {onboard} on the keyboard; no profile uses it.");
+            SidecarLog.Log($"[vanta-control] Keyboard: switched to its profile {onboard} on the keyboard; no profile uses it.");
             return;
         }
         if (await profiles.GetActiveIdAsync(ct) == target.Id)
             return;
         var result = await broker.ApplyProfileAsync(target, ct);
-        SidecarLog.Log($"[3zt-rig-control] Keyboard: its profile {onboard} switched on the keyboard -> '{target.Id}' ({(result.Ok ? "applied" : result.Message)}).");
+        SidecarLog.Log($"[vanta-control] Keyboard: its profile {onboard} switched on the keyboard -> '{target.Id}' ({(result.Ok ? "applied" : result.Message)}).");
         if (result.Ok)
         {
             await profiles.SetActiveAsync(target.Id, ct);

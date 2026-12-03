@@ -9,7 +9,7 @@ namespace SensorSidecar.Tests;
 /// the tests load nothing from outside the app folder and System32.
 public class DllSearchPathTests
 {
-    private const string Planted = "3zt-rig-planted-675.dll";
+    private const string Planted = "vanta-planted-675.dll";
 
     // LibreHardwareMonitor loads the vendor libraries with [DllImport] by
     // bare name; these two stand in for that.
@@ -23,7 +23,7 @@ public class DllSearchPathTests
     public void A_dll_on_path_is_found_before_and_not_after_the_search_is_restricted()
     {
         // A renamed copy of a small Windows DLL stands in for a planted one.
-        var dir = Directory.CreateTempSubdirectory("3zt-rig-dll-plant-");
+        var dir = Directory.CreateTempSubdirectory("vanta-dll-plant-");
         File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), Path.Combine(dir.FullName, Planted));
         var path = Environment.GetEnvironmentVariable("PATH");
         try

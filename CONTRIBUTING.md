@@ -1,6 +1,6 @@
-# Contributing to 3zT Rig
+# Contributing to VANTA
 
-3zT Rig is Windows-only: the app and the sensor service use Windows APIs,
+VANTA is Windows-only: the app and the sensor service use Windows APIs,
 WMI and the PawnIO driver. You need a Windows 10 (2004 or later) or
 Windows 11 x64 machine to build and test it.
 
@@ -16,7 +16,7 @@ Windows 11 x64 machine to build and test it.
 git clone https://github.com/abogzah559-wq/3zT-Rig
 cd 3zT-Rig
 cargo build
-target\debug\3zt-rig.exe
+target\debug\vanta.exe
 ```
 
 Small fixes can go straight to a pull request. For anything bigger, open an

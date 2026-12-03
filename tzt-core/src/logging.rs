@@ -1,9 +1,9 @@
 //! Stats logging — session-based CSV recording.
 //!
 //! Each recording session is an explicit start/stop span, stored as its own
-//! CSV file (`3zt-rig-session-<id>.csv`) plus a metadata entry in a JSON
-//! index (`3zt-rig-sessions.json`). Pre-session-model daily-rolling logs
-//! (`3zt-rig-log-YYYY-MM-DD.csv`) are imported as read-only legacy sessions.
+//! CSV file (`vanta-session-<id>.csv`) plus a metadata entry in a JSON
+//! index (`vanta-sessions.json`). Pre-session-model daily-rolling logs
+//! (`vanta-log-YYYY-MM-DD.csv`) are imported as read-only legacy sessions.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -16,8 +16,8 @@ use crate::settings::atomic_write;
 use crate::stats::StatsPayload;
 
 /// Small cross-process mutual-exclusion lock guarding the read-modify-write
-/// cycle on `3zt-rig-sessions.json`. That file is written by more than one
-/// process (this app and the `3zt-rig-wallpaper` host both prune once a day,
+/// cycle on `vanta-sessions.json`. That file is written by more than one
+/// process (this app and the `vanta-wallpaper` host both prune once a day,
 /// and either can start/end/rename/pin/delete a session), and without this,
 /// two racing writes could silently discard each other's change — e.g. a
 /// rename overwritten by a concurrent prune. An OS lock on a separate file
@@ -45,7 +45,7 @@ impl SessionsLock {
             .create(true)
             .truncate(false)
             .write(true)
-            .open(dir.join("3zt-rig-sessions.lock"))
+            .open(dir.join("vanta-sessions.lock"))
         else {
             return Self { _file: None };
         };
@@ -153,28 +153,28 @@ pub struct SessionRow {
 }
 
 pub fn sessions_index_path(dir: &Path) -> PathBuf {
-    dir.join("3zt-rig-sessions.json")
+    dir.join("vanta-sessions.json")
 }
 
 /// Returns the CSV file path for a (non-legacy) session id.
 pub fn session_csv_path(dir: &Path, id: &str) -> PathBuf {
-    dir.join(format!("3zt-rig-session-{id}.csv"))
+    dir.join(format!("vanta-session-{id}.csv"))
 }
 
-/// Resolves the CSV file backing `meta` — a `3zt-rig-session-<id>.csv` for
+/// Resolves the CSV file backing `meta` — a `vanta-session-<id>.csv` for
 /// sessions created under this model, or the original
-/// `3zt-rig-log-YYYY-MM-DD.csv` for imported legacy sessions.
+/// `vanta-log-YYYY-MM-DD.csv` for imported legacy sessions.
 pub fn session_file_path(dir: &Path, meta: &SessionMeta) -> PathBuf {
     if meta.legacy {
         let date = meta.id.trim_start_matches("legacy-");
-        dir.join(format!("3zt-rig-log-{date}.csv"))
+        dir.join(format!("vanta-log-{date}.csv"))
     } else {
         session_csv_path(dir, &meta.id)
     }
 }
 
 fn backup_index_path(dir: &Path) -> PathBuf {
-    dir.join("3zt-rig-sessions.json.bak")
+    dir.join("vanta-sessions.json.bak")
 }
 
 fn parse_sessions_index(raw: &str) -> Option<Vec<SessionMeta>> {
@@ -199,7 +199,7 @@ pub fn load_sessions(dir: &Path) -> Vec<SessionMeta> {
                     dir,
                     "logging: sessions index is corrupt — recovering from backup",
                 );
-                let _ = fs::write(dir.join("3zt-rig-sessions.json.corrupt"), &raw);
+                let _ = fs::write(dir.join("vanta-sessions.json.corrupt"), &raw);
                 fs::read_to_string(backup_index_path(dir))
                     .ok()
                     .and_then(|raw| parse_sessions_index(&raw))
@@ -558,7 +558,7 @@ pub fn summarize_rows(rows: &[SessionRow]) -> SessionSummary {
 
 /// Runs once at startup: closes any session left open by an unclean shutdown
 /// (using its last row's timestamp as the end time) and best-effort imports
-/// any pre-session-model daily-rolling logs (`3zt-rig-log-YYYY-MM-DD.csv`) as
+/// any pre-session-model daily-rolling logs (`vanta-log-YYYY-MM-DD.csv`) as
 /// read-only legacy sessions. Malformed/empty legacy files are skipped.
 pub fn reconcile_sessions_on_startup(dir: &Path) {
     let _lock = SessionsLock::acquire(dir);
@@ -590,11 +590,11 @@ pub fn reconcile_sessions_on_startup(dir: &Path) {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if !(name.starts_with("3zt-rig-log-") && name.ends_with(".csv")) {
+            if !(name.starts_with("vanta-log-") && name.ends_with(".csv")) {
                 continue;
             }
             let date = name
-                .trim_start_matches("3zt-rig-log-")
+                .trim_start_matches("vanta-log-")
                 .trim_end_matches(".csv");
             let legacy_id = format!("legacy-{date}");
             if known_legacy.contains(&legacy_id) {
@@ -860,7 +860,7 @@ mod tests {
     fn read_csv_rows_treats_a_missing_trailing_column_as_no_profile() {
         // Rows written before #187 added the column — must still parse.
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("3zt-rig-log-2024-01-01.csv");
+        let path = dir.path().join("vanta-log-2024-01-01.csv");
         fs::write(
             &path,
             "timestamp_unix,cpu_load,cpu_temp,cpu_freq_mhz,gpu_load,gpu_temp,gpu_vram_used_mb,ram_used_gb,disk_read_mbs,disk_write_mbs,net_up_mbps,net_down_mbps,ping_ms\n\
@@ -978,7 +978,7 @@ mod tests {
     #[test]
     fn reconcile_imports_legacy_daily_log_once() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let legacy_path = dir.path().join("3zt-rig-log-2024-01-01.csv");
+        let legacy_path = dir.path().join("vanta-log-2024-01-01.csv");
         fs::write(
       &legacy_path,
       "timestamp_unix,cpu_load,cpu_temp,cpu_freq_mhz,gpu_load,gpu_temp,gpu_vram_used_mb,ram_used_gb,disk_read_mbs,disk_write_mbs,net_up_mbps,net_down_mbps,ping_ms\n\
@@ -1003,7 +1003,7 @@ mod tests {
     fn reconcile_skips_empty_legacy_file() {
         let dir = tempfile::tempdir().expect("tempdir");
         fs::write(
-      dir.path().join("3zt-rig-log-2024-01-01.csv"),
+      dir.path().join("vanta-log-2024-01-01.csv"),
       "timestamp_unix,cpu_load,cpu_temp,cpu_freq_mhz,gpu_load,gpu_temp,gpu_vram_used_mb,ram_used_gb,disk_read_mbs,disk_write_mbs,net_up_mbps,net_down_mbps,ping_ms\n",
     )
     .unwrap();
@@ -1034,7 +1034,7 @@ mod tests {
         assert_eq!(recovered[0].id, meta.id);
         assert!(recovered[0].pinned);
         assert!(
-            dir.path().join("3zt-rig-sessions.json.corrupt").exists(),
+            dir.path().join("vanta-sessions.json.corrupt").exists(),
             "corrupt content must be preserved for forensics"
         );
     }
@@ -1050,7 +1050,7 @@ mod tests {
     fn missing_index_is_empty_not_treated_as_corrupt() {
         let dir = tempfile::tempdir().expect("tempdir");
         assert!(load_sessions(dir.path()).is_empty());
-        assert!(!dir.path().join("3zt-rig-sessions.json.corrupt").exists());
+        assert!(!dir.path().join("vanta-sessions.json.corrupt").exists());
     }
 
     // --- SessionsLock ---
@@ -1079,7 +1079,7 @@ mod tests {
     fn a_lock_file_left_behind_does_not_block() {
         let dir = tempfile::tempdir().expect("tempdir");
         // What a crash, or the lock file of an older version, leaves.
-        fs::write(dir.path().join("3zt-rig-sessions.lock"), b"").unwrap();
+        fs::write(dir.path().join("vanta-sessions.lock"), b"").unwrap();
 
         assert!(SessionsLock::acquire(dir.path()).held());
     }
@@ -1094,7 +1094,7 @@ mod tests {
         assert!(first.held());
         fs::File::options()
             .write(true)
-            .open(dir.path().join("3zt-rig-sessions.lock"))
+            .open(dir.path().join("vanta-sessions.lock"))
             .unwrap()
             .set_modified(SystemTime::now() - Duration::from_secs(10))
             .unwrap();

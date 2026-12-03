@@ -59,14 +59,14 @@ public sealed class AsusAcpiTests
     public void Logged_snapshots_follow_the_presence_rule(string name)
     {
         var lines = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "fixtures", "asus-acpi", name))
-            .Where(l => l.StartsWith("[3zt-rig-control] ASUS ACPI", StringComparison.Ordinal))
+            .Where(l => l.StartsWith("[vanta-control] ASUS ACPI", StringComparison.Ordinal))
             .ToList();
 
-        var snapshots = lines.Where(l => l.StartsWith("[3zt-rig-control] ASUS ACPI DSTS: ", StringComparison.Ordinal)).ToList();
+        var snapshots = lines.Where(l => l.StartsWith("[vanta-control] ASUS ACPI DSTS: ", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(snapshots);
         foreach (var line in snapshots)
         {
-            var words = line["[3zt-rig-control] ASUS ACPI DSTS: ".Length..].Split(' ')
+            var words = line["[vanta-control] ASUS ACPI DSTS: ".Length..].Split(' ')
                 .Select(w => w.Split('='))
                 .ToDictionary(p => Convert.ToUInt32(p[0], 16), p => p[1]);
             Assert.Equal(AsusAcpi.ReadIds.Order(), words.Keys.Order());
@@ -78,7 +78,7 @@ public sealed class AsusAcpiTests
             }
         }
 
-        var curves = lines.Where(l => l.StartsWith("[3zt-rig-control] ASUS ACPI curve ", StringComparison.Ordinal)).ToList();
+        var curves = lines.Where(l => l.StartsWith("[vanta-control] ASUS ACPI curve ", StringComparison.Ordinal)).ToList();
         Assert.Equal(AsusAcpi.CurveIds.Order(),
             curves.Select(l => Convert.ToUInt32(l.Split(' ')[4], 16)).Order());
         foreach (var line in curves)

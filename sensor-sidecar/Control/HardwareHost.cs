@@ -105,7 +105,7 @@ public sealed class HardwareHost : IHardwareHost, IHostedService, IDisposable
         try
         {
             if (!acquired)
-                SidecarLog.Log("[3zt-rig-service] Hardware still busy at shutdown; closing anyway.");
+                SidecarLog.Log("[vanta-service] Hardware still busy at shutdown; closing anyway.");
             _closed = true;
             _hardware.Dispose();
         }
@@ -128,7 +128,7 @@ public sealed class HardwareHost : IHardwareHost, IHostedService, IDisposable
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-service] Sensor tree not written: {e.Message}");
+            SidecarLog.Log($"[vanta-service] Sensor tree not written: {e.Message}");
         }
     }
 

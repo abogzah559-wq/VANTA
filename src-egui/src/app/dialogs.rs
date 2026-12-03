@@ -16,7 +16,7 @@ use tzt_rig::{win32_dark_mode, win_opacity};
 /// The app window: a sidebar of pages beside grouped rows.
 const CONTROL_SIZE: [f32; 2] = [1120.0, 780.0];
 /// The app window's title.
-const APP_TITLE: &str = "3zT Rig";
+const APP_TITLE: &str = "VANTA";
 
 impl TztRigApp {
     /// Shared tail of every dialog's per-frame render (Settings, About,
@@ -136,7 +136,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("about"),
                 egui::ViewportBuilder::default()
-                    .with_title(tzt_rig::i18n::tr("About 3zT Rig"))
+                    .with_title(tzt_rig::i18n::tr("About VANTA"))
                     .with_visible(visible)
                     // One row taller for the Support link (#631).
                     .with_inner_size([380.0, 500.0])
@@ -148,7 +148,7 @@ impl TztRigApp {
                 |child_ui, _class| {
                     #[cfg(windows)]
                     {
-                        found_hwnd = win_opacity::find_hwnd(tzt_rig::i18n::tr("About 3zT Rig"));
+                        found_hwnd = win_opacity::find_hwnd(tzt_rig::i18n::tr("About VANTA"));
                     }
                     windows::about::show(child_ui, &mctx, &open, &focus, &dir, &dc);
                 },
@@ -179,7 +179,6 @@ impl TztRigApp {
                 reload: &self.settings_reload,
                 open: &self.dialogs.open_requests,
                 battery_present: &self.battery_present,
-                rules: &self.rules,
                 we: &self.desktop_background.link,
             };
             ui.ctx().show_viewport_immediate(
@@ -248,7 +247,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("status"),
                 egui::ViewportBuilder::default()
-                    .with_title(tzt_rig::i18n::tr("3zT Rig — Status"))
+                    .with_title(tzt_rig::i18n::tr("VANTA — Status"))
                     .with_visible(visible)
                     .with_inner_size([680.0, 820.0])
                     .with_position([px, py])
@@ -258,7 +257,7 @@ impl TztRigApp {
                 |child_ui, _class| {
                     #[cfg(windows)]
                     {
-                        found_hwnd = win_opacity::find_hwnd("3zT Rig \u{2014} Status");
+                        found_hwnd = win_opacity::find_hwnd("VANTA \u{2014} Status");
                     }
                     windows::status::show(
                         child_ui,
@@ -297,7 +296,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("history"),
                 egui::ViewportBuilder::default()
-                    .with_title(tzt_rig::i18n::tr("3zT Rig — Session History"))
+                    .with_title(tzt_rig::i18n::tr("VANTA — Session History"))
                     .with_visible(visible)
                     .with_inner_size([820.0, 720.0])
                     .with_position([px, py])
@@ -307,7 +306,7 @@ impl TztRigApp {
                 |child_ui, _class| {
                     #[cfg(windows)]
                     {
-                        found_hwnd = win_opacity::find_hwnd("3zT Rig \u{2014} Session History");
+                        found_hwnd = win_opacity::find_hwnd("VANTA \u{2014} Session History");
                     }
                     windows::history::show(
                         child_ui,
@@ -344,7 +343,7 @@ impl TztRigApp {
             ui.ctx().show_viewport_immediate(
                 egui::ViewportId::from_hash_of("updater"),
                 egui::ViewportBuilder::default()
-                    .with_title(tzt_rig::i18n::tr("3zT Rig — Updates"))
+                    .with_title(tzt_rig::i18n::tr("VANTA — Updates"))
                     .with_visible(visible)
                     .with_inner_size([600.0, 620.0])
                     .with_position([px, py])
@@ -355,7 +354,7 @@ impl TztRigApp {
                 |child_ui, _class| {
                     #[cfg(windows)]
                     {
-                        found_hwnd = win_opacity::find_hwnd(tzt_rig::i18n::tr("3zT Rig — Updates"));
+                        found_hwnd = win_opacity::find_hwnd(tzt_rig::i18n::tr("VANTA — Updates"));
                     }
                     windows::updater::show(child_ui, &mctx, &open, &focus, &state, &dc);
                 },

@@ -122,7 +122,7 @@ public sealed class HueRoomDevice : ILightingDevice, IDisposable
             {
                 _send(_group.GroupedLightId, Command(wanted.Effect, wanted.Red, wanted.Green, wanted.Blue, sentAt - wanted.Started));
                 if (failing)
-                    SidecarLog.Log($"[3zt-rig-control] Lighting on {Name} works again.");
+                    SidecarLog.Log($"[vanta-control] Lighting on {Name} works again.");
                 failing = false;
                 _problem = null;
             }
@@ -130,7 +130,7 @@ public sealed class HueRoomDevice : ILightingDevice, IDisposable
             {
                 if (!failing)
                 {
-                    SidecarLog.Log($"[3zt-rig-control] Lighting on {Name} failed: {e.Message}");
+                    SidecarLog.Log($"[vanta-control] Lighting on {Name} failed: {e.Message}");
                     since = DateTime.Now;
                 }
                 failing = true;

@@ -106,7 +106,7 @@ public sealed class HardwareWorkerClient : ISensorHardware
     {
         if (Volatile.Read(ref _channel) is not { } channel)
             return;
-        SidecarLog.Log($"[3zt-rig-service] Ending the hardware worker: {reason}.");
+        SidecarLog.Log($"[vanta-service] Ending the hardware worker: {reason}.");
         channel.Kill();
     }
 
@@ -130,7 +130,7 @@ public sealed class HardwareWorkerClient : ISensorHardware
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-service] The hardware worker didn't end cleanly: {e.Message}");
+                SidecarLog.Log($"[vanta-service] The hardware worker didn't end cleanly: {e.Message}");
                 channel.Kill();
             }
             finally
@@ -233,8 +233,8 @@ public sealed class HardwareWorkerClient : ISensorHardware
             throw new HardwareWorkerDownException(_down!);
         }
         SidecarLog.Log(_down is null
-            ? "[3zt-rig-service] The hardware worker has opened the hardware."
-            : "[3zt-rig-service] The hardware worker is running again.");
+            ? "[vanta-service] The hardware worker has opened the hardware."
+            : "[vanta-service] The hardware worker is running again.");
         _down = null;
         return channel;
     }
@@ -276,7 +276,7 @@ public sealed class HardwareWorkerClient : ISensorHardware
         if (!_skipped.TryAdd(reading.Updating, (reading.Name, happened)))
             return false;
         _problems = [.. _skipped.Select(s => HardwareProblems.Off(s.Key, s.Value.Name, s.Value.Detail))];
-        SidecarLog.Log($"[3zt-rig-service] {reading.Name} ({reading.Updating}) crashed the hardware worker {SkipAfter} times — it is no longer read until the service or Windows restarts; the rest of the sensors keep working (#374).");
+        SidecarLog.Log($"[vanta-service] {reading.Name} ({reading.Updating}) crashed the hardware worker {SkipAfter} times — it is no longer read until the service or Windows restarts; the rest of the sensors keep working (#374).");
         return true;
     }
 
@@ -300,7 +300,7 @@ public sealed class HardwareWorkerClient : ISensorHardware
         _failures++;
         _retryAt = _now() + (long)pause.TotalMilliseconds;
         _down = $"{what}; sensors and fan control pause until it is started again.";
-        SidecarLog.Log($"[3zt-rig-service] {what} — starting it again {(pause == TimeSpan.Zero ? "now" : $"in {pause.TotalSeconds:0} s")}; the service keeps running (#374).");
+        SidecarLog.Log($"[vanta-service] {what} — starting it again {(pause == TimeSpan.Zero ? "now" : $"in {pause.TotalSeconds:0} s")}; the service keeps running (#374).");
         return new HardwareWorkerDownException(_down);
     }
 
@@ -320,10 +320,10 @@ public static class HardwareProblems
         Id = "hardware_off",
         Severity = ProblemSeverity.Attention,
         Title = $"{name} isn't read any more",
-        Message = $"Reading {name} crashed 3zT Rig' sensor reader {HardwareWorkerClient.SkipAfter} times, so 3zT Rig stopped reading it. "
+        Message = $"Reading {name} crashed VANTA' sensor reader {HardwareWorkerClient.SkipAfter} times, so VANTA stopped reading it. "
             + "Fans, the CPU, lighting and the other sensors keep working — only its values are missing. "
             + "A graphics card can do this when the PC switches it off to save power, or after a driver update: "
-            + "install the latest driver. 3zT Rig reads it again after Windows or the 3zT Rig service restarts.",
+            + "install the latest driver. VANTA reads it again after Windows or the VANTA service restarts.",
         Actions = Actions(id),
         Detail = detail,
     };

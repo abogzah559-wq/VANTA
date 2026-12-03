@@ -43,7 +43,7 @@ pub struct StatusState {
 
 impl StatusState {
     pub fn load(dir: &std::path::Path, pipe_connected: bool, wallpaper_active: bool) -> Self {
-        let log_path = dir.join("3zt-rig-debug.log");
+        let log_path = dir.join("vanta-debug.log");
         let log = std::fs::read_to_string(&log_path)
             .unwrap_or_else(|_| "(log file not found)".to_string());
         Self {
@@ -106,7 +106,7 @@ pub fn spawn_load(
 }
 
 fn query_service_running() -> bool {
-    tzt_core::debug::run_hidden_command("sc.exe", &["query", "3zt-rig-service"])
+    tzt_core::debug::run_hidden_command("sc.exe", &["query", "vanta-service"])
         .map(|o| String::from_utf8_lossy(&o.stdout).contains("RUNNING"))
         .unwrap_or(false)
 }
@@ -191,7 +191,7 @@ fn problems_group(
     clicked
 }
 
-/// One row per part 3zT Rig depends on, with its state on the right.
+/// One row per part VANTA depends on, with its state on the right.
 fn health_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState, control: &ControlState) {
     let checked = if st.last_refresh.is_empty() {
         "Checking…".to_owned()
@@ -202,7 +202,7 @@ fn health_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState, control:
         g.row(
             "Sensor service",
             Some(&format!(
-                "3zt-rig-service · LibreHardwareMonitor {DEP_LHM_VER}"
+                "vanta-service · LibreHardwareMonitor {DEP_LHM_VER}"
             )),
             |ui| {
                 if st.service_running {
@@ -228,10 +228,10 @@ fn health_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState, control:
         );
         let protocol = match control.protocol_mismatch {
             Some(m) => format!("Control pipe · app v{} but service v{}", m.expected, m.got),
-            // The service only lets the installed, signed 3zT Rig in
+            // The service only lets the installed, signed VANTA in
             // (PipeClientVerifier) — say so instead of a bare "Disconnected".
             None if control.refused => {
-                "The service only accepts the installed 3zT Rig — this copy runs from elsewhere or isn't signed".to_owned()
+                "The service only accepts the installed VANTA — this copy runs from elsewhere or isn't signed".to_owned()
             }
             None => "Control pipe · protocol v1".to_owned(),
         };
@@ -322,7 +322,7 @@ fn drivers_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState) {
 /// The app's debug log, newest at the bottom, with a copy button.
 fn log_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState) {
     ui_kit::group(ui, dc, Some("Debug log"), None, |g| {
-        g.row("3zt-rig-debug.log", Some(&st.log_path), |ui| {
+        g.row("vanta-debug.log", Some(&st.log_path), |ui| {
             if theme::dialog_btn_secondary(ui, "Copy", dc)
                 .on_hover_text("Copies the whole log")
                 .clicked()
@@ -399,7 +399,7 @@ fn collect_and_open_diagnostics_impl(
     use zip::write::SimpleFileOptions;
 
     let ts = tzt_core::debug::unix_now_secs();
-    let default_name = format!("3zt-rig-diag-{ts}.zip");
+    let default_name = format!("vanta-diag-{ts}.zip");
 
     // Show native save-file dialog — in Downloads, where a file to attach to
     // an issue is looked for, not the folder another dialog used last
@@ -421,13 +421,13 @@ fn collect_and_open_diagnostics_impl(
     let manifest =
         format!("{{\n  \"collected_at_unix\": {ts},\n  \"tzt_rig_version\": \"{VERSION}\"\n}}");
 
-    let debug_log = std::fs::read(dir.join("3zt-rig-debug.log"))
+    let debug_log = std::fs::read(dir.join("vanta-debug.log"))
         .unwrap_or_else(|_| b"(log file not found)".to_vec());
 
-    let debug_log_prev = std::fs::read(dir.join("3zt-rig-debug-prev.log"))
+    let debug_log_prev = std::fs::read(dir.join("vanta-debug-prev.log"))
         .unwrap_or_else(|_| b"(no previous session log)".to_vec());
 
-    let settings_json = std::fs::read_to_string(dir.join("3zt-rig-settings.json"))
+    let settings_json = std::fs::read_to_string(dir.join("vanta-settings.json"))
         .map(|s| {
             serde_json::from_str::<serde_json::Value>(&s)
                 .and_then(|v| serde_json::to_string_pretty(&v))
@@ -435,7 +435,7 @@ fn collect_and_open_diagnostics_impl(
         })
         .unwrap_or_else(|_| "(settings file not found)".to_string());
 
-    let dashboard_profile = std::fs::read_to_string(dir.join("3zt-rig-settings.json"))
+    let dashboard_profile = std::fs::read_to_string(dir.join("vanta-settings.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .and_then(|v| {
@@ -481,14 +481,14 @@ fn collect_and_open_diagnostics_impl(
 
     let sidecar_log = std::fs::read(
         PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.3zt.rig")
-            .join("3zt-rig-service.log"),
+            .join("com.vanta.app")
+            .join("vanta-service.log"),
     )
     .unwrap_or_else(|_| b"(sidecar log not found)".to_vec());
 
     let sensor_tree = std::fs::read(
         PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.3zt.rig")
+            .join("com.vanta.app")
             .join("sensor-tree.txt"),
     )
     .unwrap_or_else(|_| b"(sensor-tree.txt not found)".to_vec());
@@ -500,7 +500,7 @@ fn collect_and_open_diagnostics_impl(
     // fix support for their board, monitor or keyboard.
     let lighting_devices = std::fs::read(
         PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.3zt.rig")
+            .join("com.vanta.app")
             .join("lighting-devices.json"),
     )
     .unwrap_or_else(|_| b"(lighting-devices.json not found)".to_vec());
@@ -509,26 +509,26 @@ fn collect_and_open_diagnostics_impl(
     // NVIDIA GPU — raw power limits and whether it is offered.
     let gpu_power = std::fs::read(
         PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.3zt.rig")
+            .join("com.vanta.app")
             .join("gpu-power.json"),
     )
     .unwrap_or_else(|_| b"(gpu-power.json not found)".to_vec());
 
     let install_log = std::fs::read(
         PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.3zt.rig")
-            .join("3zt-rig-install.log"),
+            .join("com.vanta.app")
+            .join("vanta-install.log"),
     )
     .unwrap_or_else(|_| b"(install log not found)".to_vec());
 
     // Control Center (#187) profile store. The control pipe's own log lines
-    // already land in `3zt-rig-service.log` (shared `SidecarLog` writer on
+    // already land in `vanta-service.log` (shared `SidecarLog` writer on
     // the service side, see `sensor-sidecar/Control/SidecarLog.cs`), so
     // that's covered by the existing `sidecar_log` entry above — no separate
     // control-log entry needed.
     let profiles_json = std::fs::read(
         PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.3zt.rig")
+            .join("com.vanta.app")
             .join("profiles.json"),
     )
     .unwrap_or_else(|_| b"(profiles.json not found)".to_vec());
@@ -556,8 +556,8 @@ fn collect_and_open_diagnostics_impl(
     let service_txt = {
         let mut out = String::new();
         for (label, args) in &[
-            ("sc query 3zt-rig-service", vec!["query", "3zt-rig-service"]),
-            ("sc qc 3zt-rig-service", vec!["qc", "3zt-rig-service"]),
+            ("sc query vanta-service", vec!["query", "vanta-service"]),
+            ("sc qc vanta-service", vec!["qc", "vanta-service"]),
         ] {
             let _ = writeln!(out, "=== {label} ===");
             match tzt_core::debug::run_hidden_command("sc", args) {
@@ -635,7 +635,7 @@ fn collect_and_open_diagnostics_impl(
         .unwrap_or_default()
     };
 
-    // Recent Application Event Log entries for 3zt-rig: first its crashes
+    // Recent Application Event Log entries for vanta: first its crashes
     // (#242) — ".NET Runtime" 1026 carries the managed stack of a native
     // fault that ended the process before any of our handlers ran,
     // "Application Error" 1000 / WER 1001 the faulting module — then other
@@ -645,24 +645,24 @@ fn collect_and_open_diagnostics_impl(
           $crashes = Get-WinEvent -FilterHashtable @{LogName='Application'; \
             ProviderName='.NET Runtime','Application Error','Windows Error Reporting'; \
             Id=1026,1000,1001;StartTime=(Get-Date).AddDays(-30)} -EA Stop | \
-            Where-Object { $_.Message -match '3zt-rig' } | Select-Object -First 30 \
+            Where-Object { $_.Message -match 'vanta' } | Select-Object -First 30 \
             TimeCreated,Id,ProviderName,Message; \
-          if ($crashes) { '== 3zT Rig crashes, last 30 days'; $crashes | Format-List | Out-String -Width 400 } \
-          else { 'No 3zT Rig crashes in the last 30 days.' } \
-        } catch { 'No 3zT Rig crashes in the last 30 days.' }; \
-        '== Other 3zT Rig errors'; \
+          if ($crashes) { '== VANTA crashes, last 30 days'; $crashes | Format-List | Out-String -Width 400 } \
+          else { 'No VANTA crashes in the last 30 days.' } \
+        } catch { 'No VANTA crashes in the last 30 days.' }; \
+        '== Other VANTA errors'; \
         try { \
-          $evts = Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='3zt-rig*';Level=1,2} \
+          $evts = Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='vanta*';Level=1,2} \
             -MaxEvents 50 -EA Stop | \
             Select-Object TimeCreated,Id,LevelDisplayName,Message; \
-          if ($evts) { $evts | Format-List | Out-String } else { 'No 3zt-rig error events found.' } \
+          if ($evts) { $evts | Format-List | Out-String } else { 'No vanta error events found.' } \
         } catch { \
           try { \
             $evts2 = Get-WinEvent -FilterHashtable @{LogName='Application';Level=1,2} \
               -MaxEvents 100 -EA Stop | \
-              Where-Object { $_.Message -match '3zt-rig' } | \
+              Where-Object { $_.Message -match 'vanta' } | \
               Select-Object TimeCreated,Id,LevelDisplayName,Message; \
-            if ($evts2) { $evts2 | Format-List | Out-String } else { 'No 3zt-rig-related Application errors found.' } \
+            if ($evts2) { $evts2 | Format-List | Out-String } else { 'No vanta-related Application errors found.' } \
           } catch { \"Event log query failed: $_\" } \
         }",
     );
@@ -719,7 +719,7 @@ fn collect_and_open_diagnostics_impl(
             PathBuf::from(
                 std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()),
             )
-            .join("com.3zt.rig")
+            .join("com.vanta.app")
             .join("gpu-worker-crash.marker"),
         )
         .ok()
@@ -1086,7 +1086,7 @@ mod tests {
     #[test]
     fn a_cancelled_save_is_not_an_outcome_but_a_failure_is() {
         use super::{diagnostics_outcome, DiagnosticsResult};
-        let saved = std::path::PathBuf::from("C:/Users/x/Downloads/3zt-rig-diag-1.zip");
+        let saved = std::path::PathBuf::from("C:/Users/x/Downloads/vanta-diag-1.zip");
 
         assert_eq!(
             diagnostics_outcome(&Ok(saved.clone())),
@@ -1104,7 +1104,7 @@ mod tests {
 
     #[test]
     fn diagnostics_are_saved_in_downloads_else_the_desktop() {
-        let dir = std::env::temp_dir().join(format!("3zt-rig-diag-folder-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vanta-diag-folder-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         struct Home(std::path::PathBuf);
         impl Home {

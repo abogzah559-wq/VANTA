@@ -24,7 +24,7 @@ public sealed class BootCrashGuard : IDisposable
         TrippedAtStart = File.Exists(markerPath);
         if (TrippedAtStart)
         {
-            SidecarLog.Log("[3zt-rig-control] Boot-crash guard: the last risky change did not survive "
+            SidecarLog.Log("[vanta-control] Boot-crash guard: the last risky change did not survive "
                 + $"{stableAfter.TotalMinutes:F0} min — not re-applying CPU limits or Curve Optimizer this boot.");
             TryDelete();
         }
@@ -53,7 +53,7 @@ public sealed class BootCrashGuard : IDisposable
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                SidecarLog.Log($"[3zt-rig-control] Boot-crash guard: marker not written, so the change is not made: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Boot-crash guard: marker not written, so the change is not made: {e.Message}");
                 throw new InvalidOperationException($"The boot-crash guard's marker could not be written ({e.Message}), so the change was not made.", e);
             }
             _clearTimer?.Dispose();

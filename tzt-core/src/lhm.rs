@@ -1,5 +1,5 @@
-//! Sensor pipe client: reads the JSON lines `3zt-rig-service.exe` writes to
-//! `\\.\pipe\3zt-rig-sensors` (LibreHardwareMonitor values the sidecar has
+//! Sensor pipe client: reads the JSON lines `vanta-service.exe` writes to
+//! `\\.\pipe\vanta-sensors` (LibreHardwareMonitor values the sidecar has
 //! already extracted) into `LhmData`, and picks the GPU to display.
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -578,7 +578,7 @@ mod tests {
 
 // --- Named pipe transport (replaces LHM HTTP client) -----------------------
 
-/// Deserialization structs matching the JSON emitted by `3zt-rig-service.exe`.
+/// Deserialization structs matching the JSON emitted by `vanta-service.exe`.
 ///
 /// Tests reject unknown fields (`deny_unknown_fields` under `cfg(test)`) so
 /// `sidecar_golden_fixtures_match_the_pipe_payload` catches a field the
@@ -947,7 +947,7 @@ pub async fn fetch_lhm_pipe(
     // explicitly request read-only access to avoid ERROR_ACCESS_DENIED (os=5).
     let client = match tokio::net::windows::named_pipe::ClientOptions::new()
         .write(false)
-        .open(r"\\.\pipe\3zt-rig-sensors")
+        .open(r"\\.\pipe\vanta-sensors")
     {
         Ok(c) => c,
         Err(e) => {
@@ -961,11 +961,11 @@ pub async fn fetch_lhm_pipe(
     if !crate::pipe_server::is_service_pipe(&client) {
         log_pipe_trouble_throttled(
             dir,
-            "pipe: 3zt-rig-sensors is not served by the 3zT Rig service — ignoring it",
+            "pipe: vanta-sensors is not served by the VANTA service — ignoring it",
         );
         return None;
     }
-    append_debug_log(dir, "pipe: connected to 3zt-rig-sensors");
+    append_debug_log(dir, "pipe: connected to vanta-sensors");
     let mut reader = tokio::io::BufReader::new(client);
 
     let mut line = String::new();

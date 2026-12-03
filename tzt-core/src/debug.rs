@@ -35,16 +35,16 @@ pub fn unix_now_secs() -> u64 {
 }
 
 pub fn debug_log_path(dir: &Path) -> PathBuf {
-    dir.join("3zt-rig-debug.log")
+    dir.join("vanta-debug.log")
 }
 
 /// Rotates the debug log at startup so crash data from the previous session is preserved.
 ///
-/// The existing `3zt-rig-debug.log` is renamed to `3zt-rig-debug-prev.log` before
+/// The existing `vanta-debug.log` is renamed to `vanta-debug-prev.log` before
 /// a fresh log is created, so a crash in the previous run does not wipe its own evidence.
 pub fn reset_debug_log(dir: &Path) {
     let path = debug_log_path(dir);
-    let prev_path = dir.join("3zt-rig-debug-prev.log");
+    let prev_path = dir.join("vanta-debug-prev.log");
     let _ = create_dir_all(dir);
     let _lock = DebugLogLock::acquire(dir);
     // Rename current log to prev (silently ignore if it doesn't exist yet).
@@ -67,7 +67,7 @@ const MAX_LOG_BYTES: u64 = 1024 * 1024;
 const KEEP_LOG_BYTES: usize = 256 * 1024;
 
 /// Serialises writes to the debug log across the two processes that append
-/// to it (`3zt-rig` and `3zt-rig-wallpaper`), so a cut can't drop a line
+/// to it (`vanta` and `vanta-wallpaper`), so a cut can't drop a line
 /// the other process appends meanwhile. An OS lock on a separate file
 /// (`File::try_lock`), not on the log itself: readers (Status window,
 /// diagnostics export) aren't blocked, and Windows releases it when a
@@ -83,7 +83,7 @@ impl DebugLogLock {
             .create(true)
             .truncate(false)
             .write(true)
-            .open(dir.join("3zt-rig-debug.lock"))
+            .open(dir.join("vanta-debug.lock"))
         else {
             return Self(None);
         };
@@ -367,7 +367,7 @@ mod tests {
 
     #[tokio::test]
     async fn supervise_restarts_a_task_that_panicked_and_logs_it() {
-        let dir = std::env::temp_dir().join(format!("3zt-rig-supervise-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vanta-supervise-{}", std::process::id()));
         let runs = Arc::new(AtomicU32::new(0));
         let counted = runs.clone();
         supervise_after(
@@ -436,7 +436,7 @@ mod tests {
         assert!(lines.iter().any(|l| l.contains("older lines cut")));
         assert!(lines.last().unwrap().starts_with("line 0199 "), "{log}");
         assert!(!log.contains("line 0000 "));
-        assert!(!dir.path().join("3zt-rig-debug.log.tmp").exists());
+        assert!(!dir.path().join("vanta-debug.log.tmp").exists());
     }
 
     #[test]

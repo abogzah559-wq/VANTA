@@ -6,20 +6,20 @@
 #   pwsh -File tools\smoke-app.ps1 -Only wallpaper # one mode
 #   pwsh -File tools\smoke-app.ps1 -Restart        # relaunch the installed app at the end
 #
-# Stops every running 3zt-rig.exe / 3zt-rig-wallpaper.exe first (the
+# Stops every running vanta.exe / vanta-wallpaper.exe first (the
 # installed app included — single-instance guard). Exit code = failed modes.
 # See tools/README.md.
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '..\target\debug\3zt-rig.exe'),
+    [string]$Exe = (Join-Path $PSScriptRoot '..\target\debug\vanta.exe'),
     [int]$Wait = 12,
     [string[]]$Only,
     [switch]$Restart
 )
 
 $ErrorActionPreference = 'Stop'
-$dataDir = Join-Path $env:APPDATA 'com.3zt.rig'
-$settingsPath = Join-Path $dataDir '3zt-rig-settings.json'
-$logPath = Join-Path $dataDir '3zt-rig-debug.log'
+$dataDir = Join-Path $env:APPDATA 'com.vanta.app'
+$settingsPath = Join-Path $dataDir 'vanta-settings.json'
+$logPath = Join-Path $dataDir 'vanta-debug.log'
 $parked = -30000   # main window parked off-screen (wallpaper / floating)
 
 if (-not (Test-Path $Exe)) { throw "Not found: $Exe — build first (cargo build --manifest-path src-egui/Cargo.toml)" }
@@ -53,8 +53,8 @@ public static class SmokeWin {
 '@
 
 function Stop-TztRig {
-    Get-Process 3zt-rig, 3zt-rig-wallpaper -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
-    for ($i = 0; $i -lt 20 -and (Get-Process 3zt-rig, 3zt-rig-wallpaper -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
+    Get-Process vanta, vanta-wallpaper -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }
+    for ($i = 0; $i -lt 20 -and (Get-Process vanta, vanta-wallpaper -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
 }
 
 # Each mode: settings to override, extra arguments, and checks. A check is a
@@ -81,7 +81,7 @@ $modes = [ordered]@{
         Settings = @{ windowLayer = 'normal'; floatingMode = $true; overlayEnabled = $false }
         Checks   = [ordered]@{
             'main window parked'     = { $r.Main.X -le $parked }
-            'a floating panel shown' = { @($r.Windows | Where-Object { $_.Visible -and $_.Title -like "3zT Rig $em *" -and $_.Title -notmatch 'Overlay' }).Count -gt 0 }
+            'a floating panel shown' = { @($r.Windows | Where-Object { $_.Visible -and $_.Title -like "VANTA $em *" -and $_.Title -notmatch 'Overlay' }).Count -gt 0 }
             'no wallpaper host'      = { -not $r.HostRunning }
         }
     }
@@ -92,15 +92,15 @@ $modes = [ordered]@{
         Checks   = [ordered]@{
             'main window parked'      = { $r.Main.X -le $parked }
             'wallpaper host running'  = { $r.HostRunning }
-            'a panel attached'        = { $r.Log -match '3zt-rig-wallpaper: panel \S+ attached to WorkerW' }
-            'no panel of the main app' = { @($r.Windows | Where-Object { $_.Visible -and $_.Title -like "3zT Rig $em *" -and $_.Title -notmatch 'Overlay' }).Count -eq 0 }
+            'a panel attached'        = { $r.Log -match 'vanta-wallpaper: panel \S+ attached to WorkerW' }
+            'no panel of the main app' = { @($r.Windows | Where-Object { $_.Visible -and $_.Title -like "VANTA $em *" -and $_.Title -notmatch 'Overlay' }).Count -eq 0 }
         }
     }
     overlay = @{
         Settings = @{ windowLayer = 'normal'; floatingMode = $false; overlayEnabled = $true }
         Checks   = [ordered]@{
             'main window on-screen'  = { $r.Main.Visible -and $r.Main.X -gt $parked }
-            'overlay shown'          = { @($r.Windows | Where-Object { $_.Visible -and $_.Title -eq "3zT Rig $em Overlay" }).Count -eq 1 }
+            'overlay shown'          = { @($r.Windows | Where-Object { $_.Visible -and $_.Title -eq "VANTA $em Overlay" }).Count -eq 1 }
         }
     }
     'just-updated' = @{
@@ -108,7 +108,7 @@ $modes = [ordered]@{
         Args     = @('--just-updated=0.0.0-smoke')
         Checks   = [ordered]@{
             'main window on-screen'  = { $r.Main.Visible -and $r.Main.X -gt $parked }
-            'update window shown'    = { @($r.Windows | Where-Object { $_.Visible -and $_.Title -eq ('3zT Rig ' + [char]0x2014 + ' Updates') }).Count -eq 1 }
+            'update window shown'    = { @($r.Windows | Where-Object { $_.Visible -and $_.Title -eq ('VANTA ' + [char]0x2014 + ' Updates') }).Count -eq 1 }
         }
     }
 }
@@ -141,8 +141,8 @@ try {
         $r = [pscustomobject]@{
             Alive       = $alive
             Windows     = $wins
-            Main        = ($wins | Where-Object { $_.Title -eq '3zT Rig' } | Select-Object -First 1)
-            HostRunning = [bool](Get-Process 3zt-rig-wallpaper -ErrorAction SilentlyContinue)
+            Main        = ($wins | Where-Object { $_.Title -eq 'VANTA' } | Select-Object -First 1)
+            HostRunning = [bool](Get-Process vanta-wallpaper -ErrorAction SilentlyContinue)
             Log         = (Get-Content $logPath -Raw -ErrorAction SilentlyContinue) ?? ''
         }
         if (-not $r.Main) { $r.Main = [pscustomobject]@{ Visible = $false; X = 0 } }
@@ -165,8 +165,8 @@ try {
     [System.IO.File]::WriteAllBytes($settingsPath, $original)
     Write-Host 'Settings restored.'
     if ($Restart) {
-        $installed = Join-Path ${env:ProgramFiles} '3zT Rig\3zt-rig.exe'
-        if (Test-Path $installed) { Start-Process $installed; Write-Host 'Installed 3zT Rig started.' }
+        $installed = Join-Path ${env:ProgramFiles} 'VANTA\vanta.exe'
+        if (Test-Path $installed) { Start-Process $installed; Write-Host 'Installed VANTA started.' }
     }
 }
 Write-Host ("{0} of {1} modes passed." -f ($names.Count - $failed.Count), $names.Count)

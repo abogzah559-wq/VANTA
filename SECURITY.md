@@ -34,9 +34,9 @@ Include as much of the following as possible:
 
 ## Scope
 
-3zT Rig runs as a regular user process but installs a Windows Service (`3zt-rig-service`) running as LocalSystem, and loads the PawnIO kernel driver for hardware sensor access. Security issues most relevant to this project:
+VANTA runs as a regular user process but installs a Windows Service (`vanta-service`) running as LocalSystem, and loads the PawnIO kernel driver for hardware sensor access. Security issues most relevant to this project:
 
-- Privilege escalation via the named pipe (`\\.\pipe\3zt-rig-sensors`)
+- Privilege escalation via the named pipe (`\\.\pipe\vanta-sensors`)
 - Installer or auto-updater tampering (supply chain)
 - Kernel driver misuse via PawnIO
 - Unintended data exposure in CSV logs or the debug log

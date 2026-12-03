@@ -9,7 +9,7 @@ Choices on the open points: the endpoint is checked the way OpenRGB does it
 (START `22`, `01` only on a non-zero status; no reply at all stays on `22`,
 as OpenRGB's zeroed buffer would), GET `5F` is sent, GET `12` / `11` / `41`
 are not, there is no keep-alive, and SET mode = hardware is sent on release
-only when 3zT Rig switched the device to software mode. The first use logs
+only when VANTA switched the device to software mode. The first use logs
 the replies (endpoint, mode, `5F`) to answer questions 1, 3 and 5 below.
 Still **nothing has been sent to a real device**. Everything below
 was read from OpenRGB's `Controllers/CorsairPeripheralV2Controller/`
@@ -159,7 +159,7 @@ M65 RGB Ultra or MM700 that sends, in order:
    stays `08`.
 2. **GET `11`** (VID) — constructor; reply read with a 1024-byte buffer,
    50 ms, and otherwise ignored. (In this one call OpenRGB's buffer is not
-   zeroed first; 3zT Rig would send zeros.)
+   zeroed first; VANTA would send zeros.)
 3. The PID from step 1 is looked up in `corsair_v2_device_list`; an unknown
    PID ends here and the detector drops the device
    (`IsDeviceSupported()`).
@@ -214,7 +214,7 @@ until the next USB enumeration if it is never reverted". No STOP or other
 frame is sent on close. What the device shows after going back to hardware
 mode (presumably its stored onboard lighting) is **unconfirmed**.
 
-## What 3zT Rig will and won't send
+## What VANTA will and won't send
 
 The safety rules in `docs/hardware-safety.md` apply: only
 documented commands, no probing, always a way back.
@@ -229,12 +229,12 @@ sends nothing, as for the other families):
 | GET `5F` | OpenRGB's initialisation step after the mode switch; kept until a test shows it isn't needed |
 | START `0D 00 22`, falling back to `0D 00 01` only on a non-zero status | Endpoint check, the way OpenRGB does it |
 | START / block write first packet (9 bytes) / STOP | Every colour or off |
-| SET mode `01 03 00 01` (hardware) | `ReleaseToFirmware()` and service stop — best-effort, whenever 3zT Rig switched the device to software mode (a device it never wrote, e.g. one iCUE owns, is left alone) |
+| SET mode `01 03 00 01` (hardware) | `ReleaseToFirmware()` and service stop — best-effort, whenever VANTA switched the device to software mode (a device it never wrote, e.g. one iCUE owns, is left alone) |
 
-**Optional, OpenRGB sends them but 3zT Rig has no use for them:** GET `12`
-(PID; 3zT Rig already knows it from USB) and GET `11` (VID), GET `41`
+**Optional, OpenRGB sends them but VANTA has no use for them:** GET `12`
+(PID; VANTA already knows it from USB) and GET `11` (VID), GET `41`
 (keyboard layout). They are documented and harmless reads, but leaving them
-out means fewer frames to a device nobody has tested with 3zT Rig yet; the
+out means fewer frames to a device nobody has tested with VANTA yet; the
 decision belongs to the implementer.
 
 **Won't send:**

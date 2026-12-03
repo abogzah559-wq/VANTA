@@ -1,7 +1,7 @@
 //! The Windows desktop background a profile can set (#306): a picture — the
 //! same on every screen or one per screen — and how it fits. A profile
 //! without one shows Windows' own background — the one that was there
-//! before 3zT Rig first replaced it, kept in
+//! before VANTA first replaced it, kept in
 //! `Settings::desktop_background_before`.
 //!
 //! Windows' `IDesktopWallpaper` does the work: a picture per monitor, one fit
@@ -262,7 +262,7 @@ pub struct Step {
 
 /// A profile with a picture shows it, first keeping Windows' own background
 /// (read through `current`) if it isn't kept already; a profile without one
-/// puts Windows' own back, if 3zT Rig replaced it.
+/// puts Windows' own back, if VANTA replaced it.
 pub fn step(
     wanted: Option<&DesktopBackground>,
     before: Option<&DesktopBackground>,
@@ -433,17 +433,38 @@ mod win {
         }
         with_wallpaper(|w| {
             let ids: Vec<String> = connected(w).into_iter().map(|s| s.id).collect();
-            if let Err(e) =
+            // Each change makes Windows fade the whole desktop again: only
+            // what differs from what it shows now is set.
+            let want_pos = DESKTOP_WALLPAPER_POSITION(bg.fit.position() as i32);
+            // SAFETY: `w` is live for the closure.
+            let same_pos = unsafe { w.GetPosition() }.is_ok_and(|p| p == want_pos);
+            if !same_pos {
                 // SAFETY: `w` is live for the closure.
-                unsafe {
-                    w.SetPosition(DESKTOP_WALLPAPER_POSITION(bg.fit.position() as i32))
+                if let Err(e) = unsafe { w.SetPosition(want_pos) } {
+                    return Err(format!("couldn't set the fit (0x{:08x})", e.code().0));
                 }
-            {
-                return Err(format!("couldn't set the fit (0x{:08x})", e.code().0));
             }
+            let showing = |id: &str| {
+                let id_w = wide(id);
+                // SAFETY: `w` is live; `id_w` is NUL-terminated; the path it
+                // returns is ours to free (`take`).
+                match unsafe { w.GetWallpaper(PCWSTR(id_w.as_ptr())) } {
+                    // SAFETY: the path just returned, freed here once.
+                    Ok(p) => unsafe { take(p) },
+                    Err(_) => String::new(),
+                }
+            };
             for (screen, path) in bg.assignments(&ids) {
                 // A video plays behind the icons; Windows keeps its picture.
                 if super::is_video(path) {
+                    continue;
+                }
+                let unchanged = match screen {
+                    Some(id) => showing(id).eq_ignore_ascii_case(path),
+                    None => !ids.is_empty()
+                        && ids.iter().all(|id| showing(id).eq_ignore_ascii_case(path)),
+                };
+                if unchanged && same_pos {
                     continue;
                 }
                 let screen = screen.map(wide);

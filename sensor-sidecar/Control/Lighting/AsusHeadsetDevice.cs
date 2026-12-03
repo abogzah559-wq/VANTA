@@ -108,7 +108,7 @@ public sealed class AsusHeadsetDevice : ILightingDevice, IBatteryDevice, IHeadse
 
     public HeadsetSettings WriteSettings(HeadsetSettings wanted)
     {
-        var limits = Limits ?? throw new InvalidOperationException($"{Name} has no settings 3zT Rig knows.");
+        var limits = Limits ?? throw new InvalidOperationException($"{Name} has no settings VANTA knows.");
         wanted = HeadsetCommands.Clamp(wanted, limits);
         lock (_lock)
         {
@@ -157,7 +157,7 @@ public sealed class AsusHeadsetDevice : ILightingDevice, IBatteryDevice, IHeadse
 
     public HeadsetEq WriteEq(HeadsetEq wanted)
     {
-        var limits = EqLimits ?? throw new InvalidOperationException($"{Name} has no equalizer 3zT Rig knows.");
+        var limits = EqLimits ?? throw new InvalidOperationException($"{Name} has no equalizer VANTA knows.");
         wanted = HeadsetEqCommands.Clamp(wanted, limits);
         lock (_lock)
         {
@@ -187,7 +187,7 @@ public sealed class AsusHeadsetDevice : ILightingDevice, IBatteryDevice, IHeadse
         if (raw != _loggedEq)
         {
             _loggedEq = raw;
-            SidecarLog.Log($"[3zt-rig-control] Headset: {Name} 0x{_info.ProductId:X4} equalizer "
+            SidecarLog.Log($"[vanta-control] Headset: {Name} 0x{_info.ProductId:X4} equalizer "
                 + (eq is null ? "not read" : $"{(eq.On ? "on" : "off")} {string.Join(",", eq.Gains)}") + $" from {raw}.");
         }
         return eq;
@@ -211,7 +211,7 @@ public sealed class AsusHeadsetDevice : ILightingDevice, IBatteryDevice, IHeadse
         if (raw != _loggedReplies)
         {
             _loggedReplies = raw;
-            SidecarLog.Log($"[3zt-rig-control] Headset: {Name} 0x{_info.ProductId:X4} read {(settings is null ? "nothing it could use" : settings.ToString())} from {raw}.");
+            SidecarLog.Log($"[vanta-control] Headset: {Name} 0x{_info.ProductId:X4} read {(settings is null ? "nothing it could use" : settings.ToString())} from {raw}.");
         }
         return settings;
     }
@@ -233,7 +233,7 @@ public sealed class AsusHeadsetDevice : ILightingDevice, IBatteryDevice, IHeadse
                 var reply = Request(device, info, reportId, Get, DeviceInfoKey, []);
                 if (reply is null || !HeadsetConnected(reply))
                 {
-                    LightingLog.Discovery($"[3zt-rig-control] Lighting: {model} 0x{info.ProductId:X4} " +
+                    LightingLog.Discovery($"[vanta-control] Lighting: {model} 0x{info.ProductId:X4} " +
                         (reply is null ? "did not answer." : "dongle answered without a headset (off or out of range)."));
                     device.Dispose();
                     silent?.Add(info);
@@ -241,13 +241,13 @@ public sealed class AsusHeadsetDevice : ILightingDevice, IBatteryDevice, IHeadse
                 }
                 var firmware = FirmwareText(reply);
                 var nth = found.Count + 1;
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model} 0x{info.ProductId:X4} report 0x{reportId:X2}, firmware {firmware}.");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model} 0x{info.ProductId:X4} report 0x{reportId:X2}, firmware {firmware}.");
                 found.Add(new AsusHeadsetDevice(info, device, reportId,
                     $"asus-headset-{info.ProductId:x4}-{nth}", nth == 1 ? model : $"{model} ({nth})", firmware));
             }
             catch (Exception e)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model} 0x{info.ProductId:X4} not usable: {e.Message}");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model} 0x{info.ProductId:X4} not usable: {e.Message}");
                 device?.Dispose();
             }
         }

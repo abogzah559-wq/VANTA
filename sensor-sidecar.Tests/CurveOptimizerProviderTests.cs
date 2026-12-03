@@ -14,7 +14,7 @@ public sealed class CurveOptimizerProviderTests : IDisposable
 {
     private static readonly DateTimeOffset Boot = new(2026, 10, 3, 8, 0, 0, TimeSpan.Zero);
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "3zt-rig-co-tests-" + Guid.NewGuid());
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "vanta-co-tests-" + Guid.NewGuid());
 
     public CurveOptimizerProviderTests() => Directory.CreateDirectory(_dir);
 

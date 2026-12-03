@@ -23,7 +23,7 @@ the command byte, so its `e[5]` is byte 6 of the HID report.
 ## Models
 
 Gear Link's keyboards (deviceType `02`), with the capability flags of their
-manifests. Every one is already in 3zT Rig' lighting table
+manifests. Every one is already in VANTA' lighting table
 (`AsusKeyboardDevice.Models`); Azoth X (cable and Omni) and Falchion Ace HFX
 are verified on hardware.
 
@@ -124,16 +124,16 @@ Three ways, from no device writes to some:
 
 1. **Follow the keyboard's own profile (read-only).** When the keyboard's
    onboard profile is switched on the keyboard (Fn + a profile key on
-   models that have one), it sends `70` / `03 81 06 00` by itself. 3zT Rig
+   models that have one), it sends `70` / `03 81 06 00` by itself. VANTA
    could listen and switch the Control Center profile mapped to it —
    nothing sent to the keyboard. Both sources decode it the same way, and it
    is **verified on the Azoth X** (Fn + 1…6 through the Omni receiver, below).
-2. **3zT Rig hotkeys, the key bound by the user.** A global hotkey per
+2. **VANTA hotkeys, the key bound by the user.** A global hotkey per
    Control Center profile (today only Ctrl+Alt+P cycles them), and the
    user assigns a macro key in Gear Link or Armoury Crate to that
    combination. No keyboard commands at all, works for any brand. The
    simplest option.
-3. **3zT Rig writes the binding.** As G-Helper's "Launch App 1–4": the key
+3. **VANTA writes the binding.** As G-Helper's "Launch App 1–4": the key
    gets a macro that types Ctrl+Shift+Alt+F1–F4, and the app registers
    that combination. Writes to the keyboard with a macro frame the sources
    don't share (G-Helper's `53` records are in no Gear Link class; Gear
@@ -170,7 +170,7 @@ listened to):
 - **Report `71` on the same collection is a key-state bitmap**: every key
   press, Fn included (Gear Link's `onCommonKeys`). It would let Fn
   combinations be caught without writing anything — but reading it means
-  seeing every keystroke, so it is not proposed for 3zT Rig.
+  seeing every keystroke, so it is not proposed for VANTA.
 - Also seen: `04 81 02 01 43` at start (an unnamed status, 0x43 = the
   battery %), and on the mouse's channel (`mi_02&col03`) a `03 FF AA` error
   reply about once a minute after a `12 00` — from the service, to be looked
@@ -197,7 +197,7 @@ collections (`FFxx`), under a lock — verified 2026-10-19 by cable: Fn + 2 → 
 a sleep time written with `51 38` (5 min, read back as written) lasts only
 until the keyboard switches onboard profile. On profile 1 the next `12 01`
 read gave 3 min again, and back on profile 2 it stayed 3 min — a switch
-loads the energy settings saved in the keyboard. Switching 3zT Rig
+loads the energy settings saved in the keyboard. Switching VANTA
 profiles that leave the onboard profile alone (Eco, Silent: no keyboard
 part), restarting the app, and the keyboard sleeping and waking (sleep set
 to 1 min, it slept, woke, and still read 1 min) changed nothing. The
@@ -212,7 +212,7 @@ the Azoth (1A83) to the Azoth X (1C24/1C25) and the Falchion Ace HFX
 (1B7E/1B7F). Its name says the energy settings belong to the current
 onboard profile.
 
-**What 3zT Rig does instead, and why:** it keeps the chosen settings
+**What VANTA does instead, and why:** it keeps the chosen settings
 itself (`keyboard-energy.json`) and writes them again after every onboard
 switch, its own and Fn + n (`LightingProvider.KeepKeyboardEnergy`).
 Nothing goes to the keyboard's flash. Saving with `50 55` was not used
@@ -224,19 +224,19 @@ because two things are unknown:
    for seconds — or a per-profile setting, which the page's single "Sleep
    after" doesn't fit.
 2. *What else it saves.* The keyboard's working state also holds the
-   lighting 3zT Rig set (`51 2C`). If `50 55` saves all of it, it would
+   lighting VANTA set (`51 2C`). If `50 55` saves all of it, it would
    overwrite the user's own lighting in that onboard profile for good.
    Not tried.
 
-The cost: without 3zT Rig running (another PC, service off) the keyboard
+The cost: without VANTA running (another PC, service off) the keyboard
 uses its own saved values.
 
-**How to settle it, if wanted:** on an onboard profile whose 3zT Rig
+**How to settle it, if wanted:** on an onboard profile whose VANTA
 lighting is "Unchanged" (so the working lighting is the saved one and
 nothing can be overwritten): write the sleep time, send `50 55`, switch
 onboard profile away and back, read `12 01`. Kept = the save works. Only
 then, if the user accepts the risk to that profile's lighting (it can be
-set again in Gear Link): set a different colour from 3zT Rig, save,
+set again in Gear Link): set a different colour from VANTA, save,
 switch away and back with the lighting "Unchanged", and see whether the
 colour stayed.
 

@@ -13,22 +13,22 @@ namespace SensorSidecar;
 // them short.
 public sealed class SensorWorker(
     IHardwareHost hardwareHost,
-    string pipeName = "3zt-rig-sensors",
+    string pipeName = "vanta-sensors",
     TimeSpan? writeTimeout = null) : GuardedBackgroundService
 {
     private readonly IHardwareHost _hardwareHost = hardwareHost;
     private readonly string _pipeName = pipeName;
 
-    protected override string LogTag => "[3zt-rig-service]";
+    protected override string LogTag => "[vanta-service]";
 
     // A sample that keeps failing drops every client, the app reconnects
     // every second, and each round would log three lines (#378): the failure
     // is logged once per reason, and connects/disconnects not while it lasts.
-    private readonly RepeatLog _clientErrors = new("[3zt-rig-service] Telemetry failed, clients are dropped until it works again", "failed");
+    private readonly RepeatLog _clientErrors = new("[vanta-service] Telemetry failed, clients are dropped until it works again", "failed");
 
     /// A client that hasn't read a line within this is dropped (#232): the
     /// pipe is unbuffered, so its write would block, holding the instance
-    /// forever. 3zT Rig reads every tick (~1 s) and closes the pipe when
+    /// forever. VANTA reads every tick (~1 s) and closes the pipe when
     /// it pauses, so it never comes near this.
     private readonly TimeSpan _writeTimeout = writeTimeout ?? TimeSpan.FromSeconds(10);
 
@@ -37,7 +37,7 @@ public sealed class SensorWorker(
     // done before HardwareHost closes the Computer (#204).
     private readonly ConcurrentDictionary<int, Task> _clients = new();
 
-    // Allow BUILTIN\Users read access so user-mode 3zT Rig can connect when
+    // Allow BUILTIN\Users read access so user-mode VANTA can connect when
     // this service runs as LocalSystem in session 0.
     private readonly PipeSecurity _pipeSecurity = BuildPipeSecurity();
 
@@ -69,7 +69,7 @@ public sealed class SensorWorker(
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         SidecarLog.TruncateIfNeeded();
-        SidecarLog.Log($"[3zt-rig-service] Listening on \\\\.\\pipe\\{_pipeName}");
+        SidecarLog.Log($"[vanta-service] Listening on \\\\.\\pipe\\{_pipeName}");
         _hardwareHost.WriteSensorTree(SensorTreePath);
         return base.StartAsync(cancellationToken);
     }
@@ -79,7 +79,7 @@ public sealed class SensorWorker(
     // the expensive part, so all clients share one cached sample via
     // `IHardwareHost.GetTelemetryLineAsync` (see `Control/HardwareHost.cs`):
     // whichever client finds it stale re-samples under the lock, the others
-    // reuse it. 3zT Rig uses up to two; the rest leaves room for other
+    // reuse it. VANTA uses up to two; the rest leaves room for other
     // readers (a diagnostics script, a second user session) without leaving
     // the dashboard without data (#232).
     internal const int MaxClients = 8;
@@ -117,7 +117,7 @@ public sealed class SensorWorker(
                 // BackgroundServiceExceptionBehavior is StopHost) — taking
                 // fan control down with telemetry. Back off and retry.
                 if (!unavailableLogged)
-                    SidecarLog.Log($"[3zt-rig-service] Pipe instance unavailable: {e.Message}");
+                    SidecarLog.Log($"[vanta-service] Pipe instance unavailable: {e.Message}");
                 unavailableLogged = true;
                 try
                 {
@@ -160,7 +160,7 @@ public sealed class SensorWorker(
     private async Task ServeClientAsync(NamedPipeServerStream pipe, CancellationToken stoppingToken)
     {
         if (!_clientErrors.Active)
-            SidecarLog.Log("[3zt-rig-service] Client connected.");
+            SidecarLog.Log("[vanta-service] Client connected.");
         try
         {
             using var writer = new StreamWriter(pipe) { AutoFlush = true };
@@ -180,12 +180,12 @@ public sealed class SensorWorker(
                     }
                     catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
                     {
-                        SidecarLog.Log($"[3zt-rig-service] Client has not read for {_writeTimeout.TotalSeconds:0} s — dropping it.");
+                        SidecarLog.Log($"[vanta-service] Client has not read for {_writeTimeout.TotalSeconds:0} s — dropping it.");
                         break;
                     }
                 }
                 if (_clientErrors.Reset())
-                    SidecarLog.Log("[3zt-rig-service] Telemetry works again.");
+                    SidecarLog.Log("[vanta-service] Telemetry works again.");
                 // A second between lines, less the time the sample took: the
                 // app gives up on a read after 1.2 s, and the hardware being
                 // busy (telemetry's 300 ms wait, a restarting worker) must not
@@ -207,7 +207,7 @@ public sealed class SensorWorker(
             await pipe.DisposeAsync();
         }
         if (!_clientErrors.Active)
-            SidecarLog.Log("[3zt-rig-service] Client disconnected.");
+            SidecarLog.Log("[vanta-service] Client disconnected.");
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)
@@ -224,7 +224,7 @@ public sealed class SensorWorker(
             // Host shutdown timeout — HardwareHost.StopAsync still closes
             // under its lock, so a straggler can't race the close.
         }
-        SidecarLog.Log("[3zt-rig-service] Stopped.");
+        SidecarLog.Log("[vanta-service] Stopped.");
     }
 }
 

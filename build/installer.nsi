@@ -1,8 +1,8 @@
-; 3zT Rig NSIS installer
+; VANTA NSIS installer
 ; Produces a per-machine installer that:
-;   - Installs 3zt-rig.exe + 3zt-rig-video.exe + 3zt-rig-capture.exe +
-;     3zt-rig-service.exe +
-;     3zt-rig-fps.exe (frame-rate service) + PawnIO driver
+;   - Installs vanta.exe + vanta-video.exe + vanta-capture.exe +
+;     vanta-service.exe +
+;     vanta-fps.exe (frame-rate service) + PawnIO driver
 ;   - Registers the sensor service (LocalSystem, auto-start)
 ;   - Creates Start Menu shortcut and uninstaller
 ;
@@ -10,10 +10,10 @@
 ;   makensis /DVERSION=1.25.0 build\installer.nsi
 ;
 ; Required files relative to repo root:
-;   target\release\3zt-rig.exe
-;   target\release\3zt-rig-video.exe
-;   target\release\3zt-rig-capture.exe
-;   sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe
+;   target\release\vanta.exe
+;   target\release\vanta-video.exe
+;   target\release\vanta-capture.exe
+;   sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\vanta-service.exe
 ;   build\pawnio\PawnIO_setup.exe  (official setup, pinned by PAWNIO_SETUP_SHA256)
 ;   assets\icon.ico
 ;   CHANGELOG.md
@@ -34,14 +34,14 @@ SetCompressor /SOLID lzma
 !define PAWNIO_SETUP_SHA256 "1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032"
 !system 'certutil -hashfile build\pawnio\PawnIO_setup.exe SHA256 | findstr /I /X "${PAWNIO_SETUP_SHA256}"' = 0
 
-Name "3zT Rig ${VERSION}"
-OutFile "target\release\3zT-Rig_${VERSION}_x64-setup.exe"
+Name "VANTA ${VERSION}"
+OutFile "target\release\VANTA_${VERSION}_x64-setup.exe"
 ; No directory page: the LocalSystem service runs from here, so it stays
 ; under Program Files, which only administrators can write to. A folder of
 ; the user's choosing could leave the service replaceable by any user.
 ; Earlier installs elsewhere keep their folder via the key below.
-InstallDir "$PROGRAMFILES64\3zT Rig"
-InstallDirRegKey HKLM "Software\3zT Rig" "InstallDir"
+InstallDir "$PROGRAMFILES64\VANTA"
+InstallDirRegKey HKLM "Software\VANTA" "InstallDir"
 RequestExecutionLevel admin
 
 !include "MUI2.nsh"
@@ -63,19 +63,19 @@ Var /GLOBAL AutoUpdate
 ; them back when it re-creates the service); then wait until the process is
 ; really gone, and force it as a last resort.
 !macro StopSensorService
-  nsExec::ExecToLog 'cmd /C sc stop 3zt-rig-fps >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C sc failure 3zt-rig-service reset= 0 actions= "" >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C sc stop 3zt-rig-service >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc stop vanta-fps >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc failure vanta-service reset= 0 actions= "" >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc stop vanta-service >NUL 2>&1'
   StrCpy $R1 0
   ${Do}
-    nsExec::Exec 'cmd /C tasklist /FI "IMAGENAME eq 3zt-rig-service.exe" /NH | find /I "3zt-rig-service.exe" >NUL'
+    nsExec::Exec 'cmd /C tasklist /FI "IMAGENAME eq vanta-service.exe" /NH | find /I "vanta-service.exe" >NUL'
     Pop $R2
     ${If} $R2 != 0
       ${Break}
     ${EndIf}
     IntOp $R1 $R1 + 1
     ${If} $R1 >= 30
-      nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig-service.exe >NUL 2>&1'
+      nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-service.exe >NUL 2>&1'
       Sleep 1000
       ${Break}
     ${EndIf}
@@ -89,7 +89,7 @@ Var /GLOBAL AutoUpdate
 
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Launch 3zT Rig"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch VANTA"
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchTztRig
 
 !define MUI_PAGE_CUSTOMFUNCTION_PRE ComponentsPre
@@ -103,18 +103,18 @@ Var /GLOBAL AutoUpdate
 
 !insertmacro MUI_LANGUAGE "English"
 
-; Start 3zT Rig as the user at the desktop, not elevated (#416). Exec would
+; Start VANTA as the user at the desktop, not elevated (#416). Exec would
 ; hand it the installer's token: the account that approved UAC — on a shared
 ; PC another person, whose settings the app would then use. ExecShellAsUser
 ; asks the desktop's Explorer to start it, which runs as the signed-in user.
 !macro LaunchAsUser ARGS
-  ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\3zt-rig.exe" "open" `${ARGS}`
-  DetailPrint "Launch 3zT Rig as the desktop user: $0"
+  ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\vanta.exe" "open" `${ARGS}`
+  DetailPrint "Launch VANTA as the desktop user: $0"
   ; "ok", or "fallback" (plain ShellExecute, no shell to ask). Anything else
   ; started nothing — better the app as the installer's user than none.
   ${If} $0 != "ok"
   ${AndIf} $0 != "fallback"
-    Exec `"$INSTDIR\3zt-rig.exe" ${ARGS}`
+    Exec `"$INSTDIR\vanta.exe" ${ARGS}`
   ${EndIf}
 !macroend
 
@@ -124,9 +124,9 @@ FunctionEnd
 
 ; The Start-menu folder in the current shell context (all or current user).
 !macro RemoveStartMenu
-  Delete "$SMPROGRAMS\3zT Rig\3zT Rig.lnk"
-  Delete "$SMPROGRAMS\3zT Rig\Uninstall 3zT Rig.lnk"
-  RMDir  "$SMPROGRAMS\3zT Rig"
+  Delete "$SMPROGRAMS\VANTA\VANTA.lnk"
+  Delete "$SMPROGRAMS\VANTA\Uninstall VANTA.lnk"
+  RMDir  "$SMPROGRAMS\VANTA"
 !macroend
 
 ; ── Pre-install ────────────────────────────────────────────────────────────────
@@ -139,13 +139,13 @@ Function .onInit
   ${EndIf}
 
   ; Stop the running app and sensor service before overwriting files.
-  nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig.exe >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig-wallpaper.exe >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig-video.exe >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig-capture.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-wallpaper.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-video.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-capture.exe >NUL 2>&1'
   !insertmacro StopSensorService
   ; Kill old LHM artefacts from pre-sidecar versions (< 1.20).
-  nsExec::ExecToLog 'cmd /C schtasks /End /TN "3zT Rig\LibreHardwareMonitor" >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C schtasks /End /TN "VANTA\LibreHardwareMonitor" >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C schtasks /End /TN "TztRig\LibreHardwareMonitor" >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C schtasks /End /TN "LibreHardwareMonitor" >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C taskkill /F /IM LibreHardwareMonitor.exe >NUL 2>&1'
@@ -166,17 +166,17 @@ Function FinishPre
 FunctionEnd
 
 ; ── Main section ───────────────────────────────────────────────────────────────
-Section "3zT Rig" SecMain
+Section "VANTA" SecMain
   SectionIn RO
 
   SetOutPath "$INSTDIR"
   ; Remove old Tauri binary name if upgrading from pre-egui version.
-  Delete "$INSTDIR\3zt-rig.exe"
-  File "target\release\3zt-rig.exe"
-  File "target\release\3zt-rig-video.exe"
-  File "target\release\3zt-rig-capture.exe"
-  File "target\release\3zt-rig-fps.exe"
-  File "sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\3zt-rig-service.exe"
+  Delete "$INSTDIR\vanta.exe"
+  File "target\release\vanta.exe"
+  File "target\release\vanta-video.exe"
+  File "target\release\vanta-capture.exe"
+  File "target\release\vanta-fps.exe"
+  File "sensor-sidecar\bin\Release\net10.0-windows\win-x64\publish\vanta-service.exe"
   ; Native libs that may be emitted alongside the single-file exe depending on
   ; the .NET runtime pack. They are Unix P/Invoke helpers never loaded on
   ; Windows, so /nonfatal keeps the build working whether or not they appear.
@@ -224,82 +224,82 @@ Section "3zT Rig" SecMain
   ; Windows writes into it. 64-bit view: WER doesn't read WOW6432Node for a
   ; 64-bit process.
   SetRegView 64
-  WriteRegExpandStr HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\3zt-rig-service.exe" \
-    "DumpFolder" "%ProgramData%\com.3zt.rig\dumps"
-  WriteRegDWORD HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\3zt-rig-service.exe" \
+  WriteRegExpandStr HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\vanta-service.exe" \
+    "DumpFolder" "%ProgramData%\com.vanta.app\dumps"
+  WriteRegDWORD HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\vanta-service.exe" \
     "DumpType" 1
-  WriteRegDWORD HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\3zt-rig-service.exe" \
+  WriteRegDWORD HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\vanta-service.exe" \
     "DumpCount" 3
   SetRegView default
 
   ; ── Remove old service entry, re-create with fresh binary path ────────────
-  nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-service >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc delete vanta-service >NUL 2>&1'
   Sleep 1000
   ; The path is stored quoted (\" inside the argument): unquoted, a path with
   ; spaces lets Windows try e.g. C:\Program.exe first.
-  nsExec::ExecToStack 'cmd /C sc create 3zt-rig-service binPath= "\"$INSTDIR\3zt-rig-service.exe\"" start= auto obj= LocalSystem displayname= "3zT Rig Sensor"'
+  nsExec::ExecToStack 'cmd /C sc create vanta-service binPath= "\"$INSTDIR\vanta-service.exe\"" start= auto obj= LocalSystem displayname= "VANTA Sensor"'
   Pop $4
   Pop $5
   DetailPrint "Service create: exit $4"
-  nsExec::ExecToLog 'cmd /C sc description 3zt-rig-service "Reads hardware sensors for the 3zT Rig dashboard." >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C sc failure 3zt-rig-service reset= 60 actions= restart/5000/restart/10000/restart/30000 >NUL 2>&1'
-  nsExec::ExecToStack 'cmd /C sc start 3zt-rig-service >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc description vanta-service "Reads hardware sensors for the VANTA dashboard." >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc failure vanta-service reset= 60 actions= restart/5000/restart/10000/restart/30000 >NUL 2>&1'
+  nsExec::ExecToStack 'cmd /C sc start vanta-service >NUL 2>&1'
   Pop $6
   Pop $7
   DetailPrint "Service start: exit $6"
 
   ; ── Frame-rate service (the overlay's FPS) ───────────────────────────────
-  nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-fps >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc delete vanta-fps >NUL 2>&1'
   Sleep 500
-  nsExec::ExecToLog 'cmd /C sc create 3zt-rig-fps binPath= "\"$INSTDIR\3zt-rig-fps.exe\"" start= auto obj= LocalSystem displayname= "3zT Rig FPS"'
-  nsExec::ExecToLog 'cmd /C sc description 3zt-rig-fps "Measures the frame rate of games for the 3zT Rig overlay." >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C sc failure 3zt-rig-fps reset= 60 actions= restart/5000/restart/10000/restart/30000 >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C sc start 3zt-rig-fps >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc create vanta-fps binPath= "\"$INSTDIR\vanta-fps.exe\"" start= auto obj= LocalSystem displayname= "VANTA FPS"'
+  nsExec::ExecToLog 'cmd /C sc description vanta-fps "Measures the frame rate of games for the VANTA overlay." >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc failure vanta-fps reset= 60 actions= restart/5000/restart/10000/restart/30000 >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc start vanta-fps >NUL 2>&1'
 
   ; ── Remove old LHM tasks / dirs from pre-sidecar versions ─────────────────
-  nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "3zT Rig\LibreHardwareMonitor" /F >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "VANTA\LibreHardwareMonitor" /F >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "TztRig\LibreHardwareMonitor" /F >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "LibreHardwareMonitor" /F >NUL 2>&1'
   RMDir /r "$INSTDIR\lhm"
 
   ; ── Start with administrator rights without asking each time ────────────
-  ExecWait '"$INSTDIR\3zt-rig.exe" --register-task'
+  ExecWait '"$INSTDIR\vanta.exe" --register-task'
 
   ; ── Registry & shortcuts ─────────────────────────────────────────────────
-  WriteRegStr HKLM "Software\3zT Rig" "InstallDir" "$INSTDIR"
-  WriteRegStr HKLM "Software\3zT Rig" "Version"    "${VERSION}"
+  WriteRegStr HKLM "Software\VANTA" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "Software\VANTA" "Version"    "${VERSION}"
 
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\3zT Rig" \
-    "DisplayName"      "3zT Rig"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\3zT Rig" \
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" \
+    "DisplayName"      "VANTA"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" \
     "DisplayVersion"   "${VERSION}"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\3zT Rig" \
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" \
     "UninstallString"  "$INSTDIR\uninstall.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\3zT Rig" \
-    "DisplayIcon"      "$INSTDIR\3zt-rig.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\3zT Rig" \
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" \
+    "DisplayIcon"      "$INSTDIR\vanta.exe"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" \
     "Publisher"        "3zT"
-  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\3zT Rig" \
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" \
     "NoModify"         1
-  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\3zT Rig" \
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" \
     "NoRepair"         1
 
   ; Shortcuts for every user (#416): in the current user's folders they
   ; landed with whoever approved UAC. Remove those from earlier installs so
-  ; the Start menu doesn't show 3zT Rig twice.
+  ; the Start menu doesn't show VANTA twice.
   !insertmacro RemoveStartMenu
   SetShellVarContext all
-  CreateDirectory "$SMPROGRAMS\3zT Rig"
-  CreateShortcut "$SMPROGRAMS\3zT Rig\3zT Rig.lnk" "$INSTDIR\3zt-rig.exe"
-  CreateShortcut "$SMPROGRAMS\3zT Rig\Uninstall 3zT Rig.lnk" "$INSTDIR\uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\VANTA"
+  CreateShortcut "$SMPROGRAMS\VANTA\VANTA.lnk" "$INSTDIR\vanta.exe"
+  CreateShortcut "$SMPROGRAMS\VANTA\Uninstall VANTA.lnk" "$INSTDIR\uninstall.exe"
   SetShellVarContext current
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; ── Write install log to ProgramData for diagnostics ─────────────────────
   ReadEnvStr $8 PROGRAMDATA
-  CreateDirectory "$8\com.3zt.rig"
-  FileOpen $9 "$8\com.3zt.rig\3zt-rig-install.log" w
+  CreateDirectory "$8\com.vanta.app"
+  FileOpen $9 "$8\com.vanta.app\vanta-install.log" w
   FileWrite $9 "version=${VERSION}$\r$\n"
   FileWrite $9 "install_dir=$INSTDIR$\r$\n"
   FileWrite $9 "pawnio_exit=$R0$\r$\n"
@@ -312,7 +312,7 @@ Section "3zT Rig" SecMain
   FileClose $9
 
   ; ── Auto-launch with update notification (in-app /autoupdate installs only) ──
-  ; Manual installs use the finish-page "Launch 3zT Rig" checkbox instead.
+  ; Manual installs use the finish-page "Launch VANTA" checkbox instead.
   ${If} $AutoUpdate == 1
     !insertmacro LaunchAsUser "--just-updated=${VERSION}"
   ${EndIf}
@@ -320,32 +320,32 @@ SectionEnd
 
 ; ── Optional: desktop shortcut ────────────────────────────────────────────────
 Section "Desktop Shortcut" SecDesktop
-  Delete "$DESKTOP\3zT Rig.lnk"
+  Delete "$DESKTOP\VANTA.lnk"
   SetShellVarContext all
-  CreateShortcut "$DESKTOP\3zT Rig.lnk" "$INSTDIR\3zt-rig.exe"
+  CreateShortcut "$DESKTOP\VANTA.lnk" "$INSTDIR\vanta.exe"
   SetShellVarContext current
 SectionEnd
 
 ; ── Uninstaller ────────────────────────────────────────────────────────────────
 Section "Uninstall"
-  nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "3zT Rig\Run" /F >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "VANTA\Run" /F >NUL 2>&1'
   !insertmacro StopSensorService
-  nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-service >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C sc delete 3zt-rig-fps >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc delete vanta-service >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C sc delete vanta-fps >NUL 2>&1'
 
   ; Kill the main app if running.
-  nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig.exe >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig-wallpaper.exe >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig-video.exe >NUL 2>&1'
-  nsExec::ExecToLog 'cmd /C taskkill /F /IM 3zt-rig-capture.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-wallpaper.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-video.exe >NUL 2>&1'
+  nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-capture.exe >NUL 2>&1'
   Sleep 1000
 
-  Delete "$INSTDIR\3zt-rig.exe"
-  Delete "$INSTDIR\3zt-rig-wallpaper.exe" ; left by older versions
-  Delete "$INSTDIR\3zt-rig-video.exe"
-  Delete "$INSTDIR\3zt-rig-capture.exe"
-  Delete "$INSTDIR\3zt-rig-service.exe"
-  Delete "$INSTDIR\3zt-rig-fps.exe"
+  Delete "$INSTDIR\vanta.exe"
+  Delete "$INSTDIR\vanta-wallpaper.exe" ; left by older versions
+  Delete "$INSTDIR\vanta-video.exe"
+  Delete "$INSTDIR\vanta-capture.exe"
+  Delete "$INSTDIR\vanta-service.exe"
+  Delete "$INSTDIR\vanta-fps.exe"
   Delete "$INSTDIR\MonoPosixHelper.dll"
   Delete "$INSTDIR\libMonoPosixHelper.dll"
   Delete "$INSTDIR\CHANGELOG.md"
@@ -355,24 +355,24 @@ Section "Uninstall"
   RMDir "$INSTDIR"
 
   ; Both places: every user's (#416) and this user's (earlier installs).
-  Delete "$DESKTOP\3zT Rig.lnk"
+  Delete "$DESKTOP\VANTA.lnk"
   !insertmacro RemoveStartMenu
   SetShellVarContext all
-  Delete "$DESKTOP\3zT Rig.lnk"
+  Delete "$DESKTOP\VANTA.lnk"
   !insertmacro RemoveStartMenu
   SetShellVarContext current
 
-  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\3zT Rig"
-  DeleteRegKey HKLM "Software\3zT Rig"
+  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA"
+  DeleteRegKey HKLM "Software\VANTA"
   ; Name and icon of the notifications' app id (#447, notify.rs registers it).
-  DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.3zt.rig"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.vanta.app"
 
   ; Crash dumps (#220): the WER setting and the dumps themselves.
   SetRegView 64
-  DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\3zt-rig-service.exe"
+  DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\vanta-service.exe"
   SetRegView default
   ReadEnvStr $8 PROGRAMDATA
-  RMDir /r "$8\com.3zt.rig\dumps"
+  RMDir /r "$8\com.vanta.app\dumps"
 
   ; Remove old LHM tasks if still present.
   nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "TztRig\LibreHardwareMonitor" /F >NUL 2>&1'

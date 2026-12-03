@@ -1,7 +1,7 @@
 //! Running as administrator, asked once.
 //!
 //! The first start asks Windows once; the elevated copy then saves a task
-//! in the Task Scheduler ("3zT Rig\Run") that starts 3zT Rig with the
+//! in the Task Scheduler ("VANTA\Run") that starts VANTA with the
 //! highest rights. Every later start — the shortcut, Windows' start-up —
 //! runs that task instead, which Windows allows without asking again.
 //! Tweaks and the Game Optimizer then apply without a prompt.
@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-const TASK: &str = r"3zT Rig\Run";
+const TASK: &str = r"VANTA\Run";
 /// Passed by the task, so the elevated copy knows to read the saved
 /// arguments.
 const FROM_TASK: &str = "--from-task";
@@ -103,7 +103,7 @@ fn task_xml(exe: &Path) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Starts 3zT Rig with administrator rights, so it never has to ask again.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Starts VANTA with administrator rights, so it never has to ask again.</Description></RegistrationInfo>
   <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
     <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
@@ -312,16 +312,16 @@ mod tests {
     #[test]
     fn local_builds_never_elevate() {
         assert!(is_local_build(Path::new(
-            r"C:\src\3zT-Rig\target\debug\3zt-rig.exe"
+            r"C:\src\VANTA\target\debug\vanta.exe"
         )));
         assert!(!is_local_build(Path::new(
-            r"C:\Program Files\3zT Rig\3zt-rig.exe"
+            r"C:\Program Files\VANTA\vanta.exe"
         )));
     }
 
     #[test]
     fn the_task_runs_highest_with_its_marker() {
-        let xml = task_xml(Path::new(r"C:\Program Files\3zT Rig\3zt-rig.exe"));
+        let xml = task_xml(Path::new(r"C:\Program Files\VANTA\vanta.exe"));
         assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
         assert!(xml.contains("<Arguments>--from-task</Arguments>"));
         assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));

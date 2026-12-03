@@ -3,12 +3,12 @@ using System.Security.Principal;
 
 namespace SensorSidecar.Control;
 
-/// `%ProgramData%\com.3zt.rig` — the service's own state: profiles,
+/// `%ProgramData%\com.vanta.app` — the service's own state: profiles,
 /// baselines, the boot-crash marker, the log. Everything in it is trusted
 /// when read back, so nobody but SYSTEM and Administrators may write there.
 ///
 /// A folder under `%ProgramData%` inherits rules that let any user create
-/// files in it, and a user can also create the folder itself before 3zT Rig
+/// files in it, and a user can also create the folder itself before VANTA
 /// is ever installed and so own it. `EnsureSecure` therefore runs before the
 /// service reads or writes anything: it replaces the rules with protected
 /// ones, takes the folder over, and removes what an unprivileged account
@@ -17,14 +17,14 @@ public static class DataDirectory
 {
     public static string DefaultPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "com.3zt.rig");
+        "com.vanta.app");
 
     private static readonly SecurityIdentifier LocalSystem = new(WellKnownSidType.LocalSystemSid, null);
     private static readonly SecurityIdentifier Administrators = new(WellKnownSidType.BuiltinAdministratorsSid, null);
     private static readonly SecurityIdentifier Users = new(WellKnownSidType.BuiltinUsersSid, null);
 
     /// Where Windows Error Reporting writes the service's crash dumps (#220;
-    /// the installer points WER's `LocalDumps` key for 3zt-rig-service.exe here).
+    /// the installer points WER's `LocalDumps` key for vanta-service.exe here).
     public static string DumpPath { get; } = Path.Combine(DefaultPath, "dumps");
 
     /// Null when the folder is now safe to use, otherwise why it is not.
@@ -153,11 +153,11 @@ public static class DataDirectory
             try
             {
                 entry.Delete();
-                SidecarLog.Log($"[3zt-rig-service] Removed '{entry.Name}' from the data folder: created by {entryOwner?.Value ?? "an unknown account"}, not by the service.");
+                SidecarLog.Log($"[vanta-service] Removed '{entry.Name}' from the data folder: created by {entryOwner?.Value ?? "an unknown account"}, not by the service.");
             }
             catch (IOException) when (entry is DirectoryInfo)
             {
-                SidecarLog.Log($"[3zt-rig-service] Left the foreign folder '{entry.Name}' in the data folder: it is not empty.");
+                SidecarLog.Log($"[vanta-service] Left the foreign folder '{entry.Name}' in the data folder: it is not empty.");
             }
         }
     }

@@ -1,4 +1,4 @@
-//! Runs the video background (`3zt-rig-video`) — one player for every
+//! Runs the video background (`vanta-video`) — one player for every
 //! screen, or one per screen when each has a video of its own — while the
 //! settings ask for it, and keeps picture backgrounds at the quality they
 //! ask for.
@@ -23,11 +23,11 @@ const FAST_FAIL: Duration = Duration::from_secs(5);
 /// Fast failures in a row after which it is no longer restarted.
 const MAX_FAILS: u32 = 3;
 
-/// The sibling `3zt-rig-video.exe`.
+/// The sibling `vanta-video.exe`.
 pub fn player_path() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
-        .map(|exe| exe.with_file_name("3zt-rig-video.exe"))
+        .map(|exe| exe.with_file_name("vanta-video.exe"))
 }
 
 /// What the supervisor decides from one look.
@@ -195,7 +195,7 @@ impl Slot {
                         ),
                     }
                 }
-                _ => debug::log_error(dir, "video background: 3zt-rig-video.exe is missing"),
+                _ => debug::log_error(dir, "video background: vanta-video.exe is missing"),
             },
             Action::Stop => self.stop(),
             Action::Nothing => {}

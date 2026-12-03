@@ -246,7 +246,7 @@ impl TztRigApp {
         // whole-window opacity instead (see the `overlay-addon-wholewindow-fade`
         // tag for that fallback's history).
         let mut vp_builder = egui::ViewportBuilder::default()
-            .with_title("3zT Rig \u{2014} Overlay")
+            .with_title("VANTA \u{2014} Overlay")
             .with_inner_size(size)
             .with_decorations(false)
             // No DWM frame behind a transparent window (third_party/egui-winit).
@@ -304,7 +304,7 @@ impl TztRigApp {
                 {
                     if dcomp_available {
                         let tick = dcomp.tick(
-                            || win_opacity::find_hwnd("3zT Rig \u{2014} Overlay"),
+                            || win_opacity::find_hwnd("VANTA \u{2014} Overlay"),
                             dcomp_available,
                         );
                         if tick.just_started {
@@ -351,7 +351,7 @@ impl TztRigApp {
                                 .send_viewport_cmd(egui::ViewportCommand::Visible(true));
                         }
                     } else {
-                        let hwnd = win_opacity::find_hwnd("3zT Rig \u{2014} Overlay");
+                        let hwnd = win_opacity::find_hwnd("VANTA \u{2014} Overlay");
                         win_opacity::set_opacity(hwnd, opacity);
                     }
                 }
@@ -361,7 +361,7 @@ impl TztRigApp {
                 #[cfg(windows)]
                 {
                     if capture_excluded != Some(hide_from_capture) {
-                        let hwnd = win_opacity::find_hwnd("3zT Rig \u{2014} Overlay");
+                        let hwnd = win_opacity::find_hwnd("VANTA \u{2014} Overlay");
                         if tzt_rig::game_window::exclude_from_capture(hwnd, hide_from_capture) {
                             capture_excluded = Some(hide_from_capture);
                         }
@@ -385,7 +385,7 @@ impl TztRigApp {
                 if anchor != "free" {
                     let vctx = child_ui.ctx();
                     let k = vctx.pixels_per_point();
-                    let hwnd = win_opacity::find_hwnd("3zT Rig \u{2014} Overlay");
+                    let hwnd = win_opacity::find_hwnd("VANTA \u{2014} Overlay");
                     // The window's real size in pixels, as Windows has it.
                     let real = win_opacity::window_size(hwnd);
                     if let (Some([hx, hy]), Some([rw, rh])) = (win_opacity::window_pos(hwnd), real)

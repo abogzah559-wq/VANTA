@@ -136,7 +136,7 @@ public sealed class AdlxGpuPower : IGpuPowerApi, IDisposable
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] GPU power: ADLX unusable: {e.Message}");
+            SidecarLog.Log($"[vanta-control] GPU power: ADLX unusable: {e.Message}");
             NativeLibrary.Free(library);
             return null;
         }
@@ -265,7 +265,7 @@ public sealed class AdlxGpuPower : IGpuPowerApi, IDisposable
             // something else (driver not ready, no AMD GPU in use), and
             // killing AMD's server again would only disturb its software.
             _serverRestarted = true;
-            SidecarLog.Log($"[3zt-rig-control] GPU power: ADLXInitialize answered {AdlxResultName(result)} — restarting AMD's ADLX server and trying again.");
+            SidecarLog.Log($"[vanta-control] GPU power: ADLXInitialize answered {AdlxResultName(result)} — restarting AMD's ADLX server and trying again.");
             TerminateRuntime();
             RestartAdlxServer();
             result = _initialize(_version, out system);
@@ -274,7 +274,7 @@ public sealed class AdlxGpuPower : IGpuPowerApi, IDisposable
         {
             TerminateRuntime();
             _retryAfterTick = Environment.TickCount64 + (long)InitRetryDelay.TotalMilliseconds;
-            SidecarLog.Log($"[3zt-rig-control] GPU power: ADLXInitialize answered {AdlxResultName(result)} — " +
+            SidecarLog.Log($"[vanta-control] GPU power: ADLXInitialize answered {AdlxResultName(result)} — " +
                 $"GPU power limits unavailable, not tried again for {InitRetryDelay.TotalSeconds:0} s.");
             Check(result, "ADLXInitialize");
         }
@@ -302,7 +302,7 @@ public sealed class AdlxGpuPower : IGpuPowerApi, IDisposable
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-control] GPU power: AMD's ADLX server (pid {server.Id}) not stopped: {e.Message}");
+                SidecarLog.Log($"[vanta-control] GPU power: AMD's ADLX server (pid {server.Id}) not stopped: {e.Message}");
             }
             finally
             {

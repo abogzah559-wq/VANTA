@@ -510,7 +510,7 @@ impl DialogColors {
 }
 
 /// Apply the dashboard's larger text sizes (tuned for a portrait monitor) to
-/// `ctx`. Shared by the main `3zt-rig` app and the `3zt-rig-wallpaper` host so
+/// `ctx`. Shared by the main `vanta` app and the `vanta-wallpaper` host so
 /// both render panels identically.
 pub fn apply_dashboard_fonts(ctx: &egui::Context) {
     use egui::{FontFamily, FontId, TextStyle};

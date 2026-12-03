@@ -5,7 +5,7 @@
 # prompts and reports to -Log.
 #
 # Sent to the keyboard: only `12 00` and `12 01` (documented by Gear Link and
-# G-Helper; 12 01 is the battery question 3zT Rig already asks), at the start
+# G-Helper; 12 01 is the battery question VANTA already asks), at the start
 # and at the end. Nothing else is written.
 #
 #   pwsh -File tools\keyboard-listen-guided.ps1                    # Azoth X on the Omni receiver
@@ -87,7 +87,7 @@ public static class KbListen {
 }
 '@
 Add-Type -TypeDefinition $code
-$host.UI.RawUI.WindowTitle = "3zT Rig - test av tangentbordet"
+$host.UI.RawUI.WindowTitle = "VANTA - test av tangentbordet"
 function Say($text, $color) { Write-Host ""; Write-Host $text -ForegroundColor $color; [KbListen]::Log("PROMPT: $text") }
 # Waits for Enter and logs what was typed (a profile key that also types a
 # character shows up here, so the log tells it).
@@ -102,7 +102,7 @@ function Questions($when) {
     [KbListen]::Ask($Report, 0x12, 0x01); Start-Sleep -Milliseconds 400
 }
 
-Say "3zT Rig - test av tangentbordets profiler (bara läsning)" Cyan
+Say "VANTA - test av tangentbordets profiler (bara läsning)" Cyan
 Write-Host "Det här fönstret lyssnar på tangentbordet och frågar det två saker (vilken profil och batteri)."
 Write-Host "Inget ändras i tangentbordet av testet. Gör INGET annat än det som står i de gula rutorna,"
 Write-Host "och klicka inte i andra fönster - det här fönstret ska vara aktivt hela tiden."

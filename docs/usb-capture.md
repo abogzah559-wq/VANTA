@@ -1,6 +1,6 @@
 # Help add support for your device: record its USB traffic
 
-3zT Rig drives lighting, mice, keyboards and headsets by sending them the same
+VANTA drives lighting, mice, keyboards and headsets by sending them the same
 messages their maker's own software sends. Many makers don't publish those
 messages. When nobody has documented them for your device, a short recording of
 what the maker's software sends is often the missing piece.
@@ -8,8 +8,8 @@ what the maker's software sends is often the missing piece.
 This page shows how to make that recording. It takes about 20 minutes plus one
 restart, and you don't need to know anything about USB.
 
-**Your device is never at risk.** Nothing from 3zT Rig is sent to it while you
-record: you only listen to what the maker's software sends. 3zT Rig itself
+**Your device is never at risk.** Nothing from VANTA is sent to it while you
+record: you only listen to what the maker's software sends. VANTA itself
 only ever sends a device messages its maker's software was seen sending, or
 that are publicly documented, never guesses.
 
@@ -43,7 +43,7 @@ filter in step 4 needs.
    `HID\VID_0DB0&PID_0076` means vendor id **`0DB0`** and product id `0076`
    (what follows, such as `&MI_02`, doesn't matter here).
 
-**Or from 3zT Rig:** **Status → Collect diagnostics**, then in the ZIP open
+**Or from VANTA:** **Status → Collect diagnostics**, then in the ZIP open
 `lighting-devices.json`. Under `hid_scan`, every USB device is listed with its
 `vendor_id`, `product_id` and name.
 
@@ -88,7 +88,7 @@ Your own PC (above) always shows the real one. To look an id up, search
 
 ## 2. Prepare
 
-1. Quit 3zT Rig from its tray icon (right-click → **Quit**), so only the
+1. Quit VANTA from its tray icon (right-click → **Quit**), so only the
    maker's software talks to the device.
 2. Start **Wireshark as administrator**: right-click its icon → *Run as
    administrator*.
@@ -136,7 +136,7 @@ Your own PC (above) always shows the real one. To look an id up, search
    something specific.
 3. **Close the maker's software completely**: close the window, then
    right-click its tray icon → *Exit*, if it has one. Wait **10 seconds**. This
-   shows how the software hands the device back, which 3zT Rig needs to do too
+   shows how the software hands the device back, which VANTA needs to do too
    when it stops.
 4. Press the red **square** to stop recording.
 
@@ -175,4 +175,4 @@ your device's traffic, and match each message to the change you made at that
 time. When the messages make sense, we build the support. It's marked **not yet
 verified** until you, or someone else with the device, confirms it works.
 
-Thank you for helping. Every recording makes 3zT Rig work for more people.
+Thank you for helping. Every recording makes VANTA work for more people.

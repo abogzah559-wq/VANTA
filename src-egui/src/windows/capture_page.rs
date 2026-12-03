@@ -189,7 +189,9 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                             }
                         });
                     }
-                    if let Some((err, at)) = &status.error {
+                    if status.blocked_by_security {
+                        security_block(ui, dc);
+                    } else if let Some((err, at)) = &status.error {
                         if at.elapsed() < Duration::from_secs(60) && err != "replay-off" {
                             ui.label(
                                 egui::RichText::new(err)
@@ -424,5 +426,64 @@ mod tests {
     fn lengths_have_labels() {
         assert_eq!(length_label(300), "5 minutes");
         assert_eq!(length_label(45), "45 s");
+    }
+}
+
+/// Windows Security keeps the capture out of its folder: why, and the one
+/// button that lets the capture program save (asked here, never done on
+/// its own).
+pub fn security_block(ui: &mut egui::Ui, dc: &crate::theme::DialogColors) {
+    use std::sync::Mutex;
+    static RESULT: Mutex<Option<Result<(), String>>> = Mutex::new(None);
+    ui.add_space(4.0);
+    ui.label(
+        egui::RichText::new(tr(
+            "Windows Security (controlled folder access) is stopping VANTA from saving clips and screenshots.",
+        ))
+        .size(11.5)
+        .color(egui::Color32::from_rgb(255, 159, 10)),
+    );
+    let result = RESULT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    match result {
+        Some(Ok(())) => {
+            ui.label(
+                egui::RichText::new(tr("Allowed — clips and screenshots save again."))
+                    .size(11.5)
+                    .color(egui::Color32::from_rgb(52, 199, 89)),
+            );
+        }
+        other => {
+            if let Some(Err(e)) = other {
+                ui.label(
+                    egui::RichText::new(e)
+                        .size(11.0)
+                        .color(egui::Color32::from_rgb(255, 99, 88)),
+                );
+            }
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new(tr("Allow VANTA to save")).color(dc.text),
+                    )
+                    .corner_radius(8.0),
+                )
+                .clicked()
+            {
+                std::thread::spawn(|| {
+                    let r = crate::folder_guard::allow_capture();
+                    if r.is_ok() {
+                        if let Some(l) = capture_link::get() {
+                            l.clear_security_block();
+                        }
+                    }
+                    *RESULT
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(r);
+                });
+            }
+        }
     }
 }

@@ -8,7 +8,7 @@ namespace SensorSidecar.Tests;
 
 /// <summary>
 /// A keyboard's chosen energy settings survive its onboard-profile switches
-/// (#497): it loads its own saved ones on a switch, so 3zT Rig keeps the
+/// (#497): it loads its own saved ones on a switch, so VANTA keeps the
 /// chosen ones and writes them again.
 /// </summary>
 public class KeyboardEnergyTests

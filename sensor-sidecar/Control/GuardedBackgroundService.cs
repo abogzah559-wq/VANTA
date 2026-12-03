@@ -23,8 +23,8 @@ public abstract class GuardedBackgroundService : BackgroundService
         _failures = new RepeatLog($"{LogTag} {GetType().Name} failed and starts again", "failed");
     }
 
-    /// The log line prefix, e.g. "[3zt-rig-service]".
-    protected virtual string LogTag => "[3zt-rig-control]";
+    /// The log line prefix, e.g. "[vanta-service]".
+    protected virtual string LogTag => "[vanta-control]";
 
     /// The worker's loop. Returning ends the worker; throwing starts it again.
     protected abstract Task RunAsync(CancellationToken stoppingToken);

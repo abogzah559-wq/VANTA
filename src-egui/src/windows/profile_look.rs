@@ -27,7 +27,7 @@ use tzt_core::settings::{self, ProfileLook, Settings};
 use tzt_core::wallpaper_engine::{self, WeChoice};
 
 /// The Control Center's window title — the Open dialog's owner.
-const CONTROL_TITLE: &str = "3zT Rig";
+const CONTROL_TITLE: &str = "VANTA";
 
 /// What the pages need to read and save the settings.
 pub struct LookLink<'a> {
@@ -36,8 +36,6 @@ pub struct LookLink<'a> {
     pub reload: &'a Arc<AtomicBool>,
     pub open: &'a OpenRequests,
     pub battery_present: &'a Arc<AtomicBool>,
-    /// The app rules watcher's shared state (#307).
-    pub rules: &'a crate::app_rules::RulesHandle,
     /// Wallpaper Engine's state and the Start/Stop buttons' requests (#306).
     pub we: &'a crate::we_link::WeLink,
 }
@@ -958,7 +956,7 @@ pub fn alerts_page(
         ui,
         dc,
         "Alerts",
-        "When 3zT Rig warns you about heat, load or a low battery, and how.",
+        "When VANTA warns you about heat, load or a low battery, and how.",
     );
     let _ = profile;
     let Some(look) = editor.look.as_mut() else {
@@ -1039,14 +1037,13 @@ mod tests {
         reload: Arc<AtomicBool>,
         open: OpenRequests,
         battery: Arc<AtomicBool>,
-        rules: crate::app_rules::RulesHandle,
         we: crate::we_link::WeLink,
     }
 
     impl Env {
         fn new(name: &str) -> Self {
             let dir = std::env::temp_dir()
-                .join(format!("3zt-rig-look-test-{name}-{}", std::process::id()));
+                .join(format!("vanta-look-test-{name}-{}", std::process::id()));
             let _ = std::fs::create_dir_all(&dir);
             let mut s = Settings::default();
             s.theme = "amber".into();
@@ -1057,7 +1054,6 @@ mod tests {
                 reload: Arc::new(AtomicBool::new(false)),
                 open: OpenRequests::default(),
                 battery: Arc::new(AtomicBool::new(false)),
-                rules: crate::app_rules::RulesHandle::default(),
                 we: crate::we_link::WeLink::default(),
             }
         }
@@ -1069,7 +1065,6 @@ mod tests {
                 reload: &self.reload,
                 open: &self.open,
                 battery_present: &self.battery,
-                rules: &self.rules,
                 we: &self.we,
             }
         }

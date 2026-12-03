@@ -51,7 +51,7 @@ pub fn show(
         .show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 ui.label(
-                    egui::RichText::new("3zT Rig")
+                    egui::RichText::new("VANTA")
                         .size(28.0)
                         .strong()
                         .color(dc.title),

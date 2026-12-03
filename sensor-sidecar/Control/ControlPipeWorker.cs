@@ -9,7 +9,7 @@ using SensorSidecar.Control.Providers;
 
 namespace SensorSidecar.Control;
 
-/// The control pipe (`\\.\pipe\3zt-rig-control`) — duplex, one client at a
+/// The control pipe (`\\.\pipe\vanta-control`) — duplex, one client at a
 /// time, newline-delimited JSON, request/response correlated by `id` plus
 /// pushed `event` lines. See `docs/control-architecture.md`, "Control pipe
 /// protocol". Every connection is verified by `IPipeClientVerifier` before
@@ -28,7 +28,7 @@ public sealed partial class ControlPipeWorker(
     Mice.MouseProvider mice,
     // Only overridden by tests, which must not collide with an installed
     // service's pipe (same seam as SensorWorker).
-    string pipeName = "3zt-rig-control",
+    string pipeName = "vanta-control",
     // A profile switched because of the keyboard (#459) reaches the app as
     // `profile_changed`.
     Keyboards.KeyboardFollower? keyboardFollower = null,
@@ -78,7 +78,7 @@ public sealed partial class ControlPipeWorker(
 
     protected override async Task RunAsync(CancellationToken stoppingToken)
     {
-        SidecarLog.Log($"[3zt-rig-control] Listening on \\\\.\\pipe\\{pipeName}");
+        SidecarLog.Log($"[vanta-control] Listening on \\\\.\\pipe\\{pipeName}");
         try
         {
             await AcceptLoopAsync(stoppingToken);
@@ -91,7 +91,7 @@ public sealed partial class ControlPipeWorker(
         }
     }
 
-    private readonly RepeatLog _acceptFailures = new("[3zt-rig-control] Accepting a client failed", "failed");
+    private readonly RepeatLog _acceptFailures = new("[vanta-control] Accepting a client failed", "failed");
 
     private async Task AcceptLoopAsync(CancellationToken stoppingToken)
     {
@@ -159,7 +159,7 @@ public sealed partial class ControlPipeWorker(
         {
             // Logged once per run of failures, not every retry.
             if (!_nameTakenLogged)
-                SidecarLog.Log($"[3zt-rig-control] The pipe name is held by another process — the Control Center stays unavailable until it lets go: {e.Message}");
+                SidecarLog.Log($"[vanta-control] The pipe name is held by another process — the Control Center stays unavailable until it lets go: {e.Message}");
             _nameTakenLogged = true;
             await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
             return;
@@ -190,7 +190,7 @@ public sealed partial class ControlPipeWorker(
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // The next round creates the name anew once this client has left.
-            SidecarLog.Log($"[3zt-rig-control] Next pipe instance not created: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Next pipe instance not created: {e.Message}");
         }
 
         var verdict = verifier.Verify(pipe);
@@ -198,23 +198,23 @@ public sealed partial class ControlPipeWorker(
         {
             // Reject silently over the wire (no protocol response to an
             // unverified caller) but still log it — otherwise a legitimate
-            // 3zt-rig.exe being rejected (e.g. after a signer mismatch)
+            // vanta.exe being rejected (e.g. after a signer mismatch)
             // would be undiagnosable in the field. Throttled: a refused app
             // keeps retrying (#231).
             var line = _refusals.Line(verdict.Reason ?? "", DateTimeOffset.Now);
             if (line is not null)
-                SidecarLog.Log($"[3zt-rig-control] {line}");
+                SidecarLog.Log($"[vanta-control] {line}");
             await pipe.DisposeAsync();
             return;
         }
 
         _refusals.Reset();
-        SidecarLog.Log("[3zt-rig-control] Client connected.");
+        SidecarLog.Log("[vanta-control] Client connected.");
         // Control is deliberately single-client (doc: "one client at a
         // time") — serve fully before accepting the next connection, unlike
         // the telemetry pipe's fire-and-forget-per-client loop.
         await ServeClientAsync(pipe, stoppingToken);
-        SidecarLog.Log("[3zt-rig-control] Client disconnected.");
+        SidecarLog.Log("[vanta-control] Client disconnected.");
     }
 
     /// One connected client: responses and pushed events share the writer,
@@ -318,7 +318,7 @@ public sealed partial class ControlPipeWorker(
         catch (LineTooLongException e)
         {
             // Not a request the app sends: no answer, the connection ends.
-            SidecarLog.Log($"[3zt-rig-control] Client sent {e.Message} — disconnecting it.");
+            SidecarLog.Log($"[vanta-control] Client sent {e.Message} — disconnecting it.");
         }
         catch (IOException) { }
         catch (OperationCanceledException) { }
@@ -412,7 +412,7 @@ public sealed partial class ControlPipeWorker(
         {
             // The request itself is wrong (a parameter missing or of the wrong
             // kind): said to the client, logged without a stack (#378).
-            SidecarLog.Log($"[3zt-rig-control] '{Printable(request.Method)}' refused: {e.Message}");
+            SidecarLog.Log($"[vanta-control] '{Printable(request.Method)}' refused: {e.Message}");
             return ControlResponse.Fail(request.Id, "bad_request", e.Message);
         }
         catch (Exception e)
@@ -420,7 +420,7 @@ public sealed partial class ControlPipeWorker(
             // In the service log too, so a diagnostics export shows it — with the
             // stack when it isn't one of our own explained failures.
             var detail = e is InvalidOperationException or JsonException or Lighting.HueUnreachableException ? e.Message : e.ToString();
-            SidecarLog.Log($"[3zt-rig-control] '{Printable(request.Method)}' failed: {detail}");
+            SidecarLog.Log($"[vanta-control] '{Printable(request.Method)}' failed: {detail}");
             return ControlResponse.Fail(request.Id, "internal_error", e.Message);
         }
     }
@@ -481,7 +481,7 @@ public sealed partial class ControlPipeWorker(
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] {provider.Domain}: capability probe failed: {(e is Workers.HardwareWorkerDownException ? e.Message : e.ToString())}");
+            SidecarLog.Log($"[vanta-control] {provider.Domain}: capability probe failed: {(e is Workers.HardwareWorkerDownException ? e.Message : e.ToString())}");
             return new CapabilitySet
             {
                 Domain = provider.Domain,
@@ -507,7 +507,7 @@ public sealed partial class ControlPipeWorker(
             if (p.TryGetProperty("protocol", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var number))
                 protocol = number;
         }
-        SidecarLog.Log($"[3zt-rig-control] Hello from app {app ?? "?"} (protocol {protocol?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}); service {AppVersion} (protocol {ProtocolVersion}).");
+        SidecarLog.Log($"[vanta-control] Hello from app {app ?? "?"} (protocol {protocol?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}); service {AppVersion} (protocol {ProtocolVersion}).");
         return ControlResponse.Ok(request.Id, new { protocol = ProtocolVersion, service_version = AppVersion });
     }
 

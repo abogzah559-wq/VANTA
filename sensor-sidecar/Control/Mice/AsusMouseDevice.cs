@@ -5,7 +5,7 @@ namespace SensorSidecar.Control.Mice;
 /// The settings channel of a ROG mouse (#431): what `MouseProtocol` asks and
 /// writes, over the mouse's own collection (cable or dongle) or the Omni
 /// receiver's mouse channel. Every change is read back and saved in the
-/// mouse (`50 03`); the mouse keeps it without 3zT Rig.
+/// mouse (`50 03`); the mouse keeps it without VANTA.
 public interface IMouseDevice
 {
     string Id { get; }
@@ -74,7 +74,7 @@ public sealed class AsusMouseDevice : IMouseDevice, IDisposable
             if (writes.Count == 0)
                 return now;
             // The frames sent, for checking an unverified model's family frames from a user's log (#432).
-            SidecarLog.Log($"[3zt-rig-control] Mouse: {Entry.Spec.Name} 0x{Entry.ProductId:X4} writes {string.Join(" ", writes.Select(Convert.ToHexString))}.");
+            SidecarLog.Log($"[vanta-control] Mouse: {Entry.Spec.Name} 0x{Entry.ProductId:X4} writes {string.Join(" ", writes.Select(Convert.ToHexString))}.");
             foreach (var write in writes)
                 Ask(write); // the acknowledgement; the read-back below decides
             Ask(MouseProtocol.Save);
@@ -138,7 +138,7 @@ public sealed class AsusMouseDevice : IMouseDevice, IDisposable
         if (raw == _loggedReplies)
             return;
         _loggedReplies = raw;
-        SidecarLog.Log($"[3zt-rig-control] Mouse: {Entry.Spec.Name} 0x{Entry.ProductId:X4} ({Entry.Link.ToString().ToLowerInvariant()}) read "
+        SidecarLog.Log($"[vanta-control] Mouse: {Entry.Spec.Name} 0x{Entry.ProductId:X4} ({Entry.Link.ToString().ToLowerInvariant()}) read "
             + (settings is null ? "nothing it could use" : Describe(settings)) + $" from {raw}.");
     }
 
@@ -149,7 +149,7 @@ public sealed class AsusMouseDevice : IMouseDevice, IDisposable
     {
         if (AskOnce(question) is { } reply)
             return reply;
-        SidecarLog.Log($"[3zt-rig-control] Mouse: {Entry.Spec.Name} didn't answer {Convert.ToHexString(question)} in {ReplyTimeout.TotalMilliseconds:F0} ms, asking again.");
+        SidecarLog.Log($"[vanta-control] Mouse: {Entry.Spec.Name} didn't answer {Convert.ToHexString(question)} in {ReplyTimeout.TotalMilliseconds:F0} ms, asking again.");
         return AskOnce(question);
     }
 

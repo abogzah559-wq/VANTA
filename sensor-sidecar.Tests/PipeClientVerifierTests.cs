@@ -29,7 +29,7 @@ public class PipeClientVerifierTests
     [Fact]
     public void An_unsigned_or_missing_file_has_no_signer()
     {
-        var unsigned = Path.Combine(Path.GetTempPath(), $"3zt-rig-unsigned-{Guid.NewGuid():N}.exe");
+        var unsigned = Path.Combine(Path.GetTempPath(), $"vanta-unsigned-{Guid.NewGuid():N}.exe");
         File.WriteAllBytes(unsigned, [0x4D, 0x5A, 0, 0]);
         try
         {
@@ -54,7 +54,7 @@ public class PipeClientVerifierTests
         Assert.Null(PipeClientVerifier.ImagePath(0xFFFF_FFFC));
     }
 
-    private const string Expected = @"C:\Program Files\3zT Rig\3zt-rig.exe";
+    private const string Expected = @"C:\Program Files\VANTA\vanta.exe";
 
     [Fact]
     public void Allows_when_path_and_signer_both_match()
@@ -67,7 +67,7 @@ public class PipeClientVerifierTests
     public void Allows_when_paths_differ_only_by_case_or_relative_segments()
     {
         var result = PipeClientVerifier.CheckImageAndSigner(
-            @"C:\Program Files\3zT Rig\..\3zT Rig\3ZT-RIG.EXE", Expected, "ABC123", "ABC123");
+            @"C:\Program Files\VANTA\..\VANTA\VANTA.EXE", Expected, "ABC123", "ABC123");
         Assert.True(result.Allowed);
     }
 
@@ -75,7 +75,7 @@ public class PipeClientVerifierTests
     public void Denies_when_image_path_does_not_match()
     {
         var result = PipeClientVerifier.CheckImageAndSigner(
-            @"C:\Users\evil\not3zt-rig.exe", Expected, "ABC123", "ABC123");
+            @"C:\Users\evil\notvanta.exe", Expected, "ABC123", "ABC123");
         Assert.False(result.Allowed);
         Assert.Contains("image path", result.Reason);
     }

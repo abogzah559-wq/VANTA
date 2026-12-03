@@ -8,7 +8,7 @@ using SensorSidecar.Control.Workers;
 namespace SensorSidecar.Control.Providers;
 
 // The GPU driver libraries (AMD's ADLX, NVIDIA's NVML) run in a child process
-// of the service, `3zt-rig-service.exe --gpu-worker` (#370). A native fault in
+// of the service, `vanta-service.exe --gpu-worker` (#370). A native fault in
 // a vendor DLL ends the process it runs in, and .NET can't catch it — on
 // 2026-10-15 a Windows Update that replaced the Adrenalin driver made ADLX
 // crash the whole service (sensors, fans, lighting) every time the app
@@ -36,7 +36,7 @@ public static class GpuProblems
     public const string HelpUrl = "https://github.com/abogzah559-wq/3zT-Rig/blob/main/docs/troubleshooting.md#control-center";
 
     private const string LimitChangedNote =
-        " 3zT Rig had changed the power limit: it stays as it is until the driver works again, or reset it in AMD Software or the NVIDIA app.";
+        " VANTA had changed the power limit: it stays as it is until the driver works again, or reset it in AMD Software or the NVIDIA app.";
 
     /// The worker crashed or hung: an error until a restart or a new driver.
     public static Problem DriverDown(GpuDriverCrashedException e, string drivers, bool limitChanged) => new()
@@ -44,10 +44,10 @@ public static class GpuProblems
         Id = e.Hung ? "gpu_driver_hung" : "gpu_driver_crashed",
         Severity = ProblemSeverity.Error,
         Title = e.Hung ? "The graphics driver stopped answering" : "The graphics driver crashed",
-        Message = $"3zT Rig asked the graphics driver for its power limit and the driver {(e.Hung ? "stopped answering" : "crashed")}. "
+        Message = $"VANTA asked the graphics driver for its power limit and the driver {(e.Hung ? "stopped answering" : "crashed")}. "
             + "Sensors, fans and lighting keep working — only the GPU power limit is off. "
             + "This usually happens after Windows Update replaced the graphics driver: install the latest driver, then restart Windows. "
-            + (e.Hung ? "3zT Rig tries again in a few minutes." : "3zT Rig tries again after a restart or a driver update.")
+            + (e.Hung ? "VANTA tries again in a few minutes." : "VANTA tries again after a restart or a driver update.")
             + (limitChanged ? LimitChangedNote : ""),
         Actions = Actions(drivers),
         Detail = $"{e.Message} Drivers: {drivers}.",
@@ -359,7 +359,7 @@ public sealed class GpuWorkerClient : IGpuPowerApi, IDisposable
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-control] GPU power: the GPU worker didn't end cleanly: {e.Message}");
+                SidecarLog.Log($"[vanta-control] GPU power: the GPU worker didn't end cleanly: {e.Message}");
                 channel.Kill();
             }
             finally
@@ -404,7 +404,7 @@ public sealed class GpuWorkerClient : IGpuPowerApi, IDisposable
             {
                 // Not a driver crash, but the worker can't be trusted any more:
                 // end it; the next call starts a new one.
-                SidecarLog.Log($"[3zt-rig-control] GPU power: the GPU worker answered something unexpected to '{op}' ({e.Message}) — restarting it.");
+                SidecarLog.Log($"[vanta-control] GPU power: the GPU worker answered something unexpected to '{op}' ({e.Message}) — restarting it.");
                 _channel = null;
                 channel.Kill();
                 channel.Dispose();
@@ -433,7 +433,7 @@ public sealed class GpuWorkerClient : IGpuPowerApi, IDisposable
         {
             if (_downUntil == 0 || _now() < _downUntil)
                 throw new GpuDriverCrashedException(_down);
-            SidecarLog.Log("[3zt-rig-control] GPU power: trying the GPU worker again after it stopped answering (#370).");
+            SidecarLog.Log("[vanta-control] GPU power: trying the GPU worker again after it stopped answering (#370).");
             _down = null;
             _downUntil = 0;
         }
@@ -446,7 +446,7 @@ public sealed class GpuWorkerClient : IGpuPowerApi, IDisposable
         if (GpuCrashGuard.CrashedBefore(ReadMarker(), _bootTime, _drivers) is { } earlier)
         {
             _down = earlier;
-            SidecarLog.Log($"[3zt-rig-control] GPU power: the GPU worker crashed earlier this boot ({_drivers}) — not started again until a restart or a driver update (#370).");
+            SidecarLog.Log($"[vanta-control] GPU power: the GPU worker crashed earlier this boot ({_drivers}) — not started again until a restart or a driver update (#370).");
             throw new GpuDriverCrashedException(_down);
         }
         try
@@ -456,7 +456,7 @@ public sealed class GpuWorkerClient : IGpuPowerApi, IDisposable
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] GPU power: the GPU worker could not be started: {e.Message}");
+            SidecarLog.Log($"[vanta-control] GPU power: the GPU worker could not be started: {e.Message}");
             throw new InvalidOperationException($"The GPU driver's worker could not be started: {e.Message}");
         }
         return _channel;
@@ -478,13 +478,13 @@ public sealed class GpuWorkerClient : IGpuPowerApi, IDisposable
             var minutes = Math.Max(1, (int)Math.Round(_hangRetry.TotalMinutes));
             _down = $"GPU power limits are off: the graphics driver did not answer within {limit.TotalSeconds:0} s. They are tried again in {minutes} minutes.";
             _downUntil = _now() + (long)_hangRetry.TotalMilliseconds;
-            SidecarLog.Log($"[3zt-rig-control] GPU power: the GPU worker did not answer within {limit.TotalSeconds:0} s during '{op}' ({_drivers}) — GPU power limits off for {minutes} minutes; the service keeps running (#370).");
+            SidecarLog.Log($"[vanta-control] GPU power: the GPU worker did not answer within {limit.TotalSeconds:0} s during '{op}' ({_drivers}) — GPU power limits off for {minutes} minutes; the service keeps running (#370).");
             return new GpuDriverCrashedException(_down);
         }
         var what = $"crashed (exit code {FormatExitCode(code)})";
         _down = $"GPU power limits are off: the graphics driver {what}. {CrashRetryNote}";
         _downUntil = 0;
-        SidecarLog.Log($"[3zt-rig-control] GPU power: the GPU worker {what} during '{op}' ({_drivers}) — GPU power limits off until a restart or a driver update; the service keeps running (#370).");
+        SidecarLog.Log($"[vanta-control] GPU power: the GPU worker {what} during '{op}' ({_drivers}) — GPU power limits off until a restart or a driver update; the service keeps running (#370).");
         WriteMarker(GpuCrashGuard.Marker(_bootTime, _drivers, _down));
         return new GpuDriverCrashedException(_down);
     }
@@ -513,12 +513,12 @@ public sealed class GpuWorkerClient : IGpuPowerApi, IDisposable
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] GPU power: crash marker not written: {e.Message}");
+            SidecarLog.Log($"[vanta-control] GPU power: crash marker not written: {e.Message}");
         }
     }
 }
 
-/// `3zt-rig-service.exe --gpu-worker`: loads the GPU driver libraries and
+/// `vanta-service.exe --gpu-worker`: loads the GPU driver libraries and
 /// answers the service on stdin/stdout. Writes the diagnostics file the
 /// service used to (`gpu-power.json`). Debug builds take `--crash-test` /
 /// `--hang-test` to prove the service survives both.
@@ -543,7 +543,7 @@ public static class GpuWorkerHost
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] GPU power: gpu-power.json not written: {e.Message}");
+            SidecarLog.Log($"[vanta-control] GPU power: gpu-power.json not written: {e.Message}");
         }
         Action? beforeFirstRequest = null;
 #if DEBUG

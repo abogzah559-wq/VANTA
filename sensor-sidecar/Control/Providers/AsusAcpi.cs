@@ -67,7 +67,7 @@ public static class AsusAcpi
                     || n.StartsWith("Asus", StringComparison.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Order();
-            SidecarLog.Log($"[3zt-rig-control] ASUS ACPI (board {board}, BIOS {bios}), read-only; " +
+            SidecarLog.Log($"[vanta-control] ASUS ACPI (board {board}, BIOS {bios}), read-only; " +
                 $"ASUS software running: {string.Join(", ", asusSoftware).NullIfEmpty() ?? "none"}");
 
             var words = ReadIds.Select(id =>
@@ -77,7 +77,7 @@ public static class AsusAcpi
                     ? $"0x{id:X8}=fail"
                     : $"0x{id:X8}=0x{BitConverter.ToUInt32(raw):X8}{(IsPresent(BitConverter.ToUInt32(raw)) ? "" : "(absent)")}";
             });
-            SidecarLog.Log($"[3zt-rig-control] ASUS ACPI DSTS: {string.Join(" ", words)}");
+            SidecarLog.Log($"[vanta-control] ASUS ACPI DSTS: {string.Join(" ", words)}");
 
             foreach (var id in CurveIds)
             {
@@ -86,12 +86,12 @@ public static class AsusAcpi
                     var raw = Read(device, id, (uint)mode, 32);
                     return raw is null ? $"[{mode}] fail" : $"[{mode}] {Convert.ToHexString(raw, 0, 16)}";
                 });
-                SidecarLog.Log($"[3zt-rig-control] ASUS ACPI curve 0x{id:X8} (arg 0 Balanced, 1 Silent, 2 Turbo): {string.Join(" ", curves)}");
+                SidecarLog.Log($"[vanta-control] ASUS ACPI curve 0x{id:X8} (arg 0 Balanced, 1 Silent, 2 Turbo): {string.Join(" ", curves)}");
             }
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] ASUS ACPI: not read: {e.Message}");
+            SidecarLog.Log($"[vanta-control] ASUS ACPI: not read: {e.Message}");
         }
     }
 
@@ -101,7 +101,7 @@ public static class AsusAcpi
         var output = new byte[Math.Max(outSize, 16)];
         if (!DeviceIoControl(device, Ioctl, input, (uint)input.Length, output, (uint)output.Length, out var returned, IntPtr.Zero))
         {
-            SidecarLog.Log($"[3zt-rig-control] ASUS ACPI: DSTS 0x{id:X8} arg {arg} failed: error {Marshal.GetLastWin32Error()}");
+            SidecarLog.Log($"[vanta-control] ASUS ACPI: DSTS 0x{id:X8} arg {arg} failed: error {Marshal.GetLastWin32Error()}");
             return null;
         }
         return returned >= 4 ? output : null;

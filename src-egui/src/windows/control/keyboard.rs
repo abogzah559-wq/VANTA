@@ -11,7 +11,7 @@ use tzt_core::control::{ControlCmd, ControlState, KeyboardPart, KeyboardSettings
 const KEYBOARD_RETRY: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// The Keyboard page (#458): which of the keyboard's own onboard profiles
-/// the 3zT Rig profile uses, saved at once in the profile — the keyboard
+/// the VANTA profile uses, saved at once in the profile — the keyboard
 /// switches with it. One choice for every keyboard (a profile has one
 /// keyboard part).
 pub(super) fn keyboard_page(
@@ -132,9 +132,9 @@ pub(super) fn keyboard_page(
     {
         let heading = "Energy".to_owned();
         let footnote = if keyboard.verified {
-            "For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once."
+            "For every profile — VANTA sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once."
         } else {
-            "For every profile — 3zT Rig sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once — not yet verified on this model."
+            "For every profile — VANTA sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once — not yet verified on this model."
         };
         let Some(read) = keyboard.settings else {
             // A wireless keyboard asleep behind its receiver answers nothing;

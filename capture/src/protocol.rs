@@ -216,7 +216,7 @@ mod tests {
                 bitrate: 22_000_000,
                 sound: true,
             },
-            Event::Saved(PathBuf::from(r"C:\Videos\3zT Rig\Sekiro\Sekiro 1.mp4")),
+            Event::Saved(PathBuf::from(r"C:\Videos\VANTA\Sekiro\Sekiro 1.mp4")),
             Event::RecordingStarted(PathBuf::from("a b.mp4")),
             Event::RecordingSaved(PathBuf::from("a.mp4")),
             Event::Screenshot(PathBuf::from("a.png")),
@@ -237,7 +237,7 @@ mod tests {
             sound: false,
             mic: 0.5,
             cursor: false,
-            folder: PathBuf::from(r"C:\Videos\3zT Rig"),
+            folder: PathBuf::from(r"C:\Videos\VANTA"),
             buffer: Some(PathBuf::from(r"C:\Temp\buf")),
         };
         assert_eq!(Options::parse(o.args()), o);

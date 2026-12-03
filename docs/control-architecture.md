@@ -12,7 +12,7 @@
 - [Goal](#goal)
 - [Design principles](#design-principles)
 - [System overview](#system-overview)
-- [Service: `3zt-rig-service`](#service-3zt-rig-service)
+- [Service: `vanta-service`](#service-vanta-service)
 - [Control pipe protocol](#control-pipe-protocol)
 - [Profile model](#profile-model)
 - [Safety model](#safety-model)
@@ -37,7 +37,7 @@
 
 ## Goal
 
-Extend 3zT Rig from *monitoring* to *control* — a "desktop G-Helper" with a
+Extend VANTA from *monitoring* to *control* — a "desktop G-Helper" with a
 focus on ASUS ROG desktop boards — so users can drop Armoury Crate:
 
 - Fan control (curves per header)
@@ -62,7 +62,7 @@ stable.** Not a bundle of tools glued together.
 ## Design principles
 
 1. **One process owns the hardware.** The existing LocalSystem sensor service
-   becomes `3zt-rig-service` and is the *only* process that writes hardware.
+   becomes `vanta-service` and is the *only* process that writes hardware.
    Two processes touching Super I/O / SMU concurrently is a source of
    instability, so no external helper processes (no OpenRGB server, no
    ZenStates tool, no second driver).
@@ -77,7 +77,7 @@ stable.** Not a bundle of tools glued together.
    the machine is still safe.
 5. **One kernel driver: PawnIO.** Already shipped via LibreHardwareMonitor. No
    WinRing0 (flagged by Defender), no additional drivers.
-6. **Telemetry stays untouched.** `\\.\pipe\3zt-rig-sensors` keeps its
+6. **Telemetry stays untouched.** `\\.\pipe\vanta-sensors` keeps its
    read-only, one-way contract. Control is added beside it, never mixed in.
 
 ---
@@ -85,14 +85,14 @@ stable.** Not a bundle of tools glued together.
 ## System overview
 
 ```text
-┌──────────────── 3zt-rig.exe (egui, user mode) ───────────────────┐
+┌──────────────── vanta.exe (egui, user mode) ───────────────────┐
 │ Dashboard panels ── Control Center ── Tray / Hotkey ── Overlay    │
 │        └────────────── ControlState (in DashboardRuntime) ────────┘│
 │ tzt-core:  lhm.rs (telemetry)    control.rs (control)     │
 └────────────┬──────────────────────────────────┬───────────────────┘
-  \\.\pipe\3zt-rig-sensors (read-only)   \\.\pipe\3zt-rig-control (duplex)
+  \\.\pipe\vanta-sensors (read-only)   \\.\pipe\vanta-control (duplex)
 ┌────────────┴──────────────────────────────────┴───────────────────┐
-│ 3zt-rig-service.exe ("3zt-rig-service", LocalSystem, .NET 10)    │
+│ vanta-service.exe ("vanta-service", LocalSystem, .NET 10)    │
 │  HardwareHost   — shared ≤1 Hz sample + single hardware lock      │
 │  ControlBroker  — validate → snapshot → apply → verify → commit   │
 │  SafetyGuard    — release to firmware on stop (logged, #385)      │
@@ -100,7 +100,7 @@ stable.** Not a bundle of tools glued together.
 │  FanCurveLoop   — curves at ~1 Hz, critical-temperature override  │
 │  FanWatchdog    — restarts the hardware worker if the loop hangs; │
 │                   the service only if that doesn't help           │
-│  ProfileStore   — %ProgramData%\com.3zt.rig\profiles.json  │
+│  ProfileStore   — %ProgramData%\com.vanta.app\profiles.json  │
 │  Providers (IControlProvider):                                    │
 │    PowerPlanProvider   FanProvider         CpuLimitProvider       │
 │    CurveOptimizerProvider  GpuPowerProvider  LightingProvider     │
@@ -111,21 +111,21 @@ stable.** Not a bundle of tools glued together.
 └───────────────────────────────────────────────────────────────────┘
 ```
 
-The wallpaper host (`3zt-rig-wallpaper`) never talks to the control pipe; only
+The wallpaper host (`vanta-wallpaper`) never talks to the control pipe; only
 the main app does.
 
 ---
 
-## Service: `3zt-rig-service`
+## Service: `vanta-service`
 
 The current `sensor-sidecar` project grows into the service. The executable and
-Windows service name stay `3zt-rig-service` until a rename is worth the
-installer migration cost; "3zt-rig-service" is used here as the concept name.
+Windows service name stay `vanta-service` until a rename is worth the
+installer migration cost; "vanta-service" is used here as the concept name.
 
 ### HardwareHost
 
 - **LibreHardwareMonitor runs in the hardware worker** (#374):
-  `3zt-rig-service.exe --hardware-worker`, a child of the service on the
+  `vanta-service.exe --hardware-worker`, a child of the service on the
   shared worker plumbing (`Control/Workers/`, see the GPU worker). It owns
   the one LHM `Computer` and the vendor libraries LHM loads for the GPU
   sensors (NVAPI, NVML, ADL). A native fault there — #338, NVML when a
@@ -254,7 +254,7 @@ Transactions are serialised — there is never more than one in flight.
 
 ## Control pipe protocol
 
-- Name: `\\.\pipe\3zt-rig-control`, duplex, one client at a time.
+- Name: `\\.\pipe\vanta-control`, duplex, one client at a time.
 - Framing: newline-delimited JSON, like the telemetry pipe.
 - Request/response correlated by `id`; server pushes unsolicited `event`
   messages.
@@ -266,7 +266,7 @@ Transactions are serialised — there is never more than one in flight.
 
 Both sides log the other's version on `hello` — the service "Hello from app
 … (protocol …); service … (protocol …)", the app "control: connected to
-3zt-rig-control (service …, app …, protocol …)" — so an app and service
+vanta-control (service …, app …, protocol …)" — so an app and service
 that don't match show in a diagnostics ZIP (#679). **Bump `ProtocolVersion`
 (`ControlPipeWorker.cs`, `PROTOCOL_VERSION` in `control.rs`) only for a
 breaking change**: a method or field removed or renamed, or a value that
@@ -316,7 +316,7 @@ comes every second).
 
 ## Profile model
 
-Stored by the service in `%ProgramData%\com.3zt.rig\profiles.json`
+Stored by the service in `%ProgramData%\com.vanta.app\profiles.json`
 (ACL: SYSTEM + Administrators write, Users read). The UI edits profiles only
 through the pipe.
 
@@ -384,7 +384,7 @@ built-ins — saved right away, logged, and announced by `get_state`'s
 | Boot-crash guard | Before applying Curve Optimizer / CPU limits a `pending-apply` marker is written; if it can't be written, the risky write isn't made and the profile is rolled back (#390); it is cleared after 3 min of stable uptime. If the marker exists at service start, the risky parts are **not** re-applied: they are applied as BIOS values (a no-op after a reboot; when only the service went down, it puts the SMU back) and the Control Center shows a red "Reverted after a restart" notice until a profile is applied again. A service stop inside the window keeps the marker. |
 | Hard limits | The service always clamps against probed limits; UI values are never trusted. |
 | Preview | Risky changes default to `preview` with auto-revert. |
-| Armoury Crate / other hardware software | Detected by process name (`OtherSoftware`) when capabilities are read and before a profile applies: a domain another program writes — Armoury Crate's LightingService or OpenRGB → lighting, Armoury Crate's AsusFanControlService → fans — is reported as taken with a `Problem` and skipped by applies. 3zT Rig yields, never fights, and never stops another vendor's service; the problem links to ASUS's own uninstall tool (reversible: reinstall). Which such programs run is logged once at start-up, for the diagnostics. See [Phase 6](#phase-6--armoury-crate-coexistence-as-built). |
+| Armoury Crate / other hardware software | Detected by process name (`OtherSoftware`) when capabilities are read and before a profile applies: a domain another program writes — Armoury Crate's LightingService or OpenRGB → lighting, Armoury Crate's AsusFanControlService → fans — is reported as taken with a `Problem` and skipped by applies. VANTA yields, never fights, and never stops another vendor's service; the problem links to ASUS's own uninstall tool (reversible: reinstall). Which such programs run is logged once at start-up, for the diagnostics. See [Phase 6](#phase-6--armoury-crate-coexistence-as-built). |
 | Dry-run | `--dry-run` (or a ProgramData flag) logs every write instead of performing it. |
 
 ---
@@ -399,7 +399,7 @@ built-ins — saved right away, logged, and announced by `get_state`'s
   the same place telemetry is drained.
 - **Commands** from UI → `mpsc::Sender<ControlCmd>` → control task → pipe.
 - **Settings split:** UI preferences (hotkey on/off, show profile chip) stay in
-  `3zt-rig-settings.json`; hardware profiles live in the service store.
+  `vanta-settings.json`; hardware profiles live in the service store.
 - **Diagnostics ZIP** includes `capabilities`, the profile store and the
   service control log.
 
@@ -407,7 +407,7 @@ built-ins — saved right away, logged, and announced by `get_state`'s
 
 ## UX integration
 
-The Control Center must read as part of 3zT Rig, not an add-on.
+The Control Center must read as part of VANTA, not an add-on.
 
 | Surface | Integration |
 | --- | --- |
@@ -446,7 +446,7 @@ escalation vector:
   "Interactive" is every user logged on at the PC, not only the one at the
   screen: with fast user switching or Remote Desktop a second user passes
   the ACL too, and is then kept out by the client check below (only the
-  installed `3zt-rig.exe` gets in, whoever runs it).
+  installed `vanta.exe` gets in, whoever runs it).
 - The telemetry pipe takes at most 8 clients at a time
   (`SensorWorker.MaxClients`) and any member of `BUILTIN\Users` may read
   it — a process that holds all 8 keeps the app from its readings until it
@@ -455,7 +455,7 @@ escalation vector:
 - Client verification: `GetNamedPipeClientProcessId` → image path (the
   kernel's, `QueryFullProcessImageNameW` — not `Process.MainModule`, which
   reads the module list in the client's own memory, #675) must be the
-  installed `3zt-rig.exe`, Authenticode signature must match the service's
+  installed `vanta.exe`, Authenticode signature must match the service's
   own signer (skipped in debug builds only). The path is the real gate — only
   an administrator can put a file there; the signer comparison catches a
   mismatched install, it does not validate the signature.
@@ -470,8 +470,8 @@ escalation vector:
   joining that pipe. The app, in turn, only accepts a pipe served from
   session 0 (`pipe_server.rs`; release builds).
 - Known limit: the gate is in practice "the logged-in user", not "only
-  3zT Rig" — a process running as that user can inject code into a running
-  `3zt-rig.exe` and drive the pipe through it. What it can then do is bounded
+  VANTA" — a process running as that user can inject code into a running
+  `vanta.exe` and drive the pipe through it. What it can then do is bounded
   by the service-side clamps (CPU limits only lower, Curve Optimizer within its
   range behind the boot-crash guard, fan curves with the critical-temperature
   override intact); no request takes a file path.
@@ -501,7 +501,7 @@ escalation vector:
   restricted. `[DllImport]` by bare name keeps working.
 - All numeric values clamped against probed limits in the service.
 - State writable only by the service: `DataDirectory.EnsureSecure` runs first
-  thing at start-up and gives `%ProgramData%\com.3zt.rig` protected
+  thing at start-up and gives `%ProgramData%\com.vanta.app` protected
   rules (SYSTEM and Administrators write, Users read — nothing inherited from
   `%ProgramData%`, which would let any user create files there), replaces a
   link put in the folder's place, and removes files an unprivileged account
@@ -527,28 +527,28 @@ escalation vector:
 
 Control features are checked on real hardware before they ship.
 
-**On a new machine**, once: install a released 3zT Rig first — its installer
+**On a new machine**, once: install a released VANTA first — its installer
 brings the PawnIO driver the sidecar needs and registers the
-`3zt-rig-service` service the script swaps out — then clone, follow
+`vanta-service` service the script swaps out — then clone, follow
 [setup.md](setup.md) (Rust, .NET 10 SDK, `cargo xtask setup`) and build
 the sidecar and the app. The first run of the dev sidecar writes
-`%ProgramData%\com.3zt.rig\lighting-devices.json`, whose HID scan
+`%ProgramData%\com.vanta.app\lighting-devices.json`, whose HID scan
 shows every lighting-capable collection on the machine — the starting
 point for a new device.
 
 The loop:
 
 1. **Elevated window (the developer):** `pwsh -File tools\dev-sidecar.ps1 -Live`.
-   It stops the installed `3zt-rig-service` service, runs the debug sidecar in
+   It stops the installed `vanta-service` service, runs the debug sidecar in
    its place (it logs every discovery and write to the console), and on
    Ctrl+C hands everything back to the firmware and restarts the service.
    Without `-Live` it is a dry run.
 2. **Rebuild the sidecar** only while the dev sidecar is stopped (Ctrl+C):
-   it holds `3zt-rig-service.exe`, so `dotnet build` fails with MSB3027
+   it holds `vanta-service.exe`, so `dotnet build` fails with MSB3027
    otherwise (the code still compiled — the copy of the exe failed).
-3. **Rebuild and restart the app** (`target\debug\3zt-rig.exe`, see
+3. **Rebuild and restart the app** (`target\debug\vanta.exe`, see
    `docs/hardware-safety.md`). Debug sidecar builds skip `PipeClientVerifier`, so the debug
-   app can connect; quit an installed 3zT Rig first (single-instance guard).
+   app can connect; quit an installed VANTA first (single-instance guard).
 4. Start the dev sidecar again, try the change, read its console output.
 
 Notes:
@@ -557,7 +557,7 @@ Notes:
   the script and pastes the console output back.
 - The control pipe is single-client while the app is open; live sensor
   values (fan RPM, temperatures) can be read from the telemetry pipe
-  `\\.\pipe\3zt-rig-sensors`, which takes several clients.
+  `\\.\pipe\vanta-sensors`, which takes several clients.
 - Dialogs are found by enumerating window titles containing e.g.
   "Control Center" (`FindWindow` with the em-dash title fails from
   PowerShell) — for screenshots of a change.
@@ -605,7 +605,7 @@ shipped or copied. What has worked, in order of cost:
 
 ## Licensing
 
-3zT Rig is MIT. LHM (MPL-2.0 library, consumed as a NuGet package) and PawnIO
+VANTA is MIT. LHM (MPL-2.0 library, consumed as a NuGet package) and PawnIO
 are already in use. **ZenStates-Core and OpenRGB are GPL** — they may be used
 as protocol documentation, but no code is copied; providers are written from
 scratch. NVML and ADLX are vendor SDKs shipped with their drivers.
@@ -653,7 +653,7 @@ design above:
 - **Channels ≠ fans.** On an ASUS PRIME B650M-A (NCT6799D) one control
   channel drives two RPM sensors and channel numbers don't match RPM sensor
   numbers. So `identify_fan` measures which RPM sensors rise during the spin;
-  the result is persisted in `%ProgramData%\com.3zt.rig\fan-channels.json`,
+  the result is persisted in `%ProgramData%\com.vanta.app\fan-channels.json`,
   reported as `drives` per header in the capability set, and used for the
   Motherboard panel's "click a fan → its curve". Nothing is ever matched by
   name.
@@ -661,7 +661,7 @@ design above:
   per header, and headers with an identical curve + source + hysteresis are
   shown and edited as one group ("Same curve on").
 - **Diagnostics** (#207): profile applies/rollbacks, verify failures and
-  identify results are logged to `3zt-rig-service.log`; with
+  identify results are logged to `vanta-service.log`; with
   `control-capabilities.json` and `sensor-tree.txt` they are in every
   diagnostics ZIP. Every sensor-tree fixture also runs `FanProvider.Probe()`.
 
@@ -688,7 +688,7 @@ What phase 2 (#189) shipped — AMD only; Intel is #209:
   are not offered.
 - **Limits only go down.** The ceiling is the BIOS value at boot (SMU
   limits reset every reboot), read before the first write and persisted in
-  `%ProgramData%\com.3zt.rig\cpu-limit-baseline.json` keyed by boot
+  `%ProgramData%\com.vanta.app\cpu-limit-baseline.json` keyed by boot
   time, so a service restart in the same boot doesn't take an applied limit
   for the BIOS one. Floor: 45 W / 30 A / 45 A. A `null` value — and the
   built-ins' empty `cpu_limit: {}` — means the BIOS value. Raising limits
@@ -733,10 +733,10 @@ What phase 3 (#190) shipped for AMD, and #210 for NVIDIA desktop GPUs:
   says yes are listed (an iGPU says no), and a profile entry for a GPU that is
   gone is skipped, not rejected.
 - **Original, not default.** A profile without a value means the value in
-  force before 3zT Rig first changed that adapter (the user's own Adrenalin
+  force before VANTA first changed that adapter (the user's own Adrenalin
   setting), recorded at the first write together with whether all tuning was
   at factory settings, in
-  `%ProgramData%\com.3zt.rig\gpu-power-original.json`. Release and
+  `%ProgramData%\com.vanta.app\gpu-power-original.json`. Release and
   service stop restore it and clear the record; it survives a crash.
 - **Adrenalin's Default/Custom.** Any power-limit write switches Adrenalin's
   tuning to "Custom", and setting the value back doesn't switch it back. So
@@ -753,7 +753,7 @@ What phase 3 (#190) shipped for AMD, and #210 for NVIDIA desktop GPUs:
   to initialize (driver not ready, a stale session). None of that may cost
   more than the GPU domain itself:
   - `GpuPowerProvider` implements `IAffectsPart`: a GPU part with no
-    power-limit value only counts when 3zT Rig changed an adapter (the
+    power-limit value only counts when VANTA changed an adapter (the
     persisted originals), so the built-in profiles' empty GPU part never
     opens the driver — the broker skips the domain, no capture, no apply.
     A profile asking for an explicit value on a broken driver still fails,
@@ -773,7 +773,7 @@ What phase 3 (#190) shipped for AMD, and #210 for NVIDIA desktop GPUs:
     (`GpuProblems`): what happened, that sensors, fans and lighting keep
     working, to install the latest driver and restart — with buttons for the
     AMD/NVIDIA driver page (from the installed driver files), "Collect
-    diagnostics…" and the help page, a note when a power limit 3zT Rig set
+    diagnostics…" and the help page, a note when a power limit VANTA set
     can't be put back, and the exit code and driver files as the detail. The
     Control Center keeps the Graphics card page and its Overview tile for a
     failed GPU domain (the tile shows the problem's title in its colour) and
@@ -781,7 +781,7 @@ What phase 3 (#190) shipped for AMD, and #210 for NVIDIA desktop GPUs:
     diagnostics ZIP adds `driver-updates.txt` (drivers Windows Update
     installed) and `gpu-worker.txt` (the crash marker).
   - **GPU worker process** (#370). The driver libraries (ADLX, NVML) run in
-    a child of the service, `3zt-rig-service.exe --gpu-worker`
+    a child of the service, `vanta-service.exe --gpu-worker`
     (`GpuWorker.cs`): `GpuWorkerClient` is the provider's `IGpuPowerApi`
     and forwards each call as one JSON line on the child's stdin; the child
     (`GpuWorkerHost` → `GpuWorkerLoop`) answers on stdout with the real
@@ -823,7 +823,7 @@ What phase 3 (#190) shipped for AMD, and #210 for NVIDIA desktop GPUs:
     normal user it listed no GPU with power tuning; AMD Software said
     "Update Required". The service crashed on every capabilities request and
     Windows' recovery restarted it into the next one — which also locked
-    `3zt-rig-service.exe` against the 1.48.0 installer. Reinstalling
+    `vanta-service.exe` against the 1.48.0 installer. Reinstalling
     Adrenalin fixed the machine; the worker keeps the next such driver from
     taking sensors, fans and lighting with it. LibreHardwareMonitor's own
     vendor libraries (AMD ADL, NVIDIA NVAPI, for the GPU sensors) still run
@@ -903,7 +903,7 @@ controller, not one board:
   `ILightingDevice`s (#212) without touching profiles, the pipe or the UI.
   One device failing (unplugged) doesn't keep the others dark; only all of
   them failing fails the profile.
-- **Native protocols only, current devices.** Decided for #192: 3zT Rig
+- **Native protocols only, current devices.** Decided for #192: VANTA
   implements the protocols itself (OpenRGB, GPL, is documentation only — no
   code, no OpenRGB process or SDK server), aiming over time at what OpenRGB
   covers for *current* hardware; legacy devices (e.g. SMBus Aura on boards
@@ -1027,7 +1027,7 @@ Each is one more `ILightingDevice`; all verified on the dev rig:
   endpoint, one block write `06 00 09 00 00 00` + nine planar bytes from
   report byte 8, STOP; off is nine zeros; breathing and spectrum show as the
   colour. One reply is read after every write, as OpenRGB does. Release /
-  service stop: SET mode = hardware `01 03 00 01`, only when 3zT Rig took
+  service stop: SET mode = hardware `01 03 00 01`, only when VANTA took
   control. GET `12` / `11` / `41` are not sent; no keep-alive (OpenRGB's is
   for the K55). Never throws on a write; skipped while iCUE runs (`iCUE`,
   process name not yet seen on a machine).
@@ -1183,7 +1183,7 @@ Each is one more `ILightingDevice`; all verified on the dev rig:
   (in every diagnostics ZIP): each device's raw data (Aura firmware + config
   table, monitor config reply, LampArray kind/lamps/update interval/report
   layout), the conflict state, and a scan of every HID collection on the
-  machine (no paths or serials) — entries 3zT Rig doesn't know
+  machine (no paths or serials) — entries VANTA doesn't know
   (`known_as: null`) are the candidates for new support. `asus_probes`
   (`OmniMouse.Probe`): each ASUS receiver in Gear Link's data (Omni `1ACE`,
   SpeedNova 8K `1AD0`, Asus Dongle `1D54`) is asked its firmware and paired
@@ -1388,7 +1388,7 @@ account, no OpenRGB.
   (asked from an ephemeral port, so bridges answer straight back — no
   multicast group, nothing for the firewall to open), or takes an IP
   address. Pairing is `POST /api` after the link button. The key, the
-  bridge and its rooms/zones live in `%ProgramData%com.3zt.righue.json`:
+  bridge and its rooms/zones live in `%ProgramData%com.vanta.apphue.json`:
   key DPAPI-encrypted (machine scope), file ACL SYSTEM + Administrators only.
   Never on the pipe, in the capabilities or in diagnostics.
 - **TLS:** HTTPS only. The certificate must chain to Philips Hue's
@@ -1446,7 +1446,7 @@ What phase 6 (#193) shipped, and what it deliberately didn't:
   way as before. Closing the other program takes effect the next time the
   Control Center reads capabilities — no restart.
 - **Not stopping other vendors' services.** The issue asked for a guided,
-  reversible stop of ASUS services from 3zT Rig. Dropped: a service 3zT Rig
+  reversible stop of ASUS services from VANTA. Dropped: a service VANTA
   stops comes back at the next boot (or when Armoury Crate repairs itself),
   and stopping another vendor's software is the kind of thing that ends up in
   a support thread. Instead the problem's first action opens ASUS's own
@@ -1467,7 +1467,7 @@ What phase 6 (#193) shipped, and what it deliberately didn't:
   every known program that runs plus any other process whose name has a
   vendor word (`OtherSoftware.VendorWords`: ASUS, Armoury, Aura, and since
   #621 SteelSeries, Corsair, iCUE, Razer, Logitech G Hub, HyperX, SignalRGB,
-  MSI Mystic Light, Gigabyte, NZXT, Kingston Fury). A diagnostics ZIP from a user whose fans still fight (3zT Rig'
+  MSI Mystic Light, Gigabyte, NZXT, Kingston Fury). A diagnostics ZIP from a user whose fans still fight (VANTA'
   `Fan verify failed … firmware override?` lines while the table says no
   conflict) names the component to add; one where fans were skipped while
   the user had no Fan Xpert at all says the row is too broad.
@@ -1529,7 +1529,7 @@ to a device to find them out.
 - Report ids: headsets `0xCC` (usage page `0xFF00`); mice and keyboards
   `0x00` by cable / own dongle; on the **ROG Omni receiver** (`1ACE`) the
   keyboard is on report `0x02` (`mi_02&col02`) and the mouse on `0x03`
-  (`mi_02&col03`) — G-Helper hard-codes these, 3zT Rig takes them from the
+  (`mi_02&col03`) — G-Helper hard-codes these, VANTA takes them from the
   receiver's paired list. Keyboards send their events on report `0x70`
   (G-Helper `EventReportId`).
 
@@ -1604,7 +1604,7 @@ on other headset models (not in the Delta II schema).
 
 **Headset settings as built (#428).** Sidetone and noise reduction are
 offered on the Control Center's **Headset** page, for every profile (they
-live in the headset, like GearLink's; nothing is stored by 3zT Rig).
+live in the headset, like GearLink's; nothing is stored by VANTA).
 `HeadsetCommands` sends only: `12 24` / `12 19` / `41 20` to read (sidetone
 on, sidetone level at byte 5; noise reduction on at 5, level at 6), and
 `41 11 <on>`, `61 11 <level>`, `41 02 <on>`, `41 10 <level>` to write —
@@ -1673,7 +1673,7 @@ polling rates, which settings exist) are in each model file.
 
 **Keyboard profile as built (#458).** The Control Center's **Keyboard** page
 and the `keyboard` profile domain (`Control/Keyboards/KeyboardProvider`): a
-3zT Rig profile picks one of the keyboard's own onboard profiles. Research:
+VANTA profile picks one of the keyboard's own onboard profiles. Research:
 [keyboard-research.md](keyboard-research.md).
 
 - **Which keyboards:** the ones the lighting side drives
@@ -1691,30 +1691,30 @@ and the `keyboard` profile domain (`Control/Keyboards/KeyboardProvider`): a
   dropped** (verified 2026-10-18 on the Azoth X): the first switch got no echo
   and the keyboard stayed on profile 1, twice; Gear Link's identical frame,
   sent with a pause, was echoed and switched. Sent once more without an echo,
-  3zT Rig' switch was echoed and read back as profile 2. The mouse's first
+  VANTA' switch was echoed and read back as profile 2. The mouse's first
   `12 04 00` after `12 00 00` goes unanswered the same way (below).
-- **A switch from the host raises no `70` event** (Gear Link's and 3zT Rig'
+- **A switch from the host raises no `70` event** (Gear Link's and VANTA'
   switches, listened to with `tools/keyboard-listen-guided.ps1`) — only one
   made on the keyboard (Fn + 1…6) does. Following the keyboard (#459) can't
-  loop on 3zT Rig' own switch.
+  loop on VANTA' own switch.
 - A keyboard that doesn't answer skips the domain
   (`DomainUnavailableException`); the rest of the profile applies.
 - **Energy settings (#460):** the Keyboard page's Energy group — sleep after
   (idle code 0–4 = 1/2/3/5/10 min, 255 never), power saving when the
   battery is low (0 off, 1 lighting off, 2 lighting dimmed) and the
   low-battery level (0–100 %) where the lighting alert and power saving
-  start — sent at once and, since #497, kept for every profile by 3zT Rig:
+  start — sent at once and, since #497, kept for every profile by VANTA:
   a keyboard loads its own saved energy settings whenever it switches
   onboard profile (seen live on the Azoth X: sleep 5 min written, profile 1
   → read 3 min, back on profile 2 still 3 min), so the chosen ones are kept
   in `keyboard-energy.json` (`KeyboardEnergyStore`) and written again after
-  every switch — 3zT Rig' (`KeyboardProvider.Apply`) and Fn + n
+  every switch — VANTA' (`KeyboardProvider.Apply`) and Fn + n
   (`KeyboardFollower`) — by `LightingProvider.KeepKeyboardEnergy`: one
   `12 01` read per keyboard, a write only where they differ. Nothing goes
   to the keyboard's flash; Gear Link's own save (`50 55`, its
   `profileAutoSave` 1.5 s after a change) wasn't used: it saves to the
   current onboard profile only (all six would need a switch each) and may
-  store 3zT Rig' lighting in it too (not tried). The full reasoning and a
+  store VANTA' lighting in it too (not tried). The full reasoning and a
   safe test to settle it: "Energy settings and the keyboard's own
   profiles" in `docs/keyboard-research.md`. **Verified 2026-10-19 on the Azoth
   X:** sleep 5 min chosen; on each switch to onboard profile 1 and back to
@@ -1749,7 +1749,7 @@ and the `keyboard` profile domain (`Control/Keyboards/KeyboardProvider`): a
   `profile_changed` so the app's profile bar, tray, header and dashboard look
   follow. The same collection carries the key-state reports (`71`, every key
   press): dropped unread, never logged or kept. Nothing is sent to the
-  keyboard here; the switch 3zT Rig then makes finds the keyboard already on
+  keyboard here; the switch VANTA then makes finds the keyboard already on
   n and sends nothing either.
 
 **Mouse settings as built (#431).** The Control Center's **Mouse** page and
@@ -1866,13 +1866,13 @@ the `mouse` profile domain (`Control/Mice/`):
   `12 04 00` of a change sometimes goes unanswered over the Omni link
   (3 of ~15 changes); asked once more it always answered, so every question
   is repeated once before a request fails. The onboard-profile switch per
-  3zT Rig profile was checked too: Balanced → profile 1 at 500 Hz, Gaming
+  VANTA profile was checked too: Balanced → profile 1 at 500 Hz, Gaming
   → profile 2 at 1000 Hz, each kept and shown again on switching back. The
   page reads the mouse again whenever the Control Center profile changes
   (`mice_read_for`) — before that fix it showed the old profile's values.
 - **No stage colours on the page.** A stage colour is stored in the mouse
   (written and read back as `#ffbc0c` etc.), but its light kept the Lighting
-  page's colour: 3zT Rig drives it through Dynamic Lighting, so the colour
+  page's colour: VANTA drives it through Dynamic Lighting, so the colour
   never shows — hypothesis: it shows only while the mouse runs its own
   lighting. The owner chose to leave colours out; the protocol still writes
   each stage's colour back as it was read.
@@ -1923,7 +1923,7 @@ the `mouse` profile domain (`Control/Mice/`):
     common `51 31 04`.
   - **Quarters** (Pugio II, Chakram): the low-battery warning in quarters
     (1 = 25 %); G-Helper offers 10 % steps on some of them but sends value /
-    25, so 3zT Rig offers steps of 25. **QuartersShortLift** (Keris /
+    25, so VANTA offers steps of 25. **QuartersShortLift** (Keris /
     Keris Wireless / EVA, Strix Impact II Wireless) and **ShortLift**
     (Chakram Core): lift-off read at 5 of `12 06`, written `51 35 00 00 <h>`.
   - **TufM3GenII**: the active DPI stage counted from 0.
@@ -1947,7 +1947,7 @@ the `mouse` profile domain (`Control/Mice/`):
   logged with the raw replies, zero padding left out (`Hid.ReplyHex`):
   `Mouse: <model> 0x<pid> (<link>) read <settings> from 120000:<hex> 120400:<hex> …`
   — so a user's log shows what an unverified model answered and what
-  3zT Rig made of it, without new commands. Each change logs the frames it
+  VANTA made of it, without new commands. Each change logs the frames it
   sends (`Mouse: <model> 0x<pid> writes 5131…`, #432), and a profile switch
   that doesn't take logs the `12 00 00` reply. In `lighting-devices.json`
   → `hid_scan`, a mouse's own settings collection is
@@ -1962,12 +1962,12 @@ the `mouse` profile domain (`Control/Mice/`):
 #425):** there is no microphone command in the headset's HID schema
 (GearLink's keys are battery, power saving, lighting, equalizer, sidetone,
 voice prompt, demo mode; G-Helper has none either, and GearLink's own UI offers no mute for the Delta II — checked by the owner) — GearLink mutes through
-`SetSystemSettings` on a Windows audio endpoint, which is what 3zT Rig does
+`SetSystemSettings` on a Windows audio endpoint, which is what VANTA does
 too (`tzt-core/src/microphone.rs`, Core Audio, any headset). The
 headset's own mute button is **local**: pressed while every one of its four
 HID collections was read (consumer `0x0C`, vendor `FF13`, telephony
 `0x0B/0x05`, vendor `FF00`), it sent nothing, and Windows' endpoint mute
-didn't change — so neither Windows nor 3zT Rig can see it. The telephony
+didn't change — so neither Windows nor VANTA can see it. The telephony
 collection declares the standard LED outputs (page `0x08`: Mute `0x09`,
 Off-Hook `0x17`, Ring `0x18`, Hold `0x20`, Microphone `0x21`, Online `0x2A`,
 report `0x05`), the way Teams-certified headsets light their mute lamp;
@@ -1989,7 +1989,7 @@ Clavis, Strix Go 2.4); GearLink 99 ids (see "More lighting devices").
 
 - PM table layouts for Ryzen generations other than Granite Ridge `0x620105`
   (Matisse, Vermeer, Raphael have command ids but no verified layout).
-  Unverified CPUs log their table version and head to `3zt-rig-service.log` —
+  Unverified CPUs log their table version and head to `vanta-service.log` —
   collect diagnostics exports and add them to `AmdSmuMap.Layout`.
 - Curve Optimizer on other generations: Raphael (Zen 4) documents the same
   ids as Granite Ridge but is untested; Zen 3's are marked "not sure" even
@@ -2027,7 +2027,7 @@ Clavis, Strix Go 2.4); GearLink 99 ids (see "More lighting devices").
 - The colour picker only updates the lights when the pointer stops (the
   egui colour picker reports the change late); check with the egui
   upgrade (#200).
-- Service rename (`3zt-rig-service` → `3zt-rig-service`): worth the installer
+- Service rename (`vanta-service` → `vanta-service`): worth the installer
   migration, or keep the name?
 - Is `AsusFanControlService` the process that writes the fans for Armoury
   Crate on desktop boards, and does it write them even when the user never

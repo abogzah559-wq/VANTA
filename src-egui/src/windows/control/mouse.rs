@@ -43,7 +43,7 @@ fn mouse_link(link: &str) -> &'static str {
 }
 
 /// The Mouse page (#431): each connected ROG mouse with known settings — the
-/// onboard profile the 3zT Rig profile uses, then the DPI stages,
+/// onboard profile the VANTA profile uses, then the DPI stages,
 /// performance and energy settings of the profile the mouse uses now. Read
 /// from the mouse when the page opens; each change is sent at once and kept
 /// in the mouse (sliders and numbers when let go).
@@ -188,7 +188,7 @@ fn mouse_card(
         });
     });
 
-    // ── Onboard profile, per 3zT Rig profile ────────────────────────────
+    // ── Onboard profile, per VANTA profile ────────────────────────────
     if spec.profiles > 1 {
         if let Some(profile) = profile {
             let chosen = profile.part.mouse.and_then(|m| m.profile);
@@ -531,10 +531,10 @@ fn mouse_card(
                     },
                 );
             }
-            // 3zT Rig' own notifications are a separate setting (#437).
+            // VANTA' own notifications are a separate setting (#437).
             g.row(
                 "Low-battery notifications",
-                Some("3zT Rig' own, for this profile — set under Alerts"),
+                Some("VANTA' own, for this profile — set under Alerts"),
                 |ui| {
                     if theme::dialog_btn_secondary(ui, "Open Alerts", dc).clicked() {
                         open_alerts = true;

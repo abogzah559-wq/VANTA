@@ -49,7 +49,7 @@ public sealed class CpuLimitProvider(
         {
             // One domain's SMU trouble must not break the whole capability
             // list (and with it the Control Center).
-            SidecarLog.Log($"[3zt-rig-control] CPU limits: SMU read failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] CPU limits: SMU read failed: {e.Message}");
             return new CapabilitySet
             {
                 Domain = Domain,
@@ -103,7 +103,7 @@ public sealed class CpuLimitProvider(
         if (smu is null)
         {
             if (HasValues(part.CpuLimit))
-                SidecarLog.Log($"[3zt-rig-control] CPU limits skipped: {unsupportedReason}");
+                SidecarLog.Log($"[vanta-control] CPU limits skipped: {unsupportedReason}");
             return;
         }
         var target = Resolve(part.CpuLimit.Amd, Baseline());
@@ -124,7 +124,7 @@ public sealed class CpuLimitProvider(
         var actual = smu.ReadLimits();
         if (Matches(actual, expected))
             return true;
-        SidecarLog.Log($"[3zt-rig-control] CPU limit verify failed: set {Describe(expected)}, readback {Describe(actual)}.");
+        SidecarLog.Log($"[vanta-control] CPU limit verify failed: set {Describe(expected)}, readback {Describe(actual)}.");
         return false;
     }
 
@@ -162,7 +162,7 @@ public sealed class CpuLimitProvider(
             return; // already in force — no write, no crash-guard window.
         if (dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: CPU limits -> {Describe(target)}");
+            SidecarLog.Log($"[vanta-control] dry-run: CPU limits -> {Describe(target)}");
             return;
         }
         // Back at the BIOS values is not a risky state worth guarding.
@@ -202,7 +202,7 @@ public sealed class CpuLimitProvider(
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] CPU limit baseline unreadable, re-reading: {e.Message}");
+            SidecarLog.Log($"[vanta-control] CPU limit baseline unreadable, re-reading: {e.Message}");
             return null;
         }
     }
@@ -223,7 +223,7 @@ public sealed class CpuLimitProvider(
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] CPU limit baseline not saved: {e.Message}");
+            SidecarLog.Log($"[vanta-control] CPU limit baseline not saved: {e.Message}");
         }
     }
 

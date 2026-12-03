@@ -109,11 +109,11 @@ public sealed class AsusMonitorDevice : ILightingDevice, ILampDevice, IDisposabl
                 var leds = reply is { Length: > ConfigLedCountIndex } ? reply[ConfigLedCountIndex] : 0;
                 if (leds == 0)
                 {
-                    LightingLog.Discovery($"[3zt-rig-control] Lighting: {model} 0x{info.ProductId:X4} reported no LEDs.");
+                    LightingLog.Discovery($"[vanta-control] Lighting: {model} 0x{info.ProductId:X4} reported no LEDs.");
                     device.Dispose();
                     continue;
                 }
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model} 0x{info.ProductId:X4}, {leds} LED(s), " +
+                LightingLog.Discovery($"[vanta-control] Lighting: {model} 0x{info.ProductId:X4}, {leds} LED(s), " +
                     $"config {(reply is null ? "-" : Convert.ToHexString(reply))}.");
                 found.Add(new AsusMonitorDevice(info, device,
                     $"asus-monitor-{info.ProductId:x4}-{nth}",
@@ -122,7 +122,7 @@ public sealed class AsusMonitorDevice : ILightingDevice, ILampDevice, IDisposabl
             }
             catch (Exception e)
             {
-                LightingLog.Discovery($"[3zt-rig-control] Lighting: {model} 0x{info.ProductId:X4} not usable: {e.Message}");
+                LightingLog.Discovery($"[vanta-control] Lighting: {model} 0x{info.ProductId:X4} not usable: {e.Message}");
                 device?.Dispose();
             }
         }

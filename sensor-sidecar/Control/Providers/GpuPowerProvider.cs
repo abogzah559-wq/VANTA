@@ -9,12 +9,12 @@ namespace SensorSidecar.Control.Providers;
 /// percentage offset from the driver default, within the driver's own range
 /// — the same knob as Adrenalin's and Afterburner's Power Limit.
 ///
-/// "Original" is the value in force before 3zT Rig first changed an
+/// "Original" is the value in force before VANTA first changed an
 /// adapter (the user's own Adrenalin setting, usually 0). It is recorded at
 /// the first write and persisted, so it survives a crash or reboot, and is
 /// what a profile without a value, a release and a service stop go back to.
 /// Any power-limit change switches Adrenalin's tuning from "Default" to
-/// "Custom"; when the GPU was at factory settings before 3zT Rig, going
+/// "Custom"; when the GPU was at factory settings before VANTA, going
 /// back to the original value is a factory reset, so Adrenalin shows
 /// "Default" again instead of "Custom" with default values.
 /// `driverFiles` names the installed driver libraries for the problem's
@@ -23,7 +23,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
     : IControlProvider, IAffectsPart
 {
     private readonly object _lock = new();
-    /// The value in force before 3zT Rig first changed an adapter, and
+    /// The value in force before VANTA first changed an adapter, and
     /// whether all its tuning was at factory settings then.
     public sealed record GpuOriginal(int PowerLimitPct, bool AtFactory);
 
@@ -75,7 +75,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] GPU power: probe failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] GPU power: probe failed: {e.Message}");
             return new CapabilitySet
             {
                 Domain = Domain,
@@ -88,7 +88,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
 
     private string Drivers() => (driverFiles ?? GpuCrashGuard.DriverFiles)();
 
-    /// Whether 3zT Rig changed a power limit it can't put back right now.
+    /// Whether VANTA changed a power limit it can't put back right now.
     private bool LimitChanged()
     {
         lock (_lock)
@@ -100,7 +100,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
     public ValidationResult Validate(ProfilePart part) => ValidationResult.Success();
 
     /// A part with no power-limit value means "the original": nothing to do
-    /// unless 3zT Rig changed an adapter (originals are persisted, so this
+    /// unless VANTA changed an adapter (originals are persisted, so this
     /// holds across service restarts). The built-in profiles carry an empty
     /// GPU part, so without this every profile switch would open the driver
     /// — and fail outright when it won't initialize (a laptop whose AMD iGPU
@@ -154,7 +154,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
             var actual = api.GetPowerLimit(id);
             if (actual != target)
             {
-                SidecarLog.Log($"[3zt-rig-control] GPU power verify failed: {id} set {target} %, readback {actual} %.");
+                SidecarLog.Log($"[vanta-control] GPU power verify failed: {id} set {target} %, readback {actual} %.");
                 return false;
             }
         }
@@ -172,7 +172,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
         }
     }
 
-    /// Every adapter 3zT Rig changed goes back to its original value, and
+    /// Every adapter VANTA changed goes back to its original value, and
     /// the record of originals is cleared.
     public string? ReleaseToFirmware()
     {
@@ -189,7 +189,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
     }
 
     /// What was put back, e.g. "AMD Radeon RX 9070 XT back to 0 %"; null
-    /// when 3zT Rig had changed nothing.
+    /// when VANTA had changed nothing.
     private string? RestoreOriginals()
     {
         Dictionary<string, GpuOriginal> originals;
@@ -228,7 +228,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
                 return;
             if (dryRun)
             {
-                SidecarLog.Log($"[3zt-rig-control] dry-run: GPU {id} reset to factory");
+                SidecarLog.Log($"[vanta-control] dry-run: GPU {id} reset to factory");
                 return;
             }
             api.ResetToFactory(id);
@@ -240,7 +240,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
             return;
         if (dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: GPU {id} power limit {current} % -> {target} %");
+            SidecarLog.Log($"[vanta-control] dry-run: GPU {id} power limit {current} % -> {target} %");
             return;
         }
         if (original is null)
@@ -283,7 +283,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] GPU power originals unreadable: {e.Message}");
+            SidecarLog.Log($"[vanta-control] GPU power originals unreadable: {e.Message}");
             return [];
         }
     }
@@ -305,7 +305,7 @@ public sealed class GpuPowerProvider(IGpuPowerApi? api, bool dryRun, string? ori
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] GPU power originals not saved: {e.Message}");
+            SidecarLog.Log($"[vanta-control] GPU power originals not saved: {e.Message}");
         }
     }
 }

@@ -1,12 +1,12 @@
 # tools/
 
-Standalone PowerShell maintenance scripts for 3zT Rig. These are developer/admin
+Standalone PowerShell maintenance scripts for VANTA. These are developer/admin
 helpers — not part of the app build (build/test tasks live in `cargo xtask`).
 Run them with PowerShell 7+ (`pwsh`).
 
 ## `dev-sidecar.ps1`
 
-Runs the **debug sensor sidecar** in place of the installed `3zt-rig-service`
+Runs the **debug sensor sidecar** in place of the installed `vanta-service`
 service, so Control Center changes can be tested on real hardware. Needs an
 elevated PowerShell. Dry-run by default (UI works, nothing is written to the
 hardware); `-Live` for real writes. Ctrl+C hands everything back to the
@@ -22,19 +22,19 @@ pwsh -File tools\dev-sidecar.ps1 -Live
 
 **Start-up smoke test** for the egui app — run it before and after a change
 to start-up, window modes or `main.rs` structure. It launches
-`target\debug\3zt-rig.exe` once per start mode and checks each:
+`target\debug\vanta.exe` once per start mode and checks each:
 
 | Mode | Checks (besides: still running, no `[ERROR]` or panic in the log) |
 | --- | --- |
 | `normal` | main window on-screen, no wallpaper host |
-| `wallpaper` | main window parked, `3zt-rig-wallpaper` running and attached to WorkerW |
+| `wallpaper` | main window parked, `vanta-wallpaper` running and attached to WorkerW |
 | `wallpaper-floating` | floating panels on the wallpaper layer (#170): main window parked, host running, a panel attached to WorkerW, no panel window in the main app |
 | `floating` | main window parked, a floating panel shown |
 | `overlay` | main window on-screen, overlay shown |
 | `just-updated` | `--just-updated=…` opens the update window |
 
-It stops every running 3zT Rig first (the installed app too — single-instance
-guard), switches modes by editing `3zt-rig-settings.json`, and restores the
+It stops every running VANTA first (the installed app too — single-instance
+guard), switches modes by editing `vanta-settings.json`, and restores the
 file byte for byte afterwards. Exit code = number of failed modes; a failure
 prints the log's errors and the app's windows.
 
@@ -48,7 +48,7 @@ pwsh -File tools\smoke-app.ps1 -Restart         # start the installed app afterw
 
 ## `measure-resources.ps1`
 
-**What 3zT Rig costs the PC** (#463, #462): samples every `3zt-rig*` process
+**What VANTA costs the PC** (#463, #462): samples every `vanta*` process
 and `WmiPrvSE` every `-Interval` seconds for `-Minutes` and writes a CSV — CPU
 (% of one core, averaged over each interval by Windows), working set, private
 bytes, threads, handles, and for the app its GPU dedicated memory and GPU
@@ -67,28 +67,28 @@ pwsh -File tools\measure-resources.ps1 -Minutes 30 -Label release-normal
 
 **The app's CPU over time after it starts** (#663): starts `-Exe` in a window
 layer (default the desktop wallpaper; `-Floating` for floating panels) and
-prints the CPU of `3zt-rig` and `3zt-rig-wallpaper` (% of one core) over a
+prints the CPU of `vanta` and `vanta-wallpaper` (% of one core) over a
 20 s window at each of `-At` seconds after start. AMD's driver takes a whole
 core for ~30–120 s after a process starts rendering (#515), so a window right
 after start measures that burst, not the steady cost — compare the later
-windows. Stops every running 3zT Rig first (the installed app too) and puts
+windows. Stops every running VANTA first (the installed app too) and puts
 your settings back afterwards. If the PC sleeps during a window, that window
 is reported as invalid and the run ends: the process's CPU time stops while
 the clock runs on, so it and every later window would be wrong.
 
 ```powershell
-pwsh -File tools\measure-startup-cpu.ps1 -Exe "$env:ProgramFiles\3zT Rig\3zt-rig.exe"
-pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\3zt-rig.exe -Layer normal
-pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\3zt-rig.exe -At 1,12,24,36 -Window 10
+pwsh -File tools\measure-startup-cpu.ps1 -Exe "$env:ProgramFiles\VANTA\vanta.exe"
+pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\vanta.exe -Layer normal
+pwsh -File tools\measure-startup-cpu.ps1 -Exe .\target\release\vanta.exe -At 1,12,24,36 -Window 10
 ```
 
 ## `openrgb-asus-watch.ps1`
 
 Reports ASUS lighting devices **added to OpenRGB** since the last review, so
-3zT Rig can follow. Reads OpenRGB's ASUS detector sources (product ids and
+VANTA can follow. Reads OpenRGB's ASUS detector sources (product ids and
 names only — protocol documentation, no code copied) and compares them with
 `openrgb-asus-baseline.json`, the list already reviewed. Each new entry says
-which 3zT Rig driver handles its protocol family (keyboard table, monitor
+which VANTA driver handles its protocol family (keyboard table, monitor
 table, Aura USB) — then support is mostly a table entry plus a hardware check —
 or that none does yet (mice, AIO coolers, ...).
 
@@ -106,7 +106,7 @@ generated from those tables, so it follows; see `LightingCatalog`.
 
 ## `clean-tray-ghosts.ps1`
 
-Removes ghost/orphaned 3zT Rig entries from the Windows system-tray icon
+Removes ghost/orphaned VANTA entries from the Windows system-tray icon
 settings (HKCU) and from Installed Apps / Programs & Features (HKLM) when an
 uninstaller is missing. Shows what it will keep vs delete, asks for confirmation,
 then restarts Explorer. Self-elevates to admin. See

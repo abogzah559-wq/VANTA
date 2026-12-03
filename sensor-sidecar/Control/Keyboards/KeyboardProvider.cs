@@ -4,7 +4,7 @@ using SensorSidecar.Control.Lighting;
 namespace SensorSidecar.Control.Keyboards;
 
 /// ASUS keyboards (#458): the `keyboard` profile domain — which of the
-/// keyboard's own onboard profiles a 3zT Rig profile uses. The keyboards are
+/// keyboard's own onboard profiles a VANTA profile uses. The keyboards are
 /// the ones the lighting side found (`LightingProvider.Keyboards`), so the
 /// command channel is shared, not opened twice.
 public sealed class KeyboardProvider(
@@ -73,17 +73,17 @@ public sealed class KeyboardProvider(
         {
             if (dryRun)
             {
-                SidecarLog.Log($"[3zt-rig-control] dry-run: {keyboard.Name} -> onboard profile {profile}");
+                SidecarLog.Log($"[vanta-control] dry-run: {keyboard.Name} -> onboard profile {profile}");
                 continue;
             }
             try
             {
                 keyboard.SwitchProfile(profile);
-                SidecarLog.Log($"[3zt-rig-control] Keyboard: {keyboard.Name} on onboard profile {profile}.");
+                SidecarLog.Log($"[vanta-control] Keyboard: {keyboard.Name} on onboard profile {profile}.");
             }
             catch (IOException e)
             {
-                SidecarLog.Log($"[3zt-rig-control] Keyboard: {keyboard.Name} not switched: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Keyboard: {keyboard.Name} not switched: {e.Message}");
                 silent.Add(keyboard.Name);
             }
         }
@@ -122,6 +122,6 @@ public sealed class KeyboardProvider(
         }
     }
 
-    /// The keyboard keeps its onboard profile — nothing 3zT Rig holds.
+    /// The keyboard keeps its onboard profile — nothing VANTA holds.
     public string? ReleaseToFirmware() => null;
 }

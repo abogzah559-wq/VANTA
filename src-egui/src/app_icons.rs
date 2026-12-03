@@ -686,7 +686,7 @@ mod picture_tests {
 
     #[test]
     fn a_preview_is_small_and_keeps_its_shape() {
-        let path = std::env::temp_dir().join("3zt-rig-preview-test.png");
+        let path = std::env::temp_dir().join("vanta-preview-test.png");
         image::RgbaImage::from_pixel(1920, 1080, image::Rgba([200, 30, 30, 255]))
             .save(&path)
             .unwrap();
@@ -699,7 +699,7 @@ mod picture_tests {
     #[test]
     fn a_picture_without_an_extension_still_has_a_preview() {
         // Like Windows' TranscodedWallpaper copy of its own background.
-        let png = std::env::temp_dir().join("3zt-rig-preview-test-2.png");
+        let png = std::env::temp_dir().join("vanta-preview-test-2.png");
         let bare = std::env::temp_dir().join("RigstatsTranscodedTest");
         image::RgbaImage::from_pixel(64, 36, image::Rgba([0, 90, 200, 255]))
             .save(&png)
@@ -751,7 +751,7 @@ mod picture_tests {
 
     #[test]
     fn a_list_preview_is_smaller_than_a_row_preview() {
-        let path = std::env::temp_dir().join("3zt-rig-preview-test-3.png");
+        let path = std::env::temp_dir().join("vanta-preview-test-3.png");
         image::RgbaImage::from_pixel(1920, 1080, image::Rgba([1, 2, 3, 255]))
             .save(&path)
             .unwrap();

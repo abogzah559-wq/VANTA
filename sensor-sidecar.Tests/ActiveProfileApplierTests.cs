@@ -11,7 +11,7 @@ namespace SensorSidecar.Tests;
 /// </summary>
 public sealed class ActiveProfileApplierTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "3zt-rig-applier-tests-" + Guid.NewGuid());
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "vanta-applier-tests-" + Guid.NewGuid());
     private readonly ProfileStore _store;
 
     public ActiveProfileApplierTests()

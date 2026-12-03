@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace SensorSidecar.Control;
 
-/// Service-owned profile CRUD, `%ProgramData%\com.3zt.rig\profiles.json`
+/// Service-owned profile CRUD, `%ProgramData%\com.vanta.app\profiles.json`
 /// — the UI only ever edits profiles through the control pipe (see
 /// `docs/control-architecture.md`, "Profile model"). Writable only by this
 /// service; `Users` get read access the same way the telemetry pipe does
@@ -153,18 +153,18 @@ public sealed class ProfileStore
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            SidecarLog.Log($"[3zt-rig-control] Could not keep the unreadable profiles.json as {Path.GetFileName(CorruptPath)}: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Could not keep the unreadable profiles.json as {Path.GetFileName(CorruptPath)}: {e.Message}");
         }
 
         try
         {
             var restored = await ReadAsync(BackupPath, ct);
-            SidecarLog.Log($"[3zt-rig-control] profiles.json could not be read ({error}) — restored from {Path.GetFileName(BackupPath)}.");
+            SidecarLog.Log($"[vanta-control] profiles.json could not be read ({error}) — restored from {Path.GetFileName(BackupPath)}.");
             return (restored, "Profiles could not be read and were restored from a backup.");
         }
         catch (Exception e) when (e is JsonException or IOException or NotSupportedException)
         {
-            SidecarLog.Log($"[3zt-rig-control] profiles.json could not be read ({error}), nor its backup ({e.Message}) — reset to the built-in profiles.");
+            SidecarLog.Log($"[vanta-control] profiles.json could not be read ({error}), nor its backup ({e.Message}) — reset to the built-in profiles.");
             return (new ProfileFile { Active = "balanced", Profiles = BuiltinProfiles() },
                 "Profiles could not be read and were reset to the built-in profiles.");
         }

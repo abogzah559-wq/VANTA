@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug. 3zT Rig reads hardware from a lot of
+        Thanks for taking the time to report a bug. VANTA reads hardware from a lot of
         different sources (LibreHardwareMonitor, sysinfo, WMI) that vary a lot between
         machines, so **the diagnostics ZIP below is usually the difference between a fix
         and a bug we can't reproduce.**
@@ -39,7 +39,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: 3zT Rig version
+      label: VANTA version
       description: Settings → About, or the Status window.
       placeholder: e.g. v1.4.2
     validations:

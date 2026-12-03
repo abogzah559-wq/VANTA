@@ -107,7 +107,7 @@ public sealed class SoftwareEffectLoop : IDisposable
                 {
                     // Unplugged mid-animation: stop quietly; the next apply
                     // tries again.
-                    SidecarLog.Log($"[3zt-rig-control] Lighting animation on {_name} stopped: {e.Message}");
+                    SidecarLog.Log($"[vanta-control] Lighting animation on {_name} stopped: {e.Message}");
                     return;
                 }
             }
@@ -146,7 +146,7 @@ public sealed class SoftwareEffectLoop : IDisposable
         }
         // Still inside a slow draw: leave the token alive (disposing it under
         // the thread would throw there and take the service down).
-        SidecarLog.Log($"[3zt-rig-control] Lighting animation on {_name} did not stop within {StopTimeout.TotalSeconds:0} s.");
+        SidecarLog.Log($"[vanta-control] Lighting animation on {_name} did not stop within {StopTimeout.TotalSeconds:0} s.");
     }
 
     public void Dispose() => Stop();

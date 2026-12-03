@@ -15,7 +15,7 @@ public sealed class CpuLimitProviderTests : IDisposable
     private static readonly AmdLimits Stock = new(162, 120, 180);
     private static readonly DateTimeOffset Boot = new(2026, 10, 3, 8, 0, 0, TimeSpan.Zero);
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "3zt-rig-cpulimit-tests-" + Guid.NewGuid());
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "vanta-cpulimit-tests-" + Guid.NewGuid());
 
     public CpuLimitProviderTests() => Directory.CreateDirectory(_dir);
 
@@ -365,7 +365,7 @@ public class AmdSmuMapTests
 /// </summary>
 public sealed class BootCrashGuardTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "3zt-rig-guard-tests-" + Guid.NewGuid());
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "vanta-guard-tests-" + Guid.NewGuid());
     private string Marker => Path.Combine(_dir, "pending-apply");
 
     public BootCrashGuardTests() => Directory.CreateDirectory(_dir);

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 /// Programs that are not a game: their clips go to "Desktop".
 const NOT_GAMES: &[&str] = &[
     "explorer",
-    "3zt-rig",
+    "vanta",
     "applicationframehost",
     "searchhost",
     "searchapp",
@@ -136,7 +136,7 @@ mod tests {
         );
         assert_eq!(program_name(r"C:\x\cod_mw.exe").as_deref(), Some("Cod mw"));
         assert_eq!(program_name(r"C:\Windows\explorer.exe"), None);
-        assert_eq!(program_name(r"C:\Program Files\3zT Rig\3zt-rig.exe"), None);
+        assert_eq!(program_name(r"C:\Program Files\VANTA\vanta.exe"), None);
     }
 
     #[test]

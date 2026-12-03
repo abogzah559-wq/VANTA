@@ -16,7 +16,7 @@ public class RyzenSmuTests
 
     // The service's Global\Access_PCI is created by LocalSystem and closed to
     // a normal user, so the tests lock a mutex of their own.
-    private static readonly string TestMutex = $@"Local\3zt-rig-ryzensmu-test-{Guid.NewGuid():N}";
+    private static readonly string TestMutex = $@"Local\vanta-ryzensmu-test-{Guid.NewGuid():N}";
 
     /// Records every call; answers the PM table functions from its fields and
     /// `ioctl_send_smu_command` from `Smu`. A thrown `Win32Exception` is how

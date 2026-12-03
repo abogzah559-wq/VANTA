@@ -23,7 +23,7 @@ use tzt_core::{debug, hardware, lhm, lhm_process, logging, microphone, process_l
 pub enum PollMode {
     /// Everything — the process that renders the dashboard.
     Full,
-    /// The main app in wallpaper mode, where the `3zt-rig-wallpaper` host
+    /// The main app in wallpaper mode, where the `vanta-wallpaper` host
     /// owns the dashboard: everything the main app still shows or checks
     /// itself — the game overlay, the tray hover card and the threshold
     /// alerts (#299: a paused main app left both frozen). Skips the GPU-per-app
@@ -137,7 +137,7 @@ pub struct PollStats {
     // microphone, `Some(muted)` — the header's glyph and the tray's row,
     // polled here so the wallpaper host shows it too
     pub microphone: Option<bool>,
-    // The program in the foreground's frame rate, from the 3zt-rig-fps
+    // The program in the foreground's frame rate, from the vanta-fps
     // service (`None` while nothing in front is drawing, or no service):
     // frames per second, average frame time (ms) and the 1 % low.
     pub fps: Option<f32>,
@@ -906,7 +906,7 @@ pub async fn poll_loop(
 
         // Session recording — append to the active session's CSV, if any. The
         // active session lives in the on-disk index (not in-process state) so
-        // both this app's poll loop and the separate `3zt-rig-wallpaper` host's
+        // both this app's poll loop and the separate `vanta-wallpaper` host's
         // poll loop pick up a tray-started recording, whichever one is currently
         // the active poller. In light mode the host is polling too, so it
         // records and this loop must not (that would duplicate every row).

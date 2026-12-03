@@ -8,7 +8,7 @@ namespace SensorSidecar.Tests;
 /// <summary>
 /// The multi-client telemetry pipe (#196, hardened in #204), driven over a
 /// real named pipe with a per-test name so it never collides with an
-/// installed <c>3zt-rig-service</c> service. Clients get a line about once a
+/// installed <c>vanta-service</c> service. Clients get a line about once a
 /// second, so these tests take a few seconds each.
 /// </summary>
 public class SensorWorkerTests
@@ -87,7 +87,7 @@ public class SensorWorkerTests
         public void Dispose() => pipe.Dispose();
     }
 
-    private static string NewPipeName() => $"3zt-rig-sensors-test-{Guid.NewGuid():N}";
+    private static string NewPipeName() => $"vanta-sensors-test-{Guid.NewGuid():N}";
 
     private static async Task<Client> ConnectAsync(string pipeName, TimeSpan? timeout = null)
     {

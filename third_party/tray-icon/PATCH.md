@@ -13,11 +13,11 @@ identified by GUID — new in 0.26 — is addressed the same way), and the
 the cursor position from `GetCursorPos`, not from `wParam`, so version 4's
 coordinates in `wParam` change nothing.
 
-**Why** (#359): 3zT Rig shows its own hover card over the tray icon and has
+**Why** (#359): VANTA shows its own hover card over the tray icon and has
 no native tooltip. In the legacy notify-icon version Windows 11 still shows an
 empty tooltip box over the card when the icon has no tip. In version 4 the
 standard tooltip is only shown with `NIF_SHOWTIP`, which is never set — so the
-app can give the icon a tip ("3zT Rig", for screen readers) without a tooltip
+app can give the icon a tip ("VANTA", for screen readers) without a tooltip
 appearing.
 
 **Remove when** upstream `tray-icon` can register in version 4 / suppress the

@@ -1,6 +1,6 @@
 //! Frame rates of the programs on screen.
 //!
-//! The `3zt-rig-fps` service (`src/bin/service.rs`) runs as LocalSystem,
+//! The `vanta-fps` service (`src/bin/service.rs`) runs as LocalSystem,
 //! because only an elevated process may start an ETW session. It counts the
 //! frames every program presents through DXGI (Direct3D 10–12, and Vulkan or
 //! OpenGL games presented through DXGI) and Direct3D 9, and publishes the
@@ -10,7 +10,7 @@
 pub mod stats;
 
 /// Name of the shared memory block.
-pub const MAPPING_NAME: &str = "Global\\3zT-Rig-FPS";
+pub const MAPPING_NAME: &str = "Global\\VANTA-FPS";
 /// Marks a block written by this layout.
 pub const MAGIC: u32 = 0x3354_4650; // "PFT3"
 /// How many programs the block holds (the most recently active ones).

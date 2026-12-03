@@ -62,7 +62,7 @@ impl TestWindow {
     }
 
     fn make(name: &str, visible: bool) -> Self {
-        let title = format!("3zt-rig-test-702-{name}-{}", std::process::id());
+        let title = format!("vanta-test-702-{name}-{}", std::process::id());
         let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
         let style = if visible {
             WS_POPUP | WS_VISIBLE

@@ -1,7 +1,7 @@
 //! What the Control Center's Wallpaper Engine group and the main app share
 //! (#306): the buttons queue an action, the app carries it out on its
 //! worker thread (`app/desktop_background.rs`) and reports back whether
-//! Wallpaper Engine runs, whether 3zT Rig stopped it, and the last error.
+//! Wallpaper Engine runs, whether VANTA stopped it, and the last error.
 
 use std::sync::{Arc, Mutex};
 
@@ -21,7 +21,7 @@ pub enum WeAction {
 pub struct WeShared {
     /// Installed and running, as last checked (every few seconds).
     pub running: bool,
-    /// 3zT Rig stopped its wallpapers (Stop); cleared by Resume, by a
+    /// VANTA stopped its wallpapers (Stop); cleared by Resume, by a
     /// profile that plays it, and when Wallpaper Engine starts again.
     pub stopped: bool,
     /// Launched, and not seen running yet.

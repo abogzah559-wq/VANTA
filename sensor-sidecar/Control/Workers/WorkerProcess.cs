@@ -50,7 +50,7 @@ public sealed class WorkerProcess : IWorker
         // Tied to the service: if the service ends — however it ends — so
         // does the worker, even one stuck inside a driver call.
         if (KillOnCloseJob.Shared?.Add(process) != true)
-            SidecarLog.Log($"[3zt-rig-service] The {name} could not be tied to the service (job object); it still ends when the service closes its input.");
+            SidecarLog.Log($"[vanta-service] The {name} could not be tied to the service (job object); it still ends when the service closes its input.");
         process.BeginErrorReadLine();
         return worker;
     }

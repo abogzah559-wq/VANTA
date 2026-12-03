@@ -106,8 +106,10 @@ impl Island {
     pub fn update(&mut self, ctx: &egui::Context, calm: bool, narrow: Option<f32>) -> egui::Vec2 {
         self.narrow = narrow;
         let now = Instant::now();
+        // Debug builds can hold it open, for a screenshot of its layout.
+        let held_open = cfg!(debug_assertions) && std::env::var_os("TZT_RIG_ISLAND_OPEN").is_some();
         // Pointer: opens at once, closes a moment after it leaves.
-        if self.shared.hover.load(Ordering::Relaxed) && calm {
+        if held_open || self.shared.hover.load(Ordering::Relaxed) && calm {
             self.hovered = true;
             self.left_at = None;
         } else if self.hovered {
@@ -206,7 +208,9 @@ impl Island {
     /// The most room a narrow island `w` wide takes, so the overlay's
     /// window can hold it open.
     pub fn tallest(w: f32) -> f32 {
-        Self::cover_side(w) + 132.0
+        // The open island's own height plus a little air, so neither the
+        // rounded corners nor the shadow are cut by the window's edge.
+        Self::cover_side(w) + 124.0 + 20.0
     }
 
     fn cover_texture(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
@@ -470,7 +474,11 @@ impl Island {
                     now.playing = expected;
                 }
             }
-            let side = Self::cover_side(self.narrow.unwrap_or(150.0)) * scale;
+            // Never wider than the room the overlay's shape leaves: a shape
+            // that flares at the edges narrows the body.
+            let side = (Self::cover_side(self.narrow.unwrap_or(150.0)) * scale)
+                .min(inner.width())
+                .max(1.0);
             let art =
                 egui::Rect::from_min_size(egui::pos2(cx - side / 2.0, y), egui::vec2(side, side));
             match self.cover_texture(ui.ctx()) {

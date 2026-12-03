@@ -1,4 +1,4 @@
-# Runs the debug sensor sidecar in place of the installed 3zt-rig-service
+# Runs the debug sensor sidecar in place of the installed vanta-service
 # service, for live-testing Control Center features (fans, CPU/GPU limits,
 # Curve Optimizer, lighting). Run in an ELEVATED PowerShell:
 #   pwsh -File tools\dev-sidecar.ps1         -> dry-run: UI works, no hardware writes
@@ -12,12 +12,12 @@
 #       .\tools\dev-sidecar.ps1 -Live -SidecarArgs '--hardware-worker-crash-after','30'
 # Use the DEBUG app with it: the release app only talks to the real service.
 # Stop with Ctrl+C: the dev sidecar hands everything back to the firmware, then
-# the installed 3zt-rig-service service is started again. While it runs the
+# the installed vanta-service service is started again. While it runs the
 # sidecar exe is locked — stop it before `dotnet build sensor-sidecar`.
 # See "Live testing on real hardware" in docs/control-architecture.md.
 param([switch]$Live, [string[]]$SidecarArgs = @())
 
-$exe = Join-Path $PSScriptRoot '..\sensor-sidecar\bin\Debug\net10.0-windows\win-x64\3zt-rig-service.exe'
+$exe = Join-Path $PSScriptRoot '..\sensor-sidecar\bin\Debug\net10.0-windows\win-x64\vanta-service.exe'
 if (-not (Test-Path $exe)) {
     Write-Host "Build the sidecar first: dotnet build sensor-sidecar/sensor-sidecar.csproj" -ForegroundColor Red
     exit 1
@@ -26,18 +26,18 @@ if (-not (Test-Path $exe)) {
 # Clear the service's recovery actions first: a service that crashes would
 # otherwise be restarted by Windows and run beside the dev sidecar (#370).
 # They are put back in `finally` (same values as build/installer.nsi).
-sc.exe failure 3zt-rig-service reset= 0 actions= "" | Out-Null
+sc.exe failure vanta-service reset= 0 actions= "" | Out-Null
 # A service still starting can't take a stop, so ask again until it has
 # stopped; after ~15 s end its process (by the service's own PID).
 for ($i = 0; $i -lt 30; $i++) {
-    $service = Get-CimInstance Win32_Service -Filter "Name='3zt-rig-service'"
+    $service = Get-CimInstance Win32_Service -Filter "Name='vanta-service'"
     if (-not $service -or $service.State -eq 'Stopped') { break }
-    sc.exe stop 3zt-rig-service | Out-Null
+    sc.exe stop vanta-service | Out-Null
     Start-Sleep -Milliseconds 500
 }
-$service = Get-CimInstance Win32_Service -Filter "Name='3zt-rig-service'"
+$service = Get-CimInstance Win32_Service -Filter "Name='vanta-service'"
 if ($service -and $service.ProcessId) {
-    Write-Host "3zt-rig-service did not stop - ending its process ($($service.ProcessId))." -ForegroundColor Yellow
+    Write-Host "vanta-service did not stop - ending its process ($($service.ProcessId))." -ForegroundColor Yellow
     Stop-Process -Id $service.ProcessId -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
 }
@@ -50,7 +50,7 @@ try {
         & $exe --dry-run @SidecarArgs
     }
 } finally {
-    sc.exe failure 3zt-rig-service reset= 60 actions= restart/5000/restart/10000/restart/30000 | Out-Null
-    sc.exe start 3zt-rig-service | Out-Null
-    Write-Host 'Installed 3zt-rig-service service started again.'
+    sc.exe failure vanta-service reset= 60 actions= restart/5000/restart/10000/restart/30000 | Out-Null
+    sc.exe start vanta-service | Out-Null
+    Write-Host 'Installed vanta-service service started again.'
 }

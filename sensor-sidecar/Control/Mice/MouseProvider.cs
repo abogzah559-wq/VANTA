@@ -4,7 +4,7 @@ using SensorSidecar.Control.Lighting;
 namespace SensorSidecar.Control.Mice;
 
 /// ROG mice (#431): the `mouse` profile domain — which onboard profile a
-/// 3zT Rig profile uses — and the Mouse page's settings (`mouse_settings` /
+/// VANTA profile uses — and the Mouse page's settings (`mouse_settings` /
 /// `mouse_set`), which live in the mouse. Mice are found by their id in
 /// <see cref="MouseCatalog"/> only: their own collection (cable, dongle) or
 /// the Omni receiver's paired list; nothing is sent to an unknown device.
@@ -97,17 +97,17 @@ public sealed class MouseProvider : IControlProvider, IAffectsPart, IDisposable
             var p = Math.Clamp(profile, 1, mouse.Entry.Spec.Profiles);
             if (_dryRun)
             {
-                SidecarLog.Log($"[3zt-rig-control] dry-run: {mouse.Entry.Spec.Name} -> onboard profile {p}");
+                SidecarLog.Log($"[vanta-control] dry-run: {mouse.Entry.Spec.Name} -> onboard profile {p}");
                 continue;
             }
             try
             {
                 mouse.SwitchProfile(p);
-                SidecarLog.Log($"[3zt-rig-control] Mouse: {mouse.Entry.Spec.Name} on onboard profile {p}.");
+                SidecarLog.Log($"[vanta-control] Mouse: {mouse.Entry.Spec.Name} on onboard profile {p}.");
             }
             catch (IOException e)
             {
-                SidecarLog.Log($"[3zt-rig-control] Mouse: {mouse.Entry.Spec.Name} not switched: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Mouse: {mouse.Entry.Spec.Name} not switched: {e.Message}");
                 silent.Add(mouse.Entry.Spec.Name);
             }
         }
@@ -142,7 +142,7 @@ public sealed class MouseProvider : IControlProvider, IAffectsPart, IDisposable
         }
     }
 
-    /// The mouse keeps its onboard profile — nothing 3zT Rig holds.
+    /// The mouse keeps its onboard profile — nothing VANTA holds.
     public string? ReleaseToFirmware() => null;
 
     /// Every known mouse with its spec and current settings (`mouse_settings`).
@@ -159,11 +159,11 @@ public sealed class MouseProvider : IControlProvider, IAffectsPart, IDisposable
             throw new InvalidOperationException($"No mouse '{id}' with settings to change.");
         if (_dryRun)
         {
-            SidecarLog.Log($"[3zt-rig-control] dry-run: {mouse.Entry.Spec.Name} settings -> {AsusMouseDevice.Describe(wanted)}");
+            SidecarLog.Log($"[vanta-control] dry-run: {mouse.Entry.Spec.Name} settings -> {AsusMouseDevice.Describe(wanted)}");
             return Json(mouse, wanted);
         }
         var back = mouse.Write(wanted);
-        SidecarLog.Log($"[3zt-rig-control] Mouse: {mouse.Entry.Spec.Name} {AsusMouseDevice.Describe(back)}.");
+        SidecarLog.Log($"[vanta-control] Mouse: {mouse.Entry.Spec.Name} {AsusMouseDevice.Describe(back)}.");
         return Json(mouse, back);
     }
 
@@ -175,7 +175,7 @@ public sealed class MouseProvider : IControlProvider, IAffectsPart, IDisposable
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Mouse: {mouse.Entry.Spec.Name} settings not read: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Mouse: {mouse.Entry.Spec.Name} settings not read: {e.Message}");
             return null;
         }
     }
@@ -250,7 +250,7 @@ public sealed class MouseProvider : IControlProvider, IAffectsPart, IDisposable
             _mice = _discover(hid);
             _fingerprint = fingerprint;
             foreach (var mouse in _mice)
-                SidecarLog.Log($"[3zt-rig-control] Mouse: {mouse.Entry.Spec.Name} 0x{mouse.Entry.ProductId:X4} ({mouse.Entry.Link.ToString().ToLowerInvariant()})"
+                SidecarLog.Log($"[vanta-control] Mouse: {mouse.Entry.Spec.Name} 0x{mouse.Entry.ProductId:X4} ({mouse.Entry.Link.ToString().ToLowerInvariant()})"
                     + (mouse.Booster ? ", booster on." : "."));
             return _mice;
         }
@@ -305,7 +305,7 @@ public sealed class MouseProvider : IControlProvider, IAffectsPart, IDisposable
                     continue;
                 if (CabledToo(found, entry))
                 {
-                    SidecarLog.Log($"[3zt-rig-control] Mouse: {entry.Spec.Name} is connected by cable too — the receiver's entry is left out.");
+                    SidecarLog.Log($"[vanta-control] Mouse: {entry.Spec.Name} is connected by cable too — the receiver's entry is left out.");
                     continue;
                 }
                 var id = $"asus-mouse-{entry.ProductId:x4}-omni";

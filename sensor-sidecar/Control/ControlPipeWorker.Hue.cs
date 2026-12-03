@@ -27,7 +27,7 @@ public sealed partial class ControlPipeWorker
                 ip = IpParam(text);
         }
         var bridges = await Lighting.HueLink.DiscoverAsync(ip, ct);
-        SidecarLog.Log($"[3zt-rig-control] Hue: search{(ip is null ? "" : $" at {ip}")} found " +
+        SidecarLog.Log($"[vanta-control] Hue: search{(ip is null ? "" : $" at {ip}")} found " +
             (bridges.Count == 0 ? "no bridge." : string.Join(", ", bridges.Select(b => $"{b.Name} ({b.Model}, {b.Ip})")) + "."));
         return ControlResponse.Ok(request.Id, new
         {

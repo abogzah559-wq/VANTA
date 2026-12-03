@@ -6,14 +6,14 @@ using System.Security.Cryptography.X509Certificates;
 namespace SensorSidecar.Control;
 
 /// Verifies a connecting control-pipe client is genuinely the installed
-/// 3zT Rig app, not any other process that happened to find the pipe name.
+/// VANTA app, not any other process that happened to find the pipe name.
 /// The control pipe is a write path into a LocalSystem service, so this is a
 /// real security boundary, not a convenience check (see
 /// `docs/control-architecture.md`, "Security"):
 ///
 /// 1. PID of the connected client (`GetNamedPipeClientProcessId`).
 /// 2. That process's image path, as the kernel has it
-///    (`QueryFullProcessImageNameW`), must equal the installed `3zt-rig.exe`
+///    (`QueryFullProcessImageNameW`), must equal the installed `vanta.exe`
 ///    sitting next to this service's own exe.
 /// 3. Both exes' Authenticode signer must match — works for dev (self-signed)
 ///    and release (real cert) builds without hardcoding a specific cert.
@@ -51,7 +51,7 @@ public sealed class PipeClientVerifier : IPipeClientVerifier
         if (ImagePath(pid) is not { } clientImagePath)
             return VerifyResult.Deny($"could not resolve client image path (error {Marshal.GetLastPInvokeError()}).");
 
-        var expectedImagePath = Path.Combine(AppContext.BaseDirectory, "3zt-rig.exe");
+        var expectedImagePath = Path.Combine(AppContext.BaseDirectory, "vanta.exe");
         var ownSignerThumbprint = SignerThumbprint(Environment.ProcessPath);
         var clientSignerThumbprint = SignerThumbprint(clientImagePath);
 
@@ -62,7 +62,7 @@ public sealed class PipeClientVerifier : IPipeClientVerifier
     /// The image the process was started from, as the kernel recorded it
     /// (#675). `Process.MainModule` reads the module list in the client's
     /// own memory, which the client can rewrite to name the installed
-    /// 3zt-rig.exe. Null when the process is gone or can't be opened.
+    /// vanta.exe. Null when the process is gone or can't be opened.
     /// Built in every configuration so the tests run it.
     internal static string? ImagePath(uint pid)
     {
@@ -101,7 +101,7 @@ public sealed class PipeClientVerifier : IPipeClientVerifier
                 Path.GetFullPath(expectedImagePath),
                 StringComparison.OrdinalIgnoreCase))
         {
-            return VerifyResult.Deny($"client image path '{clientImagePath}' is not the installed 3zt-rig.exe.");
+            return VerifyResult.Deny($"client image path '{clientImagePath}' is not the installed vanta.exe.");
         }
 
         if (ownSignerThumbprint is null || clientSignerThumbprint is null)

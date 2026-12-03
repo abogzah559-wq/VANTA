@@ -17,7 +17,7 @@ public class HueTests
     [Fact]
     public void The_key_file_is_created_for_system_and_administrators_only()
     {
-        var dir = Directory.CreateTempSubdirectory("3zt-rig-hue-acl-");
+        var dir = Directory.CreateTempSubdirectory("vanta-hue-acl-");
         var path = Path.Combine(dir.FullName, "hue.json.tmp");
         try
         {
@@ -234,7 +234,7 @@ public class HueTests
     [Fact]
     public void Unpaired_link_has_no_devices_and_says_so()
     {
-        var link = new HueLink(Path.Combine(Path.GetTempPath(), $"3zt-rig-hue-{Guid.NewGuid():N}.json"));
+        var link = new HueLink(Path.Combine(Path.GetTempPath(), $"vanta-hue-{Guid.NewGuid():N}.json"));
         Assert.Empty(link.Devices());
         Assert.False(link.Details()["paired"]!.GetValue<bool>());
     }
@@ -243,7 +243,7 @@ public class HueTests
     public void Rediscover_finds_devices_though_no_hid_collection_changed()
     {
         var hueDevices = new List<ILightingDevice>();
-        var link = new HueLink(Path.Combine(Path.GetTempPath(), $"3zt-rig-hue-{Guid.NewGuid():N}.json"));
+        var link = new HueLink(Path.Combine(Path.GetTempPath(), $"vanta-hue-{Guid.NewGuid():N}.json"));
         var provider = new LightingProvider(() => [], _ => new LightingScan(hueDevices.ToList(), "none"), () => null, dryRun: true, hue: link);
         Assert.Empty(provider.Devices);
         // Unsupported without devices, but the Hue details go along for pairing.

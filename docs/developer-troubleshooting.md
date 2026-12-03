@@ -13,7 +13,7 @@ kernel driver — instead of WinRing0 to read CPU temperature, package power and
 other SMU/MSR sensors. The installer runs the official PawnIO setup
 (`build\pawnio\PawnIO_setup.exe -install -silent`) before starting the service.
 An existing PawnIO install from another tool (FanControl, LHM, …) is kept or
-upgraded, and uninstalling 3zT Rig leaves PawnIO in place.
+upgraded, and uninstalling VANTA leaves PawnIO in place.
 
 **Symptom of a missing PawnIO:** CPU temperature reads `0` / `--` and package
 power `0 W` (in `sensor-tree.txt`: `Core (Tctl/Tdie) val=0`, `Package val=0`).
@@ -24,7 +24,7 @@ sc.exe query PawnIO
 ```
 
 `STATE: 4 RUNNING` is correct. Error `1060` (service does not exist) means the
-PawnIO device was never created — the install log (`3zt-rig-install.log` in
+PawnIO device was never created — the install log (`vanta-install.log` in
 the diagnostics ZIP) records `pawnio_exit=` and `pawnio_service_query=`.
 Installers before #205 only staged the driver with `pnputil`, which never
 creates the device on a machine without another PawnIO consumer.
@@ -42,13 +42,13 @@ PawnIO once from an elevated prompt, then restart the sensor service:
 
 ```powershell
 winget install namazso.PawnIO
-sc.exe stop 3zt-rig-service; sc.exe start 3zt-rig-service
+sc.exe stop vanta-service; sc.exe start vanta-service
 ```
 
 ## The Sensor Service
 
 ```powershell
-sc.exe query 3zt-rig-service
+sc.exe query vanta-service
 ```
 
 `STATE: 4 RUNNING` means the service is active. If it is stopped or missing,
@@ -59,7 +59,7 @@ ZIP.
 
 **Symptom:** the GPU panel shows core load and D3D 3D usage, but `TEMP`, `HOT`,
 `FREQ`, `POWER`, `FAN` and `VRAM` stay at `--` / `0`. The Windows Event Log may
-show `3zt-rig-service.exe` crashing with:
+show `vanta-service.exe` crashing with:
 
 ```
 System.AccessViolationException: Attempted to read or write protected memory.
@@ -78,7 +78,7 @@ come from Windows' D3D counters, not ADL. Known LibreHardwareMonitor issue:
 
 **Since 1.49:** LibreHardwareMonitor runs in a worker process of the service. A
 crash there restarts the worker within seconds; sensors, fans and lighting keep
-working. If the same graphics card crashes it three times, 3zT Rig stops
+working. If the same graphics card crashes it three times, VANTA stops
 reading that card until Windows or the service restarts and says so in **Status → Problems**
 ("… isn't read any more"). A laptop that switches its NVIDIA GPU off to save
 power (Eco mode, #338) can do this.
@@ -87,11 +87,11 @@ power (Eco mode, #338) can do this.
 replaced the Adrenalin driver with an older one (*"AMD Display Driver Update
 (32.0.21042.62)"*), so the driver's parts no longer matched. AMD's ADLX then
 crashed the service when asked about the card for the GPU power limit, each
-time 3zT Rig connected; Windows restarted the service a few times and gave up,
-and meanwhile the installer couldn't replace `3zt-rig-service.exe`. In the
+time VANTA connected; Windows restarted the service a few times and gave up,
+and meanwhile the installer couldn't replace `vanta-service.exe`. In the
 service log: `An earlier run crashed … at
 SensorSidecar.Control.Providers.AdlxGpuPower.System()`; in Windows'
-Application log, *Application Error* 1000 for `3zt-rig-service.exe` with
+Application log, *Application Error* 1000 for `vanta-service.exe` with
 exception code `0xc0000005`. From 1.48.1 the graphics-driver calls run in a
 separate process (#370), so a crashing driver can't stop the service — the
 Control Center's **Graphics card** page says "The graphics driver crashed". The
@@ -104,15 +104,15 @@ hang 10 minutes later.
 
 - **Which features this PC has, and why one is off:** `control-capabilities.json`
   in the diagnostics ZIP.
-- **Armoury Crate's fan service:** 3zT Rig checks for `AsusFanControlService`.
+- **Armoury Crate's fan service:** VANTA checks for `AsusFanControlService`.
   Stopping it in `services.msc` works until the next restart. The service log's
-  `Other hardware software running:` line shows what 3zT Rig found.
+  `Other hardware software running:` line shows what VANTA found.
 - **ASUS devices in "Device Lighting" mode** accept every command and ignore
-  it; 3zT Rig can't tell, because the device doesn't report its colour back.
+  it; VANTA can't tell, because the device doesn't report its colour back.
   Older firmware needs Gear Link's Companion app to change the mode.
 - **Lighting devices found:** `lighting-devices.json` in the diagnostics ZIP.
 - **Refused clients:** the service log
-  (`%ProgramData%\com.3zt.rig\3zt-rig-service.log`) shows
+  (`%ProgramData%\com.vanta.app\vanta-service.log`) shows
   `Client rejected: …`.
 
 ## Wireless Battery Details
@@ -139,7 +139,7 @@ The user-facing part is "Now Playing and the spectrum" in
   playback status. That is how Apple Music was confirmed as the current,
   playing session on 2026-11-05.
 - **The panel is empty in the desktop wallpaper after turning it on** — fixed
-  in #729: before it, `3zt-rig-wallpaper` handed its poll loop the settings
+  in #729: before it, `vanta-wallpaper` handed its poll loop the settings
   from its start, and the loop reads Now Playing only while `media` is a
   visible panel. A host restart showed it. Test the fix the same way: turn the
   panel on while the host runs, and its PID mustn't change.
@@ -154,7 +154,7 @@ The user-facing part is "Now Playing and the spectrum" in
   Normal layer, every measured style).
 ## Desktop Wallpaper Mode Details
 
-The wallpaper is drawn by a separate process (`3zt-rig-wallpaper.exe`), a
+The wallpaper is drawn by a separate process (`vanta-wallpaper.exe`), a
 child of a WorkerW window, that reads settings from disk about once a second —
 so changes appear on Save. `WS_EX_LAYERED` can't be applied to a WorkerW child,
 so opacity has no effect. The position is saved as `wallpaperPosition`. If
@@ -163,7 +163,7 @@ within a second.
 
 ## Wallpaper Engine Details
 
-3zT Rig finds Wallpaper Engine through `HKCU\Software\WallpaperEngine\installPath`
+VANTA finds Wallpaper Engine through `HKCU\Software\WallpaperEngine\installPath`
 and drives it with its [command line](https://help.wallpaperengine.io/en/functionality/cli.html).
 Every change of state is in the app log (**Status → Log**, lines starting
 `wallpaper engine:`):
@@ -218,13 +218,13 @@ The full LHM hardware and sensor tree as seen by the service at its last start:
 each hardware node's type, identifier and name; each sensor's type,
 identifier, name and value. Use it to find the identifier of a sensor that
 isn't picked up — for example, a DIMM temperature that reads in standalone LHM
-but not in 3zT Rig — and compare it with the filter in
+but not in VANTA — and compare it with the filter in
 `sensor-sidecar/SensorReader.cs`. Overwritten on every service start.
 
 ### `sidecar-log.txt`
 
-The `3zt-rig-service` service's own log: each start (`Listening on
-\\.\pipe\3zt-rig-sensors`, then `The hardware worker has opened the
+The `vanta-service` service's own log: each start (`Listening on
+\\.\pipe\vanta-sensors`, then `The hardware worker has opened the
 hardware.`), clients (`Client connected.` / `Client disconnected.`), lighting
 devices found, profiles applied, wireless batteries, and `Stopped.`. It does
 **not** contain sensor values.
@@ -248,7 +248,7 @@ are a worker's own output — after a crash, its stack.
 the workers) ends it before it can log anything. At its next start it copies
 what Windows recorded into the log: `An earlier run crashed at …` with the
 stack, and `Crash dump written at …:
-C:\ProgramData\com.3zt.rig\dumps\3zt-rig-service.exe.<pid>.dmp (… MB,
+C:\ProgramData\com.vanta.app\dumps\vanta-service.exe.<pid>.dmp (… MB,
 administrators only)`. The dump (a minidump; Windows keeps the newest 3) is
 **not** in the ZIP: it holds the service's stack memory, so the folder is
 readable by administrators only. If we ask for it, open the folder in Explorer,
@@ -293,7 +293,7 @@ Edit and rebuild:
 
 ```powershell
 cargo build --manifest-path src-egui/Cargo.toml
-.\target\debug\3zt-rig.exe
+.\target\debug\vanta.exe
 ```
 
 Build a new installer with `cargo xtask build`.
@@ -302,7 +302,7 @@ Build a new installer with `cargo xtask build`.
 
 Windows stores one tray icon entry per exe path. Entries from dev builds,
 renamed binaries or old Tauri installs linger after those exes are gone. Run
-the cleanup script as the user that runs 3zT Rig (it asks for administrator
+the cleanup script as the user that runs VANTA (it asks for administrator
 rights itself — it also cleans Installed Apps entries in HKLM whose
 uninstaller is missing):
 
@@ -311,6 +311,6 @@ pwsh -ExecutionPolicy Bypass -File tools\clean-tray-ghosts.ps1
 ```
 
 [`tools/clean-tray-ghosts.ps1`](../tools/clean-tray-ghosts.ps1) finds every
-3zT Rig tray entry, shows what it keeps and deletes, asks for confirmation,
+VANTA tray entry, shows what it keeps and deletes, asks for confirmation,
 then restarts Explorer. Afterwards **Settings → Personalization → Taskbar →
-Other system tray icons** should list one 3zT Rig entry.
+Other system tray icons** should list one VANTA entry.

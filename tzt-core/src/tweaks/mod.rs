@@ -314,7 +314,7 @@ pub fn restart_explorer() {
 /// The full path of one of Windows' own programs ("explorer.exe",
 /// "powershell", "schtasks"…), so a program with the same name somewhere
 /// else on the PATH can never run in its place — this matters most when
-/// 3zT Rig runs as administrator. A name with a folder in it is kept.
+/// VANTA runs as administrator. A name with a folder in it is kept.
 pub fn system_tool(name: &str) -> std::path::PathBuf {
     if name.contains(['\\', '/']) {
         return std::path::PathBuf::from(name);

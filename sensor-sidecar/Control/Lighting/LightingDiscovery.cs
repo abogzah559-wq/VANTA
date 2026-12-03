@@ -70,7 +70,7 @@ public static class LightingDiscovery
         }
         catch (Exception e)
         {
-            SidecarLog.Log($"[3zt-rig-control] Lighting: ASUS receiver probe failed: {e.Message}");
+            SidecarLog.Log($"[vanta-control] Lighting: ASUS receiver probe failed: {e.Message}");
             return null;
         }
     }

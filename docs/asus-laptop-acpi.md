@@ -33,17 +33,17 @@ them, and some of them are dangerous; see "Risks").
    G-Helper and Linux agree on all of it. **Verified.**
 2. **Support is detected with a documented read of the same id, never a
    sweep.** Linux probes every id it uses with `DSTS` at boot, on every ASUS
-   laptop that runs it; G-Helper does the same (`IsSupported`). 3zT Rig can
+   laptop that runs it; G-Helper does the same (`IsSupported`). VANTA can
    do exactly that for the ids in this document and nothing else. G-Helper
    also has a `DSTS` sweep over `0x00000000`–`0x001600FF` behind a button
-   (`ScanRange`); 3zT Rig must never do that. **Verified.**
+   (`ScanRange`); VANTA must never do that. **Verified.**
 3. **Phase A needs one id: `0x00120075`** (ROG/TUF "throttle thermal
    policy": 0 Balanced, 1 Turbo, 2 Silent), with `0x00110019` (Vivobook: 0
    Balanced, 1 Silent, 2 Turbo) as the alternative when the first is absent.
    **Verified** (Linux and G-Helper). Whether `DSTS` on it returns the
    *current* mode is **unconfirmed** — neither Linux nor G-Helper ever reads
    it back; both keep the mode in software and Linux writes Balanced at
-   probe. So "restore the mode that was active before 3zT Rig" may not be
+   probe. So "restore the mode that was active before VANTA" may not be
    possible; the way back is Balanced until the read-only test shows
    otherwise. **On the GA403WR it doesn't (verified, step 1):** the word is
    `0x00010003` in Balanced, Silent and Turbo alike, so the way back there is
@@ -119,7 +119,7 @@ cited at the commit above; line numbers refer to it.
 **Verified.** `INIT` (`0x54494E49`) and `WDOG` (`0x474F4457`) exist too;
 G-Helper sends `INIT` only from its hotkey setup (`InputDispatcher.cs`
 lines 51, 99), Linux once at probe (`asus-wmi.c` line 4923). Mode, fans and
-limits work in G-Helper without it being tied to them, so 3zT Rig doesn't
+limits work in G-Helper without it being tied to them, so VANTA doesn't
 send it — **hypothesis** that it isn't needed; sending it could also change
 who receives the hotkey events.
 
@@ -145,7 +145,7 @@ Arguments per call (**verified**, `AsusACPI.cs` lines 437–503):
 Output buffer: G-Helper passes 16 bytes. The first u32 is the result; for a
 fan-curve `DSTS` the 16 bytes are the curve itself. Linux allows a 32-byte
 curve buffer (`FAN_CURVE_BUF_LEN`, `asus-wmi.c` line 112) and uses the first
-16. **Verified.** 3zT Rig should pass 32 bytes and use 16 (**hypothesis**,
+16. **Verified.** VANTA should pass 32 bytes and use 16 (**hypothesis**,
 harmless: `METHOD_BUFFERED` copies at most what the driver returns).
 
 Linux's `DEVS` for a fan curve passes the 16 bytes as four u32 arguments
@@ -168,7 +168,7 @@ byte order as G-Helper's 16-byte payload. **Verified.**
 
 G-Helper's `DeviceGet` returns `raw − 0x10000`, so a negative number means
 "not present" (`AsusACPI.cs` lines 486–494, `IsSupported` lines 783–791).
-3zT Rig should test the bit itself and keep the raw value for the log.
+VANTA should test the bit itself and keep the raw value for the log.
 
 On TUF laptops "unknown methods return nothing", so the method set can't be
 probed — per-id presence still works (`asus-wmi.c` lines 4943–4950).
@@ -211,14 +211,14 @@ unsent, documented or not.
 **Verified:** values in `asus-wmi.c` lines 96–102 and `throttle_thermal_policy_write`
 (lines 4101–4144); G-Helper `AsusACPI.cs` lines 72–73, 164–168,
 `SetVivoMode` lines 522–527. Linux accepts only 0–2
-(`PLATFORM_PROFILE_MAX`); 3zT Rig should too — Full Speed and Manual are
+(`PLATFORM_PROFILE_MAX`); VANTA should too — Full Speed and Manual are
 G-Helper extras (Manual is forced only on G733, `AppConfig.cs` lines 641–645).
 
 Detection: `DSTS 0x00120075`; present → ROG/TUF encoding. Else
 `DSTS 0x00110019`; present → Vivobook encoding. Neither → no phase A.
 Linux does it in this order (lines 5171–5174); G-Helper's `SetPerformanceMode`
 the same (`AsusACPI.cs` lines 529–537, except that it also tries a blind
-`DEVS 0x00120075` when neither reports presence — 3zT Rig must not).
+`DEVS 0x00120075` when neither reports presence — VANTA must not).
 
 Reading the current mode: **unconfirmed.** Linux's `profile_get` returns its
 own variable (lines 4202–4226) and G-Helper its config (`Modes.GetCurrent`);
@@ -291,7 +291,7 @@ Rules both sources follow:
 - An all-zero curve is never sent (`SetFanCurve` line 604).
 - Older models without curves: G-Helper falls back to a min/max range on
   `0x00110022` / `0x00110023` and, if that fails too, writes the mode back
-  (`ModeControl.cs` lines 252–264). 3zT Rig leaves those models out.
+  (`ModeControl.cs` lines 252–264). VANTA leaves those models out.
 
 ### Phase C — power limits
 
@@ -394,7 +394,7 @@ only in Dynamic Boost (0–15 W) and TGP (55–85 W).
 | `DynamicBoost15` (line 615: GA403UM, GA403GM, …) | no | Dynamic Boost 5–25 W |
 | `IsSlash`, `IsChargeLimit6080` | yes | lighting / battery — out of scope |
 
-**Verified.** G-Helper's 5–90 W is wider than Linux's 15–80 W; 3zT Rig
+**Verified.** G-Helper's 5–90 W is wider than Linux's 15–80 W; VANTA
 should use the intersection (Linux's table) — the narrower range is the one
 two independent sources both accept.
 
@@ -433,7 +433,7 @@ the duty is a percentage is a **hypothesis** (G-Helper treats it as one); if
 it is, the firmware tops out at 56–71 %.
 
 G-Helper also writes a CPU undervolt per mode (Silent −20, Turbo 0) — through
-the SMU, not ATKACPI, so it is a second writer for 3zT Rig' Curve Optimizer
+the SMU, not ATKACPI, so it is a second writer for VANTA' Curve Optimizer
 domain, not only for this one.
 
 ### Not known for the GA403WR
@@ -498,20 +498,20 @@ row is verified.
 
 ## The way back
 
-- **`ReleaseToFirmware`:** only if 3zT Rig wrote anything this session:
+- **`ReleaseToFirmware`:** only if VANTA wrote anything this session:
   `DEVS 0x00120075` (or the Vivobook id) = Balanced. That resets the fan
   curves (verified, above) and normally the power limits (verified for most
   models through G-Helper's *Factory defaults*; the G14 2024 exception needs
   Turbo first — G-Helper writes Turbo, or Balanced if the old mode was
   Turbo, waits 1.5 s, then the target, `ModeControl.cs` lines 141–153).
-  Balanced rather than "the mode before 3zT Rig", because that can't be
+  Balanced rather than "the mode before VANTA", because that can't be
   read (**unconfirmed**, above); Linux does the same at every probe
   (`throttle_thermal_policy_set_default`, lines 4146–4153).
 - **What survives a reboot:**
   - The **mode** probably persists: Linux writes Balanced at probe "or
     otherwise the system will often remain in silent mode" (lines
     4282–4285). **Verified** for the machines Linux saw; GA403WR
-    **unconfirmed**. This is why release writes Balanced — a 3zT Rig that
+    **unconfirmed**. This is why release writes Balanced — a VANTA that
     is uninstalled must not leave a laptop in Silent.
   - **Custom curves and limits** reset at reboot on most models: G-Helper's
     FAQ "Most devices reset settings to defaults on reboot anyway" and
@@ -520,7 +520,7 @@ row is verified.
 - **Sleep and hibernate:** the firmware runs its own fan policy in sleep
   (G-Helper #6013, the maintainer). On a Flow X16 the performance after
   hibernate matched Silent while Balanced was set, and writing Balanced
-  again fixed it (#5935). **Secondary.** **Hypothesis:** 3zT Rig needs to
+  again fixed it (#5935). **Secondary.** **Hypothesis:** VANTA needs to
   write the mode (and curves, limits) again after a resume, like G-Helper
   does; the service has no resume hook today (the same open question as the
   AMD/Intel limits).
@@ -529,7 +529,7 @@ row is verified.
 
 ## Risks
 
-| Risk | Evidence | What 3zT Rig does |
+| Risk | Evidence | What VANTA does |
 |---|---|---|
 | Sending an id or method nobody documented | the Falchion Ace HFX sweep (`docs/control-architecture.md`); G-Helper ships a `DSTS` sweep (`AsusACPI.cs` lines 865–902) | a fixed allow-list of the ids in this document, enforced inside `IAsusAcpi`'s real implementation and pinned by a test; no sweep, no blind `DEVS` |
 | APU memory `0x000600C1` | Linux refuses 0x100/0x101: "difficult or impossible to recover from" (`asus-armoury.c` lines 238–252) | never sent |
@@ -626,12 +626,12 @@ table, `defaults` are the three `DSTS` curve reads.)
 - **Probe:** open; `DSTS 0x00120075`, else `0x00110019`. Present → offer the
   three modes.
 - **Validate:** `mode` ∈ {silent, balanced, turbo}.
-- **Apply:** skip if it equals what 3zT Rig last wrote (unless after a
+- **Apply:** skip if it equals what VANTA last wrote (unless after a
   resume); `DEVS` the encoded value; dry-run logs. No `BootCrashGuard`: the
   mode is a vendor setting the user can set with Fn+F5.
 - **Verify:** read back only if the read-only test shows `DSTS` returns the
   mode; otherwise accept and log the `DEVS` result (Linux ignores it).
-- **Capture / Restore:** 3zT Rig' last written mode (the firmware's can't
+- **Capture / Restore:** VANTA' last written mode (the firmware's can't
   be read).
 - **Release:** Balanced, only if written.
 - **UI:** a mode picker on the profile page (three segments), where the
@@ -646,7 +646,7 @@ table, `defaults` are the three `DSTS` curve reads.)
 - **Probe:** the three `DSTS` curve reads per present fan, mode arguments
   0/1/2 → `defaults`.
 - **Validate:** exactly 8 points; temperatures strictly ascending within
-  20–110 °C; duties 0–100 and non-decreasing. This is for curves 3zT Rig
+  20–110 °C; duties 0–100 and non-decreasing. This is for curves VANTA
   writes; the GA403WR's own Silent curves fail it (repeated temperatures, a
   last point at 255 °C — "Step 1 results"), so the firmware defaults must be
   shown and used for the clamp without passing through it.
@@ -701,7 +701,7 @@ window; Ctrl+C hands everything back. Each step is a separate build and a
 separate go; stop at anything unexpected — a reboot, and at worst an EC
 reset, brings everything back.
 
-**Step 0 — nothing sent by 3zT Rig.**
+**Step 0 — nothing sent by VANTA.**
 
 1. Note which ASUS software is installed and running (Armoury Crate,
    G-Helper, MyASUS) and the BIOS version (BIOS setup or `msinfo32`).
@@ -734,7 +734,7 @@ limits are readable, the factory curves. The raw words become the fixture.
 is taken otherwise).
 
 1. Start a steady CPU load (Cinebench R23 multi-core, 10 min) and watch
-   "CPU Package" power and the fan RPM in 3zT Rig.
+   "CPU Package" power and the fan RPM in VANTA.
 2. Apply Silent, then Balanced, then Gaming (Turbo), a minute each. Power
    and fan noise should step with them; the log shows each `DEVS` result.
 3. Ctrl+C: the log shows "Balanced" handed back. Reboot once and note which
@@ -762,7 +762,7 @@ is taken otherwise).
 4. Unplug the charger with limits applied; note whether power changes
    (answers the AC/DC question). Ctrl+C at the end.
 
-## What 3zT Rig will and won't send
+## What VANTA will and won't send
 
 **Will (only the ids in this document):**
 
@@ -786,7 +786,7 @@ is taken otherwise).
 ## Open questions
 
 1. Does `DSTS 0x00120075` return the current mode on the GA403WR (and in
-   which bits)? If yes, release can restore the mode from before 3zT Rig.
+   which bits)? If yes, release can restore the mode from before VANTA.
    **Answered (step 1): no** — `0x00010003` in every mode.
 2. Does `DSTS` on a power-limit id return its value? Does `DSTS` on a curve
    id return the custom curve after a write, or always the factory one?

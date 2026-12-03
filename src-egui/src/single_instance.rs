@@ -1,4 +1,4 @@
-//! Prevents launching a second `3zt-rig` process when one is already running.
+//! Prevents launching a second `vanta` process when one is already running.
 //!
 //! Two layers, in order:
 //! 1. A named kernel mutex, created atomically before anything else happens
@@ -7,12 +7,12 @@
 //!    can't: the first instance takes time (settings load, GPU adapter
 //!    probe) before its window exists, and two near-simultaneous launches
 //!    could otherwise both slip past a `FindWindowW` check.
-//! 2. `FindWindowW` on the main window's title (`"3zT Rig"`, set in
+//! 2. `FindWindowW` on the main window's title (`"VANTA"`, set in
 //!    `main.rs`, unchanged even when hidden off-screen in wallpaper mode or
 //!    behind other windows in "Always Behind" mode) and winit's window class
 //!    to actually bring the running instance to the foreground. The class
 //!    matters: the title match ignores case, so an editor or Explorer window
-//!    showing a "3zt-rig" folder matched too (#366).
+//!    showing a "vanta" folder matched too (#366).
 
 #![allow(unsafe_code)]
 
@@ -29,14 +29,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, SW_RESTORE, WS_EX_NOACTIVATE,
 };
 
-const MUTEX_NAME: &str = "Local\\com.3zt.rig.SingleInstance";
+const MUTEX_NAME: &str = "Local\\com.vanta.app.SingleInstance";
 /// Set by a second launch: the running instance opens its window.
-const SHOW_EVENT_NAME: &str = "Local\\com.3zt.rig.Show";
-const MAIN_WINDOW_TITLE: &str = "3zT Rig";
+const SHOW_EVENT_NAME: &str = "Local\\com.vanta.app.Show";
+const MAIN_WINDOW_TITLE: &str = "VANTA";
 /// winit's window class, which every TztRig window has.
 const MAIN_WINDOW_CLASS: &str = "Window Class";
 
-/// Enforces a single running `3zt-rig` instance. If another instance is
+/// Enforces a single running `vanta` instance. If another instance is
 /// already running, brings its window to the foreground and returns `true`
 /// — the caller should exit immediately. Returns `false` when this process
 /// is the first/only instance and should continue starting up normally.
@@ -44,7 +44,7 @@ pub fn ensure_single_instance() -> bool {
     if acquire_instance_mutex() {
         return false;
     }
-    // Starting 3zT Rig again — the shortcut double-clicked twice, say —
+    // Starting VANTA again — the shortcut double-clicked twice, say —
     // opens the running one's window instead of a second copy.
     if !signal_show() {
         focus_existing_instance();
@@ -70,7 +70,7 @@ fn signal_show() -> bool {
     }
 }
 
-/// In the running instance: calls `show` each time 3zT Rig is started
+/// In the running instance: calls `show` each time VANTA is started
 /// again, from a thread of its own.
 pub fn listen_for_show(show: impl Fn() + Send + 'static) {
     let name = wide(SHOW_EVENT_NAME);
@@ -149,10 +149,10 @@ mod tests {
 
     /// #702: the named mutex — the first caller gets it, a second one sees
     /// it taken. (Focusing the other instance isn't tested: it would bring
-    /// a real 3zT Rig window to the front.)
+    /// a real VANTA window to the front.)
     #[test]
     fn the_first_takes_the_mutex_and_a_second_sees_it_taken() {
-        let name = format!("Local\\com.3zt.rig.test-702-{}", std::process::id());
+        let name = format!("Local\\com.vanta.app.test-702-{}", std::process::id());
         assert!(acquire_named_mutex(&name), "the first caller is first");
         assert!(!acquire_named_mutex(&name), "a second caller sees it taken");
     }

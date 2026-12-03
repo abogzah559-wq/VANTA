@@ -252,9 +252,9 @@ const CARGO_ABOUT_HINT: &str =
     "cargo install cargo-about --version 0.9.2 --locked --features cli (the version CI pins)";
 
 const NOTICES_HEADER: &str = "\
-3zT Rig - third-party notices
+VANTA - third-party notices
 
-3zT Rig itself is MIT-licensed (LICENSE, https://github.com/abogzah559-wq/3zT-Rig).
+VANTA itself is MIT-licensed (LICENSE, https://github.com/abogzah559-wq/3zT-Rig).
 It includes the open-source components below, each with its licence text.
 ";
 

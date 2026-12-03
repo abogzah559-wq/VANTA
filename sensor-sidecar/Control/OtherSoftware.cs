@@ -2,10 +2,10 @@ using System.Diagnostics;
 
 namespace SensorSidecar.Control;
 
-/// Other programs that write the same hardware 3zT Rig controls (#193).
+/// Other programs that write the same hardware VANTA controls (#193).
 /// Two programs setting the same fan header or the same LEDs fight over
 /// every change, so a domain another program owns is reported as taken
-/// (`CapabilitySet.Problem`) and its writes are skipped — 3zT Rig yields,
+/// (`CapabilitySet.Problem`) and its writes are skipped — VANTA yields,
 /// never fights. Detection is by process name only: no service is queried
 /// or touched, and nothing is stopped from here; the problem's action links
 /// to ASUS's own uninstall tool instead.
@@ -45,7 +45,7 @@ public static class OtherSoftware
 
     /// Words in a process name that point to other hardware software, for the
     /// start-up line's "also seen". ASUS's first (#193); then the other
-    /// vendors whose devices 3zT Rig drives or is about to, so a user's ZIP
+    /// vendors whose devices VANTA drives or is about to, so a user's ZIP
     /// names their program before a `Blocked` rule is written for it (#621:
     /// SteelSeries GG ran on a tester's PC and this line didn't show it).
     /// Whole vendor or product words only: "msi" alone would match `msiexec`.

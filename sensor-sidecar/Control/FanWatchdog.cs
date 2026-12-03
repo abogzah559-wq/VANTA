@@ -48,7 +48,7 @@ public sealed class FanWatchdog : IHostedService, IDisposable
             {
                 // The watchdog's own release, outside SafetyGuard: logged here (#385).
                 if (fans.ReleaseToFirmware() is { } what)
-                    SidecarLog.Log($"[3zt-rig-control] Handed back to the firmware because the fan loop stalled: fan: {what}.");
+                    SidecarLog.Log($"[vanta-control] Handed back to the firmware because the fan loop stalled: fan: {what}.");
             },
             hardware.RestartHardware,
             Environment.FailFast,
@@ -127,19 +127,19 @@ public sealed class FanWatchdog : IHostedService, IDisposable
             // loop's hung call fails, the next one starts a new worker, and
             // the curves carry on — no profile to re-apply.
             _restarts.Enqueue(now);
-            SidecarLog.Log($"[3zt-rig-control] {stalled} — restarting the hardware worker (#374).");
+            SidecarLog.Log($"[vanta-control] {stalled} — restarting the hardware worker (#374).");
             try
             {
                 _restartHardware(stalled);
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-control] Restarting the hardware worker failed: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Restarting the hardware worker failed: {e.Message}");
             }
             _resumedAtMs = now; // a fresh window for the new worker
             return false;
         }
-        SidecarLog.Log($"[3zt-rig-control] {stalled} again after {MaxRestarts} hardware worker restarts — releasing fans to firmware and restarting the service.");
+        SidecarLog.Log($"[vanta-control] {stalled} again after {MaxRestarts} hardware worker restarts — releasing fans to firmware and restarting the service.");
         // On a helper thread with a limit: if the hardware lock is what hangs,
         // the release hangs too, and the restart must still happen.
         var releasing = new Thread(() =>
@@ -150,14 +150,14 @@ public sealed class FanWatchdog : IHostedService, IDisposable
             }
             catch (Exception e)
             {
-                SidecarLog.Log($"[3zt-rig-control] Releasing fans after the stall failed: {e.Message}");
+                SidecarLog.Log($"[vanta-control] Releasing fans after the stall failed: {e.Message}");
             }
         })
         { IsBackground = true, Name = "FanWatchdog release" };
         releasing.Start();
         if (!releasing.Join(_releaseLimit))
-            SidecarLog.Log($"[3zt-rig-control] Releasing fans did not finish within {_releaseLimit.TotalSeconds:0} s.");
-        _failFast($"3zT Rig: {stalled}.");
+            SidecarLog.Log($"[vanta-control] Releasing fans did not finish within {_releaseLimit.TotalSeconds:0} s.");
+        _failFast($"VANTA: {stalled}.");
         return true;
     }
 
