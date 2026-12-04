@@ -199,6 +199,7 @@ fn window_effect(theme: &str) -> &'static str {
 /// The rules of the chosen taskbar theme. A debug build can add one that
 /// matches nothing (`TZT_RIG_FAKE_RULE`), to see how that is shown.
 fn theme_rules(m: &Mods) -> String {
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
     let mut r = taskbar_rules(&m.taskbar_theme).to_owned();
     #[cfg(debug_assertions)]
     if !r.is_empty() && std::env::var_os("TZT_RIG_FAKE_RULE").is_some() {
