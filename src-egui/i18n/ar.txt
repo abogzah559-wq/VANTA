@@ -417,7 +417,7 @@ Room lights through a Hue Bridge on this network — no cloud account needed.	إ
 Rules	القواعد
 Run this fan channel at full speed for 5 seconds so you can hear which fan it is, and see which fan speeds respond.	تشغيل هذه المروحة بأقصى سرعة لمدة 5 ثوانٍ لتعرف أي مروحة هي وأي السرعات تستجيب.
 Running	يعمل
-Rust, egui and eframe, sysinfo, WMI and LibreHardwareMonitor.	Rust و egui و eframe و sysinfo و WMI و LibreHardwareMonitor.
+Rust, egui and eframe, sysinfo, WMI, LibreHardwareMonitor and resvg. The icon library in Apps is Iconify's open collections (MIT, Apache 2.0, CC0 and ISC only).	Rust و egui و eframe و sysinfo و WMI و LibreHardwareMonitor و resvg. مكتبة الأيقونات في صفحة «التطبيقات» هي مجموعات Iconify المفتوحة (برخص MIT و Apache 2.0 و CC0 و ISC فقط).
 SYSTEM POWER	طاقة النظام
 Same curve on	نفس المنحنى على
 Save	حفظ
@@ -1526,3 +1526,32 @@ opens VANTA	يفتح VANTA
 Open windows	النوافذ المفتوحة
 This window	هذه النافذة
 Session log	سجل الجلسات
+Click an app to give it its own look, a shape from the icon library or your own picture.	اضغط على أي تطبيق لتمنحه شكلاً خاصاً به، أو أيقونة من المكتبة، أو صورة من عندك.
+Ready look	شكل جاهز
+Icon library	مكتبة الأيقونات
+Your picture	صورتك
+Same as all apps	مثل بقية التطبيقات
+The app's own icon, whatever look the other apps wear.	أيقونة التطبيق الأصلية، مهما كان شكل بقية التطبيقات.
+In use	مستعمَل الآن
+Use its own icon	استعمل أيقونته الأصلية
+The app's own icon, redrawn. Other apps keep the look chosen for all.	أيقونة التطبيق نفسها بمظهر آخر. بقية التطبيقات تبقى على الشكل العام.
+Shapes	الأيقونات
+Colours and tile	الألوان والخلفية
+Search shapes, in English	ابحث بالإنجليزية، مثل: discord
+Type a name to find shapes for this app.	اكتب اسماً لتظهر أيقونات تناسب هذا التطبيق.
+Searching…	جارٍ البحث…
+The icon library can't be reached right now. The shapes you already chose keep working.	تعذّر الوصول إلى مكتبة الأيقونات الآن. الأيقونات التي اخترتها من قبل تبقى تعمل.
+The icon library answered with something unexpected. Try again in a moment.	ردّت مكتبة الأيقونات بشيء غير متوقع. حاول بعد قليل.
+No shapes with that name. Try another word.	لا أيقونات بهذا الاسم. جرّب كلمة أخرى.
+{} shapes	{} أيقونة
+Shapes from Iconify's open collections (MIT, Apache 2.0, CC0, ISC). A shape you choose is kept on this PC.	الأيقونات من مجموعات Iconify المفتوحة (MIT و Apache 2.0 و CC0 و ISC). ما تختاره يُحفظ على جهازك ويعمل بلا إنترنت.
+This shape is a logo and keeps its own colours.	هذه الأيقونة شعار بألوانه الأصلية، فلا يتغيّر لونها.
+Tile	الخلفية
+Tile colour	لون الخلفية
+Two colours	تدرّج بلونين
+Lower colour	اللون السفلي
+Circle	دائرة
+Any picture or icon file from this PC. A square one fits best.	أي صورة أو ملف أيقونة من جهازك. الصورة المربّعة أنسب.
+Choose another picture…	اختر صورة أخرى…
+Choose a picture…	اختر صورة…
+Shape colour	لون الأيقونة

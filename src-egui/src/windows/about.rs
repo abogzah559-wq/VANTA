@@ -108,7 +108,7 @@ pub fn show(
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(
-                                "Rust, egui and eframe, sysinfo, WMI and LibreHardwareMonitor.",
+                                "Rust, egui and eframe, sysinfo, WMI, LibreHardwareMonitor and resvg. The icon library in Apps is Iconify's open collections (MIT, Apache 2.0, CC0 and ISC only).",
                             )
                             .size(12.0)
                             .color(dc.text),

@@ -171,6 +171,35 @@ fn tile_colour(img: &RgbaImage) -> Option<[f32; 3]> {
     (near as f32 >= 0.7 * band.len() as f32).then_some(m)
 }
 
+/// The colour an icon is mostly in: its tile's when it is a tile, else the
+/// average of its coloured parts. `None` for an icon with no colour to
+/// speak of (black, white or grey).
+pub fn main_colour(img: &RgbaImage) -> Option<[u8; 3]> {
+    let round = |c: [f32; 3]| [c[0].round() as u8, c[1].round() as u8, c[2].round() as u8];
+    let coloured = |c: [u8; 3]| c.iter().max().unwrap_or(&0) - c.iter().min().unwrap_or(&0) >= 40;
+    if let Some(tile) = tile_colour(img).map(round) {
+        if coloured(tile) {
+            return Some(tile);
+        }
+    }
+    let (mut sum, mut n) = ([0f64; 3], 0u32);
+    for p in img.pixels() {
+        if p[3] > 200 && coloured([p[0], p[1], p[2]]) {
+            for i in 0..3 {
+                sum[i] += f64::from(p[i]);
+            }
+            n += 1;
+        }
+    }
+    (n >= 50).then(|| {
+        [
+            (sum[0] / f64::from(n)).round() as u8,
+            (sum[1] / f64::from(n)).round() as u8,
+            (sum[2] / f64::from(n)).round() as u8,
+        ]
+    })
+}
+
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
@@ -455,6 +484,26 @@ mod tests {
         assert!(rim[0] < 60 && rim[2] < 60, "{rim:?}");
         let mid = out.get_pixel(32, 32);
         assert!(mid[2] > mid[0] + 40, "the symbol is blue: {mid:?}");
+    }
+
+    #[test]
+    fn an_icons_main_colour_is_its_tiles_or_its_coloured_parts() {
+        let got = main_colour(&tile()).unwrap();
+        let rim = tile().get_pixel(32, 4).0;
+        for i in 0..3 {
+            assert!(got[i].abs_diff(rim[i]) <= 3, "{got:?} vs {rim:?}");
+        }
+        // A grey icon has none.
+        let grey = RgbaImage::from_pixel(64, 64, Rgba([120, 120, 120, 255]));
+        assert_eq!(main_colour(&grey), None);
+        // A free-standing red mark on nothing: red.
+        let mut mark = RgbaImage::new(64, 64);
+        for y in 20..44 {
+            for x in 28..36 {
+                mark.put_pixel(x, y, Rgba([220, 30, 30, 255]));
+            }
+        }
+        assert_eq!(main_colour(&mark), Some([220, 30, 30]));
     }
 
     #[test]

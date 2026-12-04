@@ -5,6 +5,7 @@
 //! where it pointed before.
 #![allow(unsafe_code)] // Win32 COM below.
 
+use crate::glyph_icon::{self, Glyph};
 use crate::icon_looks::{self, Look, Mode};
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,8 @@ pub enum Choice {
     Look(Look),
     /// A picture the user chose (path of an `.ico` or a picture).
     Picture(String),
+    /// A shape from the icon library, coloured.
+    Glyph(Glyph),
 }
 
 /// The choices, kept in VANTA's data folder.
@@ -77,7 +80,16 @@ impl Saved {
             Choice::Follow => self.styled(&app.icon, &self.look),
             Choice::Look(l) => self.styled(&app.icon, l),
             Choice::Picture(p) => icon_looks::load_picture(Path::new(p)),
+            // A shape that was never fetched leaves the app its own icon.
+            Choice::Glyph(g) => crate::iconify::kept_svg(&g.icon)
+                .and_then(|svg| glyph_icon::picture(&svg, g, self.dark(), 256)),
         }
+    }
+
+    /// Whether the icons are drawn for a dark desktop: the look for every
+    /// app is Dark.
+    pub fn dark(&self) -> bool {
+        self.look.mode == Mode::Dark
     }
 
     fn styled(&self, icon: &RgbaImage, look: &Look) -> Option<RgbaImage> {

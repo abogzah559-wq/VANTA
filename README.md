@@ -103,7 +103,10 @@ Found a bug or want a feature? Open an
 VANTA is built on [RIGStats](https://github.com/dvalfrid/rigstats) 1.54.0
 by Daniel Valfridsson (MIT License). Sensor readings use
 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
-and the [PawnIO](https://github.com/namazso/PawnIO) driver. Third-party
+and the [PawnIO](https://github.com/namazso/PawnIO) driver. The icon
+library in Apps searches [Iconify](https://iconify.design)'s open
+collections (only those under MIT, Apache 2.0, CC0 or ISC) and draws them
+with [resvg](https://github.com/linebender/resvg). Third-party
 licenses are listed in `THIRD-PARTY-NOTICES.txt`.
 
 ## License

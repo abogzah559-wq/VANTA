@@ -1,5 +1,6 @@
 pub mod about;
 pub mod aesthetics_page;
+pub mod apps_editor;
 pub mod apps_page;
 pub mod capture_page;
 pub mod control;

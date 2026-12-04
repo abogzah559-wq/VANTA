@@ -24,6 +24,7 @@ pub mod gallery;
 #[cfg(windows)]
 pub mod game_window;
 pub mod geometry;
+pub mod glyph_icon;
 pub mod gpu_guard;
 pub mod gpu_process;
 pub mod hdr_cal;
@@ -31,6 +32,7 @@ pub mod hdr_cal;
 pub mod hotkey;
 pub mod i18n;
 pub mod icon_looks;
+pub mod iconify;
 pub mod island;
 pub mod lock_ext;
 pub mod media_player;

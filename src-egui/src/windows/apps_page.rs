@@ -1,13 +1,15 @@
 //! The Apps page: how the apps' icons look on the desktop. One look for
 //! every app (Original, Dark, Clear, Smoked, Tinted with its colour), shown
-//! on the user's own apps; any app can take its own look or a picture the
-//! user chose. Nothing changes on the desktop until "Apply".
+//! on the user's own apps; any app can take its own look, a shape from the
+//! icon library or a picture the user chose (`apps_editor`). Nothing
+//! changes on the desktop until "Apply".
 
 use crate::desktop_icons::{self, App, Choice, Saved};
 use crate::i18n::tr;
 use crate::icon_looks::{self, Look, Mode};
 use crate::lock_ext::LockSafe;
 use crate::theme::{self, DialogColors};
+use crate::windows::apps_editor::{self, Editor};
 use crate::windows::ui_kit;
 use egui::{pos2, vec2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind};
 use image::RgbaImage;
@@ -27,7 +29,8 @@ struct State {
     loading: Option<mpsc::Receiver<Vec<App>>>,
     applying: Option<mpsc::Receiver<usize>>,
     textures: HashMap<String, egui::TextureHandle>,
-    selected: Option<String>,
+    /// The app being edited, in its sheet.
+    editor: Option<Editor>,
     picking: Option<(String, mpsc::Receiver<Option<String>>)>,
     note: Option<String>,
 }
@@ -44,7 +47,7 @@ fn state() -> &'static Mutex<State> {
             loading: None,
             applying: None,
             textures: HashMap::new(),
-            selected: None,
+            editor: None,
             picking: None,
             note: None,
         })
@@ -74,6 +77,10 @@ fn preview(st: &State, app: &App, choice: &Choice, global: &Look) -> RgbaImage {
             .map(|i| {
                 image::imageops::resize(&i, SMALL, SMALL, image::imageops::FilterType::Triangle)
             })
+            .unwrap_or_else(|| small.clone()),
+        // Until the shape is on this PC the app shows its own icon.
+        Choice::Glyph(g) => crate::iconify::kept_svg(&g.icon)
+            .and_then(|svg| crate::glyph_icon::picture(&svg, g, st.saved.dark(), SMALL))
             .unwrap_or_else(|| small.clone()),
     }
 }
@@ -107,6 +114,12 @@ fn choice_key(c: &Choice, global: &Look) -> String {
         Choice::Follow => format!("f{}", global.stamp()),
         Choice::Look(l) => format!("o{}", l.stamp()),
         Choice::Picture(p) => format!("p{p}"),
+        Choice::Glyph(g) => format!(
+            "g{}{}{}",
+            g.stamp(),
+            global.mode == Mode::Dark,
+            crate::iconify::kept_svg(&g.icon).is_some()
+        ),
     }
 }
 
@@ -259,12 +272,13 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
     });
 
     // ── The apps ─────────────────────────────────────────────────────────
-    let selected = st.selected.clone();
+    let selected = st.editor.as_ref().map(|e| e.key.clone());
+    let mut open: Option<String> = None;
     card(
         ui,
         dc,
         "Your apps",
-        "Click an app to give it its own look or your own picture.",
+        "Click an app to give it its own look, a shape from the icon library or your own picture.",
         |ui| {
             let w = ui.available_width();
             let cell = vec2(92.0, 98.0);
@@ -335,49 +349,8 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                     resp.on_hover_text(app.name.as_str())
                 };
                 if resp.clicked() && !app.locked {
-                    st.selected = if selected.as_deref() == Some(app.key.as_str()) {
-                        None
-                    } else {
-                        Some(app.key.clone())
-                    };
+                    open = Some(app.key.clone());
                 }
-            }
-            // The chosen app's own look.
-            let sel = st.selected.clone();
-            if let Some(app) = sel.and_then(|k| apps.iter().find(|a| a.key == k)) {
-                ui.add_space(10.0);
-                ui.separator();
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new(crate::i18n::trf("{}'s look", &[&app.name]))
-                        .font(crate::fonts::medium(14.0))
-                        .color(dc.title),
-                );
-                ui.add_space(8.0);
-                let now = st.saved.apps.get(&app.key).cloned().unwrap_or_default();
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    if ui_kit::chip(ui, dc, tr("Same as all"), now == Choice::Follow).clicked() {
-                        st.saved.apps.remove(&app.key);
-                    }
-                    for mode in Mode::ALL {
-                        let on = matches!(&now, Choice::Look(l) if l.mode == mode);
-                        if ui_kit::chip(ui, dc, tr(mode.name()), on).clicked() {
-                            let look = Look {
-                                mode,
-                                ..st.saved.look
-                            };
-                            st.saved.apps.insert(app.key.clone(), Choice::Look(look));
-                        }
-                    }
-                    let on = matches!(now, Choice::Picture(_));
-                    if ui_kit::chip(ui, dc, tr("Your picture…"), on).clicked()
-                        && st.picking.is_none()
-                    {
-                        let rx = crate::app_icons::pick_icon(tr("VANTA"), ctx.clone());
-                        st.picking = Some((app.key.clone(), rx));
-                    }
-                });
             }
         },
     );
@@ -468,6 +441,54 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
             );
         }
     });
+    // ── One app's editor, over the page ──────────────────────────────────
+    if cfg!(debug_assertions) && st.editor.is_none() && open.is_none() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            if let Ok(want) = std::env::var("TZT_RIG_APP") {
+                let want = want.to_lowercase();
+                open = apps
+                    .iter()
+                    .find(|a| !a.locked && a.name.to_lowercase().contains(&want))
+                    .map(|a| a.key.clone());
+            }
+        });
+    }
+    if let Some(app) = open.and_then(|k| apps.iter().find(|a| a.key == k)) {
+        st.editor = Some(Editor::open(app, &st.saved));
+    }
+    let shown = st.editor.as_ref().is_some_and(|e| !e.closing);
+    let t = ctx.animate_bool_with_time(egui::Id::unique("apps-sheet-in"), shown, 0.18);
+    if let Some(mut ed) = st.editor.take() {
+        if let Some(app) = apps.iter().find(|a| a.key == ed.key) {
+            // The page's pane: from under the title bar to the window's
+            // far edge.
+            let clip = ui.clip_rect();
+            let screen = ctx.content_rect();
+            let pane = if ui_kit::rtl() {
+                Rect::from_min_max(
+                    pos2(screen.left(), clip.top() - 18.0),
+                    pos2(clip.right() + 24.0, screen.bottom()),
+                )
+            } else {
+                Rect::from_min_max(pos2(clip.left() - 24.0, clip.top() - 18.0), screen.max)
+            };
+            let s = &mut *st;
+            apps_editor::show(
+                &ctx,
+                dc,
+                &mut ed,
+                app,
+                &mut s.saved,
+                &mut s.picking,
+                pane,
+                t,
+            );
+            if !(ed.closing && t <= 0.0) {
+                st.editor = Some(ed);
+            }
+        }
+    }
     if st.saved != before {
         st.saved.save();
         st.note = None;
@@ -538,7 +559,7 @@ fn colour(hue: f32, s: f32) -> Color32 {
 }
 
 /// A bar of every colour; drag to choose.
-fn hue_slider(ui: &mut egui::Ui, _dc: &DialogColors, hue: &mut f32) {
+pub(crate) fn hue_slider(ui: &mut egui::Ui, _dc: &DialogColors, hue: &mut f32) {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click_and_drag());
     let bar = rect.shrink2(vec2(12.0, 7.0));
@@ -567,7 +588,7 @@ fn hue_slider(ui: &mut egui::Ui, _dc: &DialogColors, hue: &mut f32) {
 }
 
 /// From grey to the full colour.
-fn strength_slider(ui: &mut egui::Ui, _dc: &DialogColors, hue: f32, strength: &mut f32) {
+pub(crate) fn strength_slider(ui: &mut egui::Ui, _dc: &DialogColors, hue: f32, strength: &mut f32) {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click_and_drag());
     let bar = rect.shrink2(vec2(12.0, 7.0));
