@@ -32,6 +32,7 @@ pub mod hdr_cal;
 pub mod hotkey;
 pub mod i18n;
 pub mod icon_looks;
+pub mod icon_pack;
 pub mod iconify;
 pub mod island;
 pub mod lock_ext;

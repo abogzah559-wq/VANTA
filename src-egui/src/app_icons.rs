@@ -605,6 +605,69 @@ pub fn pick_icon(
     )
 }
 
+/// Opens the Open dialog for an icon pack; see [`pick_file`].
+pub fn pick_pack(
+    owner_title: &'static str,
+    ctx: egui::Context,
+) -> std::sync::mpsc::Receiver<Option<String>> {
+    pick_file(
+        owner_title,
+        crate::i18n::tr("Choose an icon pack"),
+        (crate::i18n::tr("Icon packs"), &[crate::icon_pack::EXT]),
+        ctx,
+    )
+}
+
+/// Opens the Save dialog for an icon pack on its own thread; the chosen
+/// path arrives on the returned channel (`None` = cancelled).
+pub fn save_pack(
+    owner_title: &'static str,
+    ctx: egui::Context,
+) -> std::sync::mpsc::Receiver<Option<String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("save-file".into())
+        .spawn(move || {
+            let _ = tx.send(save_dialog(
+                owner_title,
+                crate::i18n::tr("Save the icon pack"),
+                (crate::i18n::tr("Icon packs"), &[crate::icon_pack::EXT]),
+                &format!("My icons.{}", crate::icon_pack::EXT),
+            ));
+            ctx.request_repaint();
+        });
+    rx
+}
+
+#[cfg(windows)]
+fn save_dialog(
+    owner_title: &str,
+    title: &str,
+    filter: (&str, &[&str]),
+    name: &str,
+) -> Option<String> {
+    let mut dialog = rfd::FileDialog::new()
+        .set_title(title)
+        .add_filter(filter.0, filter.1)
+        .set_file_name(name);
+    if let Some(owner) = OwnerWindow::find(owner_title) {
+        dialog = dialog.set_parent(&owner);
+    }
+    dialog
+        .save_file()
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[cfg(not(windows))]
+fn save_dialog(
+    _owner_title: &str,
+    _title: &str,
+    _filter: (&str, &[&str]),
+    _name: &str,
+) -> Option<String> {
+    None
+}
+
 /// Opens the Open dialog for a background video; see [`pick_file`].
 pub fn pick_video(
     owner_title: &'static str,

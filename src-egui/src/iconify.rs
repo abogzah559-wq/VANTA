@@ -246,6 +246,24 @@ pub fn kept_svg(id: &str) -> Option<String> {
         .filter(|t| is_svg(t))
 }
 
+/// Keeps a shape that came from somewhere else (an icon pack) as if it had
+/// been fetched. `false` when it isn't a shape.
+pub fn keep_svg(id: &str, svg: &str) -> bool {
+    let Some((prefix, name)) = parts(id) else {
+        return false;
+    };
+    if !is_svg(svg) {
+        return false;
+    }
+    match svg_file(prefix, name) {
+        Some(f) => {
+            keep(&f, svg);
+            f.is_file()
+        }
+        None => false,
+    }
+}
+
 /// The shape's SVG, from disk or the library. Slow: call it off the UI
 /// thread.
 pub fn svg(id: &str) -> Result<String, Failed> {

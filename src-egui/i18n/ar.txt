@@ -1557,3 +1557,14 @@ Choose a picture…	اختر صورة…
 Shape colour	لون الأيقونة
 Auto	تلقائي
 Your apps' own icons while Windows is light, Dark while it is dark.	أيقونات تطبيقاتك الأصلية في الوضع الفاتح، والداكنة حين يتحوّل ويندوز إلى الوضع الداكن.
+Choose an icon pack	اختر حزمة أيقونات
+Icon packs	حزم الأيقونات
+Save the icon pack	حفظ حزمة الأيقونات
+All these choices in one file, to keep or to share. Taking a pack dresses the apps it names.	كل اختياراتك في ملف واحد تحتفظ به أو تشاركه. استيراد حزمة يغيّر أيقونات التطبيقات المذكورة فيها.
+Import…	استيراد…
+Export…	تصدير…
+Saved: {} apps in the pack.	تم الحفظ: {} تطبيق في الحزمة.
+The pack couldn't be saved there.	تعذّر حفظ الحزمة في هذا المكان.
+That file isn't an icon pack VANTA can read.	هذا الملف ليس حزمة أيقونات يقرؤها VANTA.
+Taken: {} apps dressed. Apply to see them.	تم الاستيراد: {} تطبيق. اضغط «طبّق على سطح المكتب» لتراها.
+Taken: {} apps dressed, {} aren't on this PC. Apply to see them.	تم الاستيراد: {} تطبيق، و{} غير موجود على جهازك. اضغط «طبّق على سطح المكتب» لتراها.

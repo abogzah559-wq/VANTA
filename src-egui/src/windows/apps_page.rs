@@ -32,6 +32,8 @@ struct State {
     /// The app being edited, in its sheet.
     editor: Option<Editor>,
     picking: Option<(String, mpsc::Receiver<Option<String>>)>,
+    /// An icon pack's file being chosen: to save into (`true`) or to take.
+    pack: Option<(bool, mpsc::Receiver<Option<String>>)>,
     note: Option<String>,
 }
 
@@ -49,6 +51,7 @@ fn state() -> &'static Mutex<State> {
             textures: HashMap::new(),
             editor: None,
             picking: None,
+            pack: None,
             note: None,
         })
     })
@@ -184,6 +187,32 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
         return;
     };
+    let packed = st
+        .pack
+        .as_ref()
+        .and_then(|(out, rx)| rx.try_recv().ok().map(|p| (*out, p)));
+    if let Some((out, path)) = packed {
+        st.pack = None;
+        if let Some(path) = path {
+            st.note = Some(if out {
+                save_pack(&st.saved, &apps, &path)
+            } else {
+                take_pack(&mut st, &apps, &path)
+            });
+        }
+    }
+    if cfg!(debug_assertions) {
+        // Development: a pack written to or taken from a given file.
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            if let Ok(path) = std::env::var("TZT_RIG_PACK_OUT") {
+                st.note = Some(save_pack(&st.saved, &apps, &path));
+            }
+            if let Ok(path) = std::env::var("TZT_RIG_PACK_IN") {
+                st.note = Some(take_pack(&mut st, &apps, &path));
+            }
+        });
+    }
     let before = st.saved.clone();
 
     // ── The look for every app ───────────────────────────────────────────
@@ -429,6 +458,49 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                 }
             });
         });
+        ui.add_space(10.0);
+        ui_kit::row(ui, |ui| {
+            ui.with_layout(ui_kit::text_layout(), |ui| {
+                ui.label(
+                    egui::RichText::new(tr("Icon packs"))
+                        .font(crate::fonts::medium(14.0))
+                        .color(dc.title),
+                );
+                ui.label(
+                    egui::RichText::new(tr(
+                        "All these choices in one file, to keep or to share. Taking a pack dresses the apps it names.",
+                    ))
+                    .size(12.5)
+                    .color(dc.muted),
+                );
+            });
+            ui.with_layout(ui_kit::end_layout(), |ui| {
+                let idle = st.pack.is_none();
+                let take = ui
+                    .add_enabled_ui(idle, |ui| {
+                        theme::dialog_btn_secondary(ui, tr("Import…"), dc)
+                    })
+                    .inner;
+                if take.clicked() {
+                    st.pack = Some((
+                        false,
+                        crate::app_icons::pick_pack(tr("VANTA"), ui.ctx().clone()),
+                    ));
+                }
+                ui.add_space(8.0);
+                let save = ui
+                    .add_enabled_ui(idle, |ui| {
+                        theme::dialog_btn_secondary(ui, tr("Export…"), dc)
+                    })
+                    .inner;
+                if save.clicked() {
+                    st.pack = Some((
+                        true,
+                        crate::app_icons::save_pack(tr("VANTA"), ui.ctx().clone()),
+                    ));
+                }
+            });
+        });
     });
     ui.add_space(4.0);
     let busy = st.applying.is_some();
@@ -542,6 +614,54 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
     if st.saved != before {
         st.saved.save();
         st.note = None;
+    }
+}
+
+/// Writes the choices as an icon pack at `path`; what to tell the user.
+fn save_pack(saved: &Saved, apps: &[App], path: &str) -> String {
+    use crate::icon_pack;
+    let pack = icon_pack::build(saved, apps, crate::iconify::kept_svg);
+    let mut path = std::path::PathBuf::from(path);
+    if path.extension().is_none() {
+        path.set_extension(icon_pack::EXT);
+    }
+    match std::fs::write(&path, icon_pack::to_bytes(&pack)) {
+        Ok(()) => crate::i18n::trf("Saved: {} apps in the pack.", &[&pack.apps.len()]),
+        Err(_) => tr("The pack couldn't be saved there.").to_owned(),
+    }
+}
+
+/// Takes the icon pack at `path` into the choices; what to tell the user.
+fn take_pack(st: &mut State, apps: &[App], path: &str) -> String {
+    use crate::icon_pack;
+    let Some(pack) = std::fs::read(path)
+        .ok()
+        .and_then(|b| icon_pack::from_bytes(&b))
+    else {
+        return tr("That file isn't an icon pack VANTA can read.").to_owned();
+    };
+    let Some(pictures) = icon_pack::pictures_dir() else {
+        return tr("That file isn't an icon pack VANTA can read.").to_owned();
+    };
+    let taken = icon_pack::take(
+        &pack,
+        apps,
+        &mut st.saved,
+        crate::iconify::keep_svg,
+        &pictures,
+    );
+    st.saved.save();
+    st.textures.clear();
+    if taken.missing == 0 {
+        crate::i18n::trf(
+            "Taken: {} apps dressed. Apply to see them.",
+            &[&taken.dressed],
+        )
+    } else {
+        crate::i18n::trf(
+            "Taken: {} apps dressed, {} aren't on this PC. Apply to see them.",
+            &[&taken.dressed, &taken.missing],
+        )
     }
 }
 
