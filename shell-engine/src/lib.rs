@@ -184,19 +184,9 @@ mod engine {
         unsafe fn GetHandleFromIInspectable(&self, object: *mut c_void, out: *mut u64) -> HRESULT;
     }
 
-    /// A taskbar rectangle we style, and its "Fill" property's index.
-    #[derive(Clone, Copy)]
-    struct Target {
-        handle: u64,
-        fill: u32,
-        /// WinUI (Microsoft.UI.Xaml) rather than the system XAML.
-        winui: bool,
-    }
-
     struct Engine {
         vts: IVisualTreeService,
         diag: Option<IXamlDiagnostics>,
-        targets: Vec<Target>,
         /// The roots Windows reported (the tree's tops, one per XAML island).
         roots: Vec<u64>,
         /// Every element so far: its type, name and parent (for rules).
@@ -282,81 +272,6 @@ mod engine {
         matches!(style, "clear" | "blur" | "acrylic")
     }
 
-    /// Adds a background rectangle as a target and gives it the look.
-    fn add_target(e: &mut Engine, handle: u64, winui: bool) -> bool {
-        let Some(fill) = property_index(&e.vts, handle, "Fill") else {
-            return false;
-        };
-        let t = Target {
-            handle,
-            fill,
-            winui,
-        };
-        e.targets.retain(|x| x.handle != t.handle);
-        e.targets.push(t);
-        mark_found();
-        if see_through(&style()) {
-            apply_xaml(&e.vts, &[t], true);
-        }
-        true
-    }
-
-    /// The index of property `name` on element `handle`.
-    fn property_index(vts: &IVisualTreeService, handle: u64, name: &str) -> Option<u32> {
-        let mut source_count = 0u32;
-        let mut sources: *mut PropertyChainSource = std::ptr::null_mut();
-        let mut count = 0u32;
-        let mut values: *mut PropertyChainValue = std::ptr::null_mut();
-        // SAFETY: out arrays allocated by the call, read and freed here;
-        // each element is moved out so its strings are freed too.
-        unsafe {
-            vts.GetPropertyValuesChain(
-                handle,
-                &mut source_count,
-                &mut sources,
-                &mut count,
-                &mut values,
-            )
-            .ok()
-            .ok()?;
-            let mut found = None;
-            for i in 0..count as usize {
-                let v = std::ptr::read(values.add(i));
-                if found.is_none() && v.property_name == name {
-                    found = Some(v.index);
-                }
-            }
-            for i in 0..source_count as usize {
-                drop(std::ptr::read(sources.add(i)));
-            }
-            CoTaskMemFree(Some(values.cast()));
-            CoTaskMemFree(Some(sources.cast()));
-            found
-        }
-    }
-
-    /// A see-through brush, made fresh for each target.
-    fn clear_brush(vts: &IVisualTreeService, winui: bool) -> Option<u64> {
-        let ty = BSTR::from(if winui {
-            "Microsoft.UI.Xaml.Media.SolidColorBrush"
-        } else {
-            "Windows.UI.Xaml.Media.SolidColorBrush"
-        });
-        let val = BSTR::from("#00000000");
-        let mut h = 0u64;
-        // SAFETY: both strings alive for the call; the BSTRs are lent.
-        unsafe {
-            vts.CreateInstance(
-                std::mem::transmute_copy(&ty),
-                std::mem::transmute_copy(&val),
-                &mut h,
-            )
-        }
-        .ok()
-        .ok()?;
-        Some(h)
-    }
-
     /// Lets VANTA see that the taskbar was found (a named event kept open
     /// for the life of Explorer).
     fn mark_found() {
@@ -367,23 +282,6 @@ mod engine {
         let name = wide(super::FOUND_EVENT);
         // SAFETY: a named event of our own, never closed on purpose.
         let _ = unsafe { CreateEventW(None, true, true, PCWSTR(name.as_ptr())) };
-    }
-
-    /// Makes the taskbar's own XAML background see-through, or gives it back.
-    fn apply_xaml(vts: &IVisualTreeService, targets: &[Target], on: bool) {
-        for t in targets {
-            // SAFETY: handles from this service; failures are skipped.
-            unsafe {
-                if !on {
-                    let _ = vts.ClearProperty(t.handle, t.fill);
-                } else if let Some(b) = clear_brush(vts, t.winui) {
-                    let hr = vts.SetProperty(t.handle, b, t.fill);
-                    log(&format!("set fill 0x{:08x}", hr.0));
-                } else {
-                    log("no brush");
-                }
-            }
-        }
     }
 
     #[repr(C)]
@@ -863,9 +761,9 @@ mod engine {
     fn apply_all(engines: &[Engine]) {
         let style = style();
         let on = see_through(&style);
-        for e in engines {
-            apply_xaml(&e.vts, &e.targets, on);
-        }
+        // The XAML itself is styled by rules (see the styler); here only the
+        // window effect behind it.
+        let _ = engines;
         apply_accent(if on { &style } else { "normal" });
     }
 
@@ -961,25 +859,9 @@ mod engine {
                 {
                     log(&format!("tree[{}] m{mutation}: {ty} {name}", self.idx));
                 }
-                // (The whole tree comes with the second callback: no walk.)
-                if name != "BackgroundFill" && name != "BackgroundStroke" {
-                    return;
-                }
-                if !text(element.type_name).ends_with("Rectangle") {
-                    return;
-                }
-                let mut guard = ENGINES
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let Some(e) = guard.get_mut(self.idx) else {
-                    return;
-                };
-                if mutation == 0 {
-                    let winui = text(element.type_name).starts_with("Microsoft.");
-                    let ok = add_target(e, element.handle, winui);
-                    log(&format!("target {name}: {ok}"));
-                } else {
-                    e.targets.retain(|x| x.handle != element.handle);
+                // The taskbar is there: VANTA can see the engine reached it.
+                if mutation == 0 && name == "TaskbarFrame" {
+                    mark_found();
                 }
             }));
             S_OK
@@ -1022,7 +904,6 @@ mod engine {
                             None
                         }
                     },
-                    targets: Vec::new(),
                     roots: Vec::new(),
                     nodes: std::collections::HashMap::new(),
                     applied: Vec::new(),
@@ -1089,7 +970,6 @@ mod engine {
                         .map(|e| Engine {
                             vts: e.vts.clone(),
                             diag: None,
-                            targets: e.targets.clone(),
                             roots: Vec::new(),
                             nodes: std::collections::HashMap::new(),
                             applied: Vec::new(),
