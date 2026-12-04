@@ -337,6 +337,26 @@ mod engine {
             let set: SetWca = std::mem::transmute(f);
             let mut found: Vec<HWND> = Vec::new();
             let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut Vec<HWND> as isize));
+            if state == 0 {
+                // Windows' own look: the taskbar is asked to lay its own
+                // backdrop again (an empty effect would draw it black on
+                // Windows 11).
+                for h in found {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        Some(h),
+                        0x0320, // WM_DWMCOLORIZATIONCOLORCHANGED
+                        windows::Win32::Foundation::WPARAM(0),
+                        LPARAM(0),
+                    );
+                    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        Some(h),
+                        0x031A, // WM_THEMECHANGED
+                        windows::Win32::Foundation::WPARAM(0),
+                        LPARAM(0),
+                    );
+                }
+                return;
+            }
             for h in found {
                 let mut a = Accent {
                     state,
@@ -827,8 +847,29 @@ mod engine {
                                 }
                             }
                         } else {
-                            e.nodes.remove(&element.handle);
-                            e.applied.retain(|(h, _)| *h != element.handle);
+                            // Windows reports only the top of a subtree that
+                            // goes: everything under it goes too (a handle
+                            // left behind would point at a freed element).
+                            let gone = element.handle;
+                            let mut dead: std::collections::HashSet<u64> =
+                                std::iter::once(gone).collect();
+                            for &h in e.nodes.keys() {
+                                let mut at = h;
+                                for _ in 0..256 {
+                                    let Some(n) = e.nodes.get(&at) else { break };
+                                    if n.parent == gone {
+                                        dead.insert(h);
+                                        break;
+                                    }
+                                    if n.parent == 0 {
+                                        break;
+                                    }
+                                    at = n.parent;
+                                }
+                            }
+                            e.nodes.retain(|h, _| !dead.contains(h));
+                            e.applied.retain(|(h, _)| !dead.contains(h));
+                            e.queue.retain(|h| !dead.contains(h));
                         }
                     }
                 }

@@ -1,0 +1,151 @@
+//! Real pictures of Windows with each look, for the Aesthetics page: taken
+//! from a real screen with the option on, so a choice shows what it does.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+const PICTURES: &[(&str, &[u8])] = &[
+    (
+        "align-0",
+        include_bytes!("../../assets/previews/align-0.png"),
+    ),
+    (
+        "align-1",
+        include_bytes!("../../assets/previews/align-1.png"),
+    ),
+    (
+        "combine-0",
+        include_bytes!("../../assets/previews/combine-0.png"),
+    ),
+    (
+        "combine-1",
+        include_bytes!("../../assets/previews/combine-1.png"),
+    ),
+    (
+        "combine-2",
+        include_bytes!("../../assets/previews/combine-2.png"),
+    ),
+    (
+        "search-0",
+        include_bytes!("../../assets/previews/search-0.png"),
+    ),
+    (
+        "search-1",
+        include_bytes!("../../assets/previews/search-1.png"),
+    ),
+    (
+        "search-2",
+        include_bytes!("../../assets/previews/search-2.png"),
+    ),
+    (
+        "search-3",
+        include_bytes!("../../assets/previews/search-3.png"),
+    ),
+    (
+        "seconds-0",
+        include_bytes!("../../assets/previews/seconds-0.png"),
+    ),
+    (
+        "seconds-1",
+        include_bytes!("../../assets/previews/seconds-1.png"),
+    ),
+    (
+        "start-hidden",
+        include_bytes!("../../assets/previews/start-hidden.png"),
+    ),
+    (
+        "start-shown",
+        include_bytes!("../../assets/previews/start-shown.png"),
+    ),
+    (
+        "system-0",
+        include_bytes!("../../assets/previews/system-0.png"),
+    ),
+    (
+        "system-1",
+        include_bytes!("../../assets/previews/system-1.png"),
+    ),
+    (
+        "taskview-0",
+        include_bytes!("../../assets/previews/taskview-0.png"),
+    ),
+    (
+        "taskview-1",
+        include_bytes!("../../assets/previews/taskview-1.png"),
+    ),
+    ("theme-", include_bytes!("../../assets/previews/theme-.png")),
+    (
+        "theme-clear",
+        include_bytes!("../../assets/previews/theme-clear.png"),
+    ),
+    (
+        "theme-frosted",
+        include_bytes!("../../assets/previews/theme-frosted.png"),
+    ),
+    (
+        "theme-midnight",
+        include_bytes!("../../assets/previews/theme-midnight.png"),
+    ),
+    (
+        "theme-outline",
+        include_bytes!("../../assets/previews/theme-outline.png"),
+    ),
+    (
+        "theme-pills",
+        include_bytes!("../../assets/previews/theme-pills.png"),
+    ),
+    (
+        "transparency-0",
+        include_bytes!("../../assets/previews/transparency-0.png"),
+    ),
+    (
+        "transparency-1",
+        include_bytes!("../../assets/previews/transparency-1.png"),
+    ),
+];
+
+/// The picture `name` as a texture (made once).
+pub fn texture(ctx: &egui::Context, name: &str) -> Option<egui::TextureHandle> {
+    static CACHE: Mutex<Option<HashMap<String, Option<egui::TextureHandle>>>> = Mutex::new(None);
+    let mut guard = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let cache = guard.get_or_insert_with(HashMap::new);
+    if let Some(t) = cache.get(name) {
+        return t.clone();
+    }
+    // Pictures taken on this very PC come first (`previews` in the app's
+    // data folder); the ones built in otherwise.
+    let own = crate::windows::aesthetics_page::data_dir()
+        .map(|d| d.join("previews").join(format!("{name}.png")))
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| image::load_from_memory(&b).ok());
+    let tex = own
+        .or_else(|| {
+            PICTURES
+                .iter()
+                .find(|(n, _)| *n == name)
+                .and_then(|(_, bytes)| image::load_from_memory(bytes).ok())
+        })
+        .map(|img| {
+            let img = img.to_rgba8();
+            let (w, h) = img.dimensions();
+            ctx.load_texture(
+                format!("preview-{name}"),
+                egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &img),
+                egui::TextureOptions::LINEAR,
+            )
+        });
+    cache.insert(name.to_owned(), tex.clone());
+    tex
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_picture_reads() {
+        for (name, bytes) in super::PICTURES {
+            assert!(image::load_from_memory(bytes).is_ok(), "{name}");
+        }
+    }
+}

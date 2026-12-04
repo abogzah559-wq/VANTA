@@ -4,6 +4,7 @@ pub mod capture_page;
 pub mod control;
 pub mod display_page;
 pub mod history;
+pub mod previews;
 pub mod profile_look;
 pub mod settings;
 pub mod status;

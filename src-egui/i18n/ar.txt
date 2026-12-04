@@ -1509,3 +1509,14 @@ Lower it until every square still shows, the first one only just.	اخفضه ح�
 Raise it until every square still shows against the white, the first one only just.	ارفعه حتى تظل كل المربعات ظاهرة على الأبيض، والأول بالكاد.
 Move it until every square shows, the first one only just.	حرّكه حتى تظهر كل المربعات، والأول بالكاد.
 From a step back, move it until the patch marked 2.2 melts into the lines around it.	ابتعد قليلًا عن الشاشة، وحرّكه حتى يذوب المربع المكتوب تحته 2.2 في الخطوط حوله.
+Icon and label	أيقونة واسم
+Shown	ظاهر
+Hours and minutes	ساعات ودقائق
+With seconds	مع الثواني
+Light or dark	فاتح أو داكن
+Taskbar theme	ثيم شريط المهام
+Restyles Windows' own taskbar, live	يغيّر شكل شريط مهام Windows نفسه، فورًا
+Start button	زر ابدأ
+Pills	كبسولات
+Midnight	أسود
+Frosted	مُثلّج

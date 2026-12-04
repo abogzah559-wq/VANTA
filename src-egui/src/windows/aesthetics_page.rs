@@ -434,6 +434,105 @@ fn tiles<T: PartialEq + Clone>(
     });
 }
 
+/// The options as a list of rows, the way System Settings shows choices:
+/// each row with its mark and name, and a real picture of Windows with that
+/// option on at its far end (sharp, at the screen's own pixels).
+fn picture_options<T: PartialEq + Clone>(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    key: &str,
+    value: &mut T,
+    options: &[(T, &str, &str)],
+) {
+    let ctx = ui.ctx().clone();
+    let ppp = ctx.pixels_per_point();
+    ui.push_id(key, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let n = options.len();
+        for (i, (v, name, picture)) in options.iter().enumerate() {
+            let tex = super::previews::texture(&ctx, picture);
+            let w = ui.available_width();
+            // The picture at its own pixels, smaller only if it must be.
+            let (pw, ph) = tex.as_ref().map_or((0.0, 0.0), |t| {
+                let sz = t.size_vec2() / ppp;
+                let room = (w * 0.62).max(120.0);
+                let k = (room / sz.x).min(1.0);
+                (sz.x * k, sz.y * k)
+            });
+            let row_h = (ph + 20.0).max(52.0);
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, row_h), egui::Sense::click());
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let chosen = *value == *v;
+            let hover = ui
+                .ctx()
+                .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+            let p = ui.painter();
+            if hover > 0.0 {
+                p.rect_filled(
+                    rect.shrink2(vec2(4.0, 2.0)),
+                    8.0,
+                    Color32::from_white_alpha((10.0 * hover) as u8),
+                );
+            }
+            if i + 1 < n {
+                p.line_segment(
+                    [
+                        pos2(rect.left() + 16.0, rect.bottom() - 0.5),
+                        pos2(rect.right() - 16.0, rect.bottom() - 0.5),
+                    ],
+                    Stroke::new(1.0, dc.card_border),
+                );
+            }
+            let rtl = ui_kit::rtl();
+            let mark_x = if rtl {
+                rect.right() - 26.0
+            } else {
+                rect.left() + 26.0
+            };
+            let c = pos2(mark_x, rect.center().y);
+            if chosen {
+                p.circle_filled(c, 9.0, ACCENT);
+                p.circle_filled(c, 3.5, Color32::WHITE);
+            } else {
+                p.circle_stroke(c, 8.5, Stroke::new(1.5, dc.muted));
+            }
+            let (tx, align) = if rtl {
+                (mark_x - 20.0, egui::Align2::RIGHT_CENTER)
+            } else {
+                (mark_x + 20.0, egui::Align2::LEFT_CENTER)
+            };
+            p.text(
+                pos2(tx, rect.center().y),
+                align,
+                tr(name),
+                crate::fonts::medium(14.0),
+                if chosen { dc.title } else { dc.muted },
+            );
+            if let Some(t) = tex {
+                let px = if rtl {
+                    rect.left() + 16.0
+                } else {
+                    rect.right() - 16.0 - pw
+                };
+                let r = Rect::from_min_size(pos2(px, rect.center().y - ph / 2.0), vec2(pw, ph));
+                egui::Image::new(&t).corner_radius(6).paint_at(ui, r);
+                ui.painter().rect_stroke(
+                    r.expand(1.0),
+                    7.0,
+                    Stroke::new(
+                        if chosen { 2.0 } else { 1.0 },
+                        if chosen { ACCENT } else { dc.card_border },
+                    ),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            if resp.clicked() {
+                *value = v.clone();
+            }
+        }
+    });
+}
+
 /// A titled block on the page holding tiles.
 fn block(
     ui: &mut egui::Ui,
@@ -494,36 +593,43 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
         .unwrap_or_else(|| draft.taskbar_style.clone());
     drop(st);
 
-    // ── The preview ───────────────────────────────────────────────────
-    let w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(w, (w * 0.34).min(260.0)), egui::Sense::hover());
-    let wall_tex = {
-        let ctx = ui.ctx().clone();
-        let id = egui::Id::unique("aesthetics-wallpaper");
-        match ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
-            Some(t) => Some(t),
-            None => {
-                let got = wallpaper_pixels().lock_safe().clone();
-                match got {
-                    Some(Some((px, w, h))) => {
-                        let t = ctx.load_texture(
-                            "aesthetics-wallpaper",
-                            egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px),
-                            egui::TextureOptions::LINEAR,
-                        );
-                        ctx.data_mut(|d| d.insert_temp(id, t.clone()));
-                        Some(t)
-                    }
-                    Some(None) => None,
-                    None => {
-                        ctx.request_repaint_after(Duration::from_millis(150));
-                        None
+    // ── The preview (Windows 10: drawn; Windows 11 has real pictures
+    // beside every option instead) ─────────────────────────────────────
+    if !crate::tweaks::is_windows_11() {
+        let w = ui.available_width();
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(w, (w * 0.34).min(260.0)), egui::Sense::hover());
+        let wall_tex = {
+            let ctx = ui.ctx().clone();
+            let id = egui::Id::unique("aesthetics-wallpaper");
+            match ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+                Some(t) => Some(t),
+                None => {
+                    let got = wallpaper_pixels().lock_safe().clone();
+                    match got {
+                        Some(Some((px, w, h))) => {
+                            let t = ctx.load_texture(
+                                "aesthetics-wallpaper",
+                                egui::ColorImage::from_rgba_unmultiplied(
+                                    [w as usize, h as usize],
+                                    &px,
+                                ),
+                                egui::TextureOptions::LINEAR,
+                            );
+                            ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+                            Some(t)
+                        }
+                        Some(None) => None,
+                        None => {
+                            ctx.request_repaint_after(Duration::from_millis(150));
+                            None
+                        }
                     }
                 }
             }
-        }
-    };
-    paint_preview(ui.painter(), rect, &want, &style, wall_tex.as_ref());
+        };
+        paint_preview(ui.painter(), rect, &want, &style, wall_tex.as_ref());
+    }
     ui.add_space(22.0);
 
     ui_kit::conflict_notes(ui, dc);
@@ -615,19 +721,12 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
         }
         if win11 {
             block(ui, dc, "Taskbar alignment", "", |ui| {
-                let base = want.clone();
-                tiles(
+                picture_options(
                     ui,
                     dc,
                     "align",
                     &mut want.align,
-                    &[(0u32, "Left"), (1, "Centre")],
-                    |p, r, v| {
-                        paint_wallpaper(p, r);
-                        let mut l = base.clone();
-                        l.align = *v;
-                        paint_taskbar(p, r, &l, "normal", 0.7);
-                    },
+                    &[(0u32, "Left", "align-0"), (1, "Centre", "align-1")],
                 );
             });
         }
@@ -637,48 +736,67 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
             "Taskbar buttons",
             "Combined into one icon, or each window with its name",
             |ui| {
-                let base = want.clone();
-                tiles(
+                picture_options(
                     ui,
                     dc,
                     "combine",
                     &mut want.combine,
                     &[
-                        (0u32, "Always combine"),
-                        (1, "When it fills up"),
-                        (2, "Never: show names"),
+                        (0u32, "Always combine", "combine-0"),
+                        (1, "When it fills up", "combine-1"),
+                        (2, "Never: show names", "combine-2"),
                     ],
-                    |p, r, v| {
-                        paint_wallpaper(p, r);
-                        let mut l = base.clone();
-                        l.combine = *v;
-                        paint_taskbar(p, r, &l, "normal", 0.7);
-                    },
                 );
             },
         );
         if win11 {
             block(ui, dc, "Search on the taskbar", "", |ui| {
-                let base = want.clone();
-                tiles(
+                picture_options(
                     ui,
                     dc,
                     "search",
                     &mut want.search,
-                    &[(0u32, "Hidden"), (1, "Icon"), (2, "Search box")],
-                    |p, r, v| {
-                        paint_wallpaper(p, r);
-                        let mut l = base.clone();
-                        l.search = *v;
-                        paint_taskbar(p, r, &l, "normal", 0.7);
-                    },
+                    &[
+                        (0u32, "Hidden", "search-0"),
+                        (1, "Icon", "search-1"),
+                        (3, "Icon and label", "search-3"),
+                        (2, "Search box", "search-2"),
+                    ],
+                );
+            });
+        }
+        if win11 {
+            block(ui, dc, "Task view button", "", |ui| {
+                picture_options(
+                    ui,
+                    dc,
+                    "taskview",
+                    &mut want.task_view,
+                    &[
+                        (true, "Shown", "taskview-1"),
+                        (false, "Hidden", "taskview-0"),
+                    ],
+                );
+            });
+            block(ui, dc, "Clock", "", |ui| {
+                picture_options(
+                    ui,
+                    dc,
+                    "seconds",
+                    &mut want.seconds,
+                    &[
+                        (false, "Hours and minutes", "seconds-0"),
+                        (true, "With seconds", "seconds-1"),
+                    ],
                 );
             });
         }
         ui_kit::group(ui, dc, Some("More for the taskbar"), None, |g| {
-            g.row("Task view button", None, |ui| {
-                ui_kit::toggle(ui, dc, &mut want.task_view);
-            });
+            if !win11 {
+                g.row("Task view button", None, |ui| {
+                    ui_kit::toggle(ui, dc, &mut want.task_view);
+                });
+            }
             g.row(
                 "Hide the taskbar by itself",
                 Some("It slides away and comes back when the pointer reaches the edge"),
@@ -686,9 +804,11 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                     ui_kit::toggle(ui, dc, &mut want.auto_hide);
                 },
             );
-            g.row("Seconds on the clock", None, |ui| {
-                ui_kit::toggle(ui, dc, &mut want.seconds);
-            });
+            if !win11 {
+                g.row("Seconds on the clock", None, |ui| {
+                    ui_kit::toggle(ui, dc, &mut want.seconds);
+                });
+            }
             if !win11 {
                 g.row("Small taskbar", None, |ui| {
                     ui_kit::toggle(ui, dc, &mut want.small_icons);
@@ -784,17 +904,34 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                 },
             );
         });
-        ui_kit::group(ui, dc, Some("Windows"), None, |g| {
-            g.row("Dark taskbar and Start", None, |ui| {
-                ui_kit::toggle(ui, dc, &mut want.dark_system);
-            });
-            g.row(
-                "Transparency effects",
-                Some("Start, the taskbar and some windows let a little of the desktop through"),
-                |ui| {
-                    ui_kit::toggle(ui, dc, &mut want.transparency);
-                },
+        block(ui, dc, "Taskbar and Start", "Light or dark", |ui| {
+            picture_options(
+                ui,
+                dc,
+                "system",
+                &mut want.dark_system,
+                &[(false, "Light", "system-1"), (true, "Dark", "system-0")],
             );
+        });
+        block(
+            ui,
+            dc,
+            "Transparency effects",
+            "Start, the taskbar and some windows let a little of the desktop through",
+            |ui| {
+                picture_options(
+                    ui,
+                    dc,
+                    "transparency",
+                    &mut want.transparency,
+                    &[
+                        (true, "On", "transparency-1"),
+                        (false, "Off", "transparency-0"),
+                    ],
+                );
+            },
+        );
+        ui_kit::group(ui, dc, Some("Windows"), None, |g| {
             g.row("Accent colour on title bars", None, |ui| {
                 ui_kit::toggle(ui, dc, &mut want.accent_titles);
             });
@@ -919,103 +1056,33 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
         "Taskbar theme",
         "Restyles Windows' own taskbar, live",
         |ui| {
-            tiles(
-                ui,
-                dc,
-                "shell-theme",
-                &mut m.taskbar_theme,
-                &shell_mods::TASKBAR_THEMES
-                    .iter()
-                    .map(|(id, name)| ((*id).to_owned(), *name))
-                    .collect::<Vec<_>>(),
-                |p, r, theme| {
-                    paint_wallpaper(p, r);
-                    paint_theme(p, r, theme, false);
-                },
-            );
+            let pictures: Vec<String> = shell_mods::TASKBAR_THEMES
+                .iter()
+                .map(|(id, _)| format!("theme-{id}"))
+                .collect();
+            let options: Vec<(String, &str, &str)> = shell_mods::TASKBAR_THEMES
+                .iter()
+                .zip(&pictures)
+                .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                .collect();
+            picture_options(ui, dc, "shell-theme", &mut m.taskbar_theme, &options);
         },
     );
     block(ui, dc, "Start button", "", |ui| {
-        tiles(
+        picture_options(
             ui,
             dc,
             "shell-start",
             &mut m.hide_start,
-            &[(false, "Shown"), (true, "Hidden")],
-            |p, r, hide| {
-                paint_wallpaper(p, r);
-                paint_theme(p, r, "", *hide);
-            },
+            &[
+                (false, "Shown", "start-shown"),
+                (true, "Hidden", "start-hidden"),
+            ],
         );
     });
     if m != before {
         shell_mods::set(&m);
         *MODS.lock_safe() = Some(m);
-    }
-}
-
-/// A small taskbar in a theme, for the previews.
-fn paint_theme(p: &egui::Painter, r: Rect, theme: &str, no_start: bool) {
-    let bar = Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 16.0), r.max);
-    let (fill, edge) = match theme {
-        "clear" | "pills" => (Color32::TRANSPARENT, Color32::TRANSPARENT),
-        "midnight" => (Color32::BLACK, Color32::TRANSPARENT),
-        "frosted" => (Color32::from_white_alpha(70), Color32::from_white_alpha(60)),
-        "outline" => (
-            Color32::from_rgba_unmultiplied(16, 16, 20, 230),
-            Color32::from_rgb(96, 205, 255),
-        ),
-        _ => (
-            Color32::from_rgba_unmultiplied(32, 32, 36, 235),
-            Color32::from_white_alpha(25),
-        ),
-    };
-    p.rect_filled(bar, 0.0, fill);
-    p.line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0, edge));
-    let n = if no_start { 5 } else { 6 };
-    let size = 9.0;
-    let gap = 4.0;
-    let total = n as f32 * size + (n - 1) as f32 * gap;
-    let mut x = bar.center().x - total / 2.0;
-    for i in 0..n {
-        let c = egui::pos2(x + size / 2.0, bar.center().y - 1.0);
-        let cell = Rect::from_center_size(c, egui::vec2(size + 3.0, size + 3.0));
-        match theme {
-            "pills" => {
-                p.rect_filled(cell, 4.0, Color32::from_white_alpha(40));
-            }
-            "outline" => {
-                p.rect_stroke(
-                    cell,
-                    2.0,
-                    Stroke::new(0.8, Color32::from_white_alpha(70)),
-                    egui::StrokeKind::Inside,
-                );
-            }
-            _ => {}
-        }
-        let col = if i == 0 && !no_start {
-            Color32::from_rgb(76, 194, 255)
-        } else {
-            Color32::from_gray(200)
-        };
-        p.rect_filled(
-            Rect::from_center_size(c, egui::vec2(size - 2.0, size - 2.0)),
-            2.0,
-            col,
-        );
-        if i > 1 && i < 4 {
-            let run = match theme {
-                "pills" | "outline" => Color32::from_rgb(96, 205, 255),
-                _ => Color32::from_gray(170),
-            };
-            p.rect_filled(
-                Rect::from_center_size(egui::pos2(c.x, bar.bottom() - 2.0), egui::vec2(4.0, 1.5)),
-                1.0,
-                run,
-            );
-        }
-        x += size + gap;
     }
 }
 
