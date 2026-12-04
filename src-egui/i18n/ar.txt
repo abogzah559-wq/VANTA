@@ -1460,11 +1460,6 @@ Every tweak, one by one ({}), for when you know exactly what you want.	كل ال
 The full list is below.	القائمة الكاملة تحت.
 Choosing a level marks its changes; nothing changes until you press Apply at the bottom. Every change can be turned off again in the list.	اختيار المستوى يحدّد تعديلاته، وما يتغيّر شي إلا لما تضغط «تطبيق» تحت. وكل تعديل تقدر ترجّعه من القائمة.
 Working…	جاري العمل…
-VANTA Files	ملفات VANTA
-A fast file manager in VANTA's look: tabs, search, thumbnails, and Windows' own copy and delete. Turning it off gives File Explorer its place back.	مدير ملفات سريع بشكل VANTA: تبويبات وبحث وصور مصغّرة، والنسخ والحذف من Windows نفسه. إيقافه يرجّع مستكشف الملفات مكانه.
-Open folders in VANTA Files	فتح المجلدات في ملفات VANTA
-Double-clicking a folder, Win+E and every "Open folder" use it instead of File Explorer	النقر المزدوج على أي مجلد، وWin+E، وكل «فتح المجلد» يستخدمونه بدل مستكشف الملفات
-Open VANTA Files now	افتح ملفات VANTA الحين
 Windows and colours	النوافذ والألوان
 Taskbar	شريط المهام
 Dock	الشريط السفلي

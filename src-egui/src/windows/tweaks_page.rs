@@ -372,31 +372,6 @@ pub fn page(
     );
     // ── The file manager ──────────────────────────────────────────────
     ui.add_space(16.0);
-    ui_kit::group(
-        ui,
-        dc,
-        Some("VANTA Files"),
-        Some("A fast file manager in VANTA's look: tabs, search, thumbnails, and Windows' own copy and delete. Turning it off gives File Explorer its place back."),
-        |g| {
-            g.row(
-                "Open folders in VANTA Files",
-                Some("Double-clicking a folder, Win+E and every \"Open folder\" use it instead of File Explorer"),
-                |ui| {
-                    let mut on = crate::files_default::is_on();
-                    if ui_kit::toggle(ui, dc, &mut on).changed() {
-                        let _ = crate::files_default::set(on);
-                    }
-                },
-            );
-            g.row("Open VANTA Files now", None, |ui| {
-                if theme::dialog_btn_secondary(ui, tr("Open"), dc).clicked() {
-                    if let Some(exe) = crate::files_default::exe() {
-                        let _ = std::process::Command::new(exe).spawn();
-                    }
-                }
-            });
-        },
-    );
     let reboot = state().lock_safe().reboot_step;
     if let Some(step) = reboot {
         ui.add_space(8.0);

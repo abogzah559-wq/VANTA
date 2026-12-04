@@ -17,7 +17,6 @@ pub mod display_control;
 pub mod dock_link;
 pub mod elevation;
 pub mod files_default;
-pub mod files_look;
 pub mod folder_guard;
 pub mod fonts;
 pub mod gallery;
@@ -44,6 +43,7 @@ pub mod ring;
 pub mod runtime;
 pub mod screen_color;
 pub mod screen_fx;
+pub mod shell_mods;
 pub mod shell_select;
 #[cfg(windows)]
 pub mod single_instance;

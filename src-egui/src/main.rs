@@ -994,6 +994,10 @@ fn main() {
     // Earlier versions hid shortcut arrows with an icon newer Windows 11
     // draws as a black square: swapped for VANTA's see-through one.
     std::thread::spawn(tzt_rig::aesthetics::fix_old_arrow);
+    // The old file manager is gone: folders open in File Explorer again.
+    std::thread::spawn(tzt_rig::files_default::undo);
+    // The Windows 11 shell add-ons chosen before.
+    tzt_rig::shell_mods::start();
 
     // Opt the process into dark mode for OS-drawn UI elements (tray context menu).
     #[cfg(windows)]

@@ -1,0 +1,244 @@
+//! Windows 11 shell add-ons: VANTA's engine (`vanta_shell.dll`) loaded into
+//! Explorer restyles its XAML from rules. Each add-on here is a set of
+//! rules written for VANTA; the chosen ones are joined and handed to the
+//! engine, which applies them live (and clears them when turned off).
+
+use serde::{Deserialize, Serialize};
+
+/// What is turned on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mods {
+    /// The taskbar's theme: "" (Windows' own) or a theme's id.
+    pub taskbar_theme: String,
+    /// The Start button is gone from the taskbar.
+    pub hide_start: bool,
+}
+
+impl Mods {
+    pub fn any(&self) -> bool {
+        !self.taskbar_theme.is_empty() || self.hide_start
+    }
+}
+
+/// The taskbar themes: id and name.
+pub const TASKBAR_THEMES: &[(&str, &str)] = &[
+    ("", "Windows"),
+    ("clear", "Clear"),
+    ("pills", "Pills"),
+    ("midnight", "Midnight"),
+    ("frosted", "Frosted"),
+    ("outline", "Outline"),
+];
+
+/// The rules of a taskbar theme.
+fn taskbar_rules(theme: &str) -> &'static str {
+    match theme {
+        "clear" => concat!(
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=Transparent\n",
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Visibility=Collapsed\n",
+        ),
+        "pills" => concat!(
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=Transparent\n",
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Visibility=Collapsed\n",
+            "TaskListButton > Border#BackgroundElement | CornerRadius=12\n",
+            "TaskListButton > Border#BackgroundElement | Background=#26FFFFFF\n",
+            "TaskListButton > Border#BackgroundElement | Margin=2,4,2,4\n",
+            "TaskListButton > Rectangle#RunningIndicator | Fill=#FF60CDFF\n",
+            "ExperienceToggleButton > Border#BackgroundElement | CornerRadius=12\n",
+        ),
+        "midnight" => concat!(
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=#FF000000\n",
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Visibility=Collapsed\n",
+            "TaskListButton > Rectangle#RunningIndicator | Fill=#FFFFFFFF\n",
+        ),
+        "frosted" => concat!(
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=#40FFFFFF\n",
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Fill=#30FFFFFF\n",
+            "TaskListButton > Border#BackgroundElement | CornerRadius=8\n",
+        ),
+        "outline" => concat!(
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=#E0101014\n",
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Fill=#FF60CDFF\n",
+            "TaskListButton > Border#BackgroundElement | CornerRadius=6\n",
+            "TaskListButton > Border#BackgroundElement | BorderThickness=1\n",
+            "TaskListButton > Border#BackgroundElement | BorderBrush=#40FFFFFF\n",
+            "TaskListButton > Rectangle#RunningIndicator | Fill=#FF60CDFF\n",
+        ),
+        _ => "",
+    }
+}
+
+/// What shows behind the taskbar's XAML for a theme: the desktop (clear),
+/// frosted glass (acrylic), or Windows' own.
+fn window_effect(theme: &str) -> &'static str {
+    match theme {
+        "clear" | "pills" => "clear",
+        "frosted" => "acrylic",
+        _ => "normal",
+    }
+}
+
+/// Every rule the chosen add-ons need, one per line.
+pub fn rules(m: &Mods) -> String {
+    let mut out = String::new();
+    out.push_str(taskbar_rules(&m.taskbar_theme));
+    if m.hide_start {
+        out.push_str("Taskbar.ExperienceToggleButton#LaunchListButton | Width=0\n");
+    }
+    out
+}
+
+fn path() -> Option<std::path::PathBuf> {
+    crate::windows::aesthetics_page::data_dir().map(|d| d.join("shell-mods.json"))
+}
+
+pub fn load() -> Mods {
+    path()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save(m: &Mods) {
+    if let Some(p) = path() {
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Ok(b) = serde_json::to_vec_pretty(m) {
+            let _ = std::fs::write(p, b);
+        }
+    }
+}
+
+/// Saves the add-ons and has the engine apply them (loading it into
+/// Explorer first when needed).
+pub fn set(m: &Mods) {
+    save(m);
+    let rules = rules(m);
+    let any = m.any();
+    #[cfg(windows)]
+    vanta_shell::host::set_style(window_effect(&m.taskbar_theme));
+    std::thread::spawn(move || apply(&rules, any));
+}
+
+/// On VANTA's start: what was chosen before, applied again.
+pub fn start() {
+    let m = load();
+    if m.any() {
+        #[cfg(windows)]
+        vanta_shell::host::set_style(window_effect(&m.taskbar_theme));
+        let rules = rules(&m);
+        std::thread::spawn(move || apply(&rules, true));
+    }
+}
+
+#[cfg(windows)]
+fn write_rules(rules: &str) {
+    use winreg::enums::HKEY_CURRENT_USER;
+    if let Ok((k, _)) = winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(vanta_shell::KEY) {
+        let _ = k.set_value("Rules", &rules.to_owned());
+    }
+}
+
+#[cfg(windows)]
+fn apply(rules: &str, any: bool) {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    static LOADED_IN: AtomicU32 = AtomicU32::new(0);
+    static WATCH: AtomicBool = AtomicBool::new(false);
+    static ON: AtomicBool = AtomicBool::new(false);
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    write_rules(rules);
+    ON.store(any, Ordering::Relaxed);
+    fn load_now(loaded: &AtomicU32) {
+        let _one = ONE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(pid) = vanta_shell::host::explorer_pid() else {
+            return;
+        };
+        if loaded.load(Ordering::Relaxed) == pid {
+            vanta_shell::host::refresh();
+            return;
+        }
+        let Some(dll) = engine_copy() else {
+            return;
+        };
+        match vanta_shell::host::inject(&dll) {
+            Ok(p) => {
+                loaded.store(p, Ordering::Relaxed);
+                vanta_shell::host::refresh();
+            }
+            Err(e) => {
+                if let Some(dir) = crate::windows::aesthetics_page::data_dir() {
+                    tzt_core::debug::append_debug_log(&dir, &format!("shell add-ons: {e}"));
+                }
+            }
+        }
+    }
+    if any || LOADED_IN.load(Ordering::Relaxed) != 0 {
+        load_now(&LOADED_IN);
+    }
+    // A new Explorer (restarted, or after a crash) gets the engine again.
+    if any && !WATCH.swap(true, Ordering::AcqRel) {
+        std::thread::spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            if !ON.load(Ordering::Relaxed) {
+                continue;
+            }
+            let now = vanta_shell::host::explorer_pid().unwrap_or(0);
+            if now != 0 && now != LOADED_IN.load(Ordering::Relaxed) {
+                // Its taskbar is built a moment after it starts.
+                std::thread::sleep(std::time::Duration::from_secs(4));
+                load_now(&LOADED_IN);
+            }
+        });
+    }
+}
+
+#[cfg(not(windows))]
+fn apply(_rules: &str, _any: bool) {}
+
+/// The engine as Explorer loads it: a copy of the installed one, named by
+/// its size and date (Explorer keeps a loaded copy open for its life, so
+/// an update of VANTA writes a new copy instead).
+#[cfg(windows)]
+fn engine_copy() -> Option<std::path::PathBuf> {
+    let src = std::env::current_exe()
+        .ok()?
+        .with_file_name("vanta_shell.dll");
+    let meta = std::fs::metadata(&src).ok()?;
+    let stamp = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let dir = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+        .join("VANTA")
+        .join("shell");
+    std::fs::create_dir_all(&dir).ok()?;
+    let dst = dir.join(format!("vanta_shell-{}-{stamp}.dll", meta.len()));
+    if !dst.exists() {
+        std::fs::copy(&src, &dst).ok()?;
+    }
+    Some(dst)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_theme_has_rules_but_windows() {
+        for (id, _) in TASKBAR_THEMES {
+            assert_eq!(taskbar_rules(id).is_empty(), id.is_empty(), "{id}");
+        }
+        let m = Mods {
+            taskbar_theme: "pills".into(),
+            hide_start: true,
+        };
+        let r = rules(&m);
+        assert!(r.contains("LaunchListButton | Width=0"));
+        assert!(r.lines().all(|l| l.contains(" | ")));
+    }
+}

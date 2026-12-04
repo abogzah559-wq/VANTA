@@ -399,70 +399,6 @@ pub fn file_description(_path: &str) -> Option<String> {
 }
 
 /// The program's large (32 px) icon as an image.
-/// The icon File Explorer shows for `path` (32 px). With `generic`, only
-/// the name matters (no disk access): `Some(true)` for a folder,
-/// `Some(false)` for a file of that extension.
-#[cfg(windows)]
-pub fn shell_icon(path: &str, generic: Option<bool>) -> Option<egui::ColorImage> {
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
-    // SAFETY: as in `icon_image`.
-    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    let image = icon_image_flags(path, generic);
-    if com.is_ok() {
-        // SAFETY: balances the CoInitializeEx above on this thread.
-        unsafe { CoUninitialize() };
-    }
-    image
-}
-
-#[cfg(not(windows))]
-pub fn shell_icon(_path: &str, _generic: Option<bool>) -> Option<egui::ColorImage> {
-    None
-}
-
-/// The type name File Explorer shows for a file of this name ("Text
-/// Document", "File folder"), from the name alone.
-#[cfg(windows)]
-pub fn shell_type_name(name: &str, dir: bool) -> Option<String> {
-    use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
-    use windows::Win32::UI::Shell::{
-        SHGetFileInfoW, SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES,
-    };
-    let w = wide(name);
-    let mut info = SHFILEINFOW::default();
-    // SAFETY: `w` is NUL-terminated and outlives the call; `info` is a live
-    // SHFILEINFOW and its exact size is passed; no icon is asked for.
-    let got = unsafe {
-        SHGetFileInfoW(
-            PCWSTR(w.as_ptr()),
-            if dir {
-                FILE_ATTRIBUTE_DIRECTORY
-            } else {
-                FILE_ATTRIBUTE_NORMAL
-            },
-            Some(&mut info),
-            std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES,
-        )
-    };
-    if got == 0 {
-        return None;
-    }
-    let end = info
-        .szTypeName
-        .iter()
-        .position(|&c| c == 0)
-        .unwrap_or(info.szTypeName.len());
-    let t = String::from_utf16_lossy(&info.szTypeName[..end]);
-    (!t.is_empty()).then_some(t)
-}
-
-#[cfg(not(windows))]
-pub fn shell_type_name(_name: &str, _dir: bool) -> Option<String> {
-    None
-}
-
 #[cfg(windows)]
 fn icon_image(path: &str) -> Option<egui::ColorImage> {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
@@ -514,11 +450,6 @@ impl Drop for OwnedBitmap {
 
 #[cfg(windows)]
 fn icon_image_com(path: &str) -> Option<egui::ColorImage> {
-    icon_image_flags(path, None)
-}
-
-#[cfg(windows)]
-fn icon_image_flags(path: &str, generic: Option<bool>) -> Option<egui::ColorImage> {
     use windows::core::PCWSTR;
     use windows::Win32::Graphics::Gdi::{
         GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -528,27 +459,17 @@ fn icon_image_flags(path: &str, generic: Option<bool>) -> Option<egui::ColorImag
     use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
     use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
 
-    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
-    use windows::Win32::UI::Shell::SHGFI_USEFILEATTRIBUTES;
     let wpath = wide(path);
-    let (attrs, extra) = match generic {
-        Some(true) => (FILE_ATTRIBUTE_DIRECTORY, SHGFI_USEFILEATTRIBUTES),
-        Some(false) => (FILE_ATTRIBUTE_NORMAL, SHGFI_USEFILEATTRIBUTES),
-        None => (
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            windows::Win32::UI::Shell::SHGFI_FLAGS(0),
-        ),
-    };
     let mut info = SHFILEINFOW::default();
     // SAFETY: `wpath` is NUL-terminated and outlives the call; `info` is a
     // live SHFILEINFOW and its exact size is passed.
     let got = unsafe {
         SHGetFileInfoW(
             PCWSTR(wpath.as_ptr()),
-            attrs,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
             Some(&mut info),
             std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON | extra,
+            SHGFI_ICON | SHGFI_LARGEICON,
         )
     };
     if got == 0 || info.hIcon.is_invalid() {

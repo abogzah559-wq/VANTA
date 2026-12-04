@@ -1,7 +1,7 @@
 ; VANTA NSIS installer
 ; Produces a per-machine installer that:
 ;   - Installs vanta.exe + vanta-video.exe + vanta-capture.exe +
-;     vanta-files.exe + vanta-dock.exe +
+;     vanta-dock.exe +
 ;     vanta-fps.exe (frame-rate service) + PawnIO driver
 ;   - Lets the recorder save into protected folders (Controlled Folder Access)
 ;   - Creates Start Menu shortcut and uninstaller
@@ -13,7 +13,7 @@
 ;   target\release\vanta.exe
 ;   target\release\vanta-video.exe
 ;   target\release\vanta-capture.exe
-;   target\release\vanta-files.exe, vanta-dock.exe, vanta-fps.exe
+;   target\release\vanta-dock.exe, vanta-fps.exe
 ;   build\pawnio\PawnIO_setup.exe  (official setup, pinned by PAWNIO_SETUP_SHA256)
 ;   assets\icon.ico
 ;   CHANGELOG.md
@@ -178,10 +178,12 @@ Section "VANTA" SecMain
   File "target\release\vanta-video.exe"
   File "target\release\vanta-capture.exe"
   File "target\release\vanta-fps.exe"
-  File "target\release\vanta-files.exe"
   File "target\release\vanta-dock.exe"
-  ; Left by test builds with the Windows 11 taskbar engine.
-  Delete /REBOOTOK "$INSTDIR\vanta_shell.dll"
+  ; The file manager of earlier versions is gone.
+  Delete /REBOOTOK "$INSTDIR\vanta-files.exe"
+  ; The Windows 11 shell engine (Explorer loads a copy of it, so this one
+  ; is never held open).
+  File "target\release\vanta_shell.dll"
   ; Left by versions with the .NET sensor service.
   Delete "$INSTDIR\vanta-service.exe"
   Delete "$INSTDIR\MonoPosixHelper.dll"

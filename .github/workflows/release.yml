@@ -69,8 +69,8 @@ jobs:
             'target\release\vanta-video.exe',
             'target\release\vanta-capture.exe',
             'target\release\vanta-fps.exe',
-            'target\release\vanta-files.exe',
-            'target\release\vanta-dock.exe'
+            'target\release\vanta-dock.exe',
+            'target\release\vanta_shell.dll'
           )
           & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My $files
           if ($LASTEXITCODE -ne 0) { throw "signtool failed ($LASTEXITCODE)." }

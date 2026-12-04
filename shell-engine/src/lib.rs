@@ -140,6 +140,18 @@ mod engine {
         ) -> HRESULT;
     }
 
+    /// The second callback: newer XAML gives the whole tree to watchers
+    /// that also take element state changes.
+    #[interface("BAD9EB88-AE77-4397-B948-5FA2DB0A19EA")]
+    unsafe trait IVisualTreeServiceCallback2: IVisualTreeServiceCallback {
+        unsafe fn OnElementStateChanged(
+            &self,
+            element: u64,
+            state: i32,
+            context: PCWSTR,
+        ) -> HRESULT;
+    }
+
     #[interface("A593B11A-D17F-48BB-8F66-83910731C8A5")]
     unsafe trait IVisualTreeService: windows::core::IUnknown {
         unsafe fn AdviseVisualTreeChange(&self, callback: *mut c_void) -> HRESULT;
@@ -172,52 +184,6 @@ mod engine {
         unsafe fn GetHandleFromIInspectable(&self, object: *mut c_void, out: *mut u64) -> HRESULT;
     }
 
-    /// Windows.UI.Xaml.Media.VisualTreeHelper's static side (only the
-    /// tree walk is used; the first four keep their slots).
-    #[interface("24B935E3-52C7-4141-8BAC-A73D06130569")]
-    unsafe trait IVisualTreeHelperStatics: windows::core::IUnknown {
-        // IInspectable's three, keeping their slots.
-        unsafe fn GetIids(&self, count: *mut u32, iids: *mut *mut GUID) -> HRESULT;
-        unsafe fn GetRuntimeClassName(&self, name: *mut *mut c_void) -> HRESULT;
-        unsafe fn GetTrustLevel(&self, level: *mut i32) -> HRESULT;
-        unsafe fn FindElementsInHostCoordinatesPoint(
-            &self,
-            point: u64,
-            subtree: *mut c_void,
-            out: *mut *mut c_void,
-        ) -> HRESULT;
-        unsafe fn FindElementsInHostCoordinatesRect(
-            &self,
-            rect: *const c_void,
-            subtree: *mut c_void,
-            out: *mut *mut c_void,
-        ) -> HRESULT;
-        unsafe fn FindAllElementsInHostCoordinatesPoint(
-            &self,
-            point: u64,
-            subtree: *mut c_void,
-            hidden: u8,
-            out: *mut *mut c_void,
-        ) -> HRESULT;
-        unsafe fn FindAllElementsInHostCoordinatesRect(
-            &self,
-            rect: *const c_void,
-            subtree: *mut c_void,
-            hidden: u8,
-            out: *mut *mut c_void,
-        ) -> HRESULT;
-        unsafe fn GetChild(
-            &self,
-            reference: *mut c_void,
-            index: i32,
-            out: *mut *mut c_void,
-        ) -> HRESULT;
-        unsafe fn GetChildrenCount(&self, reference: *mut c_void, out: *mut i32) -> HRESULT;
-        unsafe fn GetParent(&self, reference: *mut c_void, out: *mut *mut c_void) -> HRESULT;
-    }
-
-    const IID_DEPENDENCY_OBJECT: GUID = GUID::from_u128(0x5c526665_f60e_4912_af59_5fe0680f089d);
-
     /// A taskbar rectangle we style, and its "Fill" property's index.
     #[derive(Clone, Copy)]
     struct Target {
@@ -231,8 +197,17 @@ mod engine {
         vts: IVisualTreeService,
         diag: Option<IXamlDiagnostics>,
         targets: Vec<Target>,
-        /// When the tree was last walked by hand (see `walk_for_targets`).
-        walked: Option<std::time::Instant>,
+        /// The roots Windows reported (the tree's tops, one per XAML island).
+        roots: Vec<u64>,
+        /// Every element so far: its type, name and parent (for rules).
+        nodes: std::collections::HashMap<u64, Node>,
+        /// What the rules set: element and property, to clear again.
+        applied: Vec<(u64, u32)>,
+        /// New elements waiting to be styled, and whether a run is asked for.
+        queue: Vec<u64>,
+        queued: bool,
+        /// Clear what the rules set before the next run (they changed).
+        reset: bool,
     }
 
     // SAFETY: the diagnostics interface is free-threaded (it is built for
@@ -255,6 +230,19 @@ mod engine {
             .create(true)
             .append(true)
             .open(path)
+        {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+
+    /// A line of the tree dump (`%TEMP%\\vanta-tree.log`), made only while
+    /// `%TEMP%\\vanta-tree.on` exists (for writing looks).
+    fn tree_log(line: &str) {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::env::temp_dir().join("vanta-tree.log"))
         {
             let _ = writeln!(f, "{line}");
         }
@@ -292,178 +280,6 @@ mod engine {
 
     fn see_through(style: &str) -> bool {
         matches!(style, "clear" | "blur" | "acrylic")
-    }
-
-    /// The value (as text) of property `name` on element `handle`.
-    fn property_value(vts: &IVisualTreeService, handle: u64, name: &str) -> Option<String> {
-        let mut source_count = 0u32;
-        let mut sources: *mut PropertyChainSource = std::ptr::null_mut();
-        let mut count = 0u32;
-        let mut values: *mut PropertyChainValue = std::ptr::null_mut();
-        // SAFETY: as in `property_index`.
-        unsafe {
-            vts.GetPropertyValuesChain(
-                handle,
-                &mut source_count,
-                &mut sources,
-                &mut count,
-                &mut values,
-            )
-            .ok()
-            .ok()?;
-            let mut found = None;
-            for i in 0..count as usize {
-                let v = std::ptr::read(values.add(i));
-                if found.is_none() && v.property_name == name {
-                    found = Some(v.value.to_string());
-                }
-            }
-            for i in 0..source_count as usize {
-                drop(std::ptr::read(sources.add(i)));
-            }
-            CoTaskMemFree(Some(values.cast()));
-            CoTaskMemFree(Some(sources.cast()));
-            found
-        }
-    }
-
-    /// The taskbar's background rectangles, found by walking the XAML tree
-    /// from `start` up to its root and down again. Needed when the engine
-    /// arrives after the taskbar was built: Windows then reports only new
-    /// elements, so any new one inside the taskbar leads to the rest.
-    /// Runs on the XAML thread (the callback's).
-    fn walk_for_targets(
-        vts: &IVisualTreeService,
-        diag: &IXamlDiagnostics,
-        start: u64,
-    ) -> Vec<(u64, String)> {
-        use windows::core::{IInspectable, IUnknown};
-        let mut found = Vec::new();
-        // SAFETY: COM calls on this thread's XAML objects; every pointer
-        // handed back is owned (wrapped, so released when dropped).
-        unsafe {
-            let Ok(statics) =
-                windows::Win32::System::WinRT::RoGetActivationFactory::<IVisualTreeHelperStatics>(
-                    &windows::core::HSTRING::from("Windows.UI.Xaml.Media.VisualTreeHelper"),
-                )
-            else {
-                log("walk: no VisualTreeHelper");
-                return found;
-            };
-            let mut p = std::ptr::null_mut();
-            let hr = diag.GetIInspectableFromHandle(start, &mut p);
-            if hr.is_err() || p.is_null() {
-                log(&format!("walk: no object for the handle (0x{:08x})", hr.0));
-                return found;
-            }
-            let obj = IUnknown::from_raw(p);
-            let as_dep = |u: &IUnknown| -> Option<IUnknown> {
-                let mut d = std::ptr::null_mut();
-                u.query(&IID_DEPENDENCY_OBJECT, &mut d).ok().ok()?;
-                (!d.is_null()).then(|| IUnknown::from_raw(d))
-            };
-            let Some(mut cur) = as_dep(&obj) else {
-                log("walk: not a dependency object");
-                return found;
-            };
-            log("walk: climbing");
-            for _ in 0..200 {
-                let mut parent = std::ptr::null_mut();
-                if statics.GetParent(cur.as_raw(), &mut parent).is_err() || parent.is_null() {
-                    break;
-                }
-                cur = IUnknown::from_raw(parent);
-            }
-            log("walk: at the root");
-            let mut stack = vec![cur];
-            let mut seen = 0;
-            while let Some(o) = stack.pop() {
-                seen += 1;
-                if seen > 20_000 {
-                    break;
-                }
-                if seen % 200 == 1 {
-                    log(&format!("walk: {seen} so far, {} queued", stack.len()));
-                }
-                if let Ok(insp) = o.cast::<IInspectable>() {
-                    let class = insp
-                        .GetRuntimeClassName()
-                        .map(|c| c.to_string())
-                        .unwrap_or_default();
-                    if seen < 40 {
-                        log(&format!("walk: {class}"));
-                    }
-                    if class.ends_with(".Shapes.Rectangle") {
-                        log("walk: a rectangle");
-                        let mut h = 0u64;
-                        if diag
-                            .GetHandleFromIInspectable(insp.as_raw(), &mut h)
-                            .is_ok()
-                            && h != 0
-                        {
-                            if let Some(name) = property_value(vts, h, "Name") {
-                                if name == "BackgroundFill" || name == "BackgroundStroke" {
-                                    found.push((h, name));
-                                }
-                            }
-                        }
-                    }
-                }
-                let mut n = 0i32;
-                if statics.GetChildrenCount(o.as_raw(), &mut n).is_err() {
-                    continue;
-                }
-                for i in 0..n {
-                    let mut c = std::ptr::null_mut();
-                    if statics.GetChild(o.as_raw(), i, &mut c).is_ok() && !c.is_null() {
-                        stack.push(IUnknown::from_raw(c));
-                    }
-                }
-            }
-            log(&format!("walk: {seen} elements, {} found", found.len()));
-        }
-        found
-    }
-
-    /// The walk asked for by the callback: engine and start element.
-    static PENDING: Mutex<Option<(usize, u64)>> = Mutex::new(None);
-
-    /// Runs the walk asked for by the callback, on the taskbar's thread.
-    unsafe extern "system" fn walk_later(
-        _: windows::Win32::Foundation::HWND,
-        _: u32,
-        id: usize,
-        _: u32,
-    ) {
-        // SAFETY: our own thread timer.
-        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::KillTimer(None, id) };
-        let _ = std::panic::catch_unwind(|| {
-            let Some((idx, start)) = PENDING
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-            else {
-                return;
-            };
-            let (vts, diag) = {
-                let guard = ENGINES
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let Some(e) = guard.get(idx) else { return };
-                let Some(d) = e.diag.clone() else { return };
-                (e.vts.clone(), d)
-            };
-            let found = walk_for_targets(&vts, &diag, start);
-            let mut guard = ENGINES
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(e) = guard.get_mut(idx) {
-                for (h, n) in found {
-                    let ok = add_target(e, h, false);
-                    log(&format!("target {n} (walk): {ok}"));
-                }
-            }
-        });
     }
 
     /// Adds a background rectangle as a target and gives it the look.
@@ -641,6 +457,409 @@ mod engine {
     }
 
     /// Gives the taskbar the chosen look (or its own back).
+    // ── Styler: rules from VANTA give XAML elements new property values ──
+    //
+    // A rule is one line: `selector | Property=Value`. The selector is one
+    // or more parts joined by ` > `: the last part is the element itself,
+    // each earlier part one of its ancestors (in that order, any depth).
+    // A part is `Type#Name[Property=Value]`, every piece optional; a type
+    // matches by its full name or its last part(s) (`TaskListButton`
+    // matches `Taskbar.TaskListButton`).
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub(crate) struct Part {
+        pub(crate) ty: String,
+        pub(crate) name: String,
+        pub(crate) filter: Option<(String, String)>,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub(crate) struct Rule {
+        pub(crate) chain: Vec<Part>,
+        pub(crate) prop: String,
+        pub(crate) value: String,
+    }
+
+    pub(crate) fn parse_part(s: &str) -> Option<Part> {
+        let s = s.trim();
+        if s.is_empty() {
+            return None;
+        }
+        let (head, filter) = match s.find('[') {
+            Some(i) if s.ends_with(']') => {
+                let inner = &s[i + 1..s.len() - 1];
+                let (k, v) = inner.split_once('=')?;
+                (&s[..i], Some((k.trim().to_owned(), v.trim().to_owned())))
+            }
+            _ => (s, None),
+        };
+        let (ty, name) = match head.split_once('#') {
+            Some((t, n)) => (t.trim(), n.trim()),
+            None => (head.trim(), ""),
+        };
+        Some(Part {
+            ty: ty.to_owned(),
+            name: name.to_owned(),
+            filter,
+        })
+    }
+
+    pub(crate) fn parse_rules(text: &str) -> Vec<Rule> {
+        let mut out = Vec::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with("//") {
+                continue;
+            }
+            let Some((sel, set)) = line.rsplit_once('|') else {
+                continue;
+            };
+            let Some((prop, value)) = set.split_once('=') else {
+                continue;
+            };
+            let chain: Option<Vec<Part>> = sel.split(" > ").map(parse_part).collect();
+            let Some(chain) = chain.filter(|c| !c.is_empty()) else {
+                continue;
+            };
+            out.push(Rule {
+                chain,
+                prop: prop.trim().to_owned(),
+                value: value.trim().to_owned(),
+            });
+        }
+        out
+    }
+
+    pub(crate) fn type_matches(full: &str, want: &str) -> bool {
+        want.is_empty() || full == want || full.ends_with(&format!(".{want}"))
+    }
+
+    #[derive(Clone)]
+    struct Node {
+        ty: String,
+        name: String,
+        parent: u64,
+        depth: u32,
+    }
+
+    /// The rules, read again when VANTA asks.
+    static RULES: Mutex<Vec<Rule>> = Mutex::new(Vec::new());
+
+    /// `HKCU\Software\VANTA\Shell\Rules`: every rule VANTA wants, one per line.
+    fn read_rules() -> Vec<Rule> {
+        let key = wide(KEY);
+        let name = wide("Rules");
+        let mut size = 0u32;
+        // SAFETY: a size query (no buffer).
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                PCWSTR(key.as_ptr()),
+                PCWSTR(name.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                None,
+                Some(&mut size as *mut u32),
+            )
+        }
+        .is_ok();
+        if !ok || size < 2 {
+            return Vec::new();
+        }
+        let mut buf = vec![0u16; size as usize / 2 + 1];
+        let mut size2 = (buf.len() * 2) as u32;
+        // SAFETY: a sized buffer and its byte size.
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                PCWSTR(key.as_ptr()),
+                PCWSTR(name.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut size2 as *mut u32),
+            )
+        }
+        .is_ok();
+        if !ok {
+            return Vec::new();
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        parse_rules(&String::from_utf16_lossy(&buf[..end]))
+    }
+
+    /// The index and the value type of property `name` on `handle`, and its
+    /// current value as text.
+    fn property_info(
+        vts: &IVisualTreeService,
+        handle: u64,
+        name: &str,
+    ) -> Option<(u32, String, String)> {
+        let mut source_count = 0u32;
+        let mut sources: *mut PropertyChainSource = std::ptr::null_mut();
+        let mut count = 0u32;
+        let mut values: *mut PropertyChainValue = std::ptr::null_mut();
+        // SAFETY: as in `property_index`.
+        unsafe {
+            vts.GetPropertyValuesChain(
+                handle,
+                &mut source_count,
+                &mut sources,
+                &mut count,
+                &mut values,
+            )
+            .ok()
+            .ok()?;
+            let mut found = None;
+            for i in 0..count as usize {
+                let v = std::ptr::read(values.add(i));
+                let pname = v.property_name.to_string();
+                let hit = pname == name
+                    || pname.ends_with(&format!(".{name}"))
+                    || name.ends_with(&format!(".{pname}"));
+                if found.is_none() && hit {
+                    let ty = v.type_name.to_string();
+                    let ty = if ty.is_empty() || ty == "Windows.Foundation.Object" {
+                        v.value_type.to_string()
+                    } else {
+                        ty
+                    };
+                    found = Some((v.index, ty, v.value.to_string()));
+                }
+            }
+            for i in 0..source_count as usize {
+                drop(std::ptr::read(sources.add(i)));
+            }
+            CoTaskMemFree(Some(values.cast()));
+            CoTaskMemFree(Some(sources.cast()));
+            found
+        }
+    }
+
+    fn part_matches(vts: &IVisualTreeService, handle: u64, node: &Node, part: &Part) -> bool {
+        if !type_matches(&node.ty, &part.ty) {
+            return false;
+        }
+        if !part.name.is_empty() && node.name != part.name {
+            return false;
+        }
+        match &part.filter {
+            None => true,
+            Some((k, v)) => property_info(vts, handle, k).is_some_and(|(_, _, now)| now == *v),
+        }
+    }
+
+    fn rule_matches(
+        vts: &IVisualTreeService,
+        nodes: &std::collections::HashMap<u64, Node>,
+        handle: u64,
+        rule: &Rule,
+    ) -> bool {
+        let Some(node) = nodes.get(&handle) else {
+            return false;
+        };
+        let (last, before) = rule.chain.split_last().expect("a rule has a part");
+        if !part_matches(vts, handle, node, last) {
+            return false;
+        }
+        // The earlier parts, from the nearest up, along the ancestors.
+        let mut want = before.iter().rev();
+        let mut next = want.next();
+        let mut at = node.parent;
+        let mut steps = 0;
+        while let Some(p) = next {
+            if at == 0 || steps > 200 {
+                return false;
+            }
+            let Some(n) = nodes.get(&at) else {
+                return false;
+            };
+            if part_matches(vts, at, n, p) {
+                next = want.next();
+            }
+            at = n.parent;
+            steps += 1;
+        }
+        true
+    }
+
+    /// A value of `value_type` from text. Plain numbers, switches and text
+    /// are boxed by Windows itself and handed over by handle; everything
+    /// else (enums, brushes, thickness…) is made by the diagnostics from
+    /// its XAML text (an abstract brush becomes a solid one).
+    fn make_value(
+        vts: &IVisualTreeService,
+        diag: Option<&IXamlDiagnostics>,
+        value_type: &str,
+        value: &str,
+    ) -> Option<u64> {
+        let short = value_type.rsplit('.').next().unwrap_or(value_type);
+        // Plain values the diagnostics make from text by their short name
+        // (a full name for a number crashes Explorer's XAML on 24H2).
+        let _ = diag;
+        let value_type = match short {
+            "Double" | "Single" | "Int32" | "Boolean" | "String" => short,
+            _ => value_type,
+        };
+        if matches!(short, "Object" | "") {
+            log(&format!("styler: unknown type for \"{value}\""));
+            return None;
+        }
+        let ty = if value_type.ends_with(".Brush") {
+            value_type.replace(".Brush", ".SolidColorBrush")
+        } else {
+            value_type.to_owned()
+        };
+        let ty = BSTR::from(ty.as_str());
+        let val = BSTR::from(value);
+        let mut h = 0u64;
+        // SAFETY: both strings alive for the call; the BSTRs are lent.
+        let hr = unsafe {
+            vts.CreateInstance(
+                std::mem::transmute_copy(&ty),
+                std::mem::transmute_copy(&val),
+                &mut h,
+            )
+        };
+        if hr.is_err() {
+            log(&format!(
+                "styler: no {ty} from \"{value}\" (0x{:08x})",
+                hr.0
+            ));
+            return None;
+        }
+        Some(h)
+    }
+
+    /// Applies every matching rule to one element; returns what was set.
+    fn style_element(
+        vts: &IVisualTreeService,
+        diag: Option<&IXamlDiagnostics>,
+        nodes: &std::collections::HashMap<u64, Node>,
+        rules: &[Rule],
+        handle: u64,
+    ) -> Vec<(u64, u32)> {
+        let mut set = Vec::new();
+        for rule in rules {
+            if !rule_matches(vts, nodes, handle, rule) {
+                continue;
+            }
+            let Some((index, value_type, _)) = property_info(vts, handle, &rule.prop) else {
+                log(&format!("styler: no property {} here", rule.prop));
+                continue;
+            };
+            let Some(v) = make_value(vts, diag, &value_type, &rule.value) else {
+                continue;
+            };
+            // SAFETY: handles from this service.
+            let hr = unsafe { vts.SetProperty(handle, v, index) };
+            if hr.is_ok() {
+                log(&format!(
+                    "styler: {} ({value_type}) set on {}#{}",
+                    rule.prop, nodes[&handle].ty, nodes[&handle].name
+                ));
+                set.push((handle, index));
+            } else {
+                log(&format!("styler: set {} failed 0x{:08x}", rule.prop, hr.0));
+            }
+        }
+        set
+    }
+
+    /// Styles the queued elements of engine `idx` on its XAML thread, through
+    /// that thread's own dispatcher (after the tree change has finished).
+    fn schedule_styling(idx: usize) {
+        let dispatcher = {
+            let guard = ENGINES
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(d) = guard.get(idx).and_then(|e| e.diag.clone()) else {
+                return;
+            };
+            let mut p = std::ptr::null_mut();
+            // SAFETY: an out pointer; the result is owned (wrapped below).
+            let hr = unsafe { d.GetDispatcher(&mut p) };
+            if hr.is_err() || p.is_null() {
+                return;
+            }
+            // SAFETY: an owned interface pointer from the call above.
+            let insp = unsafe { windows::core::IInspectable::from_raw(p) };
+            let Ok(dispatcher) = insp.cast::<windows::UI::Core::CoreDispatcher>() else {
+                return;
+            };
+            dispatcher
+        };
+        let handler = windows::UI::Core::DispatchedHandler::new(move || {
+            let _ = std::panic::catch_unwind(|| {
+                let rules = RULES
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                let (vts, diag, nodes, queue, cleared) = {
+                    let mut guard = ENGINES
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let Some(e) = guard.get_mut(idx) else { return };
+                    e.queued = false;
+                    let cleared = if std::mem::take(&mut e.reset) {
+                        std::mem::take(&mut e.applied)
+                    } else {
+                        Vec::new()
+                    };
+                    (
+                        e.vts.clone(),
+                        e.diag.clone(),
+                        e.nodes.clone(),
+                        std::mem::take(&mut e.queue),
+                        cleared,
+                    )
+                };
+                for (h, i) in cleared {
+                    // SAFETY: a handle and index set before.
+                    let _ = unsafe { vts.ClearProperty(h, i) };
+                }
+                let mut set = Vec::new();
+                for h in queue {
+                    if nodes.contains_key(&h) {
+                        set.extend(style_element(&vts, diag.as_ref(), &nodes, &rules, h));
+                    }
+                }
+                if let Some(e) = ENGINES
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get_mut(idx)
+                {
+                    e.applied.extend(set);
+                }
+            });
+            Ok(())
+        });
+        let _ = dispatcher.RunAsync(windows::UI::Core::CoreDispatcherPriority::Low, &handler);
+    }
+
+    /// Clears everything set by rules and applies the current rules again
+    /// to every element: on each XAML thread, through its dispatcher.
+    fn restyle_all() {
+        let rules = read_rules();
+        *RULES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = rules;
+        let count = {
+            let mut guard = ENGINES
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for e in guard.iter_mut() {
+                e.reset = true;
+                e.queue = e.nodes.keys().copied().collect();
+                e.queued = true;
+            }
+            guard.len()
+        };
+        for i in 0..count {
+            schedule_styling(i);
+        }
+    }
+
     fn apply_all(engines: &[Engine]) {
         let style = style();
         let on = see_through(&style);
@@ -650,10 +869,16 @@ mod engine {
         apply_accent(if on { &style } else { "normal" });
     }
 
-    #[implement(IVisualTreeServiceCallback)]
+    #[implement(IVisualTreeServiceCallback2)]
     struct Watcher {
         /// Which engine (XAML thread) this watcher reports for.
         idx: usize,
+    }
+
+    impl IVisualTreeServiceCallback2_Impl for Watcher_Impl {
+        unsafe fn OnElementStateChanged(&self, _: u64, _: i32, _: PCWSTR) -> HRESULT {
+            S_OK
+        }
     }
 
     impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
@@ -664,57 +889,80 @@ mod engine {
             mutation: i32,
         ) -> HRESULT {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let name = text(element.name);
-                static FIRST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-                let ty = text(element.type_name);
-                if FIRST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 12
-                    || (ty.starts_with("Taskbar.")
-                        && FIRST.load(std::sync::atomic::Ordering::Relaxed) < 60)
+                // The rules: remember the element, style it if one matches.
+                let mut schedule = false;
                 {
-                    // SAFETY: no arguments.
-                    let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
-                    log(&format!(
-                        "tree[{}] on os thread {tid}: {} {}",
-                        self.idx,
-                        text(element.type_name),
-                        name
-                    ));
-                }
-                if name != "BackgroundFill" && name != "BackgroundStroke" {
-                    // Arrived late: a new element leads to the taskbar.
-                    // Only an element of the taskbar itself leads there.
-                    if mutation != 0 || !ty.starts_with("Taskbar.") {
-                        return;
-                    }
                     let mut guard = ENGINES
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let Some(e) = guard.get_mut(self.idx) else {
-                        return;
-                    };
-                    let due = e.targets.is_empty()
-                        && e.walked.is_none_or(|t| t.elapsed().as_millis() > 500);
-                    if !due || e.diag.is_none() {
-                        return;
+                    if let Some(e) = guard.get_mut(self.idx) {
+                        if mutation == 0 {
+                            let depth = e.nodes.get(&_relation.parent).map_or(0, |p| p.depth + 1);
+                            let ty = text(element.type_name);
+                            let nm = text(element.name);
+                            if std::env::var_os("VANTA_SHELL_TREE").is_some()
+                                || std::path::Path::new(&std::env::temp_dir().join("vanta-tree.on"))
+                                    .exists()
+                            {
+                                tree_log(&format!("{}{ty}#{nm}", "  ".repeat(depth as usize)));
+                            }
+                            e.nodes.insert(
+                                element.handle,
+                                Node {
+                                    ty,
+                                    name: nm,
+                                    parent: _relation.parent,
+                                    depth,
+                                },
+                            );
+                            // Styled a moment later on this thread, never
+                            // inside the tree's own change.
+                            let has_rules = !RULES
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .is_empty();
+                            if has_rules {
+                                e.queue.push(element.handle);
+                                if !e.queued {
+                                    e.queued = true;
+                                    schedule = true;
+                                }
+                            }
+                        } else {
+                            e.nodes.remove(&element.handle);
+                            e.applied.retain(|(h, _)| *h != element.handle);
+                        }
                     }
-                    log(&format!("walk from {ty} {name}"));
-                    e.walked = Some(std::time::Instant::now());
-                    drop(guard);
-                    // Not inside the tree's own change: a moment later, once
-                    // the taskbar's thread is back in its message loop.
-                    *PENDING
+                }
+                if schedule {
+                    schedule_styling(self.idx);
+                }
+                if mutation == 0 && _relation.parent == 0 {
+                    let mut guard = ENGINES
                         .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                        Some((self.idx, element.handle));
-                    // SAFETY: a thread timer; its callback runs on this thread.
-                    unsafe {
-                        windows::Win32::UI::WindowsAndMessaging::SetTimer(
-                            None,
-                            0,
-                            80,
-                            Some(walk_later),
-                        )
-                    };
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if let Some(e) = guard.get_mut(self.idx) {
+                        if !e.roots.contains(&element.handle) {
+                            e.roots.push(element.handle);
+                            log(&format!(
+                                "root[{}]: {} {}",
+                                self.idx,
+                                text(element.type_name),
+                                text(element.name)
+                            ));
+                        }
+                    }
+                }
+                let name = text(element.name);
+                static FIRST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let ty = text(element.type_name);
+                if (ty.starts_with("Taskbar.") || !name.is_empty())
+                    && FIRST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 4000
+                {
+                    log(&format!("tree[{}] m{mutation}: {ty} {name}", self.idx));
+                }
+                // (The whole tree comes with the second callback: no walk.)
+                if name != "BackgroundFill" && name != "BackgroundStroke" {
                     return;
                 }
                 if !text(element.type_name).ends_with("Rectangle") {
@@ -775,10 +1023,19 @@ mod engine {
                         }
                     },
                     targets: Vec::new(),
-                    walked: None,
+                    roots: Vec::new(),
+                    nodes: std::collections::HashMap::new(),
+                    applied: Vec::new(),
+                    queue: Vec::new(),
+                    queued: false,
+                    reset: false,
                 });
                 all.len() - 1
             };
+            // (Walking down from the roots when the engine arrives late hung
+            // the taskbar's thread in VisualTreeHelper on 26H2: not done; the
+            // engine is loaded while Explorer builds the taskbar instead.)
+            let _ = idx;
             // Advising from the XAML thread itself would deadlock.
             struct SendVts(IVisualTreeService);
             // SAFETY: free-threaded, see `Engine`.
@@ -786,7 +1043,10 @@ mod engine {
             let v = SendVts(vts);
             std::thread::spawn(move || {
                 let v = v;
-                let cb: IVisualTreeServiceCallback = Watcher { idx }.into();
+                *RULES
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = read_rules();
+                let cb: IVisualTreeServiceCallback2 = Watcher { idx }.into();
                 // SAFETY: a live service and our callback (it holds its
                 // own reference).
                 let hr = unsafe { v.0.AdviseVisualTreeChange(cb.as_raw()) };
@@ -830,11 +1090,17 @@ mod engine {
                             vts: e.vts.clone(),
                             diag: None,
                             targets: e.targets.clone(),
-                            walked: None,
+                            roots: Vec::new(),
+                            nodes: std::collections::HashMap::new(),
+                            applied: Vec::new(),
+                            queue: Vec::new(),
+                            queued: false,
+                            reset: false,
                         })
                         .collect();
                     let _ =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| apply_all(&copy)));
+                    let _ = std::panic::catch_unwind(restyle_all);
                 }
             });
             Ok(())
@@ -903,7 +1169,13 @@ mod engine {
     /// Starts XAML diagnostics with this library as the tool, from the
     /// thread that calls it (the taskbar's own, through the hook below).
     /// False when the thread has no XAML yet (asked again later).
+    /// Explorer has one XAML diagnostics core: started once, from any thread.
+    static DIAG_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
     fn start_here() -> bool {
+        if DIAG_STARTED.load(std::sync::atomic::Ordering::Acquire) {
+            return true;
+        }
         use windows::Win32::System::LibraryLoader::{
             GetModuleFileNameW, GetModuleHandleExW, LoadLibraryW,
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -941,7 +1213,7 @@ mod engine {
                 return true;
             };
             let init: InitXamlDiag = std::mem::transmute(f);
-            for k in 1..=50 {
+            for k in 1..=20 {
                 let name = wide(&format!("VisualDiagConnection{k}"));
                 let empty = wide("");
                 let r = init(
@@ -957,12 +1229,17 @@ mod engine {
                     windows::Win32::System::Threading::GetCurrentThreadId(),
                     r.0
                 ));
-                // ERROR_NOT_FOUND: this thread has no XAML (yet).
+                // ERROR_NOT_FOUND on the first name: this thread has no
+                // XAML (yet). Every other name may reach another XAML core
+                // of Explorer: all are tried.
                 if r.0 as u32 == 0x8007_0490 {
-                    return false;
-                }
-                if r.0 as u32 != 0x8007_00b7 {
+                    if k == 1 {
+                        return false;
+                    }
                     break;
+                }
+                if r.is_ok() {
+                    DIAG_STARTED.store(true, std::sync::atomic::Ordering::Release);
                 }
             }
             true
@@ -1344,5 +1621,33 @@ pub mod host {
                 ok
             }
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::engine::{parse_rules, type_matches};
+
+    #[test]
+    fn rules_are_read() {
+        let r = parse_rules(
+            "// a comment\n\
+             Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=#80FF0000\n\
+             ExperienceToggleButton#LaunchListButton[AutomationProperties.AutomationId=StartButton] | Visibility=Collapsed\n\
+             nonsense\n",
+        );
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].chain.len(), 2);
+        assert_eq!(r[0].chain[1].name, "BackgroundFill");
+        assert_eq!(r[0].value, "#80FF0000");
+        assert_eq!(
+            r[1].chain[0].filter,
+            Some((
+                "AutomationProperties.AutomationId".into(),
+                "StartButton".into()
+            ))
+        );
+        assert!(type_matches("Taskbar.TaskListButton", "TaskListButton"));
+        assert!(!type_matches("Taskbar.TaskListButtonX", "TaskListButton"));
     }
 }

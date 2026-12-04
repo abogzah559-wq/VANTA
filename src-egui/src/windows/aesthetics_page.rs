@@ -611,6 +611,9 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
             );
         }
         if win11 {
+            shell_mods_ui(ui, dc);
+        }
+        if win11 {
             block(ui, dc, "Taskbar alignment", "", |ui| {
                 let base = want.clone();
                 tiles(
@@ -897,6 +900,118 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                     }
                 });
             });
+    }
+}
+
+/// The Windows 11 taskbar themes and add-ons (VANTA's engine in Explorer):
+/// applied as soon as they are picked.
+fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
+    use crate::shell_mods;
+    static MODS: Mutex<Option<shell_mods::Mods>> = Mutex::new(None);
+    let mut m = MODS
+        .lock_safe()
+        .get_or_insert_with(shell_mods::load)
+        .clone();
+    let before = m.clone();
+    block(
+        ui,
+        dc,
+        "Taskbar theme",
+        "Restyles Windows' own taskbar, live",
+        |ui| {
+            tiles(
+                ui,
+                dc,
+                "shell-theme",
+                &mut m.taskbar_theme,
+                &shell_mods::TASKBAR_THEMES
+                    .iter()
+                    .map(|(id, name)| ((*id).to_owned(), *name))
+                    .collect::<Vec<_>>(),
+                |p, r, theme| {
+                    paint_wallpaper(p, r);
+                    paint_theme(p, r, theme, false);
+                },
+            );
+        },
+    );
+    block(ui, dc, "Start button", "", |ui| {
+        tiles(
+            ui,
+            dc,
+            "shell-start",
+            &mut m.hide_start,
+            &[(false, "Shown"), (true, "Hidden")],
+            |p, r, hide| {
+                paint_wallpaper(p, r);
+                paint_theme(p, r, "", *hide);
+            },
+        );
+    });
+    if m != before {
+        shell_mods::set(&m);
+        *MODS.lock_safe() = Some(m);
+    }
+}
+
+/// A small taskbar in a theme, for the previews.
+fn paint_theme(p: &egui::Painter, r: Rect, theme: &str, no_start: bool) {
+    let bar = Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 16.0), r.max);
+    let (fill, edge) = match theme {
+        "clear" | "pills" => (Color32::TRANSPARENT, Color32::TRANSPARENT),
+        "midnight" => (Color32::BLACK, Color32::TRANSPARENT),
+        "frosted" => (Color32::from_white_alpha(70), Color32::from_white_alpha(60)),
+        "outline" => (
+            Color32::from_rgba_unmultiplied(16, 16, 20, 230),
+            Color32::from_rgb(96, 205, 255),
+        ),
+        _ => (
+            Color32::from_rgba_unmultiplied(32, 32, 36, 235),
+            Color32::from_white_alpha(25),
+        ),
+    };
+    p.rect_filled(bar, 0.0, fill);
+    p.line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0, edge));
+    let n = if no_start { 5 } else { 6 };
+    let size = 9.0;
+    let gap = 4.0;
+    let total = n as f32 * size + (n - 1) as f32 * gap;
+    let mut x = bar.center().x - total / 2.0;
+    for i in 0..n {
+        let c = egui::pos2(x + size / 2.0, bar.center().y - 1.0);
+        let cell = Rect::from_center_size(c, egui::vec2(size + 3.0, size + 3.0));
+        match theme {
+            "pills" => p.rect_filled(cell, 4.0, Color32::from_white_alpha(40)),
+            "outline" => p.rect_stroke(
+                cell,
+                2.0,
+                Stroke::new(0.8, Color32::from_white_alpha(70)),
+                egui::StrokeKind::Inside,
+            ),
+            _ => {}
+        }
+        let col = if i == 0 && !no_start {
+            Color32::from_rgb(76, 194, 255)
+        } else {
+            Color32::from_gray(200)
+        };
+        p.rect_filled(
+            Rect::from_center_size(c, egui::vec2(size - 2.0, size - 2.0)),
+            2.0,
+            col,
+        );
+        if i > 1 && i < 4 {
+            let run = match theme {
+                "pills" | "outline" => Color32::from_rgb(96, 205, 255),
+                _ => Color32::from_gray(170),
+            };
+            p.rect_filled(
+                Rect::from_center_size(egui::pos2(c.x, bar.bottom() - 2.0), egui::vec2(4.0, 1.5)),
+                1.0,
+                run,
+            );
+        }
+        x += size + gap;
     }
 }
 

@@ -135,9 +135,7 @@ pub fn reset_windows(dir: &Path) -> Report {
     }
     // Folders open in File Explorer again.
     if crate::files_default::is_on() {
-        if let Err(e) = crate::files_default::set(false) {
-            report.failed.push(format!("VANTA Files: {e}"));
-        }
+        crate::files_default::undo();
     }
     // The dock closed and no longer started with Windows.
     if crate::dock_link::enabled() {
