@@ -430,7 +430,7 @@ fn sheet(
     p.rect_filled(stage, CornerRadius::same(16), dc.inset);
     let spot = Rect::from_center_size(stage.center(), vec2(128.0, 128.0));
     let dark = saved.dark();
-    let global = saved.look;
+    let global = saved.look_now();
     let key = format!("big|{}|{dark}", choice_stamp(&choice, &global));
     let pending = matches!(&choice, Choice::Glyph(g) if ed.svg(&g.icon).is_none());
     let svg = match &choice {

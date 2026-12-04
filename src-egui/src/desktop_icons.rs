@@ -31,6 +31,9 @@ pub enum Choice {
 #[serde(default)]
 pub struct Saved {
     pub look: Look,
+    /// The look follows Windows: the apps' own icons in light mode, Dark in
+    /// dark mode (`look` is then not used).
+    pub auto: bool,
     /// By the shortcut's path.
     pub apps: BTreeMap<String, Choice>,
     /// The apps pinned to the taskbar take the looks too.
@@ -77,7 +80,7 @@ impl Saved {
     /// The look `app` takes: `None` for its own icon.
     pub fn picture_for(&self, app: &App) -> Option<RgbaImage> {
         match self.apps.get(&app.key).unwrap_or(&Choice::Follow) {
-            Choice::Follow => self.styled(&app.icon, &self.look),
+            Choice::Follow => self.styled(&app.icon, &self.look_now()),
             Choice::Look(l) => self.styled(&app.icon, l),
             Choice::Picture(p) => icon_looks::load_picture(Path::new(p)),
             // A shape that was never fetched leaves the app its own icon.
@@ -86,15 +89,75 @@ impl Saved {
         }
     }
 
+    /// The look for every app right now: the one chosen, or with `auto`
+    /// the one Windows' mode asks for.
+    pub fn look_now(&self) -> Look {
+        if self.auto {
+            auto_look(&self.look, crate::win32_dark_mode::is_system_dark_mode())
+        } else {
+            self.look
+        }
+    }
+
     /// Whether the icons are drawn for a dark desktop: the look for every
     /// app is Dark.
     pub fn dark(&self) -> bool {
-        self.look.mode == Mode::Dark
+        self.look_now().mode == Mode::Dark
     }
 
     fn styled(&self, icon: &RgbaImage, look: &Look) -> Option<RgbaImage> {
         (look.mode != Mode::Original).then(|| icon_looks::restyle(icon, look))
     }
+}
+
+/// The look that follows Windows: Dark in dark mode, the apps' own icons
+/// in light mode.
+pub fn auto_look(look: &Look, windows_dark: bool) -> Look {
+    Look {
+        mode: if windows_dark {
+            Mode::Dark
+        } else {
+            Mode::Original
+        },
+        ..*look
+    }
+}
+
+/// What was last put on the desktop (so a change of Windows' mode can put
+/// it there again).
+fn applied() -> Option<Saved> {
+    serde_json::from_slice(&std::fs::read(file("apps-applied.json")?).ok()?).ok()
+}
+
+fn remember_applied(saved: &Saved) {
+    if let Some(p) = file("apps-applied.json") {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, serde_json::to_vec_pretty(saved).unwrap_or_default());
+    }
+}
+
+/// While VANTA runs: when Windows goes from light to dark or back and the
+/// look on the desktop follows it, the icons are made again for the new
+/// mode.
+pub fn follow_windows_mode() {
+    let _ = std::thread::Builder::new()
+        .name("icons-follow-mode".into())
+        .spawn(|| {
+            let mut dark = crate::win32_dark_mode::is_system_dark_mode();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                let now = crate::win32_dark_mode::is_system_dark_mode();
+                if now == dark {
+                    continue;
+                }
+                dark = now;
+                if let Some(saved) = applied().filter(|s| s.auto) {
+                    apply(&saved, &scan(saved.taskbar));
+                }
+            }
+        });
 }
 
 fn file(name: &str) -> Option<PathBuf> {
@@ -313,6 +376,7 @@ pub fn apply(saved: &Saved, apps: &[App]) -> usize {
         }
     }
     notify_all();
+    remember_applied(saved);
     changed
 }
 
@@ -349,6 +413,7 @@ pub fn shown(_key: &str) -> Option<RgbaImage> {
 pub fn restore_all() -> usize {
     let saved = Saved {
         look: Look::default(),
+        auto: false,
         apps: BTreeMap::new(),
         taskbar: true,
     };
@@ -909,6 +974,26 @@ mod tests {
         }
         clear_backdrop(&mut full);
         assert_eq!(full.get_pixel(5, 5)[3], 255);
+    }
+
+    #[test]
+    fn the_look_that_follows_windows_is_dark_at_night_and_the_apps_own_by_day() {
+        let chosen = Look {
+            mode: Mode::Tinted,
+            hue: 0.2,
+            strength: 0.5,
+        };
+        assert_eq!(auto_look(&chosen, true).mode, Mode::Dark);
+        assert_eq!(auto_look(&chosen, false).mode, Mode::Original);
+        assert_eq!(auto_look(&chosen, true).hue, 0.2);
+    }
+
+    #[test]
+    fn choices_saved_before_the_new_ones_still_read() {
+        let old = r#"{"look":{"mode":"Dark","hue":0.5,"strength":0.8},"apps":{"a.lnk":"Follow"},"taskbar":true}"#;
+        let saved: Saved = serde_json::from_str(old).unwrap();
+        assert!(!saved.auto && saved.taskbar);
+        assert_eq!(saved.look.mode, Mode::Dark);
     }
 
     #[test]

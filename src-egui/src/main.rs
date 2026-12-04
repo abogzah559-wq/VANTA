@@ -821,6 +821,8 @@ fn main() {
     std::thread::spawn(tzt_rig::files_default::undo);
     // The Windows 11 shell add-ons chosen before.
     tzt_rig::shell_mods::start();
+    // Icons that follow Windows' light and dark mode.
+    tzt_rig::desktop_icons::follow_windows_mode();
 
     // Opt the process into dark mode for OS-drawn UI elements (tray context menu).
     #[cfg(windows)]

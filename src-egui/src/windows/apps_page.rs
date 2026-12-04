@@ -190,30 +190,56 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
     card(ui, dc, "Look", "", |ui| {
         let samples: Vec<&App> = apps.iter().filter(|a| !a.locked).take(4).collect();
         let w = ui.available_width();
-        let n = Mode::ALL.len() as f32;
+        // The five looks, then the one that follows Windows.
+        let tiles: Vec<Option<Mode>> = Mode::ALL
+            .iter()
+            .map(|m| Some(*m))
+            .chain(std::iter::once(None))
+            .collect();
+        let n = tiles.len() as f32;
         let gap = 10.0;
         let tw = ((w - gap * (n - 1.0)) / n).min(150.0);
         let total = tw * n + gap * (n - 1.0);
         let (row, _) = ui.allocate_exact_size(vec2(w, tw + 34.0), Sense::hover());
         let rtl = ui_kit::rtl();
-        for (i, mode) in Mode::ALL.iter().enumerate() {
+        for (i, mode) in tiles.iter().enumerate() {
             let k = if rtl { n as usize - 1 - i } else { i } as f32;
             let x = row.center().x - total / 2.0 + k * (tw + gap);
             let tile = Rect::from_min_size(pos2(x, row.top()), vec2(tw, tw));
             let resp = ui
                 .interact(tile, ui.scope_id().with(("mode", i)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-            let chosen = st.saved.look.mode == *mode;
-            let p = ui.painter().clone();
-            let bg = if *mode == Mode::Clear {
-                Color32::from_rgb(120, 122, 130)
-            } else {
-                Color32::from_rgb(18, 18, 22)
+            let chosen = match mode {
+                Some(m) => !st.saved.auto && st.saved.look.mode == *m,
+                None => st.saved.auto,
             };
-            p.rect_filled(tile, CornerRadius::same(16), bg);
-            let look = Look {
-                mode: *mode,
-                ..st.saved.look
+            let p = ui.painter().clone();
+            let (light, night) = (
+                Color32::from_rgb(120, 122, 130),
+                Color32::from_rgb(18, 18, 22),
+            );
+            match mode {
+                Some(Mode::Clear) => {
+                    p.rect_filled(tile, CornerRadius::same(16), light);
+                }
+                Some(_) => {
+                    p.rect_filled(tile, CornerRadius::same(16), night);
+                }
+                None => {
+                    // Day above, night below.
+                    let mid = tile.center().y;
+                    let r = CornerRadius::same(16);
+                    p.rect_filled(
+                        Rect::from_min_max(tile.min, pos2(tile.right(), mid)),
+                        CornerRadius { sw: 0, se: 0, ..r },
+                        Color32::from_rgb(206, 208, 216),
+                    );
+                    p.rect_filled(
+                        Rect::from_min_max(pos2(tile.left(), mid), tile.max),
+                        CornerRadius { nw: 0, ne: 0, ..r },
+                        night,
+                    );
+                }
             };
             // Four of the user's apps in this look.
             let cell = (tw - 30.0) / 2.0;
@@ -222,6 +248,13 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                     tile.left() + 12.0 + (j % 2) as f32 * (cell + 6.0),
                     tile.top() + 12.0 + (j / 2) as f32 * (cell + 6.0),
                 );
+                let look = match mode {
+                    Some(m) => Look {
+                        mode: *m,
+                        ..st.saved.look
+                    },
+                    None => desktop_icons::auto_look(&st.saved.look, j >= 2),
+                };
                 let key = format!("{}|m{}", app.key, look.stamp());
                 let id = texture(&mut st, &ctx, key, |s| {
                     icon_looks::restyle(&s.small[&app.key], &look)
@@ -251,15 +284,31 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
             p.text(
                 pos2(tile.center().x, tile.bottom() + 18.0),
                 egui::Align2::CENTER_CENTER,
-                tr(mode.name()),
+                tr(mode.map_or("Auto", Mode::name)),
                 crate::fonts::medium(13.5),
                 if chosen { dc.title } else { dc.muted },
             );
             if resp.clicked() {
-                st.saved.look.mode = *mode;
+                st.saved.auto = mode.is_none();
+                if let Some(m) = mode {
+                    st.saved.look.mode = *m;
+                }
             }
         }
-        if st.saved.look.mode == Mode::Tinted {
+        if st.saved.auto {
+            ui.add_space(10.0);
+            ui_kit::row(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(tr(
+                        "Your apps' own icons while Windows is light, Dark while it is dark.",
+                    ))
+                    .size(12.5)
+                    .color(dc.muted),
+                );
+                ui.add_space(8.0);
+                ui_kit::needs_vanta_badge(ui, dc);
+            });
+        } else if st.saved.look.mode == Mode::Tinted {
             ui.add_space(10.0);
             let mut hue = st.saved.look.hue;
             let mut strength = st.saved.look.strength;
@@ -306,7 +355,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                     .interact(slot, ui.scope_id().with(("app", &app.key)), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let choice = st.saved.apps.get(&app.key).cloned().unwrap_or_default();
-                let global = st.saved.look;
+                let global = st.saved.look_now();
                 let key = format!("{}|{}", app.key, choice_key(&choice, &global));
                 let id = texture(&mut st, &ctx, key, |s| preview(s, app, &choice, &global));
                 let p = ui.painter().clone();
@@ -413,6 +462,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
             .inner;
         if back.clicked() {
             st.saved.look.mode = Mode::Original;
+            st.saved.auto = false;
             st.saved.apps.clear();
             st.saved.save();
             let saved = st.saved.clone();
