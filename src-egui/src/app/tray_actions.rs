@@ -98,13 +98,9 @@ impl TztRigApp {
     /// same as its own button.
     fn collect_diagnostics(&mut self, ctx: &egui::Context) {
         self.tray_open_status(ctx);
-        let capabilities_json =
-            serde_json::to_string_pretty(&self.runtime.control.capabilities).unwrap_or_default();
         windows::status::spawn_collect(
             self.dialogs.status_collecting.clone(),
             self.dir.as_ref().clone(),
-            capabilities_json,
-            self.control_cmd_tx.clone(),
             ctx.clone(),
         );
     }

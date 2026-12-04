@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 use tray_icon::menu::{MenuEvent, MenuId};
-use tzt_core::{control, debug, hardware, settings};
+use tzt_core::{debug, hardware, settings};
 use tzt_rig::lock_ext::LockSafe;
 use tzt_rig::tray::{gpu_choice_from_menu_id, Tray, TrayCmd};
 #[cfg(windows)]
@@ -34,22 +34,6 @@ pub(crate) fn spawn_gpu_name_detection(
         ctx.request_repaint();
     });
     gpu_names_rx
-}
-
-/// The channels the app window used to talk to the hardware service. The
-/// service is gone (everything VANTA reads now comes from Windows and
-/// NVIDIA directly), so nothing answers: commands are dropped and no event
-/// ever arrives. Kept as channels so the window's code stays one shape.
-pub(crate) fn spawn_control_task(
-    _runtime: &tokio::runtime::Runtime,
-    _dir: &Path,
-) -> (
-    tokio::sync::mpsc::Sender<control::ControlCmd>,
-    mpsc::Receiver<control::ControlEvent>,
-) {
-    let (control_cmd_tx, _control_cmd_rx) = tokio::sync::mpsc::channel::<control::ControlCmd>(8);
-    let (_control_event_tx, control_rx) = mpsc::channel::<control::ControlEvent>();
-    (control_cmd_tx, control_rx)
 }
 
 /// The tray menu's item ids, for turning a click into a [`TrayCmd`].

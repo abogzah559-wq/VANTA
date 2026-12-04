@@ -6,7 +6,6 @@ use crate::spark::Sparkline;
 use crate::{brand, theme, PollStats};
 use eframe::egui;
 use std::sync::mpsc;
-use tzt_core::control::{ControlEvent, ControlState};
 use tzt_core::settings;
 
 /// Per-component warn/crit thresholds used for colour coding. Most are °C;
@@ -88,8 +87,6 @@ pub struct Runtime {
     pub app_theme: theme::AppTheme,
     pub thresholds: PanelThresholds,
     pub psu_watts: Option<u16>,
-    /// Control Center state (#187).
-    pub control: ControlState,
 }
 
 impl Runtime {
@@ -106,7 +103,6 @@ impl Runtime {
             app_theme: theme::AppTheme::from_key(&s.theme),
             thresholds: PanelThresholds::from_settings(s),
             psu_watts: s.psu_watts,
-            control: ControlState::default(),
         }
     }
 
@@ -121,16 +117,6 @@ impl Runtime {
             self.net_dn_spark.push(stats.net_down_mbps as f32);
             self.latest = stats;
             changed = true;
-        }
-        changed
-    }
-
-    /// Drain pending [`ControlEvent`]s from `rx`, folding each into
-    /// `control`.
-    pub fn drain_control(&mut self, rx: &mpsc::Receiver<ControlEvent>) -> bool {
-        let mut changed = false;
-        while let Ok(event) = rx.try_recv() {
-            changed |= self.control.apply(event);
         }
         changed
     }

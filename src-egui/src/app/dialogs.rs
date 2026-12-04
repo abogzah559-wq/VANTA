@@ -160,12 +160,10 @@ impl TztRigApp {
             let open = self.dialogs.control_open.clone();
             let focus = self.dialogs.control_focus.clone();
             let mctx = main_ctx.clone();
-            let cmd_tx = self.control_cmd_tx.clone();
             let [px, py] = dialog_center(CONTROL_SIZE[0], CONTROL_SIZE[1]);
             let wants_focus = focus.load(Ordering::Relaxed);
             let mut found_hwnd: isize = 0;
             let visible = self.dialogs.dialog_reveal.visible("control");
-            let control_state = self.runtime.control.clone();
             let control_ui = &mut self.dialogs.control_ui;
             let settings_link = windows::control::SettingsLink {
                 state: &self.dialogs.settings_win,
@@ -205,8 +203,6 @@ impl TztRigApp {
                         &mctx,
                         &open,
                         &focus,
-                        &control_state,
-                        &cmd_tx,
                         &dc,
                         control_ui,
                         &look_link,
@@ -237,8 +233,6 @@ impl TztRigApp {
             let mut found_hwnd: isize = 0;
             let lhm_connected = self.runtime.latest.lhm_connected;
             let wallpaper_active = false;
-            let control_state = self.runtime.control.clone();
-            let cmd_tx = self.control_cmd_tx.clone();
             let requests = self.dialogs.open_requests.clone();
             let visible = self.dialogs.dialog_reveal.visible("status");
             ui.ctx().show_viewport_immediate(
@@ -267,8 +261,6 @@ impl TztRigApp {
                         &dir,
                         lhm_connected,
                         wallpaper_active,
-                        &control_state,
-                        &cmd_tx,
                         &dc,
                         &requests,
                     );

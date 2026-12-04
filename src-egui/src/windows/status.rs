@@ -9,7 +9,6 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use sysinfo::System;
-use tzt_core::control::{ControlCmd, ControlState};
 use tzt_core::{debug, hardware};
 
 // ── Dependency metadata ───────────────────────────────────────────────────────
@@ -151,10 +150,7 @@ fn gpu_driver_support(name: &str) -> Option<(&'static str, &'static str)> {
 fn problems_group(
     ui: &mut egui::Ui,
     dc: &DialogColors,
-    st: &StatusState,
-    control: &ControlState,
 ) -> Option<tzt_core::control::ProblemAction> {
-    let _ = (st, control);
     let mut app_problems: Vec<tzt_core::control::Problem> = Vec::new();
     #[cfg(windows)]
     app_problems.extend(crate::notify::off().map(crate::problems::notifications_off));
@@ -182,8 +178,7 @@ fn problems_group(
 }
 
 /// One row per part VANTA depends on, with its state on the right.
-fn health_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState, control: &ControlState) {
-    let _ = control;
+fn health_group(ui: &mut egui::Ui, dc: &DialogColors, st: &StatusState) {
     let checked = if st.last_refresh.is_empty() {
         "Checking…".to_owned()
     } else {
@@ -319,36 +314,7 @@ fn run_ps_capture(script: &str) -> String {
     }
 }
 
-/// How long the diagnostics export waits for the service's sensor tree — it
-/// reads every sensor once, about a second on a normal PC.
-const SENSOR_TREE_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
-
-/// The service's sensor tree as read now (#557), through the app's control
-/// connection; what went wrong in its place. `sensor-tree.txt` is the one
-/// written when the service started, so a sensor lost later only shows here.
-fn sensor_tree_now(control_cmd_tx: &tokio::sync::mpsc::Sender<ControlCmd>) -> String {
-    let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel(1);
-    if control_cmd_tx
-        .try_send(ControlCmd::SensorTree(reply_tx))
-        .is_err()
-    {
-        return "(not asked: the connection to the service is busy or closed)".to_string();
-    }
-    match reply_rx.recv_timeout(SENSOR_TREE_WAIT) {
-        Ok(Some(tree)) => tree,
-        Ok(None) => "(the service did not send its sensor tree — see debug.log)".to_string(),
-        Err(_) => format!(
-            "(no answer from the service within {} s — not connected, or the sensors didn't answer)",
-            SENSOR_TREE_WAIT.as_secs()
-        ),
-    }
-}
-
-fn collect_and_open_diagnostics_impl(
-    dir: &Path,
-    capabilities_json: &str,
-    control_cmd_tx: &tokio::sync::mpsc::Sender<ControlCmd>,
-) -> std::io::Result<PathBuf> {
+fn collect_and_open_diagnostics_impl(dir: &Path) -> std::io::Result<PathBuf> {
     use std::io::Write as IoWrite;
     use zip::write::SimpleFileOptions;
 
@@ -446,7 +412,6 @@ fn collect_and_open_diagnostics_impl(
             .join("sensor-tree.txt"),
     )
     .unwrap_or_else(|_| b"(sensor-tree.txt not found)".to_vec());
-    let sensor_tree_now = sensor_tree_now(control_cmd_tx);
 
     // Written by the service at start (#212): the lighting devices it drives,
     // with firmware / config tables / LampArray layout, and every HID
@@ -696,10 +661,8 @@ fn collect_and_open_diagnostics_impl(
         ("settings.json", settings_json.as_bytes()),
         ("sidecar-log.txt", &sidecar_log),
         ("sensor-tree.txt", &sensor_tree),
-        ("sensor-tree-now.txt", sensor_tree_now.as_bytes()),
         ("sidecar-service.txt", service_txt.as_bytes()),
         ("profiles.json", &profiles_json),
-        ("control-capabilities.json", capabilities_json.as_bytes()),
         ("lighting-devices.json", &lighting_devices),
         ("gpu-power.json", &gpu_power),
         ("hardware.json", hardware_json.as_bytes()),
@@ -780,12 +743,8 @@ fn diagnostics_outcome(result: &std::io::Result<PathBuf>) -> Option<DiagnosticsR
     }
 }
 
-pub fn collect_and_open_diagnostics(
-    dir: &Path,
-    capabilities_json: &str,
-    control_cmd_tx: &tokio::sync::mpsc::Sender<ControlCmd>,
-) {
-    let result = collect_and_open_diagnostics_impl(dir, capabilities_json, control_cmd_tx);
+pub fn collect_and_open_diagnostics(dir: &Path) {
+    let result = collect_and_open_diagnostics_impl(dir);
     match &result {
         Ok(path) => debug::append_debug_log(
             dir,
@@ -806,17 +765,8 @@ pub fn collect_and_open_diagnostics(
 /// Run diagnostics collection on a background thread. The save dialog, multiple
 /// PowerShell/WMI/`sc.exe` probes and zip writing easily block for several
 /// seconds, so this must never run on the egui UI thread. No-op if a collection
-/// is already in flight. `capabilities_json` is a snapshot taken on the UI
-/// thread (`ControlState.capabilities`, already live there — no need for this
-/// background thread to make its own control-pipe round-trip). The live
-/// sensor tree does need one — it goes through `control_cmd_tx`.
-pub fn spawn_collect(
-    collecting: Arc<AtomicBool>,
-    dir: PathBuf,
-    capabilities_json: String,
-    control_cmd_tx: tokio::sync::mpsc::Sender<ControlCmd>,
-    ctx: egui::Context,
-) {
+/// is already in flight.
+pub fn spawn_collect(collecting: Arc<AtomicBool>, dir: PathBuf, ctx: egui::Context) {
     if collecting.swap(true, Ordering::Relaxed) {
         return;
     }
@@ -832,14 +782,14 @@ pub fn spawn_collect(
             }
         }
         let _done = Done(collecting, ctx);
-        collect_and_open_diagnostics(&dir, &capabilities_json, &control_cmd_tx);
+        collect_and_open_diagnostics(&dir);
     });
 }
 
 // ── Window ────────────────────────────────────────────────────────────────────
 
-// 15: the window shows the app's whole state — the connections, the service,
-// the control pipe, the problems — each handed in from where it lives.
+// The window shows the app's whole state, each part handed in from where it
+// lives.
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
@@ -852,8 +802,6 @@ pub fn show(
     dir: &Arc<PathBuf>,
     pipe_connected: bool,
     wallpaper_active: bool,
-    control: &ControlState,
-    control_cmd_tx: &tokio::sync::mpsc::Sender<ControlCmd>,
     dc: &DialogColors,
     requests: &crate::windows::OpenRequests,
 ) {
@@ -967,8 +915,8 @@ pub fn show(
                         })
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            problem_action = problems_group(ui, dc, &st, control);
-                            health_group(ui, dc, &st, control);
+                            problem_action = problems_group(ui, dc);
+                            health_group(ui, dc, &st);
                             drivers_group(ui, dc, &st);
                             log_group(ui, dc, &st);
                         });
@@ -1005,15 +953,7 @@ pub fn show(
         }
     }
     if action_collect_diag {
-        let capabilities_json =
-            serde_json::to_string_pretty(&control.capabilities).unwrap_or_default();
-        spawn_collect(
-            collecting.clone(),
-            dir.as_ref().clone(),
-            capabilities_json,
-            control_cmd_tx.clone(),
-            main_ctx.clone(),
-        );
+        spawn_collect(collecting.clone(), dir.as_ref().clone(), main_ctx.clone());
     }
     if action_close || ctx.input(|i| i.viewport().close_requested()) {
         open.store(false, Ordering::Relaxed);

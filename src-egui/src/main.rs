@@ -8,13 +8,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
-use tzt_core::control;
 use tzt_core::{debug, hardware, logging, microphone, settings};
 use tzt_rig::gpu_guard::{install_gpu_loss_guard, log_render_adapter};
 use tzt_rig::hotkey;
 use tzt_rig::lock_ext::LockSafe;
 use tzt_rig::poll::{poll_loop, PollMode, PollModeHandle};
-use tzt_rig::problems;
 use tzt_rig::runtime::Runtime;
 use tzt_rig::tray::{build_tray, Tray, TrayCmd};
 use tzt_rig::{alerts, theme, windows, PollStats};
@@ -76,29 +74,13 @@ struct TztRigApp {
     /// `PollStats::microphone`), so the tray row and hover card follow a
     /// change made anywhere; `None` while Windows has no microphone.
     microphone: Option<bool>,
-    /// Control Center (#187): events pushed by `control_task` (connect/
-    /// disconnect, capabilities, profile changes, apply results), drained
-    /// into `runtime.control` each frame — see `Runtime::drain_control`.
-    control_rx: mpsc::Receiver<control::ControlEvent>,
-    /// Commands to `control_task` (apply a profile, refresh, release to
-    /// firmware) — sent from the tray, hotkey, and Control Center window.
-    control_cmd_tx: tokio::sync::mpsc::Sender<control::ControlCmd>,
     tray: Tray,
     /// The dialog windows' open/focus flags and state.
     dialogs: DialogStates,
-    /// `runtime.control.safety_trips` already notified about.
-    seen_safety_trips: u32,
-    /// `runtime.control.last_apply_result` already notified about (#373).
-    seen_apply_result: Option<control::ApplyResult>,
     // Shared settings (updated on save, applied each frame)
     current_settings: Arc<Mutex<settings::Settings>>,
     settings_reload: Arc<AtomicBool>,
     preferred_gpu: Arc<Mutex<Option<String>>>,
-    /// Mirrors `runtime.control.active_profile` for `poll_loop`'s session-
-    /// recording CSV column — `poll_loop` runs on its own tokio task with no
-    /// access to `runtime`, so this is the cross-task handoff (see the
-    /// `drain_control` call site in `update()`).
-    active_profile_shared: Arc<Mutex<Option<String>>>,
     /// App rules (#307): the watcher thread's shared state — profile ids in,
     /// status and running programs out.
     /// The active profile's desktop background (#306).
@@ -247,15 +229,12 @@ impl TztRigApp {
         receiver: mpsc::Receiver<PollStats>,
         tray_rx: mpsc::Receiver<TrayCmd>,
         hotkey_rx: mpsc::Receiver<hotkey::HotkeyEvent>,
-        control_rx: mpsc::Receiver<control::ControlEvent>,
-        control_cmd_tx: tokio::sync::mpsc::Sender<control::ControlCmd>,
         dcomp_available: bool,
         tray: Tray,
         current_settings: Arc<Mutex<settings::Settings>>,
         settings_reload: Arc<AtomicBool>,
         dir: Arc<PathBuf>,
         preferred_gpu: Arc<Mutex<Option<String>>>,
-        active_profile_shared: Arc<Mutex<Option<String>>>,
         updater_win: Arc<Mutex<windows::updater::UpdaterState>>,
         updater_open: Arc<AtomicBool>,
         updater_focus: Arc<AtomicBool>,
@@ -286,8 +265,6 @@ impl TztRigApp {
             receiver,
             tray_rx,
             hotkey_rx,
-            control_rx,
-            control_cmd_tx,
             tray,
             dialogs: DialogStates::new(
                 windows::settings::SettingsWindow::from_settings(&init_settings, gpu_names),
@@ -295,13 +272,10 @@ impl TztRigApp {
                 updater_open,
                 updater_focus,
             ),
-            seen_safety_trips: 0,
-            seen_apply_result: None,
             microphone: None,
             current_settings,
             settings_reload,
             preferred_gpu,
-            active_profile_shared,
             desktop_background: app::desktop_background::DesktopBackgroundSync::new(
                 dir.as_ref().clone(),
             ),
@@ -497,54 +471,6 @@ impl TztRigApp {
             }
             Err(e) => debug::log_warn(&self.dir, &format!("microphone: toggle failed: {e}")),
         }
-    }
-
-    /// One warning toast per critical-temperature fan override (#188), in the
-    /// same notification style as temperature alerts. The service sends
-    /// `safety_tripped` only on entering the critical state, so each counted
-    /// event is a new trip.
-    fn notify_fan_safety_trip(&mut self) {
-        let control = &self.runtime.control;
-        if control.safety_trips <= self.seen_safety_trips {
-            return;
-        }
-        self.seen_safety_trips = control.safety_trips;
-        let reason = control
-            .safety_tripped
-            .clone()
-            .unwrap_or_else(|| "Critical temperature".to_owned());
-        std::thread::spawn(move || {
-            let _ = tzt_rig::notify::send(
-                "Fan safety",
-                &format!("{reason}. All controlled fans set to 100 %."),
-            );
-        });
-    }
-
-    /// A profile switch that failed or only partly applied while the Control
-    /// Center is closed — from the hotkey, an app rule or the tray — raises one
-    /// toast in the same words as the Control Center (#373).
-    fn notify_profile_result(&mut self) {
-        let current = self.runtime.control.last_apply_result.clone();
-        let control_open = self.dialogs.control_open.load(Ordering::Relaxed);
-        let notification = problems::apply_notification(
-            self.seen_apply_result.as_ref(),
-            current.as_ref(),
-            control_open,
-        );
-        self.seen_apply_result = current;
-        let Some(problem) = notification else {
-            return;
-        };
-        // Off in Settings → Notifications (#601): Status → Problems still
-        // lists it.
-        if !self.current_settings.lock_safe().profile_problem_notify {
-            return;
-        }
-        let body = problem.detail.unwrap_or(problem.message);
-        std::thread::spawn(move || {
-            let _ = tzt_rig::notify::send(&problem.title, &body);
-        });
     }
 
     /// Works around lost font-atlas uploads, seen on a hybrid-GPU laptop at
@@ -800,19 +726,6 @@ impl eframe::App for TztRigApp {
             self.refresh_microphone();
         }
 
-        // Control Center (#187): fold any control-pipe events (connect/
-        // disconnect, capabilities, profile list/active changes, apply
-        // results) into `runtime.control`. Same drain shape as telemetry,
-        // on its own channel/cadence — never blocks on the pipe.
-        if self.runtime.drain_control(&self.control_rx) {
-            // Hand off to poll_loop for the session-recording CSV column —
-            // poll_loop runs on its own tokio task with no access to `runtime`.
-            *self.active_profile_shared.lock_safe() = self.runtime.control.active_profile.clone();
-            self.follow_profile_look();
-            self.notify_fan_safety_trip();
-            self.notify_profile_result();
-        }
-
         // Apply settings saved from the settings window.
         self.apply_reloaded_settings(ui.ctx());
         self.sync_desktop_background();
@@ -864,29 +777,6 @@ impl TztRigApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::Pos2::new(
                 -32000.0, -32000.0,
             )));
-        }
-    }
-
-    /// Follows the active Control Center profile with the app's look
-    /// (#305): on a switch the current look is stored in the outgoing
-    /// profile and the incoming one's is loaded; looks of deleted profiles
-    /// are forgotten. The wallpaper host follows through its own reload of
-    /// the settings file.
-    fn follow_profile_look(&mut self) {
-        let control = &self.runtime.control;
-        let Some(id) = control.active_profile.clone() else {
-            return;
-        };
-        let ids: Vec<&str> = control.profiles.iter().map(|p| p.id.as_str()).collect();
-        let settings = self.current_settings.clone();
-        let mut s = settings.lock_safe();
-        let switched = settings::switch_profile_look(&mut s, &id);
-        let pruned = !ids.is_empty() && settings::prune_profile_looks(&mut s, &ids);
-        if switched.is_some() || pruned {
-            self.persist_settings_logged(&s);
-        }
-        if switched == Some(true) {
-            self.settings_reload.store(true, Ordering::Relaxed);
         }
     }
 
@@ -972,9 +862,7 @@ fn main() {
     tzt_rig::video_supervisor::start(current_settings_shared.clone(), dir.clone());
     let poll_mode = PollModeHandle::new(PollMode::Full);
     let poll_mode_loop = poll_mode.clone();
-    // Control Center (#187) active profile id, for the session-recording CSV
-    // column — updated by the UI thread whenever `ControlState.active_profile`
-    // changes (see the `drain_control` call site below).
+    // The session-recording CSV's profile column: no profile is ever active.
     let active_profile_arc: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let active_profile_poll = active_profile_arc.clone();
     // Restarted after a panic (#219) — the readings would freeze otherwise.
@@ -1056,8 +944,6 @@ fn main() {
                 );
             }
 
-            let (control_cmd_tx, control_rx) = app::background::spawn_control_task(&runtime, &dir);
-
             // Mirrors `TztRigApp.recording_active` for the tray thread (#177).
             let recording_active_shared = Arc::new(AtomicBool::new(false));
             let tray_card = app::tray_card::TrayCard::default();
@@ -1107,15 +993,12 @@ fn main() {
                 rx,
                 tray_rx,
                 hotkey_rx,
-                control_rx,
-                control_cmd_tx,
                 dcomp_available,
                 tray,
                 current_settings,
                 settings_reload,
                 dir_arc,
                 preferred_gpu_arc,
-                active_profile_arc,
                 updater_win_bg,
                 updater_open_bg,
                 updater_focus_bg,

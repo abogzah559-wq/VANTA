@@ -13,7 +13,6 @@ use crate::windows::ui_kit::{self, Icon};
 use overview::overview_page;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tzt_core::control::{ControlCmd, ControlState};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Page {
@@ -60,8 +59,6 @@ pub fn show(
     main_ctx: &egui::Context,
     open: &Arc<AtomicBool>,
     needs_focus: &Arc<AtomicBool>,
-    control: &ControlState,
-    _cmd_tx: &tokio::sync::mpsc::Sender<ControlCmd>,
     dc: &DialogColors,
     ui_state: &mut ControlUi,
     look_link: &LookLink,
@@ -72,9 +69,7 @@ pub fn show(
     if needs_focus.swap(false, Ordering::Relaxed) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
-    ui_state
-        .look
-        .sync(control.active_profile.as_deref(), look_link);
+    ui_state.look.sync(None, look_link);
     // The look applies and is kept at once, like every app-wide setting.
     if ui_state.look.dirty() {
         ui_state.look.save(look_link);
