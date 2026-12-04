@@ -4,8 +4,7 @@
 //! the rules a new chord must pass and the defaults (the chords before #569,
 //! so a settings file without the field changes nothing).
 //!
-//! A chord is stored as its name (`"Ctrl+Alt+O"`), off as `null`; the
-//! profile shortcuts are one modifier set for F1…F9 (`"Ctrl+Alt"`). A value
+//! A chord is stored as its name (`"Ctrl+Alt+O"`), off as `null`. A value
 //! this version can't read falls back to that action's default rather than
 //! failing the whole settings file.
 
@@ -91,9 +90,6 @@ impl fmt::Display for Mods {
 pub const VK_F1: u32 = 0x70;
 const VK_F24: u32 = 0x87;
 
-/// How many profiles get a shortcut of their own (F1…F9).
-pub const PROFILE_SHORTCUTS: usize = 9;
-
 /// The keys a chord can end in besides letters, digits and F-keys: Windows'
 /// virtual-key code and the name shown.
 const OTHER_KEYS: &[(u32, &str)] = &[
@@ -163,13 +159,6 @@ impl Shortcut {
             vk: key_from_name(key)?,
         })
     }
-
-    /// The profile number (1…9) this chord switches to when profiles use
-    /// `mods` for F1…F9.
-    fn profile_number(self, mods: Option<Mods>) -> Option<usize> {
-        let index = self.vk.checked_sub(VK_F1)? as usize;
-        (mods == Some(self.mods) && index < PROFILE_SHORTCUTS).then_some(index + 1)
-    }
 }
 
 impl fmt::Display for Shortcut {
@@ -189,12 +178,8 @@ impl Serialize for Shortcut {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Overlay,
-    NextProfile,
-    /// F1…F9: the profile at that place in the profile bar.
-    Profiles,
     Microphone,
     /// The tray menu's actions, off unless chosen (#594).
-    DeskLamp,
     ControlCenter,
     Settings,
     Status,
@@ -212,12 +197,10 @@ pub enum Action {
     PinOnTop,
 }
 
-/// Every action with one chord of its own (all but [`Action::Profiles`]).
-pub const SINGLE_ACTIONS: [Action; 14] = [
+/// Every action; each has one chord of its own.
+pub const SINGLE_ACTIONS: [Action; 12] = [
     Action::Overlay,
-    Action::NextProfile,
     Action::Microphone,
-    Action::DeskLamp,
     Action::ControlCenter,
     Action::Settings,
     Action::Status,
@@ -235,11 +218,8 @@ impl Action {
     pub fn purpose(self) -> &'static str {
         match self {
             Action::Overlay => "shows or hides the overlay",
-            Action::NextProfile => "switches to the next profile",
-            Action::Profiles => "switches to a profile",
             Action::Microphone => "mutes the microphone",
-            Action::DeskLamp => "turns the desk lamp on or off",
-            Action::ControlCenter => "opens the Control Center",
+            Action::ControlCenter => "opens VANTA",
             Action::Settings => "opens Settings",
             Action::Status => "opens Status",
             Action::Recording => "starts or stops logging",
@@ -269,12 +249,7 @@ pub enum Rejected {
 #[serde(rename_all = "camelCase")]
 pub struct Shortcuts {
     pub overlay: Option<Shortcut>,
-    pub next_profile: Option<Shortcut>,
-    /// The modifiers for F1…F9.
-    #[serde(serialize_with = "serialize_mods")]
-    pub profiles: Option<Mods>,
     pub microphone: Option<Shortcut>,
-    pub desk_lamp: Option<Shortcut>,
     pub control_center: Option<Shortcut>,
     pub settings: Option<Shortcut>,
     pub status: Option<Shortcut>,
@@ -287,24 +262,14 @@ pub struct Shortcuts {
     pub pin_on_top: Option<Shortcut>,
 }
 
-fn serialize_mods<S: Serializer>(mods: &Option<Mods>, serializer: S) -> Result<S::Ok, S::Error> {
-    match mods {
-        Some(mods) => serializer.serialize_str(&mods.to_string()),
-        None => serializer.serialize_none(),
-    }
-}
-
 impl Default for Shortcuts {
-    /// The chords from before #569: Ctrl+Alt+O, P, F1…F9 and M. The tray
+    /// The overlay's and the microphone's chords, and the capture keys. The tray
     /// actions added in #594 are off: a chord of ours could take one another
     /// program uses, and these are wanted by fewer people.
     fn default() -> Self {
         Self {
             overlay: Some(Shortcut::new(Mods::ALT, 0x45)),
-            next_profile: Some(Shortcut::new(Mods::CTRL_ALT, 0x50)),
-            profiles: Some(Mods::CTRL_ALT),
             microphone: Some(Shortcut::new(Mods::CTRL_ALT, 0x4D)),
-            desk_lamp: None,
             control_center: None,
             settings: None,
             status: None,
@@ -334,14 +299,7 @@ impl<'de> Deserialize<'de> for Shortcuts {
         };
         Ok(Shortcuts {
             overlay: chord("overlay", defaults.overlay),
-            next_profile: chord("nextProfile", defaults.next_profile),
-            profiles: match field("profiles") {
-                None => defaults.profiles,
-                Some(serde_json::Value::Null) => None,
-                Some(v) => v.as_str().and_then(Mods::parse).or(defaults.profiles),
-            },
             microphone: chord("microphone", defaults.microphone),
-            desk_lamp: chord("deskLamp", defaults.desk_lamp),
             control_center: chord("controlCenter", defaults.control_center),
             settings: chord("settings", defaults.settings),
             status: chord("status", defaults.status),
@@ -357,14 +315,11 @@ impl<'de> Deserialize<'de> for Shortcuts {
 }
 
 impl Shortcuts {
-    /// The action's chord (the first profile's for [`Action::Profiles`]).
+    /// The action's chord.
     pub fn get(&self, action: Action) -> Option<Shortcut> {
         match action {
             Action::Overlay => self.overlay,
-            Action::NextProfile => self.next_profile,
-            Action::Profiles => self.profiles.map(|mods| Shortcut::new(mods, VK_F1)),
             Action::Microphone => self.microphone,
-            Action::DeskLamp => self.desk_lamp,
             Action::ControlCenter => self.control_center,
             Action::Settings => self.settings,
             Action::Status => self.status,
@@ -378,15 +333,11 @@ impl Shortcuts {
         }
     }
 
-    /// Sets a single chord's action; for [`Action::Profiles`] only the
-    /// modifiers count.
+    /// Sets the action's chord.
     pub fn set(&mut self, action: Action, chord: Option<Shortcut>) {
         match action {
             Action::Overlay => self.overlay = chord,
-            Action::NextProfile => self.next_profile = chord,
-            Action::Profiles => self.profiles = chord.map(|c| c.mods),
             Action::Microphone => self.microphone = chord,
-            Action::DeskLamp => self.desk_lamp = chord,
             Action::ControlCenter => self.control_center = chord,
             Action::Settings => self.settings = chord,
             Action::Status => self.status = chord,
@@ -400,28 +351,12 @@ impl Shortcuts {
         }
     }
 
-    /// The chord that switches to the profile at `index` (0-based) in the
-    /// profile bar; `None` past the ninth or when they are off.
-    pub fn profile(&self, index: usize) -> Option<Shortcut> {
-        let mods = self.profiles?;
-        (index < PROFILE_SHORTCUTS).then(|| Shortcut::new(mods, VK_F1 + index as u32))
-    }
-
-    /// How the profile shortcuts read: `"Ctrl+Alt+F1…F9"`.
-    pub fn profiles_label(mods: Mods) -> String {
-        format!("{mods}+F1…F{PROFILE_SHORTCUTS}")
-    }
-
     /// The action other than `except` that uses `chord`.
     fn user_of(&self, chord: Shortcut, except: Action) -> Option<Action> {
         SINGLE_ACTIONS
             .into_iter()
             .filter(|&a| a != except)
             .find(|&a| self.get(a) == Some(chord))
-            .or_else(|| {
-                (except != Action::Profiles && chord.profile_number(self.profiles).is_some())
-                    .then_some(Action::Profiles)
-            })
     }
 
     /// Why `chord` can't be `action`'s, or `None` when it can. Whether
@@ -433,21 +368,6 @@ impl Shortcuts {
         }
         self.user_of(chord, action).map(Rejected::InUse)
     }
-
-    /// Why profiles can't use `mods` for F1…F9: another action uses one of
-    /// those chords.
-    pub fn check_profiles(&self, mods: Mods) -> Option<Rejected> {
-        if mods.count() < 2 {
-            return Some(Rejected::TooFewModifiers);
-        }
-        SINGLE_ACTIONS
-            .into_iter()
-            .find(|&a| {
-                self.get(a)
-                    .is_some_and(|c| c.profile_number(Some(mods)).is_some())
-            })
-            .map(Rejected::InUse)
-    }
 }
 
 /// Alt with a letter, a digit or an F-key, the in-game overlay convention
@@ -458,15 +378,6 @@ fn alt_with_letter_or_digit(chord: Shortcut) -> bool {
         && (matches!(chord.vk, 0x30..=0x39 | 0x41..=0x5A)
             || (matches!(chord.vk, 0x70..=0x7B) && chord.vk != 0x73))
 }
-
-/// The modifier sets offered for the profile shortcuts. With F-keys even
-/// Ctrl+Alt is safe: no keyboard layout types a character with AltGr+F1.
-pub const PROFILE_MODS: [Mods; 4] = [
-    Mods::CTRL_ALT,
-    Mods::CTRL_SHIFT,
-    Mods::ALT_SHIFT,
-    Mods::CTRL_ALT_SHIFT,
-];
 
 #[cfg(test)]
 mod tests {
@@ -515,12 +426,7 @@ mod tests {
     fn the_defaults_are_the_chords_from_before() {
         let s = Shortcuts::default();
         assert_eq!(s.overlay.unwrap().to_string(), "Alt+E");
-        assert_eq!(s.next_profile.unwrap().to_string(), "Ctrl+Alt+P");
         assert_eq!(s.microphone.unwrap().to_string(), "Ctrl+Alt+M");
-        assert_eq!(s.profile(0).unwrap().to_string(), "Ctrl+Alt+F1");
-        assert_eq!(s.profile(8).unwrap().to_string(), "Ctrl+Alt+F9");
-        assert_eq!(s.profile(9), None);
-        assert_eq!(Shortcuts::profiles_label(Mods::CTRL_ALT), "Ctrl+Alt+F1…F9");
     }
 
     #[test]
@@ -528,38 +434,46 @@ mod tests {
         let s = Shortcuts {
             microphone: None,
             overlay: Shortcut::parse("Ctrl+Shift+F10"),
-            profiles: Some(Mods::ALT_SHIFT),
             ..Shortcuts::default()
         };
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(
             json,
-            r#"{"overlay":"Ctrl+Shift+F10","nextProfile":"Ctrl+Alt+P","profiles":"Alt+Shift","microphone":null,"deskLamp":null,"controlCenter":null,"settings":null,"status":null,"recording":null,"overlayLock":null,"capturePanel":"Alt+X","saveReplay":"Alt+F10","recordVideo":"Alt+F9","screenshot":"Alt+F1","pinOnTop":"Ctrl+Alt+T"}"#
+            r#"{"overlay":"Ctrl+Shift+F10","microphone":null,"controlCenter":null,"settings":null,"status":null,"recording":null,"overlayLock":null,"capturePanel":"Alt+X","saveReplay":"Alt+F10","recordVideo":"Alt+F9","screenshot":"Alt+F1","pinOnTop":"Ctrl+Alt+T"}"#
         );
         assert_eq!(serde_json::from_str::<Shortcuts>(&json).unwrap(), s);
     }
 
     #[test]
-    fn a_file_with_the_removed_floating_shortcut_still_reads() {
-        // An RC-era file from before #599 removed it: the key is ignored.
+    fn a_file_with_removed_shortcuts_still_reads() {
+        // Keys of shortcuts that no longer exist are ignored, and their
+        // chords are free again.
         let s: Shortcuts = serde_json::from_str(
-            r#"{"overlay":"Ctrl+Alt+O","recording":"Ctrl+Alt+R","floating":"Ctrl+Alt+L"}"#,
+            r#"{"overlay":"Ctrl+Alt+O","recording":"Ctrl+Alt+R","floating":"Ctrl+Alt+L","nextProfile":"Ctrl+Alt+P","profiles":"Ctrl+Alt","deskLamp":"Ctrl+Shift+L"}"#,
         )
         .unwrap();
         assert_eq!(s.recording, Shortcut::parse("Ctrl+Alt+R"));
         assert_eq!(s.overlay, Shortcut::parse("Ctrl+Alt+O"));
-        assert!(!serde_json::to_string(&s).unwrap().contains("floating"));
+        let json = serde_json::to_string(&s).unwrap();
+        for gone in ["floating", "nextProfile", "profiles", "deskLamp"] {
+            assert!(!json.contains(gone), "{gone}");
+        }
+        for chord in ["Ctrl+Alt+P", "Ctrl+Alt+F3", "Ctrl+Shift+L"] {
+            assert_eq!(
+                s.check(Action::Status, Shortcut::parse(chord).unwrap()),
+                None
+            );
+        }
     }
 
     #[test]
     fn a_missing_or_unreadable_value_is_that_actions_default() {
         let s: Shortcuts =
-            serde_json::from_str(r#"{"overlay":"Ctrl+Alt+Nope","profiles":42,"microphone":null}"#)
+            serde_json::from_str(r#"{"overlay":"Ctrl+Alt+Nope","settings":42,"microphone":null}"#)
                 .unwrap();
         let d = Shortcuts::default();
         assert_eq!(s.overlay, d.overlay);
-        assert_eq!(s.next_profile, d.next_profile);
-        assert_eq!(s.profiles, d.profiles);
+        assert_eq!(s.settings, d.settings);
         assert_eq!(s.microphone, None);
     }
 
@@ -575,12 +489,7 @@ mod tests {
             s.check(Action::Overlay, chord("Ctrl+Alt+M")),
             Some(Rejected::InUse(Action::Microphone))
         );
-        assert_eq!(
-            s.check(Action::Microphone, chord("Ctrl+Alt+F3")),
-            Some(Rejected::InUse(Action::Profiles))
-        );
-        // Ctrl+Alt+F10 is past the profiles' nine.
-        assert_eq!(s.check(Action::Microphone, chord("Ctrl+Alt+F10")), None);
+        assert_eq!(s.check(Action::Microphone, chord("Ctrl+Alt+F3")), None);
         // Its own chord is no clash.
         assert_eq!(s.check(Action::Overlay, chord("Alt+E")), None);
         // Alt with a letter or digit is allowed; Alt+F4 and Ctrl+key are not.
@@ -598,7 +507,6 @@ mod tests {
     fn the_tray_actions_are_off_until_chosen() {
         let d = Shortcuts::default();
         for action in [
-            Action::DeskLamp,
             Action::ControlCenter,
             Action::Settings,
             Action::Status,
@@ -607,10 +515,8 @@ mod tests {
         ] {
             assert_eq!(d.get(action), None, "{action:?}");
         }
-        let older: Shortcuts = serde_json::from_str(
-            r#"{"overlay":"Alt+E","nextProfile":"Ctrl+Alt+P","profiles":"Ctrl+Alt","microphone":"Ctrl+Alt+M"}"#,
-        )
-        .unwrap();
+        let older: Shortcuts =
+            serde_json::from_str(r#"{"overlay":"Alt+E","microphone":"Ctrl+Alt+M"}"#).unwrap();
         assert_eq!(older, d);
     }
 
@@ -638,40 +544,17 @@ mod tests {
     #[test]
     fn a_tray_action_is_stored_and_clashes_like_the_others() {
         let mut s = Shortcuts::default();
-        let lamp = Shortcut::parse("Ctrl+Shift+L").unwrap();
-        s.set(Action::DeskLamp, Some(lamp));
-        assert_eq!(s.desk_lamp, Some(lamp));
+        let chord = Shortcut::parse("Ctrl+Shift+L").unwrap();
+        s.set(Action::Status, Some(chord));
+        assert_eq!(s.status, Some(chord));
         let json = serde_json::to_string(&s).unwrap();
-        assert!(json.contains(r#""deskLamp":"Ctrl+Shift+L""#), "{json}");
+        assert!(json.contains(r#""status":"Ctrl+Shift+L""#), "{json}");
         assert_eq!(serde_json::from_str::<Shortcuts>(&json).unwrap(), s);
-        // Taken by the lamp now, for any other action; free for the lamp itself.
+        // Taken now, for any other action; free for the action itself.
         assert_eq!(
-            s.check(Action::Status, lamp),
-            Some(Rejected::InUse(Action::DeskLamp))
-        );
-        assert_eq!(s.check(Action::DeskLamp, lamp), None);
-        // And a tray action can't take a profile's F-key.
-        assert_eq!(
-            s.check(Action::Recording, Shortcut::parse("Ctrl+Alt+F2").unwrap()),
-            Some(Rejected::InUse(Action::Profiles))
-        );
-        // Nor can the profiles take a tray action's F-key.
-        s.set(Action::Status, Shortcut::parse("Ctrl+Shift+F3"));
-        assert_eq!(
-            s.check_profiles(Mods::CTRL_SHIFT),
+            s.check(Action::Recording, chord),
             Some(Rejected::InUse(Action::Status))
         );
-    }
-
-    #[test]
-    fn profiles_cant_take_modifiers_whose_f_keys_another_action_uses() {
-        let mut s = Shortcuts::default();
-        assert_eq!(s.check_profiles(Mods::CTRL_SHIFT), None);
-        s.overlay = Shortcut::parse("Ctrl+Shift+F2");
-        assert_eq!(
-            s.check_profiles(Mods::CTRL_SHIFT),
-            Some(Rejected::InUse(Action::Overlay))
-        );
-        assert_eq!(s.check_profiles(Mods::CTRL_ALT), None);
+        assert_eq!(s.check(Action::Status, chord), None);
     }
 }

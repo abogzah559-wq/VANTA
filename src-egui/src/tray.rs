@@ -8,7 +8,6 @@ use tray_icon::{
     menu::{CheckMenuItem, IconMenuItem, Menu, MenuId, PredefinedMenuItem, Submenu},
     Icon, TrayIconBuilder,
 };
-use tzt_core::control::Profile;
 use tzt_core::lhm;
 
 /// Commands sent from the tray-polling thread to the UI thread.
@@ -24,16 +23,12 @@ pub enum TrayCmd {
     ToggleRecording,
     ToggleOverlay,
     ToggleOverlayLock,
-    /// Switch the light bar's desk lamp off or back on (#214).
-    ToggleLamp,
     /// Mute or unmute the microphone (#425).
     ToggleMicMute,
     /// The master switch of every notification.
     ToggleNotifications,
     /// Set the displayed GPU; `None` = automatic (highest VRAM).
     SelectGpu(Option<String>),
-    /// Apply a Control Center profile by id (#187).
-    SelectProfile(String),
 }
 
 /// Menu-id prefix of the GPU submenu rows. Ids are derived from the choice
@@ -126,67 +121,6 @@ impl GpuMenu {
     }
 }
 
-/// Menu-id prefix of the Control Center profile submenu rows (#187) — same
-/// choice-derived-id scheme as the GPU submenu above, for the same reason
-/// (decode a click without sharing non-`Send` menu items across threads).
-const PROFILE_ID_PREFIX: &str = "profile:id:";
-
-fn profile_menu_id(id: &str) -> MenuId {
-    MenuId::new(format!("{PROFILE_ID_PREFIX}{id}"))
-}
-
-/// Decodes a profile submenu click into the profile id, or `None` if `id`
-/// isn't a profile submenu row.
-pub fn profile_choice_from_menu_id(id: &MenuId) -> Option<String> {
-    id.as_ref()
-        .strip_prefix(PROFILE_ID_PREFIX)
-        .map(str::to_string)
-}
-
-/// The tray "Profile" submenu (#187): a check row per Control Center
-/// profile, ticked to match the active one. Unlike [`GpuMenu`] (filled once
-/// by background hardware detection), profiles arrive over the control pipe
-/// and already flow through the UI thread each frame via
-/// `DashboardRuntime::drain_control` — so [`ProfileMenu::sync`] rebuilds the
-/// rows whenever a profile was added, renamed or deleted (#257) and re-ticks
-/// the active row on every call.
-pub struct ProfileMenu {
-    submenu: Submenu,
-    /// `(profile id, profile name)` per row, in menu order — what the rows
-    /// were built from, to tell when the list changed.
-    rows: Vec<(String, String)>,
-    items: Vec<CheckMenuItem>,
-}
-
-/// `(id, name)` per profile — the part of the list the submenu shows.
-fn profile_rows(profiles: &[Profile]) -> Vec<(String, String)> {
-    profiles
-        .iter()
-        .map(|p| (p.id.clone(), p.name.clone()))
-        .collect()
-}
-
-impl ProfileMenu {
-    pub fn sync(&mut self, profiles: &[Profile], active_id: Option<&str>) {
-        let rows = profile_rows(profiles);
-        if rows != self.rows {
-            for item in self.items.drain(..) {
-                let _ = self.submenu.remove(&item);
-            }
-            for (id, name) in &rows {
-                let item = CheckMenuItem::with_id(profile_menu_id(id), name, true, false, None);
-                let _ = self.submenu.append(&item);
-                self.items.push(item);
-            }
-            self.submenu.set_enabled(!rows.is_empty());
-            self.rows = rows;
-        }
-        for ((id, _), item) in self.rows.iter().zip(&self.items) {
-            item.set_checked(Some(id.as_str()) == active_id);
-        }
-    }
-}
-
 pub struct Tray {
     icon: tray_icon::TrayIcon,
     pub settings_id: tray_icon::menu::MenuId,
@@ -200,18 +134,11 @@ pub struct Tray {
     pub recording_id: tray_icon::menu::MenuId,
     pub overlay_id: tray_icon::menu::MenuId,
     pub overlay_lock_id: tray_icon::menu::MenuId,
-    pub lamp_id: tray_icon::menu::MenuId,
     pub mic_id: tray_icon::menu::MenuId,
     pub notifications_id: tray_icon::menu::MenuId,
     pub gpu_menu: GpuMenu,
-    pub profile_menu: ProfileMenu,
     recording_item: IconMenuItem,
     overlay_lock_item: IconMenuItem,
-    /// "Toggle Desk Lamp" — in the menu only while a lamp is connected
-    /// ([`Tray::set_lamp_available`]).
-    menu: Menu,
-    lamp_item: IconMenuItem,
-    lamp_shown: bool,
     /// "Mute/Unmute Microphone", or "No microphone" greyed out
     /// ([`Tray::set_microphone`], #425).
     mic_item: IconMenuItem,
@@ -219,10 +146,6 @@ pub struct Tray {
     /// ([Tray::set_notifications]).
     notifications_item: IconMenuItem,
 }
-
-/// Where "Toggle Desk Lamp" goes: after the microphone's and the
-/// notifications' rows.
-const LAMP_ITEM_POSITION: usize = 10;
 
 fn notifications_label(on: bool) -> &'static str {
     if on {
@@ -330,12 +253,6 @@ pub fn build_tray(
         Some(menu_icons::docs()),
         None,
     );
-    let lamp_item = IconMenuItem::new(
-        crate::i18n::tr("Toggle Desk Lamp"),
-        true,
-        Some(menu_icons::lamp()),
-        None,
-    );
     // Greyed out until the first tick says whether Windows has a microphone.
     let mic_item = IconMenuItem::new(
         crate::i18n::tr("No microphone"),
@@ -373,14 +290,6 @@ pub fn build_tray(
     };
     let _ = gpu_menu.submenu.append(&gpu_menu.auto_item);
 
-    // Profile submenu (#187) — starts empty/disabled; `ProfileMenu::sync`
-    // fills it in once the control pipe reports the profile list.
-    let profile_menu = ProfileMenu {
-        submenu: Submenu::new(crate::i18n::tr("Profile"), false),
-        rows: Vec::new(),
-        items: Vec::new(),
-    };
-
     let recording_id = recording_item.id().clone();
     let overlay_id = overlay_item.id().clone();
     let overlay_lock_id = overlay_lock_item.id().clone();
@@ -392,7 +301,6 @@ pub fn build_tray(
     let updater_id = updater_item.id().clone();
     let docs_id = docs_item.id().clone();
     let quit_id = quit_item.id().clone();
-    let lamp_id = lamp_item.id().clone();
     let mic_id = mic_item.id().clone();
     let notifications_id = notifications_item.id().clone();
 
@@ -402,7 +310,6 @@ pub fn build_tray(
     let _ = menu.append(&recording_item);
     let _ = menu.append(&history_item);
     let _ = menu.append(&gpu_menu.submenu);
-    let _ = menu.append(&profile_menu.submenu);
     let _ = menu.append(&control_item);
     let _ = menu.append(&mic_item);
     let _ = menu.append(&notifications_item);
@@ -435,7 +342,7 @@ pub fn build_tray(
     // Manager) stay in the tray until the mouse passes over them.
     purge_dead_icons();
     let tray_icon = TrayIconBuilder::new()
-        .with_menu(Box::new(menu.clone()))
+        .with_menu(Box::new(menu))
         // Left opens the app (see `app::background`), right the menu.
         .with_menu_on_left_click(false)
         .with_icon(icon)
@@ -456,16 +363,11 @@ pub fn build_tray(
         recording_id,
         overlay_id,
         overlay_lock_id,
-        lamp_id,
         mic_id,
         notifications_id,
         gpu_menu,
-        profile_menu,
         recording_item,
         overlay_lock_item,
-        menu,
-        lamp_item,
-        lamp_shown: false,
         mic_item,
         notifications_item,
     }
@@ -533,22 +435,6 @@ impl Tray {
         self.overlay_lock_item.set_text(label);
         self.overlay_lock_item
             .set_icon(Some(menu_icons::lock(locked)));
-    }
-
-    /// Shows "Toggle Desk Lamp" while a lighting device with a lamp is
-    /// connected, and takes it out of the menu otherwise.
-    pub fn set_lamp_available(&mut self, available: bool) {
-        if available == self.lamp_shown {
-            return;
-        }
-        let done = if available {
-            self.menu.insert(&self.lamp_item, LAMP_ITEM_POSITION)
-        } else {
-            self.menu.remove(&self.lamp_item)
-        };
-        if done.is_ok() {
-            self.lamp_shown = available;
-        }
     }
 
     fn set_icon_variant(&self, dot: bool) {
@@ -649,27 +535,6 @@ mod tests {
     fn gpu_menu_id_rejects_other_menu_rows() {
         assert_eq!(gpu_choice_from_menu_id(&MenuId::new("42")), None);
         assert_eq!(gpu_choice_from_menu_id(&MenuId::new("gpu:")), None);
-    }
-
-    #[test]
-    fn profile_menu_ids_round_trip() {
-        assert_eq!(
-            profile_choice_from_menu_id(&profile_menu_id("gaming")),
-            Some("gaming".to_string())
-        );
-        assert_eq!(
-            profile_choice_from_menu_id(&profile_menu_id("silent")),
-            Some("silent".to_string())
-        );
-    }
-
-    #[test]
-    fn profile_menu_id_rejects_other_menu_rows() {
-        assert_eq!(profile_choice_from_menu_id(&MenuId::new("42")), None);
-        assert_eq!(
-            profile_choice_from_menu_id(&gpu_menu_id(Some("NVIDIA"))),
-            None
-        );
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::TztRigApp;
 use eframe::egui;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use tzt_core::{control, debug, logging};
+use tzt_core::{debug, logging};
 use tzt_rig::lock_ext::LockSafe;
 use tzt_rig::tray::TrayCmd;
 use tzt_rig::windows;
@@ -44,15 +44,9 @@ impl TztRigApp {
             TrayCmd::ToggleOverlay => self.toggle_overlay_mode(),
             TrayCmd::ToggleOverlayLock => self.toggle_overlay_lock(),
             TrayCmd::ToggleRecording => self.tray_toggle_recording(ctx),
-            TrayCmd::ToggleLamp => {
-                let _ = self
-                    .control_cmd_tx
-                    .try_send(control::ControlCmd::ToggleLamp);
-            }
             TrayCmd::ToggleMicMute => self.toggle_microphone(),
             TrayCmd::ToggleNotifications => self.toggle_notifications(),
             TrayCmd::SelectGpu(pref) => self.select_gpu(pref),
-            TrayCmd::SelectProfile(id) => self.apply_profile(id),
         }
     }
 

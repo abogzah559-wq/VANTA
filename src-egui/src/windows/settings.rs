@@ -1226,9 +1226,7 @@ fn notifications_page(
     ui_kit::group(ui, dc, None, None, |g| {
         g.row(
             "VANTA's notifications",
-            Some(
-                "Everything VANTA tells you: alerts, the microphone, profiles, and capture notices",
-            ),
+            Some("Everything VANTA tells you: alerts, the microphone and capture notices"),
             |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.notifications);
             },
@@ -1271,20 +1269,6 @@ fn notifications_page(
                 Some("After its shortcut or the tray menu"),
                 |ui| {
                     ui_kit::toggle(ui, dc, &mut draft.microphone_notify);
-                },
-            );
-            g.row(
-                "Profile switched",
-                Some("Its name, after a profile shortcut"),
-                |ui| {
-                    ui_kit::toggle(ui, dc, &mut draft.profile_notify);
-                },
-            );
-            g.row(
-                "Profile didn't fully apply",
-                Some("A switch that failed or only partly applied; Status still lists it"),
-                |ui| {
-                    ui_kit::toggle(ui, dc, &mut draft.profile_problem_notify);
                 },
             );
             g.row("Test", Some("Shows a sample notification"), |ui| {
@@ -1344,7 +1328,7 @@ const SHORTCUT_GROUPS: &[(&str, &[ShortcutRow])] = &[
         ],
     ),
     (
-        "Windows",
+        "Open windows",
         &[(
             Action::PinOnTop,
             "Keep a window on top",
@@ -1367,43 +1351,17 @@ const SHORTCUT_GROUPS: &[(&str, &[ShortcutRow])] = &[
         ],
     ),
     (
-        "Profiles",
-        &[
-            (
-                Action::NextProfile,
-                "Next profile",
-                "Switches to the next Control Center profile",
-            ),
-            (
-                Action::Profiles,
-                "Profile 1–9",
-                "Straight to the profile at that place in the profile bar — bind a macro key to it",
-            ),
-        ],
-    ),
-    (
         "Devices",
-        &[
-            (
-                Action::Microphone,
-                "Mute the microphone",
-                "Mutes or unmutes it; which one is under General",
-            ),
-            (
-                Action::DeskLamp,
-                "Desk lamp on or off",
-                "The ROG light bar's lamp; does nothing without one",
-            ),
-        ],
+        &[(
+            Action::Microphone,
+            "Mute the microphone",
+            "Mutes or unmutes it; which one is under General",
+        )],
     ),
     (
-        "Windows",
+        "VANTA",
         &[
-            (
-                Action::ControlCenter,
-                "Open the Control Center",
-                "Profiles, fans, lighting and the rest",
-            ),
+            (Action::ControlCenter, "Open VANTA", "The main window"),
             (Action::Settings, "Open Settings", "This window"),
             (
                 Action::Status,
@@ -1413,7 +1371,7 @@ const SHORTCUT_GROUPS: &[(&str, &[ShortcutRow])] = &[
         ],
     ),
     (
-        "Recording",
+        "Session log",
         &[(
             Action::Recording,
             "Start or stop recording",
@@ -1601,61 +1559,6 @@ fn shortcut_dropdown(
     });
 }
 
-/// The profile shortcuts' drop-down: F1…F9 with one of a few modifier sets,
-/// or off.
-fn profiles_dropdown(
-    ui: &mut egui::Ui,
-    shortcuts: &mut Shortcuts,
-    capture: &mut Option<Action>,
-    note: &mut Option<(Action, String)>,
-) {
-    let shown = shortcuts
-        .profiles
-        .map_or_else(|| "Off".to_owned(), Shortcuts::profiles_label);
-    ui_kit::dropdown(ui, "shortcut_profiles", shown, |ui| {
-        for mods in shortcut::PROFILE_MODS {
-            let label = Shortcuts::profiles_label(mods);
-            if ui
-                .selectable_label(shortcuts.profiles == Some(mods), label.as_str())
-                .clicked()
-            {
-                *capture = None;
-                *note = match shortcuts.check_profiles(mods) {
-                    Some(Rejected::InUse(other)) => Some((
-                        Action::Profiles,
-                        format!(
-                            "{label} would take a shortcut that already {}.",
-                            other.purpose()
-                        ),
-                    )),
-                    _ => None,
-                };
-                if note.is_none() {
-                    shortcuts.profiles = Some(mods);
-                }
-            }
-        }
-        if ui
-            .selectable_label(shortcuts.profiles.is_none(), "Off")
-            .clicked()
-        {
-            *capture = None;
-            *note = None;
-            shortcuts.profiles = None;
-        }
-    });
-}
-
-/// The chords a row registers: one, or F1…F9 for the profiles.
-fn row_chords(shortcuts: &Shortcuts, action: Action) -> Vec<Shortcut> {
-    match action {
-        Action::Profiles => (0..shortcut::PROFILE_SHORTCUTS)
-            .filter_map(|i| shortcuts.profile(i))
-            .collect(),
-        _ => shortcuts.get(action).into_iter().collect(),
-    }
-}
-
 fn shortcuts_page(
     ui: &mut egui::Ui,
     dc: &DialogColors,
@@ -1667,7 +1570,7 @@ fn shortcuts_page(
         ui,
         dc,
         "Shortcuts",
-        "Keys that work in every program, games too, whichever profile is on. The overlay, the profiles and the microphone have keys from the start; the rest are off until you choose some.",
+        "Keys that work in every program, games too. The overlay, the capture and the microphone have keys from the start; the rest are off until you choose some.",
     );
     if let Some(action) = *capture {
         capture_keys(ui, shortcuts, action, capture, note);
@@ -1699,12 +1602,12 @@ fn shortcut_rows(
     taken: &[(String, String)],
 ) {
     for &(action, title, subtitle) in rows {
-        g.row(title, Some(subtitle), |ui| match action {
-            Action::Profiles => profiles_dropdown(ui, shortcuts, capture, note),
-            _ => shortcut_dropdown(ui, shortcuts, action, capture, note),
+        g.row(title, Some(subtitle), |ui| {
+            shortcut_dropdown(ui, shortcuts, action, capture, note);
         });
-        // This row's chords another program holds.
-        let held: Vec<String> = row_chords(shortcuts, action)
+        // This row's chord, when another program holds it.
+        let held: Vec<String> = shortcuts
+            .get(action)
             .iter()
             .map(Shortcut::to_string)
             .filter(|name| taken.iter().any(|(t, _)| t == name))
@@ -1799,14 +1702,14 @@ mod tests {
             .flat_map(|(_, rows)| rows.iter())
             .map(|&(a, _, _)| a)
             .collect();
-        for action in SINGLE_ACTIONS.into_iter().chain([Action::Profiles]) {
+        for action in SINGLE_ACTIONS {
             assert_eq!(
                 rows.iter().filter(|&&a| a == action).count(),
                 1,
                 "{action:?}"
             );
         }
-        assert_eq!(rows.len(), SINGLE_ACTIONS.len() + 1);
+        assert_eq!(rows.len(), SINGLE_ACTIONS.len());
     }
 
     /// Holding Ctrl or Shift before the key sends those presses first

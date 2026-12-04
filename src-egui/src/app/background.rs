@@ -10,7 +10,7 @@ use std::time::Duration;
 use tray_icon::menu::{MenuEvent, MenuId};
 use tzt_core::{control, debug, hardware, settings};
 use tzt_rig::lock_ext::LockSafe;
-use tzt_rig::tray::{gpu_choice_from_menu_id, profile_choice_from_menu_id, Tray, TrayCmd};
+use tzt_rig::tray::{gpu_choice_from_menu_id, Tray, TrayCmd};
 #[cfg(windows)]
 use tzt_rig::win_opacity;
 use tzt_rig::{update_flow, windows};
@@ -62,7 +62,6 @@ struct TrayMenuIds {
     control: MenuId,
     updater: MenuId,
     docs: MenuId,
-    lamp: MenuId,
     mic: MenuId,
     notifications: MenuId,
     recording: MenuId,
@@ -81,7 +80,6 @@ impl TrayMenuIds {
             control: tray.control_id.clone(),
             updater: tray.updater_id.clone(),
             docs: tray.docs_id.clone(),
-            lamp: tray.lamp_id.clone(),
             mic: tray.mic_id.clone(),
             notifications: tray.notifications_id.clone(),
             recording: tray.recording_id.clone(),
@@ -113,16 +111,12 @@ impl TrayMenuIds {
             Some(TrayCmd::OpenUpdater)
         } else if *id == self.docs {
             Some(TrayCmd::OpenDocs)
-        } else if *id == self.lamp {
-            Some(TrayCmd::ToggleLamp)
         } else if *id == self.mic {
             Some(TrayCmd::ToggleMicMute)
         } else if *id == self.notifications {
             Some(TrayCmd::ToggleNotifications)
-        } else if let Some(pref) = gpu_choice_from_menu_id(id) {
-            Some(TrayCmd::SelectGpu(pref))
         } else {
-            profile_choice_from_menu_id(id).map(TrayCmd::SelectProfile)
+            gpu_choice_from_menu_id(id).map(TrayCmd::SelectGpu)
         }
     }
 }
@@ -397,7 +391,6 @@ mod tests {
             control: id("control"),
             updater: id("updater"),
             docs: id("docs"),
-            lamp: id("lamp"),
             mic: id("mic"),
             notifications: id("notifications"),
             recording: id("recording"),
@@ -417,7 +410,6 @@ mod tests {
             ("control", TrayCmd::OpenControlCenter),
             ("updater", TrayCmd::OpenUpdater),
             ("docs", TrayCmd::OpenDocs),
-            ("lamp", TrayCmd::ToggleLamp),
             ("mic", TrayCmd::ToggleMicMute),
             ("notifications", TrayCmd::ToggleNotifications),
             ("recording", TrayCmd::ToggleRecording),
@@ -434,14 +426,6 @@ mod tests {
         let ids = ids();
         assert_eq!(ids.command(&MenuId::new("quit")), None);
         assert_eq!(ids.command(&MenuId::new("separator-7")), None);
-    }
-
-    #[test]
-    fn profile_rows_carry_their_profile_id() {
-        assert_eq!(
-            ids().command(&MenuId::new("profile:id:gaming")),
-            Some(TrayCmd::SelectProfile("gaming".into()))
-        );
     }
 
     #[test]

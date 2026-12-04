@@ -459,65 +459,6 @@ impl TztRigApp {
         }
     }
 
-    /// Sends `ControlCmd::ApplyProfile` to `control_task` — shared by the
-    /// tray's profile submenu and `cycle_profile`. Fire-and-forget: the
-    /// result comes back later as a `ControlEvent::ApplyResult`/
-    /// `ActiveProfile`, folded into `runtime.control` by `drain_control`.
-    fn apply_profile(&mut self, id: String) {
-        let _ = self
-            .control_cmd_tx
-            .try_send(control::ControlCmd::ApplyProfile(id));
-    }
-
-    /// The next-profile shortcut (Ctrl+Alt+P by default): advances to the next profile in `runtime.control.profiles`
-    /// (wrapping), applies it, and fires a toast — same notification
-    /// mechanism as temperature alerts (`check_alerts`) — so the switch is
-    /// visible even when the dashboard itself isn't (floating/overlay/
-    /// wallpaper modes).
-    fn cycle_profile(&mut self) {
-        let profiles = &self.runtime.control.profiles;
-        if profiles.is_empty() {
-            return;
-        }
-        let current_idx = self
-            .runtime
-            .control
-            .active_profile
-            .as_deref()
-            .and_then(|active| profiles.iter().position(|p| p.id == active));
-        let next = &profiles[current_idx.map_or(0, |i| (i + 1) % profiles.len())];
-        let (id, name) = (next.id.clone(), next.name.clone());
-        self.apply_profile(id);
-        self.notify_profile_switched(name);
-    }
-
-    /// The profile shortcuts (Ctrl+Alt+F1…F9 by default): the profile at that position in the profile bar
-    /// (#456), with the same toast as cycling; nothing when there is no such
-    /// profile or it is already active.
-    fn switch_to_profile(&mut self, index: usize) {
-        let control = &self.runtime.control;
-        let Some(profile) = control.profiles.get(index) else {
-            return;
-        };
-        if control.active_profile.as_deref() == Some(profile.id.as_str()) {
-            return;
-        }
-        let (id, name) = (profile.id.clone(), profile.name.clone());
-        self.apply_profile(id);
-        self.notify_profile_switched(name);
-    }
-
-    /// The profile's name after a shortcut switched to it, unless turned off
-    /// in Settings → Notifications (#601).
-    fn notify_profile_switched(&self, name: String) {
-        if !self.current_settings.lock_safe().profile_notify {
-            return;
-        }
-        std::thread::spawn(move || {
-            let _ = tzt_rig::notify::send("Profile", &name);
-        });
-    }
-
     /// Re-reads the microphone's mute from Windows (#425) and moves the tray
     /// row along — a change made in Windows, in a call app or with the
     /// headset's own button (where Windows sees it) shows within a tick.
@@ -789,9 +730,7 @@ impl eframe::App for TztRigApp {
                 // overlay hotkey behavior (the click-through lock has its own
                 // shortcut, off by default, #594).
                 hotkey::HotkeyEvent::ToggleOverlay => self.toggle_overlay_mode(),
-                hotkey::HotkeyEvent::CycleProfile => self.cycle_profile(),
                 hotkey::HotkeyEvent::ToggleMicMute => self.toggle_microphone(),
-                hotkey::HotkeyEvent::SwitchProfile(index) => self.switch_to_profile(index),
                 hotkey::HotkeyEvent::CapturePanel => self.toggle_capture_panel(),
                 hotkey::HotkeyEvent::SaveReplay => {
                     capture(tzt_rig::capture_link::Request::SaveReplay)
@@ -866,12 +805,6 @@ impl eframe::App for TztRigApp {
         // results) into `runtime.control`. Same drain shape as telemetry,
         // on its own channel/cadence — never blocks on the pipe.
         if self.runtime.drain_control(&self.control_rx) {
-            self.tray.profile_menu.sync(
-                &self.runtime.control.profiles,
-                self.runtime.control.active_profile.as_deref(),
-            );
-            self.tray
-                .set_lamp_available(self.runtime.control.has_lamp());
             // Hand off to poll_loop for the session-recording CSV column —
             // poll_loop runs on its own tokio task with no access to `runtime`.
             *self.active_profile_shared.lock_safe() = self.runtime.control.active_profile.clone();

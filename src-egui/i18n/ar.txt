@@ -8,7 +8,6 @@ VANTA — Status	VANTA — الحالة
 VANTA — Updates	VANTA — التحديثات
 A frosted card behind the text	بطاقة شفافة مموّهة خلف النص
 A session of every reading, kept in Session History	جلسة لكل القراءات تُحفظ في سجل الجلسات
-A switch that failed or only partly applied; Status still lists it	تبديل فشل أو طُبّق جزئياً، ويبقى ظاهراً في الحالة
 About	حول
 About VANTA	حول VANTA
 Accent colour	لون التمييز
@@ -114,7 +113,6 @@ Delete {}? Its fan curves, limits and look go with it.	حذف {}؟ ستُحذف 
 Delete {}…	حذف {}…
 Delete…	حذف…
 Desk lamp	مصباح المكتب
-Desk lamp on or off	تشغيل أو إطفاء مصباح المكتب
 Desktop	سطح المكتب
 Desktop wallpaper	خلفية سطح المكتب
 Desktop wallpaper puts the dashboard behind every window, where you placed it.	وضع الخلفية يضع اللوحة خلف كل النوافذ في المكان الذي اخترته.
@@ -214,7 +212,6 @@ In this profile	في هذا الملف
 Install Now	ثبّت الآن
 Installed	مثبّت
 It didn't come up — open Wallpaper Engine yourself to see why	لم يعمل — افتح Wallpaper Engine بنفسك لمعرفة السبب
-Its name, after a profile shortcut	اسمه، بعد اختصار ملف
 Its own function	وظيفته الأصلية
 Its own offset	إزاحة خاصة
 Its own offset per core	إزاحة خاصة لكل نواة
@@ -226,7 +223,7 @@ Keyboard	لوحة المفاتيح
 Keyboard profile in {}	ملف لوحة المفاتيح في {}
 Keyboard profile {}	ملف لوحة المفاتيح {}
 Keyboard · {} profiles of its own	لوحة المفاتيح · {} ملفات خاصة به
-Keys that work in every program, games too, whichever profile is on. The overlay, the profiles and the microphone have keys from the start; the rest are off until you choose some.	اختصارات تعمل في كل البرامج والألعاب، أياً كان الملف المفعّل. طبقة الأداء والملفات والميكروفون لها اختصارات جاهزة، والباقي معطّل حتى تختار.
+Keys that work in every program, games too. The overlay, the capture and the microphone have keys from the start; the rest are off until you choose some.	اختصارات تعمل في كل البرامج والألعاب. طبقة الأداء والتسجيل والميكروفون لها اختصارات جاهزة، والباقي معطّل حتى تختار.
 LED segments are always green, yellow and red	مقاطع LED دائماً أخضر وأصفر وأحمر
 Label	التسمية
 Lamp	المصباح
@@ -289,7 +286,6 @@ Network (Mbps)	الشبكة (Mbps)
 New profile — a copy of {}	ملف جديد — نسخة من {}
 New shortcut…	اختصار جديد…
 New version	إصدار جديد
-Next profile	الملف التالي
 No GPU worker crash recorded: the graphics driver library ran normally, or hasn't been used since the last restart.	لا يوجد انهيار مسجّل لعملية بطاقة الرسومات: مكتبة برنامج التشغيل تعمل طبيعياً أو لم تُستخدم منذ آخر تشغيل.
 No RGB device found. Pair a Hue Bridge below to light the room.	لم يُعثر على جهاز RGB. اربط جسر Hue بالأسفل لإضاءة الغرفة.
 No control capabilities reported.	لا توجد إمكانيات تحكم.
@@ -336,7 +332,6 @@ Open Settings	فتح الإعدادات
 Open Status	فتح الحالة
 Open Windows settings	فتح إعدادات Windows
 Open list	فتح القائمة
-Open the Control Center	فتح مركز التحكم
 Open this fan's curve	فتح منحنى هذه المروحة
 Opens {}'s driver download page	يفتح صفحة تنزيل برنامج تشغيل {}
 Or type its file name	أو اكتب اسم ملفه
@@ -382,13 +377,9 @@ Pressing the scroll wheel	الضغط على عجلة التمرير
 Problems	المشاكل
 Processes	العمليات
 Profile	الملف
-Profile 1–9	الملف 1–9
-Profile didn't fully apply	الملف لم يُطبّق كاملاً
 Profile name	اسم الملف
-Profile switched	تم تبديل الملف
 Profile {}	الملف {}
 Profiles	الملفات
-Profiles, fans, lighting and the rest	الملفات والمراوح والإضاءة وغيرها
 Program	البرنامج
 Programs	البرامج
 Purple	بنفسجي
@@ -497,7 +488,6 @@ Stop	إيقاف
 Stop Recording	إيقاف التسجيل
 Stop shows the Windows background; it stays in the tray, and Start brings the wallpapers back	الإيقاف يعرض خلفية Windows، ويبقى في الأيقونة، والتشغيل يعيد الخلفيات
 Stopped	متوقف
-Straight to the profile at that place in the profile bar — bind a macro key to it	مباشرة إلى الملف في هذا المكان من شريط الملفات — اربطه بزر ماكرو
 Straightens nearly straight lines	يقوّم الخطوط شبه المستقيمة
 Strength	القوة
 Style	النمط
@@ -508,7 +498,6 @@ Switch it on or bring it closer to its dongle	شغّله أو قرّبه من م
 Switch profile automatically while a program runs — for example Gaming while your game is open. Changes are saved at once.	بدّل الملف تلقائياً أثناء عمل برنامج — مثلاً ملف الألعاب أثناء فتح لعبتك. تُحفظ التغييرات فوراً.
 Switch the headset on, then open this page again	شغّل السماعة ثم افتح هذه الصفحة مجدداً
 Switched to with the profile; saved at once	يتبدّل مع الملف، ويُحفظ فوراً
-Switches to the next Control Center profile	ينتقل إلى ملف مركز التحكم التالي
 System Power	طاقة النظام
 System stats	إحصائيات النظام
 TEMP {}	الحرارة {}
@@ -521,7 +510,6 @@ The VANTA service isn't answering	خدمة VANTA لا تستجيب
 The VANTA service refused this app	خدمة VANTA رفضت هذا البرنامج
 The VANTA service reported an error	خدمة VANTA أبلغت عن خطأ
 The RGB lighting of your devices in {}.	إضاءة RGB لأجهزتك في {}.
-The ROG light bar's lamp; does nothing without one	مصباح شريط إضاءة ROG، لا يعمل بدونه
 The Windows background shows until you start it again	تظهر خلفية Windows حتى تشغّله مجدداً
 The Windows power plan in {}. Changes are saved at once.	خطة طاقة Windows في {}. تُحفظ التغييرات فوراً.
 The app and the service don't match	البرنامج والخدمة غير متطابقين
@@ -559,7 +547,6 @@ Thresholds	الحدود
 Thumb button nearest the front	زر الإبهام الأمامي
 Thumb button nearest your wrist	زر الإبهام الخلفي
 Timer	المؤقت
-Toggle Desk Lamp	تشغيل/إطفاء مصباح المكتب
 Toggle Overlay Mode	إظهار/إخفاء طبقة الأداء
 Top left	أعلى اليسار
 Top right	أعلى اليمين
@@ -639,14 +626,10 @@ no data	لا توجد بيانات
 no drives	لا توجد أقراص
 open Settings	فتح الإعدادات
 open Status	فتح الحالة
-open the Control Center	فتح مركز التحكم
 show or hide the overlay	إظهار أو إخفاء طبقة الأداء
 start or stop recording	بدء التسجيل أو إيقافه
-switch to profile {}	التبديل إلى الملف {}
-switch to the next profile	التبديل إلى الملف التالي
 the rule's program closed	أُغلق برنامج القاعدة
 this profile	هذا الملف
-turn the desk lamp on or off	تشغيل مصباح المكتب أو إطفاؤه
 what's changed	ما الذي تغيّر
 {} (original)	{} (الأصلي)
 {} columns	{} أعمدة
@@ -1529,10 +1512,17 @@ This choice doesn't work on this version of Windows.	هذا الخيار لا ي
 This choice changes nothing right now: the weather isn't on the taskbar, or this version of Windows draws it differently.	هذا الخيار بلا أثر الآن: الطقس غير ظاهر في شريط المهام، أو أن هذا الإصدار من Windows يرسمه بشكل مختلف.
 Turn Notifications Off	إيقاف التنبيهات
 Turn Notifications On	تشغيل التنبيهات
-Everything VANTA tells you: alerts, the microphone, profiles, and capture notices	كل ما ينبّهك به VANTA: التحذيرات، الميكروفون، البروفايلات، وإشعارات التسجيل
 VANTA's notifications	تنبيهات VANTA
 Notifications from VANTA are turned off in Windows, so alerts won't show. Everything else keeps working. Turn VANTA back on under Notifications in Windows settings.	إشعارات VANTA مطفأة في Windows، فلن تظهر التنبيهات. كل شيء آخر يعمل كالمعتاد. شغّل VANTA من جديد في قسم الإشعارات بإعدادات Windows.
 Notifications are turned off for all apps in Windows, so VANTA's alerts won't show either. Everything else keeps working. Turn notifications back on in Windows settings.	الإشعارات مطفأة لكل التطبيقات في Windows، فلن تظهر تنبيهات VANTA أيضاً. كل شيء آخر يعمل كالمعتاد. أعد تشغيل الإشعارات من إعدادات Windows.
 Your organisation's policy turns notifications off on this PC, so VANTA's alerts won't show. Everything else keeps working. Ask whoever manages this PC.	سياسة مؤسستك تطفئ الإشعارات على هذا الجهاز، فلن تظهر تنبيهات VANTA. كل شيء آخر يعمل كالمعتاد. راجع المسؤول عن هذا الجهاز.
 Needs VANTA running	يحتاج VANTA شغّالاً
 VANTA draws this while it runs. Close or remove VANTA and Windows shows its own look again; your choice is kept for the next start.	يرسمه VANTA ما دام يعمل. إذا أغلقت VANTA أو حذفته عاد Windows إلى شكله الأصلي، ويبقى اختيارك محفوظاً للتشغيل القادم.
+Everything VANTA tells you: alerts, the microphone and capture notices	كل ما ينبّهك به VANTA: التحذيرات والميكروفون وإشعارات التسجيل
+Open VANTA	فتح VANTA
+The main window	النافذة الرئيسية
+open VANTA	فتح VANTA
+opens VANTA	يفتح VANTA
+Open windows	النوافذ المفتوحة
+This window	هذه النافذة
+Session log	سجل الجلسات

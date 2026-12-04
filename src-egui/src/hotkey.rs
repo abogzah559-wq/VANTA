@@ -8,14 +8,11 @@
 //! - `Alt+E`: show/hide the overlay without leaving the game (#183) —
 //!   the conventional in-game-overlay toggle (Xbox Game Bar, Steam, MSI
 //!   Afterburner, …).
-//! - `Ctrl+Alt+P`: cycle the active Control Center profile (#187).
 //! - `Ctrl+Alt+M`: mute/unmute the microphone (#425).
-//! - `Ctrl+Alt+F1`…`F9`: switch to the 1st…9th Control Center profile, in
-//!   the profile bar's order (#456) — so a macro key on any keyboard, bound
-//!   to the chord in its own software, switches straight to a profile.
-//!   F-keys, not digits: Ctrl+Alt is AltGr, and AltGr+2 types `@` on Swedish
-//!   and German layouts. A chord picked in Settings is checked the same way
-//!   against the installed layouts ([`alt_gr_char`]).
+//!
+//! Ctrl+Alt is AltGr, and AltGr+2 types `@` on Swedish and German layouts,
+//! so a chord picked in Settings is checked against the installed layouts
+//! ([`alt_gr_char`]).
 //!
 //! [`apply`] hands the thread new chords; it unregisters the old ones and
 //! registers the new ones without a restart. [`set_paused`] holds them all
@@ -32,7 +29,7 @@ use std::sync::mpsc::Sender;
 use std::sync::Mutex;
 use std::thread::JoinHandle;
 use tzt_core::debug;
-use tzt_core::shortcut::{Shortcut, Shortcuts, PROFILE_SHORTCUTS};
+use tzt_core::shortcut::{Shortcut, Shortcuts};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -48,12 +45,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyEvent {
     ToggleOverlay,
-    CycleProfile,
     ToggleMicMute,
-    /// The profile at this position in the profile bar (0-based).
-    SwitchProfile(usize),
     /// The tray menu's actions (#594), run as the tray runs them.
-    ToggleLamp,
     OpenControlCenter,
     OpenSettings,
     OpenStatus,
@@ -74,16 +67,13 @@ impl HotkeyEvent {
     pub fn tray_cmd(self) -> Option<crate::tray::TrayCmd> {
         use crate::tray::TrayCmd;
         match self {
-            HotkeyEvent::ToggleLamp => Some(TrayCmd::ToggleLamp),
             HotkeyEvent::OpenControlCenter => Some(TrayCmd::OpenControlCenter),
             HotkeyEvent::OpenSettings => Some(TrayCmd::OpenSettings),
             HotkeyEvent::OpenStatus => Some(TrayCmd::OpenStatus),
             HotkeyEvent::ToggleRecording => Some(TrayCmd::ToggleRecording),
             HotkeyEvent::ToggleOverlayLock => Some(TrayCmd::ToggleOverlayLock),
             HotkeyEvent::ToggleOverlay
-            | HotkeyEvent::CycleProfile
             | HotkeyEvent::ToggleMicMute
-            | HotkeyEvent::SwitchProfile(_)
             | HotkeyEvent::CapturePanel
             | HotkeyEvent::SaveReplay
             | HotkeyEvent::RecordVideo
@@ -104,46 +94,31 @@ struct Binding {
 
 /// Every chord the shortcuts turn on.
 fn bindings(shortcuts: &Shortcuts) -> Vec<Binding> {
-    let fixed = [
+    [
         (1, shortcuts.overlay, HotkeyEvent::ToggleOverlay),
-        (2, shortcuts.next_profile, HotkeyEvent::CycleProfile),
         (3, shortcuts.microphone, HotkeyEvent::ToggleMicMute),
-        (4, shortcuts.desk_lamp, HotkeyEvent::ToggleLamp),
         (5, shortcuts.control_center, HotkeyEvent::OpenControlCenter),
         (6, shortcuts.settings, HotkeyEvent::OpenSettings),
         (7, shortcuts.status, HotkeyEvent::OpenStatus),
         (8, shortcuts.recording, HotkeyEvent::ToggleRecording),
         (9, shortcuts.overlay_lock, HotkeyEvent::ToggleOverlayLock),
-        // 10…18 are the profiles' F-keys below.
         (19, shortcuts.capture_panel, HotkeyEvent::CapturePanel),
         (20, shortcuts.save_replay, HotkeyEvent::SaveReplay),
         (21, shortcuts.record_video, HotkeyEvent::RecordVideo),
         (22, shortcuts.screenshot, HotkeyEvent::Screenshot),
         (23, shortcuts.pin_on_top, HotkeyEvent::PinOnTop),
-    ];
-    let profiles = (0..PROFILE_SHORTCUTS).map(|i| {
-        (
-            10 + i as i32,
-            shortcuts.profile(i),
-            HotkeyEvent::SwitchProfile(i),
-        )
-    });
-    fixed
-        .into_iter()
-        .chain(profiles)
-        .filter_map(|(id, chord, event)| chord.map(|chord| Binding { id, chord, event }))
-        .collect()
+    ]
+    .into_iter()
+    .filter_map(|(id, chord, event)| chord.map(|chord| Binding { id, chord, event }))
+    .collect()
 }
 
 /// What a chord does, in the words Status uses.
 fn purpose(event: HotkeyEvent) -> String {
     match event {
         HotkeyEvent::ToggleOverlay => "show or hide the overlay".to_owned(),
-        HotkeyEvent::CycleProfile => "switch to the next profile".to_owned(),
         HotkeyEvent::ToggleMicMute => "mute the microphone".to_owned(),
-        HotkeyEvent::SwitchProfile(i) => format!("switch to profile {}", i + 1),
-        HotkeyEvent::ToggleLamp => "turn the desk lamp on or off".to_owned(),
-        HotkeyEvent::OpenControlCenter => "open the Control Center".to_owned(),
+        HotkeyEvent::OpenControlCenter => "open VANTA".to_owned(),
         HotkeyEvent::OpenSettings => "open Settings".to_owned(),
         HotkeyEvent::OpenStatus => "open Status".to_owned(),
         HotkeyEvent::ToggleRecording => "start or stop recording".to_owned(),
@@ -186,12 +161,6 @@ pub fn current() -> Shortcuts {
         .lock_safe()
         .as_ref()
         .map_or_else(Shortcuts::default, |w| w.shortcuts.clone())
-}
-
-/// The chord that switches to the profile at `index` in the profile bar,
-/// for showing beside it; `None` past the ninth or when they are off.
-pub fn profile_chord(index: usize) -> Option<String> {
-    current().profile(index).map(|c| c.to_string())
 }
 
 /// Changes what the thread holds and wakes it, when it differs.
@@ -518,25 +487,6 @@ mod tests {
     use super::*;
     use tzt_core::shortcut::{Mods, VK_F1};
 
-    #[test]
-    fn each_of_the_first_nine_profiles_has_its_own_f_key() {
-        let all = bindings(&Shortcuts::default());
-        let profile: Vec<_> = all
-            .iter()
-            .filter_map(|b| match b.event {
-                HotkeyEvent::SwitchProfile(i) => Some((i, b.chord.vk, b.chord.to_string())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(profile.len(), PROFILE_SHORTCUTS);
-        assert_eq!(profile[1], (1, VK_F1 + 1, "Ctrl+Alt+F2".to_owned()));
-        // Every RegisterHotKey id is unique.
-        let mut ids: Vec<_> = all.iter().map(|b| b.id).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids.len(), all.len());
-    }
-
     /// Shortcuts with only `action` on (a chord of its own), the rest off.
     fn only(action: tzt_core::shortcut::Action) -> Shortcuts {
         use tzt_core::shortcut::SINGLE_ACTIONS;
@@ -544,7 +494,6 @@ mod tests {
         for a in SINGLE_ACTIONS {
             s.set(a, None);
         }
-        s.profiles = None;
         s.set(action, Shortcut::parse("Ctrl+Shift+F10"));
         s
     }
@@ -558,13 +507,7 @@ mod tests {
         use tzt_core::shortcut::{Action, SINGLE_ACTIONS};
         let expected = [
             (Action::Overlay, HotkeyEvent::ToggleOverlay, None),
-            (Action::NextProfile, HotkeyEvent::CycleProfile, None),
             (Action::Microphone, HotkeyEvent::ToggleMicMute, None),
-            (
-                Action::DeskLamp,
-                HotkeyEvent::ToggleLamp,
-                Some(TrayCmd::ToggleLamp),
-            ),
             (
                 Action::ControlCenter,
                 HotkeyEvent::OpenControlCenter,
@@ -605,16 +548,16 @@ mod tests {
             assert_eq!(event.tray_cmd(), tray, "{action:?}");
             ids.push(bound[0].id);
         }
-        // With all of them and the profiles on, every id is still unique.
+        // With all of them on, every id is still unique.
         let mut all = Shortcuts::default();
         for (n, a) in SINGLE_ACTIONS.into_iter().enumerate() {
             all.set(a, Some(Shortcut::new(Mods::CTRL_SHIFT, 0x41 + n as u32)));
         }
         let mut every: Vec<_> = bindings(&all).iter().map(|b| b.id).collect();
-        assert_eq!(every.len(), SINGLE_ACTIONS.len() + PROFILE_SHORTCUTS);
+        assert_eq!(every.len(), SINGLE_ACTIONS.len());
         every.sort_unstable();
         every.dedup();
-        assert_eq!(every.len(), SINGLE_ACTIONS.len() + PROFILE_SHORTCUTS);
+        assert_eq!(every.len(), SINGLE_ACTIONS.len());
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), SINGLE_ACTIONS.len());
@@ -624,13 +567,11 @@ mod tests {
     fn a_shortcut_turned_off_is_not_registered() {
         let mut shortcuts = Shortcuts::default();
         shortcuts.microphone = None;
-        shortcuts.profiles = None;
         let events: Vec<_> = bindings(&shortcuts).iter().map(|b| b.event).collect();
         assert_eq!(
             events,
             [
                 HotkeyEvent::ToggleOverlay,
-                HotkeyEvent::CycleProfile,
                 HotkeyEvent::CapturePanel,
                 HotkeyEvent::SaveReplay,
                 HotkeyEvent::RecordVideo,
@@ -638,10 +579,10 @@ mod tests {
                 HotkeyEvent::PinOnTop,
             ]
         );
-        shortcuts.profiles = Some(Mods::ALT_SHIFT);
+        shortcuts.overlay = Shortcut::parse("Alt+Shift+F1");
         let first = bindings(&shortcuts)
             .into_iter()
-            .find(|b| b.event == HotkeyEvent::SwitchProfile(0))
+            .find(|b| b.event == HotkeyEvent::ToggleOverlay)
             .unwrap();
         assert_eq!(first.chord.to_string(), "Alt+Shift+F1");
         // MOD_ALT | MOD_SHIFT
@@ -795,7 +736,6 @@ mod win32_tests {
         for a in SINGLE_ACTIONS {
             shortcuts.set(a, None);
         }
-        shortcuts.profiles = None;
         shortcuts.set(Action::Overlay, Some(overlay));
         assert!(free(overlay), "the test chord is free to begin with");
 
@@ -814,9 +754,9 @@ mod win32_tests {
         // A chord this thread holds is "taken" for the hotkey thread.
         // SAFETY: plain values; released below on this thread.
         unsafe { hold(None, 0x7001, HOT_KEY_MODIFIERS(mod_flags(next)), next.vk) }.unwrap();
-        shortcuts.set(Action::NextProfile, Some(next));
+        shortcuts.set(Action::Microphone, Some(next));
         apply(&shortcuts);
-        let want = vec![(next.to_string(), "switch to the next profile".to_owned())];
+        let want = vec![(next.to_string(), "mute the microphone".to_owned())];
         wait_until("the taken chord is listed", || taken() == want);
         assert!(!free(overlay));
         // SAFETY: the id registered above on this thread.
@@ -831,7 +771,7 @@ mod win32_tests {
 
         // Hold nothing for the rest of the run.
         shortcuts.set(Action::Overlay, None);
-        shortcuts.set(Action::NextProfile, None);
+        shortcuts.set(Action::Microphone, None);
         apply(&shortcuts);
         wait_until("nothing held at the end", || {
             free(overlay) && taken().is_empty()
