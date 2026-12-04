@@ -7,7 +7,23 @@
 //! kept separate so the comparison logic itself stays trivially unit-testable.
 
 use crate::poll::PollStats;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tzt_core::settings::Settings;
+
+/// The master switch (Settings → Notifications, and the tray menu): off,
+/// nothing VANTA would notify of is shown — Windows notifications and the
+/// on-screen notices alike.
+static ALL_ON: AtomicBool = AtomicBool::new(true);
+
+/// Sets the master switch, from the settings.
+pub fn set_all(on: bool) {
+    ALL_ON.store(on, Ordering::Relaxed);
+}
+
+/// True while VANTA may show notifications at all.
+pub fn all_on() -> bool {
+    ALL_ON.load(Ordering::Relaxed)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlertLevel {

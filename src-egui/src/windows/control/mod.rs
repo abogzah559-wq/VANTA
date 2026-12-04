@@ -174,21 +174,23 @@ pub fn show(
                         );
                     }
                     Page::Alerts => {
-                        profile_look::alerts_page(
-                            ui,
-                            dc,
-                            profile_name,
-                            &mut ui_state.look,
-                            look_link,
-                        );
-                        ui.add_space(8.0);
-                        ui_kit::skip_next_page_header(ui);
+                        // The master switch and what it lets through first,
+                        // then the levels that raise an alert.
                         settings_section(
                             ui,
                             dc,
                             crate::windows::settings::Page::Notifications,
                             look_link,
                             settings_link,
+                        );
+                        ui.add_space(8.0);
+                        ui_kit::skip_next_page_header(ui);
+                        profile_look::alerts_page(
+                            ui,
+                            dc,
+                            profile_name,
+                            &mut ui_state.look,
+                            look_link,
                         );
                     }
                     Page::Display => crate::windows::display_page::page(ui, dc),

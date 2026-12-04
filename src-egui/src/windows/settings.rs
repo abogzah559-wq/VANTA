@@ -1210,8 +1210,8 @@ fn notifications_page(
     ui_kit::page_header(
         ui,
         dc,
-        "Notifications",
-        "Which notifications VANTA shows, for every profile.",
+        "Alerts",
+        "When VANTA warns you about heat, load or a low battery, and how.",
     );
     // Turned off in Windows: say so here, where someone looks first (#449).
     #[cfg(windows)]
@@ -1222,60 +1222,76 @@ fn notifications_page(
         }
         ui.add_space(4.0);
     }
+    // The master switch, then what it lets through.
     ui_kit::group(ui, dc, None, None, |g| {
         g.row(
-            "Critical alerts",
-            Some("When a value passes its critical level"),
+            "VANTA's notifications",
+            Some(
+                "Everything VANTA tells you: alerts, the microphone, profiles, and capture notices",
+            ),
             |ui| {
-                ui_kit::toggle(ui, dc, &mut draft.notify_on_crit);
+                ui_kit::toggle(ui, dc, &mut draft.notifications);
             },
         );
-        g.row(
-            "Warnings",
-            Some("When a value passes its warning level"),
-            |ui| {
-                ui_kit::toggle(ui, dc, &mut draft.notify_on_warn);
-            },
-        );
-        g.row("Repeat at most every", Some("For the same alert"), |ui| {
-            let current = COOLDOWNS
-                .iter()
-                .find(|(s, _)| *s == draft.alert_cooldown_secs)
-                .map_or_else(
-                    || format!("{} s", draft.alert_cooldown_secs),
-                    |(_, l)| l.to_string(),
-                );
-            ui_kit::dropdown(ui, "alert_cooldown", current, |ui| {
-                for &(secs, label) in COOLDOWNS {
-                    ui.selectable_value(&mut draft.alert_cooldown_secs, secs, label);
+    });
+    ui.add_space(6.0);
+    let all_on = draft.notifications;
+    ui.add_enabled_ui(all_on, |ui| {
+        ui_kit::group(ui, dc, None, None, |g| {
+            g.row(
+                "Critical alerts",
+                Some("When a value passes its critical level"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.notify_on_crit);
+                },
+            );
+            g.row(
+                "Warnings",
+                Some("When a value passes its warning level"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.notify_on_warn);
+                },
+            );
+            g.row("Repeat at most every", Some("For the same alert"), |ui| {
+                let current = COOLDOWNS
+                    .iter()
+                    .find(|(s, _)| *s == draft.alert_cooldown_secs)
+                    .map_or_else(
+                        || format!("{} s", draft.alert_cooldown_secs),
+                        |(_, l)| l.to_string(),
+                    );
+                ui_kit::dropdown(ui, "alert_cooldown", current, |ui| {
+                    for &(secs, label) in COOLDOWNS {
+                        ui.selectable_value(&mut draft.alert_cooldown_secs, secs, label);
+                    }
+                });
+            });
+            g.row(
+                "Microphone muted or unmuted",
+                Some("After its shortcut or the tray menu"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.microphone_notify);
+                },
+            );
+            g.row(
+                "Profile switched",
+                Some("Its name, after a profile shortcut"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.profile_notify);
+                },
+            );
+            g.row(
+                "Profile didn't fully apply",
+                Some("A switch that failed or only partly applied; Status still lists it"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.profile_problem_notify);
+                },
+            );
+            g.row("Test", Some("Shows a sample notification"), |ui| {
+                if theme::dialog_btn_secondary(ui, "Send Test", dc).clicked() {
+                    send_test_notification();
                 }
             });
-        });
-        g.row(
-            "Microphone muted or unmuted",
-            Some("After its shortcut or the tray menu"),
-            |ui| {
-                ui_kit::toggle(ui, dc, &mut draft.microphone_notify);
-            },
-        );
-        g.row(
-            "Profile switched",
-            Some("Its name, after a profile shortcut"),
-            |ui| {
-                ui_kit::toggle(ui, dc, &mut draft.profile_notify);
-            },
-        );
-        g.row(
-            "Profile didn't fully apply",
-            Some("A switch that failed or only partly applied; Status still lists it"),
-            |ui| {
-                ui_kit::toggle(ui, dc, &mut draft.profile_problem_notify);
-            },
-        );
-        g.row("Test", Some("Shows a sample notification"), |ui| {
-            if theme::dialog_btn_secondary(ui, "Send Test", dc).clicked() {
-                send_test_notification();
-            }
         });
     });
 }

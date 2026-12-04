@@ -294,3 +294,25 @@ pub fn lock(locked: bool) -> Icon {
         (body || shackle).then_some(NEUTRAL)
     })
 }
+
+/// Bell — the master switch of VANTA's notifications: plain while they are
+/// on, red with a slash across it while they are off.
+pub fn bell(on: bool) -> Icon {
+    let color = if on { NEUTRAL } else { theme::C_AMD };
+    rasterize(move |x, y| {
+        let dome = dist(x, y, CENTER, 14.0) <= 6.5 && y <= 14.0;
+        let body = rect_fill(x, y, 9.5, 14.0, 22.5, 20.0);
+        let brim = seg_dist(x, y, 7.5, 21.5, 24.5, 21.5) <= 1.3;
+        let top = dist(x, y, CENTER, 6.5) <= 1.5;
+        let clapper = dist(x, y, CENTER, 25.0) <= 2.0 && y >= 24.0;
+        let slash = !on && seg_dist(x, y, 8.0, 26.0, 24.0, 5.0) <= 1.4;
+        let gap = !on && seg_dist(x, y, 8.0, 26.0, 24.0, 5.0) <= 3.2;
+        if slash {
+            Some(color)
+        } else if gap {
+            None
+        } else {
+            (dome || body || brim || top || clapper).then_some(color)
+        }
+    })
+}

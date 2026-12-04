@@ -264,7 +264,7 @@ pub fn dry_run() -> Problem {
     )
 }
 
-/// Why Windows doesn't show VANTA' notifications (#449).
+/// Why Windows doesn't show VANTA's notifications (#449).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotificationsOff {
     /// Turned off for VANTA in Windows' notification settings.
@@ -292,12 +292,12 @@ pub fn notifications_off(why: NotificationsOff) -> Problem {
             vec![open_settings()],
         ),
         NotificationsOff::ForAllApps => (
-            "Notifications are turned off for all apps in Windows, so VANTA' alerts won't show \
+            "Notifications are turned off for all apps in Windows, so VANTA's alerts won't show \
              either. Everything else keeps working. Turn notifications back on in Windows settings.",
             vec![open_settings()],
         ),
         NotificationsOff::ByPolicy => (
-            "Your organisation's policy turns notifications off on this PC, so VANTA' alerts \
+            "Your organisation's policy turns notifications off on this PC, so VANTA's alerts \
              won't show. Everything else keeps working. Ask whoever manages this PC.",
             Vec::new(),
         ),

@@ -1087,7 +1087,8 @@ fn main() {
             // open by an unclean shutdown was already closed by reconcile_sessions_on_startup.
             let overlay_locked_init = current_settings_shared.lock_safe().overlay_click_through;
             let gpu_names_rx = app::background::spawn_gpu_name_detection(&dir, &cc.egui_ctx);
-            let tray = build_tray(false, overlay_locked_init, gpu_names_rx);
+            let notifications_init = current_settings_shared.lock_safe().notifications;
+            let tray = build_tray(false, overlay_locked_init, notifications_init, gpu_names_rx);
 
             // Global hotkeys (Settings → Shortcuts, #569). The listener
             // thread outlives this closure (runs for the process lifetime),

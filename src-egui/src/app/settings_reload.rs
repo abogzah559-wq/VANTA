@@ -18,6 +18,7 @@ impl TztRigApp {
         tzt_rig::i18n::apply(ctx, &s);
         self.overlay.click_through = s.overlay_click_through;
         self.overlay.enabled = s.overlay_enabled;
+        self.tray.set_notifications(s.notifications);
         let preferred_gpu = s.preferred_gpu.clone();
         // Shortcuts (#569): a no-op when they didn't change.
         #[cfg(windows)]

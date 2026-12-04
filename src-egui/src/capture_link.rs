@@ -193,6 +193,10 @@ static NOTICES: Mutex<Vec<NoticeItem>> = Mutex::new(Vec::new());
 /// Queues a notice for the on-screen toast (it shows over games, where
 /// Windows' own notifications don't).
 pub fn show_notice(title: &str, message: &str, kind: Notice) {
+    // The master switch silences everything.
+    if !crate::alerts::all_on() {
+        return;
+    }
     let mut q = NOTICES.lock_safe();
     q.retain(|n| n.3.elapsed() < Duration::from_secs(4));
     q.push((title.to_owned(), message.to_owned(), kind, Instant::now()));
@@ -566,6 +570,19 @@ mod tests {
         assert_eq!(o.buffer, Some(Path::new("app").join("replay")));
         s.capture_in_memory = true;
         assert_eq!(options(&s, Path::new("app")).buffer, None);
+    }
+
+    #[test]
+    fn the_master_switch_silences_on_screen_notices() {
+        let title = "master-switch-test-notice";
+        crate::alerts::set_all(false);
+        show_notice(title, "", Notice::Done);
+        let shown_while_off = notices().iter().any(|n| n.0 == title);
+        crate::alerts::set_all(true);
+        show_notice(title, "", Notice::Done);
+        let shown_while_on = notices().iter().any(|n| n.0 == title);
+        assert!(!shown_while_off);
+        assert!(shown_while_on);
     }
 
     #[test]

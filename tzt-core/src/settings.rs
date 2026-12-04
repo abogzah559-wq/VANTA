@@ -396,6 +396,11 @@ pub struct Settings {
     /// Floored at 60 s on save to prevent notification spam.
     #[serde(default = "default_alert_cooldown_secs")]
     pub alert_cooldown_secs: u64,
+    /// The master switch: off, VANTA shows no notification of any kind
+    /// (alerts, microphone, profiles, capture notices), whatever the
+    /// detailed switches below say.
+    #[serde(default = "default_true")]
+    pub notifications: bool,
     /// Whether to send notifications when a WARNING threshold is crossed.
     #[serde(default = "default_true")]
     pub notify_on_warn: bool,
@@ -890,6 +895,7 @@ impl Default for Settings {
             ui_font: String::new(),
             thresholds: default_thresholds(),
             alert_cooldown_secs: default_alert_cooldown_secs(),
+            notifications: true,
             notify_on_warn: true,
             notify_on_crit: true,
             microphone_device: None,

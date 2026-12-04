@@ -54,6 +54,10 @@ fn register_at(dir: &Path, key_path: &str) -> Result<(), String> {
 /// Shows a toast. Quick (no process start), but call it off the UI thread
 /// anyway: the first WinRT call loads the notification platform.
 pub fn send(title: &str, message: &str) -> Result<(), String> {
+    // The master switch silences everything.
+    if !crate::alerts::all_on() {
+        return Ok(());
+    }
     use ::windows::core::HSTRING;
     use ::windows::Data::Xml::Dom::XmlDocument;
     use ::windows::UI::Notifications::{ToastNotification, ToastNotificationManager};

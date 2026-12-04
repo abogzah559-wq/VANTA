@@ -50,6 +50,7 @@ impl TztRigApp {
                     .try_send(control::ControlCmd::ToggleLamp);
             }
             TrayCmd::ToggleMicMute => self.toggle_microphone(),
+            TrayCmd::ToggleNotifications => self.toggle_notifications(),
             TrayCmd::SelectGpu(pref) => self.select_gpu(pref),
             TrayCmd::SelectProfile(id) => self.apply_profile(id),
         }
@@ -64,6 +65,20 @@ impl TztRigApp {
         self.dialogs.control_ui.open_page(page);
         self.dialogs.control_open.store(true, Ordering::Relaxed);
         self.dialogs.control_focus.store(true, Ordering::Relaxed);
+    }
+
+    /// The tray's master switch: every notification off, or on again as
+    /// the detailed switches under Settings → Notifications say.
+    fn toggle_notifications(&mut self) {
+        let mut s = self.current_settings.lock_safe();
+        s.notifications = !s.notifications;
+        let on = s.notifications;
+        self.persist_settings_logged(&s);
+        drop(s);
+        tzt_rig::alerts::set_all(on);
+        self.tray.set_notifications(on);
+        // The open app window edits its own copy: it follows.
+        windows::settings::refresh(&self.dialogs.settings_win, &self.current_settings);
     }
 
     fn tray_open_about(&mut self) {

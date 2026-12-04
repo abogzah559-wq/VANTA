@@ -97,6 +97,7 @@ pub struct Runtime {
 impl Runtime {
     pub fn new(ctx: &egui::Context, s: &settings::Settings) -> Self {
         crate::i18n::apply(ctx, s);
+        crate::alerts::set_all(s.notifications);
         Self {
             latest: PollStats::default(),
             cpu_spark: Sparkline::new(60),
@@ -141,5 +142,6 @@ impl Runtime {
         self.app_theme = theme::AppTheme::from_key(&s.theme);
         self.thresholds = PanelThresholds::from_settings(s);
         self.psu_watts = s.psu_watts;
+        crate::alerts::set_all(s.notifications);
     }
 }

@@ -1559,3 +1559,10 @@ Taskbar add-ons were stopped to protect Windows. Explorer closed twice right aft
 These looks are off on this version of Windows (build {}): they haven't been tried on it yet, and an untried build can take the taskbar down.	هذه الأشكال متوقفة على إصدار Windows هذا (البناء {}): لم تُجرَّب عليه بعد، وتشغيلها على إصدار غير مجرَّب قد يُسقط شريط المهام.
 This choice doesn't work on this version of Windows.	هذا الخيار لا يعمل على إصدار Windows الحالي.
 This choice changes nothing right now: the weather isn't on the taskbar, or this version of Windows draws it differently.	هذا الخيار بلا أثر الآن: الطقس غير ظاهر في شريط المهام، أو أن هذا الإصدار من Windows يرسمه بشكل مختلف.
+Turn Notifications Off	إيقاف التنبيهات
+Turn Notifications On	تشغيل التنبيهات
+Everything VANTA tells you: alerts, the microphone, profiles, and capture notices	كل ما ينبّهك به VANTA: التحذيرات، الميكروفون، البروفايلات، وإشعارات التسجيل
+VANTA's notifications	تنبيهات VANTA
+Notifications from VANTA are turned off in Windows, so alerts won't show. Everything else keeps working. Turn VANTA back on under Notifications in Windows settings.	إشعارات VANTA مطفأة في Windows، فلن تظهر التنبيهات. كل شيء آخر يعمل كالمعتاد. شغّل VANTA من جديد في قسم الإشعارات بإعدادات Windows.
+Notifications are turned off for all apps in Windows, so VANTA's alerts won't show either. Everything else keeps working. Turn notifications back on in Windows settings.	الإشعارات مطفأة لكل التطبيقات في Windows، فلن تظهر تنبيهات VANTA أيضاً. كل شيء آخر يعمل كالمعتاد. أعد تشغيل الإشعارات من إعدادات Windows.
+Your organisation's policy turns notifications off on this PC, so VANTA's alerts won't show. Everything else keeps working. Ask whoever manages this PC.	سياسة مؤسستك تطفئ الإشعارات على هذا الجهاز، فلن تظهر تنبيهات VANTA. كل شيء آخر يعمل كالمعتاد. راجع المسؤول عن هذا الجهاز.

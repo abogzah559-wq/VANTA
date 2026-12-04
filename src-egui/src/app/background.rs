@@ -64,6 +64,7 @@ struct TrayMenuIds {
     docs: MenuId,
     lamp: MenuId,
     mic: MenuId,
+    notifications: MenuId,
     recording: MenuId,
     overlay: MenuId,
     overlay_lock: MenuId,
@@ -82,6 +83,7 @@ impl TrayMenuIds {
             docs: tray.docs_id.clone(),
             lamp: tray.lamp_id.clone(),
             mic: tray.mic_id.clone(),
+            notifications: tray.notifications_id.clone(),
             recording: tray.recording_id.clone(),
             overlay: tray.overlay_id.clone(),
             overlay_lock: tray.overlay_lock_id.clone(),
@@ -115,6 +117,8 @@ impl TrayMenuIds {
             Some(TrayCmd::ToggleLamp)
         } else if *id == self.mic {
             Some(TrayCmd::ToggleMicMute)
+        } else if *id == self.notifications {
+            Some(TrayCmd::ToggleNotifications)
         } else if let Some(pref) = gpu_choice_from_menu_id(id) {
             Some(TrayCmd::SelectGpu(pref))
         } else {
@@ -395,6 +399,7 @@ mod tests {
             docs: id("docs"),
             lamp: id("lamp"),
             mic: id("mic"),
+            notifications: id("notifications"),
             recording: id("recording"),
             overlay: id("overlay"),
             overlay_lock: id("overlay_lock"),
@@ -414,6 +419,7 @@ mod tests {
             ("docs", TrayCmd::OpenDocs),
             ("lamp", TrayCmd::ToggleLamp),
             ("mic", TrayCmd::ToggleMicMute),
+            ("notifications", TrayCmd::ToggleNotifications),
             ("recording", TrayCmd::ToggleRecording),
             ("overlay", TrayCmd::ToggleOverlay),
             ("overlay_lock", TrayCmd::ToggleOverlayLock),

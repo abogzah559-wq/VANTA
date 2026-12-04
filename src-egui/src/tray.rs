@@ -29,6 +29,8 @@ pub enum TrayCmd {
     ToggleLamp,
     /// Mute or unmute the microphone (#425).
     ToggleMicMute,
+    /// The master switch of every notification.
+    ToggleNotifications,
     /// Set the displayed GPU; `None` = automatic (highest VRAM).
     SelectGpu(Option<String>),
     /// Apply a Control Center profile by id (#187).
@@ -201,6 +203,7 @@ pub struct Tray {
     pub overlay_lock_id: tray_icon::menu::MenuId,
     pub lamp_id: tray_icon::menu::MenuId,
     pub mic_id: tray_icon::menu::MenuId,
+    pub notifications_id: tray_icon::menu::MenuId,
     pub gpu_menu: GpuMenu,
     pub profile_menu: ProfileMenu,
     recording_item: IconMenuItem,
@@ -213,10 +216,22 @@ pub struct Tray {
     /// "Mute/Unmute Microphone", or "No microphone" greyed out
     /// ([`Tray::set_microphone`], #425).
     mic_item: IconMenuItem,
+    /// "Turn Notifications Off/On": the master switch
+    /// ([Tray::set_notifications]).
+    notifications_item: IconMenuItem,
 }
 
-/// Where "Toggle Desk Lamp" goes: right after "Mute Microphone".
-const LAMP_ITEM_POSITION: usize = 9;
+/// Where "Toggle Desk Lamp" goes: after the microphone's and the
+/// notifications' rows.
+const LAMP_ITEM_POSITION: usize = 10;
+
+fn notifications_label(on: bool) -> &'static str {
+    if on {
+        crate::i18n::tr("Turn Notifications Off")
+    } else {
+        crate::i18n::tr("Turn Notifications On")
+    }
+}
 
 fn load_tray_icon() -> Icon {
     let bytes = include_bytes!("../../assets/tray.png");
@@ -243,6 +258,7 @@ pub fn load_app_icon() -> egui::IconData {
 pub fn build_tray(
     logging_enabled: bool,
     overlay_locked: bool,
+    notifications: bool,
     gpu_names_rx: mpsc::Receiver<Vec<String>>,
 ) -> Tray {
     let recording_label = if logging_enabled {
@@ -328,6 +344,12 @@ pub fn build_tray(
         Some(menu_icons::microphone(None)),
         None,
     );
+    let notifications_item = IconMenuItem::new(
+        notifications_label(notifications),
+        true,
+        Some(menu_icons::bell(notifications)),
+        None,
+    );
     let quit_item = IconMenuItem::new(
         crate::i18n::tr("Quit"),
         true,
@@ -373,6 +395,7 @@ pub fn build_tray(
     let quit_id = quit_item.id().clone();
     let lamp_id = lamp_item.id().clone();
     let mic_id = mic_item.id().clone();
+    let notifications_id = notifications_item.id().clone();
 
     let menu = Menu::new();
     let _ = menu.append(&overlay_item);
@@ -383,6 +406,7 @@ pub fn build_tray(
     let _ = menu.append(&profile_menu.submenu);
     let _ = menu.append(&control_item);
     let _ = menu.append(&mic_item);
+    let _ = menu.append(&notifications_item);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&settings_item);
     let _ = menu.append(&about_item);
@@ -435,6 +459,7 @@ pub fn build_tray(
         overlay_lock_id,
         lamp_id,
         mic_id,
+        notifications_id,
         gpu_menu,
         profile_menu,
         recording_item,
@@ -443,6 +468,7 @@ pub fn build_tray(
         lamp_item,
         lamp_shown: false,
         mic_item,
+        notifications_item,
     }
 }
 
@@ -458,6 +484,13 @@ impl Tray {
         });
         self.mic_item.set_enabled(state.is_some());
         self.mic_item.set_icon(Some(menu_icons::microphone(state)));
+    }
+
+    /// The master switch's row: what a click does next, with a bell that is
+    /// struck through while notifications are off.
+    pub fn set_notifications(&self, on: bool) {
+        self.notifications_item.set_text(notifications_label(on));
+        self.notifications_item.set_icon(Some(menu_icons::bell(on)));
     }
 
     pub fn set_recording(&self, enabled: bool) {
