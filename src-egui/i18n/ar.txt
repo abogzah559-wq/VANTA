@@ -417,7 +417,7 @@ Room lights through a Hue Bridge on this network — no cloud account needed.	إ
 Rules	القواعد
 Run this fan channel at full speed for 5 seconds so you can hear which fan it is, and see which fan speeds respond.	تشغيل هذه المروحة بأقصى سرعة لمدة 5 ثوانٍ لتعرف أي مروحة هي وأي السرعات تستجيب.
 Running	يعمل
-Rust, egui and eframe, sysinfo, WMI, LibreHardwareMonitor and resvg. The icon library in Apps is Iconify's open collections (MIT, Apache 2.0, CC0 and ISC only).	Rust و egui و eframe و sysinfo و WMI و LibreHardwareMonitor و resvg. مكتبة الأيقونات في صفحة «التطبيقات» هي مجموعات Iconify المفتوحة (برخص MIT و Apache 2.0 و CC0 و ISC فقط).
+Rust, egui and eframe, sysinfo, WMI, LibreHardwareMonitor and resvg. The icon library in Apps is Iconify's open collections (MIT, Apache 2.0, CC0 and ISC only). Weather data by Open-Meteo.com (CC BY 4.0), places from GeoNames, weather pictures Meteocons by Bas Milius (MIT).	Rust و egui و eframe و sysinfo و WMI و LibreHardwareMonitor و resvg. مكتبة الأيقونات في صفحة «التطبيقات» هي مجموعات Iconify المفتوحة (برخص MIT و Apache 2.0 و CC0 و ISC فقط). بيانات الطقس من Open-Meteo.com (CC BY 4.0)، وأسماء الأماكن من GeoNames، وصور الطقس Meteocons من Bas Milius (MIT).
 SYSTEM POWER	طاقة النظام
 Same curve on	نفس المنحنى على
 Save	حفظ
@@ -1595,3 +1595,30 @@ Big	كبيرة
 Flip	قلّابة
 One line	سطر واحد
 Thin	رفيعة
+Weather beside the clock	الطقس بجانب الساعة
+Full	كامل
+Degrees	وحدة الحرارة
+City	المدينة
+Change	تغيير
+Search for your city	ابحث عن مدينتك
+Couldn't search. Check the internet connection.	تعذّر البحث. تحقّق من اتصال الإنترنت.
+No city by that name.	لا توجد مدينة بهذا الاسم.
+Weather data by Open-Meteo.com. Places from GeoNames.	بيانات الطقس من Open-Meteo.com، وأسماء الأماكن من GeoNames.
+Sunny	مشمس
+Clear sky	صافٍ
+Mostly clear	صافٍ غالباً
+Partly cloudy	غائم جزئياً
+Cloudy	غائم
+Fog	ضباب
+Drizzle	رذاذ
+Freezing drizzle	رذاذ متجمّد
+Rain	مطر
+Heavy rain	مطر غزير
+Freezing rain	مطر متجمّد
+Snow	ثلج
+Heavy snow	ثلج كثيف
+Showers	زخّات مطر
+Heavy showers	زخّات غزيرة
+Snow showers	زخّات ثلج
+Thunderstorm	عاصفة رعدية
+Thunderstorm, hail	عاصفة رعدية وبَرَد

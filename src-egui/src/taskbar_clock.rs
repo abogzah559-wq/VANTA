@@ -66,7 +66,46 @@ static SIDE: AtomicU8 = AtomicU8::new(0);
 /// to the point, and whether the taskbar is light: for the pictures the
 /// choices are shown with.
 pub fn preview(clock: &Clock, scale: f32) -> Option<(image::RgbaImage, bool)> {
-    use crate::clock_face::{self, Setting, Type};
+    let now = now();
+    drawn(clock, scale, |s| {
+        Some(crate::clock_face::face(clock, &now, s, None))
+    })
+}
+
+/// The weather alone in `style`, as it would stand beside `clock`: with the
+/// reading there is, or a fair day when there is none yet.
+pub fn preview_weather(
+    clock: &Clock,
+    style: crate::weather::Style,
+    scale: f32,
+) -> Option<(image::RgbaImage, bool)> {
+    let w = crate::weather::current();
+    let r = crate::weather::reading().unwrap_or(crate::weather::Reading {
+        at: 0,
+        celsius: 24.0,
+        code: 2,
+        day: true,
+        latitude: 0.0,
+        longitude: 0.0,
+    });
+    drawn(clock, scale, |s| {
+        let ink = if s.light_taskbar {
+            [24, 24, 28]
+        } else {
+            [255, 255, 255]
+        };
+        crate::weather::face(style, w.fahrenheit, &r, s, clock.size, ink)
+    })
+}
+
+/// A drawing made for this PC's taskbar as it is now, as a picture, and
+/// whether the taskbar is light.
+fn drawn(
+    clock: &Clock,
+    scale: f32,
+    face: impl FnOnce(&crate::clock_face::Setting) -> Option<crate::clock_face::Face>,
+) -> Option<(image::RgbaImage, bool)> {
+    use crate::clock_face::{Setting, Type};
     let families = clock.font.families();
     let measure = |text: &str, t: Type| crate::clock_draw::measure(families, text, t);
     #[cfg(windows)]
@@ -83,8 +122,26 @@ pub fn preview(clock: &Clock, scale: f32) -> Option<(image::RgbaImage, bool)> {
         families,
         measure: &measure,
     };
-    let face = clock_face::face(clock, &now(), &setting, None);
+    let face = face(&setting)?;
     crate::clock_draw::picture(&face, scale).map(|p| (p, light))
+}
+
+/// Has the clock's thread look at everything again now (what stands beside
+/// the clock changed).
+pub fn nudge() {
+    CHANGED.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The weather's drawing for the clock as it is set, when it shows.
+fn weather_face(c: &Clock, s: &crate::clock_face::Setting) -> Option<crate::clock_face::Face> {
+    let w = crate::weather::current();
+    let r = crate::weather::reading()?;
+    let ink = if s.light_taskbar {
+        [24, 24, 28]
+    } else {
+        [255, 255, 255]
+    };
+    crate::weather::face(w.style, w.fahrenheit, &r, s, c.size, ink)
 }
 
 /// Windows' own clock back ("Reset everything").
@@ -622,7 +679,10 @@ mod win {
                     families,
                     measure: &measure,
                 };
-                let face = clock_face::face(c, &now, &setting, turning.as_ref());
+                let mut face = clock_face::face(c, &now, &setting, turning.as_ref());
+                if let Some(weather) = super::weather_face(c, &setting) {
+                    face = crate::weather::beside(face, weather, at_left);
+                }
                 wanted_cover = Some(face.width.ceil() as u32);
                 // SAFETY: a plain read about a window.
                 let dpi = unsafe { GetDpiForWindow(bar.taskbar) }.max(96) as f32;

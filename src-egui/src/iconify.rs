@@ -135,7 +135,7 @@ pub fn query_for(name: &str) -> String {
     words.join(" ")
 }
 
-fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
@@ -183,7 +183,7 @@ fn agent() -> ureq::Agent {
         .new_agent()
 }
 
-fn fetch(url: &str) -> Result<String, Failed> {
+pub(crate) fn fetch(url: &str) -> Result<String, Failed> {
     let mut answer = agent().get(url).call().map_err(|e| match e {
         ureq::Error::StatusCode(_) => Failed::Unreadable,
         _ => Failed::Offline,

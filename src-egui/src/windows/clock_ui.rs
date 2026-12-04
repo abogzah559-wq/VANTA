@@ -5,12 +5,15 @@
 use super::ui_kit;
 use crate::clock_face::{Calendar, Clock, DateForm, Font, Style};
 use crate::i18n::tr;
+use crate::iconify::Failed;
 use crate::lock_ext::LockSafe;
 use crate::taskbar_clock::{self, Saved};
 use crate::theme::DialogColors;
+use crate::weather;
 use eframe::egui;
 use egui::{pos2, vec2, Color32, Rect, Stroke};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const ACCENT: Color32 = Color32::from_rgb(124, 108, 255);
 
@@ -34,7 +37,6 @@ struct Kept {
 
 /// The picture of `clock`, drawn again only when it would look different.
 fn picture(ctx: &egui::Context, clock: &Clock) -> Option<(egui::TextureHandle, bool)> {
-    static KEPT: Mutex<Vec<(Style, Kept)>> = Mutex::new(Vec::new());
     let scale = ctx.pixels_per_point();
     let now = taskbar_clock::now();
     let of = format!(
@@ -45,20 +47,54 @@ fn picture(ctx: &egui::Context, clock: &Clock) -> Option<(egui::TextureHandle, b
         now.day,
         crate::i18n::is_arabic()
     );
+    kept_picture(ctx, &format!("clock-{:?}", clock.style), of, || {
+        taskbar_clock::preview(clock, scale)
+    })
+}
+
+/// The picture of the weather in `style` beside `clock`.
+fn weather_picture(
+    ctx: &egui::Context,
+    clock: &Clock,
+    style: weather::Style,
+) -> Option<(egui::TextureHandle, bool)> {
+    let scale = ctx.pixels_per_point();
+    let of = format!(
+        "{:?}|{:?}|{}|{:?}|{scale}|{}",
+        clock.font,
+        weather::reading(),
+        clock.size,
+        weather::current().fahrenheit,
+        crate::i18n::is_arabic()
+    );
+    kept_picture(ctx, &format!("weather-{style:?}"), of, || {
+        taskbar_clock::preview_weather(clock, style, scale)
+    })
+}
+
+/// The picture kept under `slot`, made again only when `of` (all it
+/// depends on) is no longer what it was made for.
+fn kept_picture(
+    ctx: &egui::Context,
+    slot: &str,
+    of: String,
+    make: impl FnOnce() -> Option<(image::RgbaImage, bool)>,
+) -> Option<(egui::TextureHandle, bool)> {
+    static KEPT: Mutex<Vec<(String, Kept)>> = Mutex::new(Vec::new());
     let mut kept = KEPT.lock_safe();
-    if let Some((_, k)) = kept.iter().find(|(s, k)| *s == clock.style && k.of == of) {
+    if let Some((_, k)) = kept.iter().find(|(s, k)| s == slot && k.of == of) {
         return Some((k.texture.clone(), k.light));
     }
-    let (img, light) = taskbar_clock::preview(clock, scale)?;
+    let (img, light) = make()?;
     let size = [img.width() as usize, img.height() as usize];
     let texture = ctx.load_texture(
-        format!("taskbar-clock-{:?}", clock.style),
+        format!("taskbar-{slot}"),
         egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()),
         egui::TextureOptions::LINEAR,
     );
-    kept.retain(|(s, _)| *s != clock.style);
+    kept.retain(|(s, _)| s != slot);
     kept.push((
-        clock.style,
+        slot.to_owned(),
         Kept {
             of,
             texture: texture.clone(),
@@ -87,7 +123,25 @@ pub fn switch(ui: &mut egui::Ui, dc: &DialogColors) -> bool {
 pub fn options(ui: &mut egui::Ui, dc: &DialogColors) {
     let before = taskbar_clock::current();
     let mut c = before.clock.clone();
-    faces(ui, dc, &mut c);
+    let ctx = ui.ctx().clone();
+    let faces: Vec<(Style, &str)> = Style::ALL.iter().map(|s| (*s, s.name())).collect();
+    let shown = c.clone();
+    picture_rows(
+        ui,
+        dc,
+        "taskbar-clock-faces",
+        &mut c.style,
+        &faces,
+        |style| {
+            picture(
+                &ctx,
+                &Clock {
+                    style: *style,
+                    ..shown.clone()
+                },
+            )
+        },
+    );
     ui.add_space(8.0);
     option_row(ui, dc, "Time", |ui| {
         ui_kit::segmented(
@@ -161,6 +215,7 @@ pub fn options(ui: &mut egui::Ui, dc: &DialogColors) {
             c.bar_colour = bar;
         }
     }
+    weather_options(ui, dc, &c);
     if c != before.clock {
         taskbar_clock::set(&Saved { clock: c, ..before });
     }
@@ -171,18 +226,25 @@ pub fn options(ui: &mut egui::Ui, dc: &DialogColors) {
 
 /// The faces one under the other, each with its name and its picture on a
 /// piece of taskbar.
-fn faces(ui: &mut egui::Ui, dc: &DialogColors, c: &mut Clock) {
+fn picture_rows<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    key: &str,
+    value: &mut T,
+    options: &[(T, &str)],
+    picture: impl Fn(&T) -> Option<(egui::TextureHandle, bool)>,
+) {
     let ctx = ui.ctx().clone();
     let ppp = ctx.pixels_per_point();
-    ui.push_id("taskbar-clock-faces", |ui| {
+    ui.push_id(key, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let n = Style::ALL.len();
-        for (i, style) in Style::ALL.into_iter().enumerate() {
+        let n = options.len();
+        for (i, (style, name)) in options.iter().copied().enumerate() {
             let w = ui.available_width();
             let tile = vec2((w * 0.5).clamp(150.0, 240.0), 56.0);
             let (rect, resp) = ui.allocate_exact_size(vec2(w, tile.y + 20.0), egui::Sense::click());
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            let chosen = c.style == style;
+            let chosen = *value == style;
             let hover = ctx.animate_bool_with_time(resp.id, resp.hovered(), 0.15);
             let p = ui.painter();
             if hover > 0.0 {
@@ -222,7 +284,7 @@ fn faces(ui: &mut egui::Ui, dc: &DialogColors, c: &mut Clock) {
             p.text(
                 pos2(tx, rect.center().y),
                 align,
-                tr(style.name()),
+                tr(name),
                 crate::fonts::medium(14.0),
                 if chosen { dc.title } else { dc.muted },
             );
@@ -232,8 +294,7 @@ fn faces(ui: &mut egui::Ui, dc: &DialogColors, c: &mut Clock) {
                 rect.right() - 16.0 - tile.x
             };
             let r = Rect::from_min_size(pos2(x, rect.center().y - tile.y / 2.0), tile);
-            let shown = Clock { style, ..c.clone() };
-            let picture = picture(&ctx, &shown);
+            let picture = picture(&style);
             let light = picture.as_ref().is_some_and(|(_, light)| *light);
             p.rect_filled(
                 r,
@@ -268,7 +329,7 @@ fn faces(ui: &mut egui::Ui, dc: &DialogColors, c: &mut Clock) {
                 egui::StrokeKind::Outside,
             );
             if resp.clicked() {
-                c.style = style;
+                *value = style;
             }
         }
     });
@@ -365,6 +426,244 @@ fn colours(
         }
         if resp.clicked() {
             *value = colour;
+        }
+    }
+}
+
+/// What the search for a city is doing.
+#[derive(Default)]
+struct CitySearch {
+    open: bool,
+    query: String,
+    /// When the last key was pressed: the search waits for a pause.
+    typed: Option<Instant>,
+    /// What the answer below is for.
+    asked: String,
+    waiting: bool,
+    found: Option<Result<Vec<weather::City>, Failed>>,
+}
+
+static CITY: Mutex<Option<CitySearch>> = Mutex::new(None);
+
+/// The weather beside the clock: how it shows, for which city, in which
+/// degrees, and where the readings come from.
+fn weather_options(ui: &mut egui::Ui, dc: &DialogColors, clock: &Clock) {
+    let before = weather::current();
+    let mut w = before.clone();
+    ui.add_space(12.0);
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), 24.0),
+        ui_kit::row_layout(),
+        |ui| {
+            ui.add_space(18.0);
+            ui.label(
+                egui::RichText::new(tr("Weather beside the clock"))
+                    .font(crate::fonts::medium(13.5))
+                    .color(dc.muted),
+            );
+        },
+    );
+    let ctx = ui.ctx().clone();
+    picture_rows(
+        ui,
+        dc,
+        "taskbar-weather",
+        &mut w.style,
+        &[
+            (weather::Style::Hidden, "Hidden"),
+            (weather::Style::Full, "Full"),
+            (weather::Style::Compact, "Compact"),
+            (weather::Style::Text, "Text only"),
+        ],
+        |style| weather_picture(&ctx, clock, *style),
+    );
+    if w.style != weather::Style::Hidden {
+        ui.add_space(8.0);
+        city_rows(ui, dc, &mut w);
+        option_row(ui, dc, "Degrees", |ui| {
+            ui_kit::segmented(ui, dc, &mut w.fahrenheit, &[(false, "°C"), (true, "°F")]);
+        });
+        // The credit the data's licence asks for, beside its choices.
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 24.0),
+            ui_kit::row_layout(),
+            |ui| {
+                ui.add_space(18.0);
+                let text = egui::RichText::new(tr(
+                    "Weather data by Open-Meteo.com. Places from GeoNames.",
+                ))
+                .size(12.0)
+                .color(dc.muted);
+                let link = ui
+                    .add(egui::Label::new(text).sense(egui::Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text("open-meteo.com");
+                if link.clicked() {
+                    ui.ctx()
+                        .open_url(egui::OpenUrl::new_tab("https://open-meteo.com/"));
+                }
+            },
+        );
+    }
+    if w != before {
+        weather::set(&w);
+    }
+}
+
+/// The chosen city, and the search that changes it.
+fn city_rows(ui: &mut egui::Ui, dc: &DialogColors, w: &mut weather::Saved) {
+    let mut guard = CITY.lock_safe();
+    let search = guard.get_or_insert_with(CitySearch::default);
+    // A development build can be started with a search already typed, to
+    // look at its answer.
+    if cfg!(debug_assertions) && search.query.is_empty() && search.asked.is_empty() {
+        if let Ok(q) = std::env::var("TZT_RIG_CITY_QUERY") {
+            search.query = q;
+            search.open = true;
+        }
+    }
+    // With no city yet, the search is what there is to do.
+    if w.city.is_none() {
+        search.open = true;
+    }
+    let name = w.city.as_ref().map(|c| c.name.clone());
+    option_row(ui, dc, "City", |ui| {
+        if let Some(name) = &name {
+            let label = if search.open { "Cancel" } else { "Change" };
+            if crate::theme::dialog_btn_secondary(ui, tr(label), dc).clicked() {
+                search.open = !search.open;
+            }
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(name).size(13.5).color(dc.text));
+        }
+    });
+    if !search.open {
+        return;
+    }
+    let width = ui.available_width() - 36.0;
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), 36.0),
+        ui_kit::row_layout(),
+        |ui| {
+            ui.add_space(18.0);
+            let field = egui::Frame::new()
+                .fill(dc.inset)
+                .stroke(Stroke::new(1.0, dc.card_border))
+                .corner_radius(egui::CornerRadius::same(10))
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(width - 26.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut search.query)
+                            .frame(egui::Frame::NONE)
+                            .hint_text(tr("Search for your city"))
+                            .text_color(dc.text)
+                            .desired_width(f32::INFINITY),
+                    )
+                })
+                .inner;
+            if field.changed() {
+                search.typed = Some(Instant::now());
+            }
+        },
+    );
+    // Asked once the typing pauses, off this thread.
+    let query = search.query.trim().to_owned();
+    if query.chars().count() >= 2
+        && query != search.asked
+        && !search.waiting
+        && search
+            .typed
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(450))
+    {
+        search.waiting = true;
+        search.asked.clone_from(&query);
+        let ctx = ui.ctx().clone();
+        let arabic = crate::i18n::is_arabic();
+        let asked = query.clone();
+        std::thread::spawn(move || {
+            let found = weather::search(&asked, arabic);
+            if let Some(s) = CITY.lock_safe().as_mut() {
+                s.waiting = false;
+                s.found = Some(found);
+            }
+            ctx.request_repaint();
+        });
+    } else if query != search.asked {
+        ui.ctx().request_repaint_after(Duration::from_millis(120));
+    }
+    ui.add_space(4.0);
+    let note = |ui: &mut egui::Ui, text: &str| {
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 28.0),
+            ui_kit::row_layout(),
+            |ui| {
+                ui.add_space(22.0);
+                ui.label(egui::RichText::new(tr(text)).size(12.5).color(dc.muted));
+            },
+        );
+    };
+    if search.waiting {
+        note(ui, "Searching…");
+        return;
+    }
+    if query.chars().count() < 2 {
+        return;
+    }
+    match &search.found {
+        None => {}
+        Some(Err(_)) => note(ui, "Couldn't search. Check the internet connection."),
+        Some(Ok(places)) if places.is_empty() => note(ui, "No city by that name."),
+        Some(Ok(places)) => {
+            let mut picked = None;
+            for (i, place) in places.iter().enumerate() {
+                let (rect, resp) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 40.0), egui::Sense::click());
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                let hover = ui
+                    .ctx()
+                    .animate_bool_with_time(resp.id.with(i), resp.hovered(), 0.15);
+                let p = ui.painter();
+                if hover > 0.0 {
+                    p.rect_filled(
+                        rect.shrink2(vec2(12.0, 2.0)),
+                        8.0,
+                        Color32::from_white_alpha((12.0 * hover) as u8),
+                    );
+                }
+                let rtl = ui_kit::rtl();
+                let (x, align) = if rtl {
+                    (rect.right() - 24.0, egui::Align2::RIGHT_CENTER)
+                } else {
+                    (rect.left() + 24.0, egui::Align2::LEFT_CENTER)
+                };
+                let name = p.text(
+                    pos2(x, rect.center().y),
+                    align,
+                    &place.name,
+                    crate::fonts::medium(13.5),
+                    dc.title,
+                );
+                let x2 = if rtl {
+                    name.left() - 10.0
+                } else {
+                    name.right() + 10.0
+                };
+                p.text(
+                    pos2(x2, rect.center().y),
+                    align,
+                    &place.region,
+                    egui::FontId::proportional(12.5),
+                    dc.muted,
+                );
+                if resp.clicked() {
+                    picked = Some(place.clone());
+                }
+            }
+            if let Some(place) = picked {
+                w.city = Some(place);
+                *search = CitySearch::default();
+            }
         }
     }
 }

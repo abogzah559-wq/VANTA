@@ -825,6 +825,7 @@ fn main() {
     tzt_rig::desktop_icons::follow_windows_mode();
     // VANTA's clock on the taskbar, when it is on.
     tzt_rig::taskbar_clock::start();
+    tzt_rig::weather::start();
 
     // Opt the process into dark mode for OS-drawn UI elements (tray context menu).
     #[cfg(windows)]

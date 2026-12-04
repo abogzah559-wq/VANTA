@@ -71,6 +71,7 @@ pub mod update_flow;
 pub mod video_supervisor;
 pub mod wallpaper_preview;
 pub mod we_link;
+pub mod weather;
 #[cfg(windows)]
 pub mod win32_dark_mode;
 #[cfg(windows)]

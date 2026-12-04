@@ -106,7 +106,12 @@ by Daniel Valfridsson (MIT License). Sensor readings use
 and the [PawnIO](https://github.com/namazso/PawnIO) driver. The icon
 library in Apps searches [Iconify](https://iconify.design)'s open
 collections (only those under MIT, Apache 2.0, CC0 or ISC) and draws them
-with [resvg](https://github.com/linebender/resvg). Third-party
+with [resvg](https://github.com/linebender/resvg). The weather beside the
+taskbar clock is [weather data by Open-Meteo.com](https://open-meteo.com/)
+(CC BY 4.0) for a city found through its search (location data based on
+[GeoNames](https://www.geonames.org)), drawn with
+[Meteocons](https://github.com/basmilius/weather-icons) by Bas Milius
+(MIT). Third-party
 licenses are listed in `THIRD-PARTY-NOTICES.txt`.
 
 ## License
