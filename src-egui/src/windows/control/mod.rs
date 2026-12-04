@@ -24,6 +24,7 @@ pub enum Page {
     Capture,
     Tweaks,
     Aesthetics,
+    Apps,
     Alerts,
     Desktop,
     Display,
@@ -205,6 +206,7 @@ pub fn show(
                         look_link,
                         settings_link,
                     ),
+                    Page::Apps => crate::windows::apps_page::page(ui, dc),
                     Page::Capture => settings_section(
                         ui,
                         dc,
@@ -258,6 +260,7 @@ const PAGES: &[(Page, Icon, &str)] = &[
     (Page::Overlay, Icon::Overlay, "Overlay"),
     (Page::Capture, Icon::Capture, "Capture"),
     (Page::Aesthetics, Icon::Aesthetics, "Aesthetics"),
+    (Page::Apps, Icon::Apps, "Apps"),
     (Page::Tweaks, Icon::Tweaks, "Tweaks"),
     (Page::Desktop, Icon::Desktop, "Desktop"),
     (Page::Display, Icon::Lighting, "Screen light and colour"),

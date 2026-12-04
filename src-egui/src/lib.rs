@@ -12,6 +12,7 @@ pub mod brand;
 pub mod capture_link;
 pub mod conflicts;
 pub mod dcomp_burst;
+pub mod desktop_icons;
 pub mod dialog_reveal;
 pub mod display_control;
 pub mod dock_link;
@@ -29,6 +30,7 @@ pub mod hdr_cal;
 #[cfg(windows)]
 pub mod hotkey;
 pub mod i18n;
+pub mod icon_looks;
 pub mod island;
 pub mod lock_ext;
 pub mod media_player;

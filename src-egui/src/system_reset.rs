@@ -137,6 +137,8 @@ pub fn reset_windows(dir: &Path) -> Report {
     if crate::files_default::is_on() {
         crate::files_default::undo();
     }
+    // The apps' icons on the desktop back to their own.
+    crate::desktop_icons::restore_all();
     // The dock closed and no longer started with Windows.
     if crate::dock_link::enabled() {
         crate::dock_link::set_enabled(false);

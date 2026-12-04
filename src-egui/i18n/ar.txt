@@ -1534,3 +1534,22 @@ Violet	بنفسجي
 Gold	ذهبي
 Soft	هادئ
 Text only	النص فقط
+Give every app on your desktop one look, or each its own. Your apps' own icons are kept and come back with Original.	امنح كل تطبيقات سطح المكتب شكلاً واحداً، أو لكل تطبيق شكله. أيقونات تطبيقاتك الأصلية محفوظة وترجع بخيار «الأصلي».
+Smoked	مُدخَّن
+Tinted	ملوّن
+Your apps	تطبيقاتك
+Click an app to give it its own look or your own picture.	اضغط على تطبيق لتمنحه شكلاً خاصاً أو صورة من عندك.
+Done: {} icons changed.	تم: تغيّرت {} أيقونة.
+Reading your apps…	جارٍ قراءة تطبيقاتك…
+On every user's desktop: Windows lets only an administrator change it.	على سطح مكتب كل المستخدمين: ويندوز يسمح للمسؤول فقط بتغييره.
+{}'s look	شكل {}
+Same as all	مثل الكل
+Your picture…	صورتك…
+The taskbar's apps too	تطبيقات شريط المهام أيضاً
+The apps pinned to the taskbar take the same looks.	التطبيقات المثبتة في شريط المهام تأخذ نفس الأشكال.
+Apply to the desktop	طبّق على سطح المكتب
+All back to original	إرجاع الكل للأصلي
+Not on the desktop yet.	لم يُطبَّق على سطح المكتب بعد.
+Choose an icon	اختر أيقونة
+Icons and pictures	أيقونات وصور
+VANTA	VANTA

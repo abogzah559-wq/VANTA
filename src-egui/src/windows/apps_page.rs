@@ -1,0 +1,590 @@
+//! The Apps page: how the apps' icons look on the desktop. One look for
+//! every app (Original, Dark, Clear, Smoked, Tinted with its colour), shown
+//! on the user's own apps; any app can take its own look or a picture the
+//! user chose. Nothing changes on the desktop until "Apply".
+
+use crate::desktop_icons::{self, App, Choice, Saved};
+use crate::i18n::tr;
+use crate::icon_looks::{self, Look, Mode};
+use crate::lock_ext::LockSafe;
+use crate::theme::{self, DialogColors};
+use crate::windows::ui_kit;
+use egui::{pos2, vec2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind};
+use image::RgbaImage;
+use std::collections::HashMap;
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+
+const ACCENT: Color32 = Color32::from_rgb(124, 108, 255);
+/// The size the icons are drawn and restyled at on the page.
+const SMALL: u32 = 96;
+
+struct State {
+    saved: Saved,
+    /// What is on the desktop now (to tell whether "Apply" has work).
+    applied: Saved,
+    apps: Option<Arc<Vec<App>>>,
+    small: HashMap<String, RgbaImage>,
+    loading: Option<mpsc::Receiver<Vec<App>>>,
+    applying: Option<mpsc::Receiver<usize>>,
+    textures: HashMap<String, egui::TextureHandle>,
+    selected: Option<String>,
+    picking: Option<(String, mpsc::Receiver<Option<String>>)>,
+    note: Option<String>,
+}
+
+fn state() -> &'static Mutex<State> {
+    static S: OnceLock<Mutex<State>> = OnceLock::new();
+    S.get_or_init(|| {
+        let saved = Saved::load();
+        Mutex::new(State {
+            applied: saved.clone(),
+            saved,
+            apps: None,
+            small: HashMap::new(),
+            loading: None,
+            applying: None,
+            textures: HashMap::new(),
+            selected: None,
+            picking: None,
+            note: None,
+        })
+    })
+}
+
+fn load(st: &mut State, ctx: &egui::Context) {
+    let (tx, rx) = mpsc::channel();
+    let taskbar = st.saved.taskbar;
+    let ctx = ctx.clone();
+    let _ = std::thread::Builder::new()
+        .name("desktop-apps".into())
+        .spawn(move || {
+            let _ = tx.send(desktop_icons::scan(taskbar));
+            ctx.request_repaint();
+        });
+    st.loading = Some(rx);
+}
+
+/// What `app` looks like with the choices now on the page, small.
+fn preview(st: &State, app: &App, choice: &Choice, global: &Look) -> RgbaImage {
+    let small = &st.small[&app.key];
+    match choice {
+        Choice::Follow => icon_looks::restyle(small, global),
+        Choice::Look(l) => icon_looks::restyle(small, l),
+        Choice::Picture(p) => icon_looks::load_picture(std::path::Path::new(p))
+            .map(|i| {
+                image::imageops::resize(&i, SMALL, SMALL, image::imageops::FilterType::Triangle)
+            })
+            .unwrap_or_else(|| small.clone()),
+    }
+}
+
+fn texture(
+    st: &mut State,
+    ctx: &egui::Context,
+    key: String,
+    make: impl FnOnce(&State) -> RgbaImage,
+) -> egui::TextureId {
+    if let Some(t) = st.textures.get(&key) {
+        return t.id();
+    }
+    let img = make(st);
+    let ci = egui::ColorImage::from_rgba_unmultiplied(
+        [img.width() as usize, img.height() as usize],
+        img.as_raw(),
+    );
+    let t = ctx.load_texture(format!("apps:{key}"), ci, egui::TextureOptions::LINEAR);
+    let id = t.id();
+    // Old looks of the same app are let go; at most a few hundred kept.
+    if st.textures.len() > 400 {
+        st.textures.clear();
+    }
+    st.textures.insert(key, t);
+    id
+}
+
+fn choice_key(c: &Choice, global: &Look) -> String {
+    match c {
+        Choice::Follow => format!("f{}", global.stamp()),
+        Choice::Look(l) => format!("o{}", l.stamp()),
+        Choice::Picture(p) => format!("p{p}"),
+    }
+}
+
+pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
+    ui_kit::page_header(
+        ui,
+        dc,
+        "Apps",
+        "Give every app on your desktop one look, or each its own. Your apps' own icons are kept and come back with Original.",
+    );
+    let ctx = ui.ctx().clone();
+    let mut st = state().lock_safe();
+    if st.apps.is_none() && st.loading.is_none() {
+        load(&mut st, &ctx);
+    }
+    if let Some(rx) = &st.loading {
+        if let Ok(apps) = rx.try_recv() {
+            st.small = apps
+                .iter()
+                .map(|a| {
+                    (
+                        a.key.clone(),
+                        image::imageops::resize(
+                            &a.icon,
+                            SMALL,
+                            SMALL,
+                            image::imageops::FilterType::Triangle,
+                        ),
+                    )
+                })
+                .collect();
+            st.apps = Some(Arc::new(apps));
+            st.loading = None;
+            st.textures.clear();
+        }
+    }
+    if let Some(rx) = &st.applying {
+        if let Ok(n) = rx.try_recv() {
+            st.applying = None;
+            st.applied = st.saved.clone();
+            st.note = Some(crate::i18n::trf("Done: {} icons changed.", &[&n]));
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+    }
+    let picked = st
+        .picking
+        .as_ref()
+        .and_then(|(k, rx)| rx.try_recv().ok().map(|p| (k.clone(), p)));
+    if let Some((key, path)) = picked {
+        st.picking = None;
+        if let Some(path) = path {
+            st.saved.apps.insert(key, Choice::Picture(path));
+            st.saved.save();
+        }
+    }
+    let Some(apps) = st.apps.clone() else {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(egui::RichText::new(tr("Reading your apps…")).color(dc.muted));
+        });
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        return;
+    };
+    let before = st.saved.clone();
+
+    // ── The look for every app ───────────────────────────────────────────
+    card(ui, dc, "Look", "", |ui| {
+        let samples: Vec<&App> = apps.iter().filter(|a| !a.locked).take(4).collect();
+        let w = ui.available_width();
+        let n = Mode::ALL.len() as f32;
+        let gap = 10.0;
+        let tw = ((w - gap * (n - 1.0)) / n).min(150.0);
+        let total = tw * n + gap * (n - 1.0);
+        let (row, _) = ui.allocate_exact_size(vec2(w, tw + 34.0), Sense::hover());
+        let rtl = ui_kit::rtl();
+        for (i, mode) in Mode::ALL.iter().enumerate() {
+            let k = if rtl { n as usize - 1 - i } else { i } as f32;
+            let x = row.center().x - total / 2.0 + k * (tw + gap);
+            let tile = Rect::from_min_size(pos2(x, row.top()), vec2(tw, tw));
+            let resp = ui
+                .interact(tile, ui.scope_id().with(("mode", i)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let chosen = st.saved.look.mode == *mode;
+            let p = ui.painter().clone();
+            let bg = if *mode == Mode::Clear {
+                Color32::from_rgb(120, 122, 130)
+            } else {
+                Color32::from_rgb(18, 18, 22)
+            };
+            p.rect_filled(tile, CornerRadius::same(16), bg);
+            let look = Look {
+                mode: *mode,
+                ..st.saved.look
+            };
+            // Four of the user's apps in this look.
+            let cell = (tw - 30.0) / 2.0;
+            for (j, app) in samples.iter().enumerate() {
+                let c = pos2(
+                    tile.left() + 12.0 + (j % 2) as f32 * (cell + 6.0),
+                    tile.top() + 12.0 + (j / 2) as f32 * (cell + 6.0),
+                );
+                let key = format!("{}|m{}", app.key, look.stamp());
+                let id = texture(&mut st, &ctx, key, |s| {
+                    icon_looks::restyle(&s.small[&app.key], &look)
+                });
+                p.image(
+                    id,
+                    Rect::from_min_size(c, vec2(cell, cell)),
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+            if chosen {
+                p.rect_stroke(
+                    tile.expand(3.0),
+                    CornerRadius::same(19),
+                    Stroke::new(2.5, ACCENT),
+                    StrokeKind::Outside,
+                );
+            } else if resp.hovered() {
+                p.rect_stroke(
+                    tile,
+                    CornerRadius::same(16),
+                    Stroke::new(1.0, dc.muted),
+                    StrokeKind::Outside,
+                );
+            }
+            p.text(
+                pos2(tile.center().x, tile.bottom() + 18.0),
+                egui::Align2::CENTER_CENTER,
+                tr(mode.name()),
+                crate::fonts::medium(13.5),
+                if chosen { dc.title } else { dc.muted },
+            );
+            if resp.clicked() {
+                st.saved.look.mode = *mode;
+            }
+        }
+        if st.saved.look.mode == Mode::Tinted {
+            ui.add_space(10.0);
+            let mut hue = st.saved.look.hue;
+            let mut strength = st.saved.look.strength;
+            hue_slider(ui, dc, &mut hue);
+            ui.add_space(8.0);
+            strength_slider(ui, dc, hue, &mut strength);
+            st.saved.look.hue = hue;
+            st.saved.look.strength = strength;
+        }
+    });
+
+    // ── The apps ─────────────────────────────────────────────────────────
+    let selected = st.selected.clone();
+    card(
+        ui,
+        dc,
+        "Your apps",
+        "Click an app to give it its own look or your own picture.",
+        |ui| {
+            let w = ui.available_width();
+            let cell = vec2(92.0, 98.0);
+            let per_row = ((w / cell.x).floor() as usize).max(1);
+            let shown: Vec<&App> = apps
+                .iter()
+                .filter(|a| !a.on_taskbar || st.saved.taskbar)
+                .collect();
+            let rows = shown.len().div_ceil(per_row);
+            let (area, _) = ui.allocate_exact_size(vec2(w, rows as f32 * cell.y), Sense::hover());
+            let rtl = ui_kit::rtl();
+            let left = area.center().x - per_row as f32 * cell.x / 2.0;
+            for (i, app) in shown.iter().enumerate() {
+                let (r, c) = (i / per_row, i % per_row);
+                let c = if rtl { per_row - 1 - c } else { c };
+                let slot = Rect::from_min_size(
+                    pos2(left + c as f32 * cell.x, area.top() + r as f32 * cell.y),
+                    cell,
+                );
+                let icon = Rect::from_center_size(
+                    pos2(slot.center().x, slot.top() + 34.0),
+                    vec2(56.0, 56.0),
+                );
+                let resp = ui
+                    .interact(slot, ui.scope_id().with(("app", &app.key)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let choice = st.saved.apps.get(&app.key).cloned().unwrap_or_default();
+                let global = st.saved.look;
+                let key = format!("{}|{}", app.key, choice_key(&choice, &global));
+                let id = texture(&mut st, &ctx, key, |s| preview(s, app, &choice, &global));
+                let p = ui.painter().clone();
+                if selected.as_deref() == Some(app.key.as_str()) {
+                    p.rect_filled(
+                        slot.shrink(3.0),
+                        CornerRadius::same(14),
+                        ACCENT.gamma_multiply(0.18),
+                    );
+                } else if resp.hovered() {
+                    p.rect_filled(slot.shrink(3.0), CornerRadius::same(14), dc.inner);
+                }
+                p.image(
+                    id,
+                    icon,
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    if app.locked {
+                        Color32::from_white_alpha(110)
+                    } else {
+                        Color32::WHITE
+                    },
+                );
+                if choice != Choice::Follow {
+                    p.circle_filled(icon.right_top() + vec2(-2.0, 2.0), 4.5, ACCENT);
+                }
+                let font = egui::FontId::proportional(12.0);
+                let name = fitted(&p, &app.name, &font, cell.x - 10.0);
+                p.text(
+                    pos2(slot.center().x, slot.top() + 78.0),
+                    egui::Align2::CENTER_CENTER,
+                    name,
+                    font,
+                    if app.locked { dc.muted } else { dc.text },
+                );
+                let resp = if app.locked {
+                    resp.on_hover_text(tr(
+                        "On every user's desktop: Windows lets only an administrator change it.",
+                    ))
+                } else {
+                    resp.on_hover_text(app.name.as_str())
+                };
+                if resp.clicked() && !app.locked {
+                    st.selected = if selected.as_deref() == Some(app.key.as_str()) {
+                        None
+                    } else {
+                        Some(app.key.clone())
+                    };
+                }
+            }
+            // The chosen app's own look.
+            let sel = st.selected.clone();
+            if let Some(app) = sel.and_then(|k| apps.iter().find(|a| a.key == k)) {
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(crate::i18n::trf("{}'s look", &[&app.name]))
+                        .font(crate::fonts::medium(14.0))
+                        .color(dc.title),
+                );
+                ui.add_space(8.0);
+                let now = st.saved.apps.get(&app.key).cloned().unwrap_or_default();
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                    if ui_kit::chip(ui, dc, tr("Same as all"), now == Choice::Follow).clicked() {
+                        st.saved.apps.remove(&app.key);
+                    }
+                    for mode in Mode::ALL {
+                        let on = matches!(&now, Choice::Look(l) if l.mode == mode);
+                        if ui_kit::chip(ui, dc, tr(mode.name()), on).clicked() {
+                            let look = Look {
+                                mode,
+                                ..st.saved.look
+                            };
+                            st.saved.apps.insert(app.key.clone(), Choice::Look(look));
+                        }
+                    }
+                    let on = matches!(now, Choice::Picture(_));
+                    if ui_kit::chip(ui, dc, tr("Your picture…"), on).clicked()
+                        && st.picking.is_none()
+                    {
+                        let rx = crate::app_icons::pick_icon(tr("VANTA"), ctx.clone());
+                        st.picking = Some((app.key.clone(), rx));
+                    }
+                });
+            }
+        },
+    );
+
+    // ── Where, and apply ─────────────────────────────────────────────────
+    card(ui, dc, "", "", |ui| {
+        ui_kit::row(ui, |ui| {
+            ui.with_layout(ui_kit::text_layout(), |ui| {
+                ui.label(
+                    egui::RichText::new(tr("The taskbar's apps too"))
+                        .font(crate::fonts::medium(14.0))
+                        .color(dc.title),
+                );
+                ui.label(
+                    egui::RichText::new(tr("The apps pinned to the taskbar take the same looks."))
+                        .size(12.5)
+                        .color(dc.muted),
+                );
+            });
+            ui.with_layout(ui_kit::end_layout(), |ui| {
+                let mut on = st.saved.taskbar;
+                if ui_kit::toggle(ui, dc, &mut on).changed() {
+                    st.saved.taskbar = on;
+                    st.saved.save();
+                    st.apps = None;
+                    st.loading = None;
+                }
+            });
+        });
+    });
+    ui.add_space(4.0);
+    let busy = st.applying.is_some();
+    let pending = st.saved != st.applied;
+    ui.horizontal(|ui| {
+        let apply = ui
+            .add_enabled_ui(!busy, |ui| {
+                theme::dialog_btn_primary(ui, tr("Apply to the desktop"))
+            })
+            .inner;
+        if apply.clicked() {
+            st.saved.save();
+            let saved = st.saved.clone();
+            let apps = apps.clone();
+            let (tx, rx) = mpsc::channel();
+            let ctx2 = ctx.clone();
+            let _ = std::thread::Builder::new()
+                .name("apply-icons".into())
+                .spawn(move || {
+                    let _ = tx.send(desktop_icons::apply(&saved, &apps));
+                    ctx2.request_repaint();
+                });
+            st.applying = Some(rx);
+            st.note = None;
+        }
+        ui.add_space(8.0);
+        let back = ui
+            .add_enabled_ui(!busy, |ui| {
+                theme::dialog_btn_secondary(ui, tr("All back to original"), dc)
+            })
+            .inner;
+        if back.clicked() {
+            st.saved.look.mode = Mode::Original;
+            st.saved.apps.clear();
+            st.saved.save();
+            let saved = st.saved.clone();
+            let apps = apps.clone();
+            let (tx, rx) = mpsc::channel();
+            let ctx2 = ctx.clone();
+            let _ = std::thread::Builder::new()
+                .name("apply-icons".into())
+                .spawn(move || {
+                    let _ = tx.send(desktop_icons::apply(&saved, &apps));
+                    ctx2.request_repaint();
+                });
+            st.applying = Some(rx);
+            st.note = None;
+        }
+        ui.add_space(12.0);
+        if busy {
+            ui.spinner();
+        } else if let Some(n) = &st.note {
+            ui.label(egui::RichText::new(n.as_str()).size(12.5).color(dc.muted));
+        } else if pending {
+            ui.label(
+                egui::RichText::new(tr("Not on the desktop yet."))
+                    .size(12.5)
+                    .color(dc.muted),
+            );
+        }
+    });
+    if st.saved != before {
+        st.saved.save();
+        st.note = None;
+    }
+}
+
+/// A card with a title (none when empty) and a line under it.
+fn card(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    title: &str,
+    sub: &str,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    ui_kit::card_frame(dc).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if !title.is_empty() {
+            ui.with_layout(ui_kit::text_layout(), |ui| {
+                ui.label(
+                    egui::RichText::new(tr(title))
+                        .font(crate::fonts::medium(15.0))
+                        .color(dc.title),
+                );
+                if !sub.is_empty() {
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new(tr(sub)).size(12.5).color(dc.muted));
+                }
+            });
+            ui.add_space(14.0);
+        }
+        add(ui);
+        ui.add_space(4.0);
+    });
+    ui.add_space(16.0);
+}
+
+/// `s` cut with "…" to fit `width` in `font`.
+fn fitted(p: &egui::Painter, s: &str, font: &egui::FontId, width: f32) -> String {
+    let wide = |t: &str| {
+        p.layout_no_wrap(t.to_owned(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+    };
+    if wide(s) <= width {
+        return s.to_owned();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let mut n = chars.len();
+    while n > 1 {
+        n -= 1;
+        let t: String = chars[..n].iter().collect::<String>().trim_end().to_owned() + "…";
+        if wide(&t) <= width {
+            return t;
+        }
+    }
+    "…".to_owned()
+}
+
+fn knob(p: &egui::Painter, c: egui::Pos2, fill: Color32) {
+    p.circle_filled(c + vec2(0.0, 1.0), 11.0, Color32::from_black_alpha(60));
+    p.circle_filled(c, 10.5, Color32::WHITE);
+    p.circle_filled(c, 7.5, fill);
+}
+
+fn colour(hue: f32, s: f32) -> Color32 {
+    let [r, g, b] = icon_looks::tint_colour(hue, s);
+    Color32::from_rgb(r, g, b)
+}
+
+/// A bar of every colour; drag to choose.
+fn hue_slider(ui: &mut egui::Ui, _dc: &DialogColors, hue: &mut f32) {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click_and_drag());
+    let bar = rect.shrink2(vec2(12.0, 7.0));
+    let p = ui.painter();
+    let steps = 48;
+    let mut mesh = egui::Mesh::default();
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let x = egui::lerp(bar.left()..=bar.right(), t);
+        let c = colour(t, 1.0);
+        mesh.colored_vertex(pos2(x, bar.top()), c);
+        mesh.colored_vertex(pos2(x, bar.bottom()), c);
+        if i > 0 {
+            let k = (i * 2) as u32;
+            mesh.add_triangle(k - 2, k - 1, k);
+            mesh.add_triangle(k - 1, k, k + 1);
+        }
+    }
+    p.add(egui::Shape::mesh(mesh));
+    if let Some(pos) = resp.interact_pointer_pos() {
+        *hue = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 0.999);
+    }
+    let x = egui::lerp(bar.left()..=bar.right(), *hue);
+    knob(p, pos2(x, bar.center().y), colour(*hue, 1.0));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+}
+
+/// From grey to the full colour.
+fn strength_slider(ui: &mut egui::Ui, _dc: &DialogColors, hue: f32, strength: &mut f32) {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click_and_drag());
+    let bar = rect.shrink2(vec2(12.0, 7.0));
+    let p = ui.painter();
+    let mut mesh = egui::Mesh::default();
+    let (a, b) = (colour(hue, 0.0), colour(hue, 1.0));
+    mesh.colored_vertex(bar.left_top(), a);
+    mesh.colored_vertex(bar.left_bottom(), a);
+    mesh.colored_vertex(bar.right_top(), b);
+    mesh.colored_vertex(bar.right_bottom(), b);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    p.add(egui::Shape::mesh(mesh));
+    if let Some(pos) = resp.interact_pointer_pos() {
+        *strength = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
+    }
+    let x = egui::lerp(bar.left()..=bar.right(), *strength);
+    knob(p, pos2(x, bar.center().y), colour(hue, *strength));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+}

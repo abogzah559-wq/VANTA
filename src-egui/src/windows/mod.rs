@@ -1,5 +1,6 @@
 pub mod about;
 pub mod aesthetics_page;
+pub mod apps_page;
 pub mod capture_page;
 pub mod control;
 pub mod display_page;
@@ -127,6 +128,7 @@ fn parse_open_request(value: &str) -> Option<OpenRequest> {
             "alerts" => control::Page::Alerts,
             "desktop" => control::Page::Desktop,
             "display" => control::Page::Display,
+            "apps" => control::Page::Apps,
             _ => control::Page::Overview,
         })),
         "about" => Some(OpenRequest::About),

@@ -1,0 +1,491 @@
+//! The looks an app's icon can take on the desktop, after the ones a phone's
+//! home screen offers: Dark (a dark tile, the symbol in the app's colour),
+//! Clear (silver glass, light or dark) and Tinted (one colour for every
+//! icon). Pure picture work, so it is tested anywhere; `desktop_icons` puts
+//! the results on the shortcuts.
+
+use image::{Rgba, RgbaImage};
+use serde::{Deserialize, Serialize};
+
+/// The kind of look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Mode {
+    /// The app's own icon.
+    #[default]
+    Original,
+    Dark,
+    Clear,
+    /// Clear on a dark tile: smoked glass.
+    ClearDark,
+    Tinted,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 5] = [
+        Mode::Original,
+        Mode::Dark,
+        Mode::Clear,
+        Mode::ClearDark,
+        Mode::Tinted,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Original => "Original",
+            Mode::Dark => "Dark",
+            Mode::Clear => "Clear",
+            Mode::ClearDark => "Smoked",
+            Mode::Tinted => "Tinted",
+        }
+    }
+}
+
+/// A look: its kind and, for Tinted, the colour (hue 0..1) and how strong
+/// it is (0..1).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    pub mode: Mode,
+    pub hue: f32,
+    pub strength: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look {
+            mode: Mode::Original,
+            hue: 0.58,
+            strength: 0.8,
+        }
+    }
+}
+
+impl Look {
+    /// A short stamp of the look, for the names of the files made with it.
+    pub fn stamp(&self) -> String {
+        match self.mode {
+            Mode::Tinted => format!(
+                "t{:03}{:03}",
+                (self.hue * 999.0).round() as u32,
+                (self.strength * 999.0).round() as u32
+            ),
+            m => format!("{m:?}").to_lowercase(),
+        }
+    }
+}
+
+fn hls_to_rgb(h: f32, l: f32, s: f32) -> [f32; 3] {
+    if s <= 0.0 {
+        return [l, l, l];
+    }
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
+    let p = 2.0 * l - q;
+    let ch = |mut t: f32| {
+        t = t.rem_euclid(1.0);
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    };
+    [ch(h + 1.0 / 3.0), ch(h), ch(h - 1.0 / 3.0)]
+}
+
+fn rgb_to_hls(c: [f32; 3]) -> (f32, f32, f32) {
+    let mx = c[0].max(c[1]).max(c[2]);
+    let mn = c[0].min(c[1]).min(c[2]);
+    let l = (mx + mn) / 2.0;
+    if mx - mn < 1e-6 {
+        return (0.0, l, 0.0);
+    }
+    let d = mx - mn;
+    let s = if l > 0.5 {
+        d / (2.0 - mx - mn)
+    } else {
+        d / (mx + mn)
+    };
+    let h = if mx == c[0] {
+        (c[1] - c[2]) / d + if c[1] < c[2] { 6.0 } else { 0.0 }
+    } else if mx == c[1] {
+        (c[2] - c[0]) / d + 2.0
+    } else {
+        (c[0] - c[1]) / d + 4.0
+    } / 6.0;
+    (h, l, s)
+}
+
+/// The colour on an icon's rim, when the icon is a tile of one colour (most
+/// apps' icons are): its border band is mostly that colour and the shape
+/// fills most of its box. `None` for a free-standing symbol.
+fn tile_colour(img: &RgbaImage) -> Option<[f32; 3]> {
+    let (w, h) = img.dimensions();
+    let solid = |x: u32, y: u32| img.get_pixel(x, y)[3] > 200;
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    let mut count = 0u32;
+    for y in 0..h {
+        for x in 0..w {
+            if solid(x, y) {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+                count += 1;
+            }
+        }
+    }
+    if count < 50 || x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let (bw, bh) = (x1 - x0 + 1, y1 - y0 + 1);
+    if (count as f32) < 0.8 * (bw * bh) as f32 {
+        return None;
+    }
+    let (bx, by) = (bw * 12 / 100, bh * 12 / 100);
+    let mut band = Vec::new();
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let inner = x >= x0 + bx && x <= x1 - bx && y >= y0 + by && y <= y1 - by;
+            if !inner && solid(x, y) {
+                let p = img.get_pixel(x, y);
+                band.push([f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]);
+            }
+        }
+    }
+    if band.len() < 30 {
+        return None;
+    }
+    let median = |i: usize| {
+        let mut v: Vec<f32> = band.iter().map(|c| c[i]).collect();
+        v.sort_by(f32::total_cmp);
+        v[v.len() / 2]
+    };
+    let m = [median(0), median(1), median(2)];
+    let near = band.iter().filter(|c| dist(**c, m) < 40.0).count();
+    (near as f32 >= 0.7 * band.len() as f32).then_some(m)
+}
+
+fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+fn luma(p: &Rgba<u8>) -> f32 {
+    (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.0
+}
+
+/// Every pixel's brightness, stretched so the icon's darkest and lightest
+/// parts span the whole range.
+fn stretched_luma(img: &RgbaImage) -> Vec<f32> {
+    let l: Vec<f32> = img.pixels().map(luma).collect();
+    let mut seen: Vec<f32> = img
+        .pixels()
+        .zip(&l)
+        .filter(|(p, _)| p[3] > 128)
+        .map(|(_, v)| *v)
+        .collect();
+    if seen.len() < 10 {
+        return l;
+    }
+    seen.sort_by(f32::total_cmp);
+    let mut lo = seen[seen.len() * 3 / 100];
+    let mut hi = seen[seen.len() * 97 / 100];
+    if hi - lo < 0.08 {
+        lo = lo.min(0.3);
+        hi = hi.max(0.8);
+    }
+    l.iter()
+        .map(|v| ((v - lo) / (hi - lo)).clamp(0.0, 1.0))
+        .collect()
+}
+
+/// A vertical blend from `top` to `bottom` at row `y` of `h`.
+fn ramp(top: [f32; 3], bottom: [f32; 3], y: u32, h: u32) -> [f32; 3] {
+    let t = y as f32 / (h.max(2) - 1) as f32;
+    [
+        top[0] + (bottom[0] - top[0]) * t,
+        top[1] + (bottom[1] - top[1]) * t,
+        top[2] + (bottom[2] - top[2]) * t,
+    ]
+}
+
+fn scale(c: [f32; 3], k: f32) -> [f32; 3] {
+    [c[0] * k, c[1] * k, c[2] * k]
+}
+
+/// The app's colour made bright, for its symbol on a dark tile.
+fn vivid(c: [f32; 3]) -> [f32; 3] {
+    let (h, l, s) = rgb_to_hls(scale(c, 1.0 / 255.0));
+    if s < 0.15 {
+        return [235.0, 235.0, 240.0];
+    }
+    scale(hls_to_rgb(h, l.max(0.55), s.max(0.75)), 255.0)
+}
+
+/// The colour of a Tinted look, as the sliders show it.
+pub fn tint_colour(hue: f32, strength: f32) -> [u8; 3] {
+    let c = scale(hls_to_rgb(hue, 0.6, strength), 255.0);
+    [c[0] as u8, c[1] as u8, c[2] as u8]
+}
+
+/// The icon `img` in `look`.
+pub fn restyle(img: &RgbaImage, look: &Look) -> RgbaImage {
+    if look.mode == Mode::Original {
+        return img.clone();
+    }
+    let (w, h) = img.dimensions();
+    let mut out = RgbaImage::new(w, h);
+    let tint = |l: f32| scale(hls_to_rgb(look.hue, l, look.strength), 255.0);
+    if let Some(tile) = tile_colour(img) {
+        // A tile: the tile and its symbol are told apart by how far each
+        // pixel is from the tile's colour, with a soft edge between them.
+        let symbol_vivid = vivid(tile);
+        for (x, y, p) in img.enumerate_pixels() {
+            let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
+            let g = ((dist(c, tile) - 25.0) / 50.0).clamp(0.0, 1.0);
+            let neutral = c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]) < 40.0;
+            let mut alpha = f32::from(p[3]);
+            let (bg, fg) = match look.mode {
+                Mode::Dark => (
+                    ramp([44.0, 44.0, 48.0], [22.0, 22.0, 24.0], y, h),
+                    if neutral { symbol_vivid } else { c },
+                ),
+                Mode::Clear => {
+                    if g < 0.5 {
+                        alpha *= 0.78;
+                    }
+                    (
+                        ramp([150.0, 150.0, 158.0], [95.0, 95.0, 102.0], y, h),
+                        [245.0, 245.0, 247.0],
+                    )
+                }
+                Mode::ClearDark => (
+                    ramp([58.0, 58.0, 62.0], [30.0, 30.0, 33.0], y, h),
+                    [212.0, 212.0, 216.0],
+                ),
+                _ => (
+                    scale(hls_to_rgb(look.hue, 0.10, look.strength * 0.7), 255.0),
+                    tint(0.62),
+                ),
+            };
+            let mix = |i: usize| (bg[i] * (1.0 - g) + fg[i] * g).round().clamp(0.0, 255.0) as u8;
+            out.put_pixel(x, y, Rgba([mix(0), mix(1), mix(2), alpha.round() as u8]));
+        }
+    } else {
+        // A free-standing symbol: drawn again from its light and shade.
+        let l = stretched_luma(img);
+        for (x, y, p) in img.enumerate_pixels() {
+            let v = l[(y * w + x) as usize];
+            let c = match look.mode {
+                Mode::Dark => {
+                    // Darker and a little richer.
+                    let (hh, ll, ss) = rgb_to_hls([
+                        f32::from(p[0]) / 255.0,
+                        f32::from(p[1]) / 255.0,
+                        f32::from(p[2]) / 255.0,
+                    ]);
+                    scale(hls_to_rgb(hh, ll * 0.68, (ss * 1.15).min(1.0)), 255.0)
+                }
+                Mode::Clear => scale(
+                    ramp([250.0, 250.0, 252.0], [165.0, 165.0, 170.0], y, h),
+                    0.45 + 0.55 * v,
+                ),
+                Mode::ClearDark => scale(
+                    ramp([200.0, 200.0, 205.0], [105.0, 105.0, 110.0], y, h),
+                    0.15 + 0.75 * v,
+                ),
+                _ => tint(0.15 + 0.75 * v),
+            };
+            let b = |i: usize| c[i].round().clamp(0.0, 255.0) as u8;
+            out.put_pixel(x, y, Rgba([b(0), b(1), b(2), p[3]]));
+        }
+    }
+    out
+}
+
+/// An `.ico` file holding `img` (square, any size) at 256, 64, 48, 32 and
+/// 16 pixels, each as PNG (Windows reads PNG entries since Vista).
+pub fn ico_bytes(img: &RgbaImage) -> Vec<u8> {
+    let sizes = [256u32, 64, 48, 32, 16];
+    let pngs: Vec<Vec<u8>> = sizes
+        .iter()
+        .map(|&s| {
+            let small = image::imageops::resize(img, s, s, image::imageops::FilterType::Lanczos3);
+            let mut buf = std::io::Cursor::new(Vec::new());
+            let _ = small.write_to(&mut buf, image::ImageFormat::Png);
+            buf.into_inner()
+        })
+        .collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(&[0, 0, 1, 0]);
+    out.extend_from_slice(&(sizes.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * sizes.len() as u32;
+    for (s, png) in sizes.iter().zip(&pngs) {
+        let b = if *s >= 256 { 0 } else { *s as u8 };
+        out.extend_from_slice(&[b, b, 0, 0]);
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        offset += png.len() as u32;
+    }
+    for png in &pngs {
+        out.extend_from_slice(png);
+    }
+    out
+}
+
+/// A picture the user chose (`.ico`, `.png`, ...) as a square 256-pixel
+/// icon, centred on a clear square when it isn't square.
+pub fn load_picture(path: &std::path::Path) -> Option<RgbaImage> {
+    let bytes = std::fs::read(path).ok()?;
+    let img = if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ico"))
+    {
+        largest_ico_entry(&bytes)?
+    } else {
+        image::load_from_memory(&bytes).ok()?.to_rgba8()
+    };
+    Some(square(&img, 256))
+}
+
+/// `img` fitted into a clear `size`-square.
+pub fn square(img: &RgbaImage, size: u32) -> RgbaImage {
+    let (w, h) = img.dimensions();
+    let k = size as f32 / w.max(h).max(1) as f32;
+    let (nw, nh) = (
+        ((w as f32 * k).round() as u32).max(1),
+        ((h as f32 * k).round() as u32).max(1),
+    );
+    let small = image::imageops::resize(img, nw, nh, image::imageops::FilterType::Lanczos3);
+    let mut out = RgbaImage::new(size, size);
+    image::imageops::overlay(
+        &mut out,
+        &small,
+        i64::from((size - nw) / 2),
+        i64::from((size - nh) / 2),
+    );
+    out
+}
+
+/// The biggest picture in an `.ico` file: a PNG entry, or a 32-bit bitmap.
+fn largest_ico_entry(bytes: &[u8]) -> Option<RgbaImage> {
+    let u16_at = |i: usize| Some(u16::from_le_bytes(bytes.get(i..i + 2)?.try_into().ok()?));
+    let u32_at = |i: usize| Some(u32::from_le_bytes(bytes.get(i..i + 4)?.try_into().ok()?));
+    let n = usize::from(u16_at(4)?);
+    let mut best: Option<(u32, usize, usize)> = None;
+    for k in 0..n {
+        let e = 6 + 16 * k;
+        let side = match *bytes.get(e)? {
+            0 => 256,
+            s => u32::from(s),
+        };
+        let (len, off) = (u32_at(e + 8)? as usize, u32_at(e + 12)? as usize);
+        if best.is_none_or(|b| side > b.0) {
+            best = Some((side, off, len));
+        }
+    }
+    let (_, off, len) = best?;
+    let data = bytes.get(off..off.checked_add(len)?)?;
+    if data.starts_with(b"\x89PNG") {
+        return image::load_from_memory(data).ok().map(|i| i.to_rgba8());
+    }
+    // A bitmap: its header, then the pixels bottom-up (BGRA at 32 bits).
+    let w = u32::from_le_bytes(data.get(4..8)?.try_into().ok()?);
+    let h2 = u32::from_le_bytes(data.get(8..12)?.try_into().ok()?);
+    let bits = u16::from_le_bytes(data.get(14..16)?.try_into().ok()?);
+    let head = u32::from_le_bytes(data.get(0..4)?.try_into().ok()?) as usize;
+    let h = h2 / 2;
+    if bits != 32 || w == 0 || h == 0 || w > 1024 || h > 1024 {
+        return None;
+    }
+    let px = data.get(head..head + (w * h * 4) as usize)?;
+    let mut img = RgbaImage::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (((h - 1 - y) * w + x) * 4) as usize;
+            img.put_pixel(x, y, Rgba([px[i + 2], px[i + 1], px[i], px[i + 3]]));
+        }
+    }
+    Some(img)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A blue rounded-ish tile with a white dot.
+    fn tile() -> RgbaImage {
+        RgbaImage::from_fn(64, 64, |x, y| {
+            let (dx, dy) = (x as f32 - 31.5, y as f32 - 31.5);
+            if dx * dx + dy * dy < 100.0 {
+                Rgba([255, 255, 255, 255])
+            } else {
+                Rgba([88, 101, 242, 255])
+            }
+        })
+    }
+
+    #[test]
+    fn a_tile_is_seen_as_a_tile() {
+        assert!(tile_colour(&tile()).is_some());
+        let dot = RgbaImage::from_fn(64, 64, |x, y| {
+            let (dx, dy) = (x as f32 - 31.5, y as f32 - 31.5);
+            Rgba([255, 0, 0, if dx * dx + dy * dy < 200.0 { 255 } else { 0 }])
+        });
+        assert!(tile_colour(&dot).is_none());
+    }
+
+    #[test]
+    fn dark_makes_the_tile_dark_and_the_symbol_the_app_colour() {
+        let out = restyle(
+            &tile(),
+            &Look {
+                mode: Mode::Dark,
+                ..Look::default()
+            },
+        );
+        let rim = out.get_pixel(2, 32);
+        assert!(rim[0] < 60 && rim[2] < 60, "{rim:?}");
+        let mid = out.get_pixel(32, 32);
+        assert!(mid[2] > mid[0] + 40, "the symbol is blue: {mid:?}");
+    }
+
+    #[test]
+    fn clear_is_grey() {
+        let out = restyle(
+            &tile(),
+            &Look {
+                mode: Mode::Clear,
+                ..Look::default()
+            },
+        );
+        for p in out.pixels() {
+            assert!(p[0].abs_diff(p[1]) < 12 && p[1].abs_diff(p[2]) < 12);
+        }
+    }
+
+    #[test]
+    fn an_ico_round_trips() {
+        let img = square(&tile(), 256);
+        let ico = ico_bytes(&img);
+        let back = largest_ico_entry(&ico).expect("reads back");
+        assert_eq!(back.dimensions(), (256, 256));
+    }
+
+    #[test]
+    fn colours_convert_both_ways() {
+        let c = [0.2, 0.5, 0.8];
+        let (h, l, s) = rgb_to_hls(c);
+        let back = hls_to_rgb(h, l, s);
+        for i in 0..3 {
+            assert!((c[i] - back[i]).abs() < 1e-4);
+        }
+    }
+}

@@ -588,6 +588,23 @@ pub fn pick_picture(
     )
 }
 
+/// Opens the Open dialog for an app's icon (an `.ico` or a picture); see
+/// [`pick_file`].
+pub fn pick_icon(
+    owner_title: &'static str,
+    ctx: egui::Context,
+) -> std::sync::mpsc::Receiver<Option<String>> {
+    pick_file(
+        owner_title,
+        crate::i18n::tr("Choose an icon"),
+        (
+            crate::i18n::tr("Icons and pictures"),
+            &["ico", "png", "jpg", "jpeg", "webp", "bmp"],
+        ),
+        ctx,
+    )
+}
+
 /// Opens the Open dialog for a background video; see [`pick_file`].
 pub fn pick_video(
     owner_title: &'static str,

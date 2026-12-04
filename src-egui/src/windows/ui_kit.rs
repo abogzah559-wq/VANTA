@@ -1554,6 +1554,8 @@ pub enum Icon {
     Tweaks,
     /// A palette: how Windows looks.
     Aesthetics,
+    /// Four app tiles: the desktop's app icons.
+    Apps,
     More,
     Plus,
     Chevron,
@@ -1584,6 +1586,7 @@ impl Icon {
             Icon::Capture => Color32::from_rgb(52, 199, 89),
             Icon::Tweaks => Color32::from_rgb(94, 92, 230),
             Icon::Aesthetics => Color32::from_rgb(255, 55, 135),
+            Icon::Apps => Color32::from_rgb(10, 132, 255),
             Icon::More | Icon::Plus | Icon::Chevron | Icon::Close => {
                 Color32::from_rgb(142, 142, 147)
             }
@@ -1690,6 +1693,13 @@ pub fn paint_glyph(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             p.circle_filled(at(0.12, 0.16), s * 0.09, color);
             for (x, y) in [(-0.16f32, -0.12f32), (0.04, -0.2), (-0.18, 0.1)] {
                 p.circle_filled(at(x, y), s * 0.06, color);
+            }
+        }
+        Icon::Apps => {
+            // Four rounded app tiles.
+            for (x, y) in [(-0.2f32, -0.2f32), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2)] {
+                let r = Rect::from_center_size(at(x, y), vec2(s * 0.3, s * 0.3));
+                p.rect_filled(r, CornerRadius::same(2), color);
             }
         }
         Icon::Capture => {
