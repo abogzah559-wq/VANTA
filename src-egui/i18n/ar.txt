@@ -1553,3 +1553,7 @@ Not on the desktop yet.	لم يُطبَّق على سطح المكتب بعد.
 Choose an icon	اختر أيقونة
 Icons and pictures	أيقونات وصور
 VANTA	VANTA
+Taskbar add-ons were stopped to protect Windows	أُوقفت إضافات الشريط لحماية النظام
+Open Aesthetics to try again	افتح «جمالية» للمحاولة مجدداً
+Taskbar add-ons were stopped to protect Windows. Explorer closed twice right after they were loaded. Your choices are kept.	أُوقفت إضافات الشريط لحماية النظام: أُغلق المستكشف مرتين فور تحميلها. اختياراتك محفوظة كما هي.
+These looks are off on this version of Windows (build {}): they haven't been tried on it yet, and an untried build can take the taskbar down.	هذه الأشكال متوقفة على إصدار Windows هذا (البناء {}): لم تُجرَّب عليه بعد، وتشغيلها على إصدار غير مجرَّب قد يُسقط شريط المهام.

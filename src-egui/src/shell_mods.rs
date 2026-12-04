@@ -225,22 +225,39 @@ fn save(m: &Mods) {
 /// Explorer first when needed).
 pub fn set(m: &Mods) {
     save(m);
-    let rules = rules(m);
-    let any = m.any();
-    #[cfg(windows)]
-    vanta_shell::host::set_style(window_effect(&m.taskbar_theme));
-    std::thread::spawn(move || apply(&rules, any));
+    push(m);
 }
 
 /// On VANTA's start: what was chosen before, applied again.
 pub fn start() {
+    #[cfg(windows)]
+    crate::shell_guard::start(vanta_shell::host::explorer_pid());
     let m = load();
     if m.any() {
-        #[cfg(windows)]
-        vanta_shell::host::set_style(window_effect(&m.taskbar_theme));
-        let rules = rules(&m);
-        std::thread::spawn(move || apply(&rules, true));
+        push(&m);
     }
+}
+
+/// Another try after the safety breaker stopped the add-ons.
+pub fn retry() {
+    crate::shell_guard::retry();
+    push(&load());
+}
+
+/// Hands the engine what is chosen, or nothing at all while it may not run
+/// (a Windows build it wasn't tried on, or the breaker tripped): the choice
+/// itself stays saved for when it may.
+fn push(m: &Mods) {
+    let (rules, any, effect) = if crate::shell_guard::allowed().is_ok() {
+        (rules(m), m.any(), window_effect(&m.taskbar_theme))
+    } else {
+        (String::new(), false, "normal")
+    };
+    #[cfg(windows)]
+    vanta_shell::host::set_style(effect);
+    #[cfg(not(windows))]
+    let _ = effect;
+    std::thread::spawn(move || apply(&rules, any));
 }
 
 #[cfg(windows)]
@@ -252,23 +269,40 @@ fn write_rules(rules: &str) {
 }
 
 #[cfg(windows)]
-fn apply(rules: &str, any: bool) {
+fn log(line: &str) {
+    if let Some(dir) = crate::windows::aesthetics_page::data_dir() {
+        tzt_core::debug::append_debug_log(&dir, &format!("shell add-ons: {line}"));
+    }
+}
+
+#[cfg(windows)]
+mod live {
+    //! The engine's life in Explorer: loaded once per Explorer, and watched.
+    use super::{engine_copy, log, write_rules};
+    use crate::shell_guard;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::time::Duration;
+
+    /// The Explorer the engine is in (0: none).
     static LOADED_IN: AtomicU32 = AtomicU32::new(0);
     static WATCH: AtomicBool = AtomicBool::new(false);
+    /// Something is chosen, so the engine is wanted.
     static ON: AtomicBool = AtomicBool::new(false);
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    write_rules(rules);
-    ON.store(any, Ordering::Relaxed);
-    fn load_now(loaded: &AtomicU32) {
+
+    fn load_now() {
         let _one = ONE
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(pid) = vanta_shell::host::explorer_pid() else {
             return;
         };
-        if loaded.load(Ordering::Relaxed) == pid {
+        if LOADED_IN.load(Ordering::Relaxed) == pid {
             vanta_shell::host::refresh();
+            return;
+        }
+        // Never into an Explorer the breaker or the build gate rules out.
+        if shell_guard::allowed().is_err() {
             return;
         }
         let Some(dll) = engine_copy() else {
@@ -276,39 +310,75 @@ fn apply(rules: &str, any: bool) {
         };
         match vanta_shell::host::inject(&dll) {
             Ok(p) => {
-                loaded.store(p, Ordering::Relaxed);
+                LOADED_IN.store(p, Ordering::Relaxed);
+                shell_guard::loaded(p);
                 vanta_shell::host::refresh();
             }
-            Err(e) => {
-                if let Some(dir) = crate::windows::aesthetics_page::data_dir() {
-                    tzt_core::debug::append_debug_log(&dir, &format!("shell add-ons: {e}"));
-                }
-            }
+            Err(e) => log(&e),
         }
     }
-    if any || LOADED_IN.load(Ordering::Relaxed) != 0 {
-        load_now(&LOADED_IN);
+
+    /// The breaker tripped: the add-ons are off (the choice stays saved),
+    /// and the user is told once.
+    fn trip() {
+        ON.store(false, Ordering::Relaxed);
+        write_rules("");
+        vanta_shell::host::set_style("normal");
+        log(&format!(
+            "stopped: Explorer ended within {} seconds of the engine being loaded, {} times in a row",
+            shell_guard::WINDOW_SECS,
+            shell_guard::LIMIT
+        ));
+        crate::capture_link::show_notice(
+            crate::i18n::tr("Taskbar add-ons were stopped to protect Windows"),
+            crate::i18n::tr("Open Aesthetics to try again"),
+            crate::capture_link::Notice::Problem,
+        );
     }
-    // A new Explorer (restarted, or after a crash) gets the engine again.
-    if any && !WATCH.swap(true, Ordering::AcqRel) {
-        std::thread::spawn(|| loop {
-            std::thread::sleep(std::time::Duration::from_secs(3));
-            if !ON.load(Ordering::Relaxed) {
-                continue;
-            }
-            let now = vanta_shell::host::explorer_pid().unwrap_or(0);
-            if now != 0 && now != LOADED_IN.load(Ordering::Relaxed) {
-                // Its taskbar is built a moment after it starts.
-                std::thread::sleep(std::time::Duration::from_secs(4));
-                load_now(&LOADED_IN);
-            }
-        });
+
+    pub(super) fn apply(rules: &str, any: bool) {
+        write_rules(rules);
+        ON.store(any, Ordering::Relaxed);
+        if any || LOADED_IN.load(Ordering::Relaxed) != 0 {
+            load_now();
+        }
+        // A new Explorer (restarted, or after a crash) gets the engine
+        // again, unless it keeps dying with it.
+        if any && !WATCH.swap(true, Ordering::AcqRel) {
+            std::thread::spawn(|| loop {
+                std::thread::sleep(Duration::from_secs(3));
+                let now = vanta_shell::host::explorer_pid().unwrap_or(0);
+                let loaded = LOADED_IN.load(Ordering::Relaxed);
+                if loaded != 0 {
+                    if now == loaded {
+                        shell_guard::alive();
+                    } else {
+                        // The Explorer with the engine is gone.
+                        LOADED_IN.store(0, Ordering::Relaxed);
+                        if shell_guard::gone() {
+                            trip();
+                            continue;
+                        }
+                    }
+                }
+                if !ON.load(Ordering::Relaxed) {
+                    continue;
+                }
+                if now != 0 && now != LOADED_IN.load(Ordering::Relaxed) {
+                    // Its taskbar is built a moment after it starts.
+                    std::thread::sleep(Duration::from_secs(4));
+                    load_now();
+                }
+            });
+        }
     }
 }
 
+#[cfg(windows)]
+use live::apply;
+
 #[cfg(not(windows))]
 fn apply(_rules: &str, _any: bool) {}
-
 /// The engine as Explorer loads it: a copy of the installed one, named by
 /// its size and date (Explorer keeps a loaded copy open for its life, so
 /// an update of VANTA writes a new copy instead).

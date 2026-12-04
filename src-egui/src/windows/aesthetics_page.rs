@@ -1050,83 +1050,150 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
         .get_or_insert_with(shell_mods::load)
         .clone();
     let before = m.clone();
-    block(
-        ui,
-        dc,
-        "Taskbar theme",
-        "Restyles Windows' own taskbar, live",
-        |ui| {
-            let pictures: Vec<String> = shell_mods::TASKBAR_THEMES
-                .iter()
-                .map(|(id, _)| format!("theme-{id}"))
-                .collect();
-            let options: Vec<(String, &str, &str)> = shell_mods::TASKBAR_THEMES
-                .iter()
-                .zip(&pictures)
-                .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
-                .collect();
-            picture_options(ui, dc, "shell-theme", &mut m.taskbar_theme, &options);
-        },
-    );
-    block(ui, dc, "Start button", "", |ui| {
-        picture_options(
+    // The engine's two guards: a Windows build it wasn't tried on, and the
+    // breaker that stops it when Explorer keeps dying with it.
+    let blocked = crate::shell_guard::allowed().err();
+    match blocked {
+        Some(crate::shell_guard::Blocked::Tripped) => {
+            if guard_note(
+                ui,
+                dc,
+                ui_kit::C_WARN,
+                tr("Taskbar add-ons were stopped to protect Windows. Explorer closed twice right after they were loaded. Your choices are kept."),
+                Some("Try again"),
+            ) {
+                shell_mods::retry();
+            }
+        }
+        Some(crate::shell_guard::Blocked::UntestedBuild(build)) => {
+            guard_note(
+                ui,
+                dc,
+                ui_kit::C_WARN,
+                &trf(
+                    "These looks are off on this version of Windows (build {}): they haven't been tried on it yet, and an untried build can take the taskbar down.",
+                    &[&build],
+                ),
+                None,
+            );
+        }
+        _ => {}
+    }
+    ui.add_enabled_ui(blocked.is_none(), |ui| {
+        block(
             ui,
             dc,
-            "shell-start",
-            &mut m.hide_start,
-            &[
-                (false, "Shown", "start-shown"),
-                (true, "Hidden", "start-hidden"),
-            ],
+            "Taskbar theme",
+            "Restyles Windows' own taskbar, live",
+            |ui| {
+                let pictures: Vec<String> = shell_mods::TASKBAR_THEMES
+                    .iter()
+                    .map(|(id, _)| format!("theme-{id}"))
+                    .collect();
+                let options: Vec<(String, &str, &str)> = shell_mods::TASKBAR_THEMES
+                    .iter()
+                    .zip(&pictures)
+                    .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                    .collect();
+                picture_options(ui, dc, "shell-theme", &mut m.taskbar_theme, &options);
+            },
+        );
+        block(ui, dc, "Start button", "", |ui| {
+            picture_options(
+                ui,
+                dc,
+                "shell-start",
+                &mut m.hide_start,
+                &[
+                    (false, "Shown", "start-shown"),
+                    (true, "Hidden", "start-hidden"),
+                ],
+            );
+        });
+        // The clock and the date.
+        block(
+            ui,
+            dc,
+            "Clock and date",
+            "The clock's look and colours on the taskbar",
+            |ui| {
+                let pictures: Vec<String> = shell_mods::CLOCK_STYLES
+                    .iter()
+                    .map(|(id, _)| format!("clock-{id}"))
+                    .collect();
+                let options: Vec<(String, &str, &str)> = shell_mods::CLOCK_STYLES
+                    .iter()
+                    .zip(&pictures)
+                    .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                    .collect();
+                picture_options(ui, dc, "clock-style", &mut m.clock_style, &options);
+                ui.add_space(6.0);
+                colour_row(ui, dc, "Time colour", &mut m.time_color);
+                colour_row(ui, dc, "Date colour", &mut m.date_color);
+            },
+        );
+        // The weather.
+        block(
+            ui,
+            dc,
+            "Weather",
+            "The weather beside the apps on the taskbar",
+            |ui| {
+                let pictures: Vec<String> = shell_mods::WEATHER_STYLES
+                    .iter()
+                    .map(|(id, _)| format!("weather-{id}"))
+                    .collect();
+                let options: Vec<(String, &str, &str)> = shell_mods::WEATHER_STYLES
+                    .iter()
+                    .zip(&pictures)
+                    .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                    .collect();
+                picture_options(ui, dc, "weather-style", &mut m.weather_style, &options);
+            },
         );
     });
-    // The clock and the date.
-    block(
-        ui,
-        dc,
-        "Clock and date",
-        "The clock's look and colours on the taskbar",
-        |ui| {
-            let pictures: Vec<String> = shell_mods::CLOCK_STYLES
-                .iter()
-                .map(|(id, _)| format!("clock-{id}"))
-                .collect();
-            let options: Vec<(String, &str, &str)> = shell_mods::CLOCK_STYLES
-                .iter()
-                .zip(&pictures)
-                .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
-                .collect();
-            picture_options(ui, dc, "clock-style", &mut m.clock_style, &options);
-            ui.add_space(6.0);
-            colour_row(ui, dc, "Time colour", &mut m.time_color);
-            colour_row(ui, dc, "Date colour", &mut m.date_color);
-        },
-    );
-    // The weather.
-    block(
-        ui,
-        dc,
-        "Weather",
-        "The weather beside the apps on the taskbar",
-        |ui| {
-            let pictures: Vec<String> = shell_mods::WEATHER_STYLES
-                .iter()
-                .map(|(id, _)| format!("weather-{id}"))
-                .collect();
-            let options: Vec<(String, &str, &str)> = shell_mods::WEATHER_STYLES
-                .iter()
-                .zip(&pictures)
-                .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
-                .collect();
-            picture_options(ui, dc, "weather-style", &mut m.weather_style, &options);
-        },
-    );
     if m != before {
         shell_mods::set(&m);
         *MODS.lock_safe() = Some(m);
     }
 }
 
+/// A note about the taskbar engine, with a button when there is something
+/// to do about it. True when the button was pressed.
+fn guard_note(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    color: Color32,
+    text: &str,
+    button: Option<&str>,
+) -> bool {
+    let mut pressed = false;
+    egui::Frame::NONE
+        .fill(color.gamma_multiply(0.10))
+        .stroke(Stroke::new(1.0, color.gamma_multiply(0.28)))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.with_layout(ui_kit::text_layout(), |ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(text).size(12.5).color(dc.text)).wrap(),
+                );
+            });
+            if let Some(label) = button {
+                ui.add_space(10.0);
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), ui_kit::CONTROL_H),
+                    ui_kit::end_layout(),
+                    |ui| {
+                        pressed = theme::dialog_btn_primary(ui, tr(label)).clicked();
+                    },
+                );
+            }
+        });
+    ui.add_space(16.0);
+    pressed
+}
 /// A name and the colours to pick from, as round swatches (Windows' own
 /// first, shown as a ring).
 fn colour_row(ui: &mut egui::Ui, dc: &DialogColors, name: &str, value: &mut String) {

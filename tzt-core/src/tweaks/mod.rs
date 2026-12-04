@@ -305,8 +305,21 @@ pub fn run_request(dir: &Path, request_file: &Path) -> i32 {
     i32::from(!failed.is_empty())
 }
 
+/// When VANTA last started Explorer over (seconds since 1970; 0: never).
+static EXPLORER_RESTARTED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// When [`restart_explorer`] last ran, so an Explorer that goes away right
+/// after is known to be VANTA's own doing and not a crash.
+pub fn explorer_restarted_at() -> u64 {
+    EXPLORER_RESTARTED_AT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Restarts Explorer (for taskbar and Explorer tweaks).
 pub fn restart_explorer() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    EXPLORER_RESTARTED_AT.store(now, std::sync::atomic::Ordering::Relaxed);
     let _ = sys::run(&["taskkill", "/F", "/IM", "explorer.exe"]);
     wait_for_explorer();
 }
