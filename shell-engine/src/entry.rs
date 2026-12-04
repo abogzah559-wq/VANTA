@@ -1,0 +1,289 @@
+//! What Windows calls: the hook VANTA sets on the taskbar's thread starts
+//! XAML diagnostics with this library as its tool; Windows then asks for
+//! the tool (COM), and hands it the diagnostics site of each XAML thread.
+use crate::effect::{apply_accent, apply_chosen, see_through, style};
+use crate::tree::{read_rules, restyle_all, Engine, Watcher, ENGINES, RULES, STARTED};
+use crate::util::{log, wide};
+use crate::xaml::{IVisualTreeService, IVisualTreeServiceCallback2, IXamlDiagnostics};
+use crate::{CLSID_TAP, STYLE_EVENT};
+use std::ffi::c_void;
+use windows::core::{implement, Interface, Ref, BOOL, GUID, HRESULT, PCWSTR};
+use windows::Win32::Foundation::{
+    CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_NOTIMPL, E_POINTER, HINSTANCE, LPARAM,
+    S_FALSE, WAIT_TIMEOUT,
+};
+use windows::Win32::System::Com::{IClassFactory, IClassFactory_Impl};
+use windows::Win32::System::LibraryLoader::GetProcAddress;
+use windows::Win32::System::Ole::{IObjectWithSite, IObjectWithSite_Impl};
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+/// What Windows loads: the tool that gets the diagnostics site.
+#[implement(IObjectWithSite)]
+struct Tap;
+
+impl IObjectWithSite_Impl for Tap_Impl {
+    fn SetSite(&self, site: Ref<'_, windows::core::IUnknown>) -> windows::core::Result<()> {
+        let Some(site) = site.as_ref() else {
+            return Ok(());
+        };
+        // SAFETY: no arguments.
+        let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+        log(&format!("engine: site given on os thread {tid}"));
+        let vts: IVisualTreeService = match site.cast() {
+            Ok(v) => v,
+            Err(e) => {
+                log(&format!("engine: no visual tree service ({e})"));
+                return Err(e);
+            }
+        };
+        let idx = {
+            let mut all = ENGINES
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if all.iter().any(|e| e.vts.as_raw() == vts.as_raw()) {
+                // This thread is already watched.
+                return Ok(());
+            }
+            let diag = match site.cast::<IXamlDiagnostics>() {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    log(&format!("engine: no diagnostics interface ({e})"));
+                    None
+                }
+            };
+            all.push(Engine::new(vts.clone(), diag));
+            all.len() - 1
+        };
+        // (Walking down from the roots when the engine arrives late hung
+        // the taskbar's thread in VisualTreeHelper on 26H2: not done; the
+        // second callback interface has Windows send the whole tree.)
+        // Advising from the XAML thread itself would deadlock.
+        struct SendVts(IVisualTreeService);
+        // SAFETY: free-threaded, see `Engine`.
+        unsafe impl Send for SendVts {}
+        let v = SendVts(vts);
+        std::thread::spawn(move || {
+            let v = v;
+            *RULES
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = read_rules();
+            let cb: IVisualTreeServiceCallback2 = Watcher { idx }.into();
+            // SAFETY: a live service and our callback (it holds its
+            // own reference).
+            let hr = unsafe { v.0.AdviseVisualTreeChange(cb.as_raw()) };
+            log(&format!("engine: advise 0x{:08x}", hr.0));
+            std::mem::forget(cb);
+            // One thread answers VANTA for every XAML thread.
+            if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                return;
+            }
+            // Then: read the look again whenever VANTA asks.
+            let name = wide(STYLE_EVENT);
+            // SAFETY: a named auto-reset event of our own.
+            let Ok(ev) = (unsafe { CreateEventW(None, false, false, PCWSTR(name.as_ptr())) })
+            else {
+                return;
+            };
+            // Explorer puts its own window effect back now and then
+            // (Start opening, a theme change), so it is laid again a
+            // few times a second as well as when asked.
+            loop {
+                // SAFETY: our event handle.
+                let r = unsafe { WaitForSingleObject(ev, 250) };
+                if r == WAIT_TIMEOUT {
+                    let s = style();
+                    if see_through(&s) {
+                        apply_accent(&s);
+                    }
+                    continue;
+                }
+                if r.0 != 0 {
+                    break;
+                }
+                let _ = std::panic::catch_unwind(apply_chosen);
+                let _ = std::panic::catch_unwind(restyle_all);
+            }
+        });
+        Ok(())
+    }
+
+    fn GetSite(&self, _riid: *const GUID, ppv: *mut *mut c_void) -> windows::core::Result<()> {
+        if !ppv.is_null() {
+            // SAFETY: the caller's out pointer.
+            unsafe { *ppv = std::ptr::null_mut() };
+        }
+        Err(E_NOTIMPL.into())
+    }
+}
+
+#[implement(IClassFactory)]
+struct Factory;
+
+impl IClassFactory_Impl for Factory_Impl {
+    fn CreateInstance(
+        &self,
+        outer: Ref<'_, windows::core::IUnknown>,
+        riid: *const GUID,
+        ppv: *mut *mut c_void,
+    ) -> windows::core::Result<()> {
+        if !outer.is_null() {
+            return Err(CLASS_E_NOAGGREGATION.into());
+        }
+        if ppv.is_null() || riid.is_null() {
+            return Err(E_POINTER.into());
+        }
+        let tap: IObjectWithSite = Tap.into();
+        // SAFETY: the caller's out pointer and interface id.
+        unsafe { tap.query(riid, ppv).ok() }
+    }
+
+    fn LockServer(&self, _lock: BOOL) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
+
+/// COM's entry: the factory for our tool.
+///
+/// # Safety
+/// COM calls it with valid or null pointers, which are checked.
+#[no_mangle]
+pub unsafe extern "system" fn DllGetClassObject(
+    clsid: *const GUID,
+    riid: *const GUID,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if clsid.is_null() || riid.is_null() || ppv.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: checked non-null above.
+    if unsafe { *clsid } != GUID::from_u128(CLSID_TAP) {
+        return CLASS_E_CLASSNOTAVAILABLE;
+    }
+    let f: IClassFactory = Factory.into();
+    // SAFETY: the caller's out pointer and interface id.
+    unsafe { f.query(riid, ppv) }
+}
+
+type InitXamlDiag = unsafe extern "system" fn(PCWSTR, u32, PCWSTR, PCWSTR, GUID, PCWSTR) -> HRESULT;
+
+/// Starts XAML diagnostics with this library as the tool, from the
+/// thread that calls it (the taskbar's own, through the hook below).
+/// False when the thread has no XAML yet (asked again later).
+/// Explorer has one XAML diagnostics core: started once, from any thread.
+static DIAG_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn start_here() -> bool {
+    if DIAG_STARTED.load(std::sync::atomic::Ordering::Acquire) {
+        return true;
+    }
+    use windows::Win32::System::LibraryLoader::{
+        GetModuleFileNameW, GetModuleHandleExW, LoadLibraryW,
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN,
+    };
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    // SAFETY: our own module, found from an address inside it and kept
+    // loaded for good (Explorer holds the engine from now on); the
+    // export looked up by name and only called if present.
+    unsafe {
+        let mut me = windows::Win32::Foundation::HMODULE::default();
+        if GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            PCWSTR(start_here as *const () as *const u16),
+            &mut me,
+        )
+        .is_err()
+        {
+            log("hook: can't pin");
+            return true;
+        }
+        let mut path = [0u16; 1024];
+        let n = GetModuleFileNameW(Some(me), &mut path) as usize;
+        if n == 0 {
+            return true;
+        }
+        let path: Vec<u16> = path[..n].iter().copied().chain(Some(0)).collect();
+        let lib = wide("Windows.UI.Xaml.dll");
+        let Ok(m) = LoadLibraryW(PCWSTR(lib.as_ptr())) else {
+            log("hook: no Windows.UI.Xaml.dll");
+            return true;
+        };
+        let Some(f) = GetProcAddress(m, windows::core::s!("InitializeXamlDiagnosticsEx")) else {
+            log("hook: no diagnostics export");
+            return true;
+        };
+        let init: InitXamlDiag = std::mem::transmute(f);
+        for k in 1..=20 {
+            let name = wide(&format!("VisualDiagConnection{k}"));
+            let empty = wide("");
+            let r = init(
+                PCWSTR(name.as_ptr()),
+                GetCurrentProcessId(),
+                PCWSTR(empty.as_ptr()),
+                PCWSTR(path.as_ptr()),
+                GUID::from_u128(CLSID_TAP),
+                PCWSTR::null(),
+            );
+            log(&format!(
+                "hook: start {k} on os thread {}: 0x{:08x}",
+                windows::Win32::System::Threading::GetCurrentThreadId(),
+                r.0
+            ));
+            // ERROR_NOT_FOUND on the first name: this thread has no
+            // XAML (yet). Every other name may reach another XAML core
+            // of Explorer: all are tried.
+            if r.0 as u32 == 0x8007_0490 {
+                if k == 1 {
+                    return false;
+                }
+                break;
+            }
+            if r.is_ok() {
+                DIAG_STARTED.store(true, std::sync::atomic::Ordering::Release);
+            }
+        }
+        true
+    }
+}
+
+/// The hook VANTA sets on the taskbar's thread: on VANTA's message it
+/// starts the engine there, once.
+///
+/// # Safety
+/// Called by Windows as a WH_CALLWNDPROC hook.
+#[no_mangle]
+pub unsafe extern "system" fn VantaCallWndHook(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, RegisterWindowMessageW, CWPSTRUCT,
+    };
+    thread_local! {
+        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if code >= 0 && lparam.0 != 0 {
+        // SAFETY: for WH_CALLWNDPROC, lparam points at a CWPSTRUCT.
+        let msg = unsafe { (*(lparam.0 as *const CWPSTRUCT)).message };
+        let name = wide(super::LOAD_MESSAGE);
+        // SAFETY: a NUL-terminated name.
+        let ours = unsafe { RegisterWindowMessageW(PCWSTR(name.as_ptr())) };
+        if msg == ours && !DONE.with(std::cell::Cell::get) {
+            let started = std::panic::catch_unwind(start_here).unwrap_or(true);
+            DONE.with(|d| d.set(started));
+        }
+    }
+    // SAFETY: passes the call on, as every hook must.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Kept loaded: Explorer may ask again at any time.
+#[no_mangle]
+pub extern "system" fn DllCanUnloadNow() -> HRESULT {
+    S_FALSE
+}
+
+#[no_mangle]
+pub extern "system" fn DllMain(_: HINSTANCE, _: u32, _: *mut c_void) -> BOOL {
+    true.into()
+}

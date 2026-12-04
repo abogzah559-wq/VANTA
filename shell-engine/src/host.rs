@@ -1,0 +1,326 @@
+//! The side VANTA runs: loads the engine into Explorer, and asks it to read
+//! the look again.
+use crate::{KEY, STYLE_EVENT};
+use windows::core::PCWSTR;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+/// The process that owns the taskbar.
+pub fn explorer_pid() -> Option<u32> {
+    let class = wide("Shell_TrayWnd");
+    // SAFETY: a class name; the window may be gone (then None).
+    let hwnd = unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null()) }.ok()?;
+    let mut pid = 0u32;
+    // SAFETY: a window handle just found.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+/// Stores the look for the engine.
+pub fn set_style(style: &str) -> bool {
+    use winreg_lite::set;
+    set(KEY, "TaskbarStyle", style)
+}
+
+/// Loads the engine (`dll`, a full path) into Explorer. Each attempt
+/// uses a new connection name, as Windows wants.
+pub fn inject(dll: &std::path::Path) -> Result<u32, String> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        RegisterWindowMessageW, SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx,
+        HOOKPROC, SMTO_ABORTIFHUNG, WH_CALLWNDPROC,
+    };
+    let class = wide("Shell_TrayWnd");
+    // SAFETY: a class name; the window may be gone.
+    let tray = unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null()) }
+        .map_err(|_| "the taskbar isn't there")?;
+    let mut pid = 0u32;
+    // SAFETY: a window handle just found.
+    let tid = unsafe { GetWindowThreadProcessId(tray, Some(&mut pid)) };
+    if tid == 0 {
+        return Err("the taskbar isn't there".into());
+    }
+    let path = wide(&dll.to_string_lossy());
+    let msg_name = wide(crate::LOAD_MESSAGE);
+    // Every thread with a window in the taskbar: its XAML may run on a
+    // thread of its own, and only that thread's engine sees it.
+    let targets: Vec<(u32, windows::Win32::Foundation::HWND)> = vec![(tid, tray)];
+    unsafe extern "system" fn each(
+        h: windows::Win32::Foundation::HWND,
+        l: LPARAM,
+    ) -> windows::core::BOOL {
+        // SAFETY: l is the Vec below, alive for the walk.
+        let v = unsafe { &mut *(l.0 as *mut Vec<(u32, windows::Win32::Foundation::HWND)>) };
+        // SAFETY: a window from the walk.
+        let t = unsafe { GetWindowThreadProcessId(h, None) };
+        if t != 0 && !v.iter().any(|(x, _)| *x == t) {
+            v.push((t, h));
+        }
+        true.into()
+    }
+    // Every window of Explorer, top-level and inside: the taskbar's XAML
+    // can live on a thread of its own, with a window of its own.
+    struct Walk {
+        pid: u32,
+        found: Vec<(u32, windows::Win32::Foundation::HWND)>,
+    }
+    unsafe extern "system" fn top(
+        h: windows::Win32::Foundation::HWND,
+        l: LPARAM,
+    ) -> windows::core::BOOL {
+        // SAFETY: l is the Walk below, alive for the walk.
+        let w = unsafe { &mut *(l.0 as *mut Walk) };
+        let mut p = 0u32;
+        // SAFETY: a window from the walk.
+        unsafe { GetWindowThreadProcessId(h, Some(&mut p)) };
+        if p == w.pid {
+            // SAFETY: as above.
+            let t = unsafe { GetWindowThreadProcessId(h, None) };
+            if t != 0 && !w.found.iter().any(|(x, _)| *x == t) {
+                w.found.push((t, h));
+            }
+            // SAFETY: the callback only touches `w.found`.
+            let _ = unsafe {
+                windows::Win32::UI::WindowsAndMessaging::EnumChildWindows(
+                    Some(h),
+                    Some(each),
+                    LPARAM(&mut w.found as *mut _ as isize),
+                )
+            };
+        }
+        true.into()
+    }
+    let mut walk = Walk {
+        pid,
+        found: targets,
+    };
+    // SAFETY: the callback only touches `walk`, alive for the call.
+    let _ = unsafe {
+        windows::Win32::UI::WindowsAndMessaging::EnumWindows(
+            Some(top),
+            LPARAM(&mut walk as *mut Walk as isize),
+        )
+    };
+    let targets = walk.found;
+    // SAFETY: our own library, loaded here only to hand Windows its hook;
+    // each hook is taken away once its thread has run it.
+    unsafe {
+        let module = LoadLibraryW(PCWSTR(path.as_ptr()))
+            .map_err(|e| format!("can't open the engine ({e})"))?;
+        let proc = GetProcAddress(module, windows::core::s!("VantaCallWndHook"))
+            .ok_or("the engine has no hook")?;
+        let proc: HOOKPROC = Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            unsafe extern "system" fn(i32, WPARAM, LPARAM) -> windows::Win32::Foundation::LRESULT,
+        >(proc));
+        let msg = RegisterWindowMessageW(PCWSTR(msg_name.as_ptr()));
+        {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(std::env::temp_dir().join("vanta-shell.log"))
+            {
+                let list: Vec<u32> = targets.iter().map(|(t, _)| *t).collect();
+                let _ = writeln!(f, "host: hooking threads {list:?}");
+            }
+        }
+        for (thread, window) in targets {
+            let Ok(hook) = SetWindowsHookExW(WH_CALLWNDPROC, proc, Some(module.into()), thread)
+            else {
+                continue;
+            };
+            let mut out = 0usize;
+            SendMessageTimeoutW(
+                window,
+                msg,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                10_000,
+                Some(&mut out),
+            );
+            let _ = UnhookWindowsHookEx(hook);
+        }
+    }
+    // The engine answers once it runs on the taskbar's thread; until
+    // Explorer has built its taskbar it can't, and the caller tries
+    // again later.
+    for _ in 0..20 {
+        if refresh() {
+            return Ok(pid);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("the taskbar isn't ready yet".into())
+}
+
+/// True once a loaded engine has found the taskbar's background.
+pub fn found() -> bool {
+    use windows::Win32::System::Threading::SYNCHRONIZATION_SYNCHRONIZE;
+    let name = wide(crate::FOUND_EVENT);
+    // SAFETY: opens the engine's event by name, if it exists.
+    match unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(name.as_ptr())) } {
+        Ok(ev) => {
+            // SAFETY: our handle, closed so the event lives only with
+            // the engine.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(ev) };
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Loads the engine and makes sure it reaches the taskbar: the engine
+/// only sees the taskbar while Explorer builds it, so when it is loaded
+/// into a taskbar already built it finds nothing — then Explorer starts
+/// over once and the engine is loaded as it builds the taskbar again.
+/// `restart` starts Explorer over (VANTA's own way).
+pub fn load_and_reach(dll: &std::path::Path, restart: impl Fn()) -> Result<u32, String> {
+    let pid = inject(dll)?;
+    for i in 0..60 {
+        if found() {
+            return Ok(pid);
+        }
+        // Arrived after the taskbar was built: a button that comes and
+        // goes gives the engine a new element to start its walk from.
+        if i == 10 {
+            poke_taskbar();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    restart();
+    let start = std::time::Instant::now();
+    let mut last = String::new();
+    while start.elapsed() < std::time::Duration::from_secs(40) {
+        match explorer_pid() {
+            Some(p) if p != pid => match inject(dll) {
+                Ok(p) => {
+                    // Explorer builds the taskbar a little after its
+                    // XAML is up: give it time.
+                    // The taskbar's XAML may come up on a thread that
+                    // had no window yet: every new thread gets the hook.
+                    for i in 0..250 {
+                        if found() {
+                            return Ok(p);
+                        }
+                        if i % 5 == 4 {
+                            let _ = inject(dll);
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    return Err("the engine didn't find the taskbar".into());
+                }
+                Err(e) => last = e,
+            },
+            _ => {}
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    Err(format!("the taskbar didn't come back in time ({last})"))
+}
+
+/// Shows a window with a taskbar button for a moment, off screen, so
+/// the taskbar makes (and drops) a button.
+pub fn poke_taskbar() {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, PeekMessageW,
+        RegisterClassW, ShowWindow, TranslateMessage, MSG, PM_REMOVE, SW_SHOWNOACTIVATE, WNDCLASSW,
+        WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW,
+    };
+    unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        // SAFETY: the default handling for our own window.
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+    let class = wide("VantaTaskbarPoke");
+    let title = wide("VANTA");
+    // SAFETY: our own class and window, destroyed below; messages for it
+    // are pumped meanwhile.
+    unsafe {
+        let Ok(module) = GetModuleHandleW(PCWSTR::null()) else {
+            return;
+        };
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            hInstance: module.into(),
+            lpszClassName: PCWSTR(class.as_ptr()),
+            ..Default::default()
+        };
+        let _ = RegisterClassW(&wc);
+        let Ok(h) = CreateWindowExW(
+            WS_EX_APPWINDOW | WS_EX_NOACTIVATE,
+            PCWSTR(class.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            WS_OVERLAPPEDWINDOW,
+            -32000,
+            -32000,
+            10,
+            10,
+            None,
+            None,
+            Some(module.into()),
+            None,
+        ) else {
+            return;
+        };
+        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_millis(900) {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        let _ = DestroyWindow(h);
+    }
+}
+
+/// Tells a loaded engine to read the look again.
+pub fn refresh() -> bool {
+    let name = wide(STYLE_EVENT);
+    // SAFETY: opens the engine's event by name, if it exists.
+    match unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(name.as_ptr())) } {
+        // SAFETY: our handle, closed right after: a handle left open
+        // would keep the event (and a dead engine) alive here.
+        Ok(ev) => unsafe {
+            let ok = SetEvent(ev).is_ok();
+            let _ = windows::Win32::Foundation::CloseHandle(ev);
+            ok
+        },
+        Err(_) => false,
+    }
+}
+
+/// A REG_SZ under HKCU, without another crate.
+mod winreg_lite {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, REG_SZ,
+    };
+
+    pub fn set(key: &str, name: &str, value: &str) -> bool {
+        let k: Vec<u16> = key.encode_utf16().chain(Some(0)).collect();
+        let n: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+        let v: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
+        let mut h = HKEY::default();
+        // SAFETY: strings alive for the calls; the key closed after.
+        unsafe {
+            if RegCreateKeyW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), &mut h).is_err() {
+                return false;
+            }
+            let bytes = std::slice::from_raw_parts(v.as_ptr().cast::<u8>(), v.len() * 2);
+            let ok = RegSetValueExW(h, PCWSTR(n.as_ptr()), None, REG_SZ, Some(bytes)).is_ok();
+            let _ = RegCloseKey(h);
+            ok
+        }
+    }
+}
