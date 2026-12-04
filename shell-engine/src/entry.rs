@@ -2,7 +2,7 @@
 //! XAML diagnostics with this library as its tool; Windows then asks for
 //! the tool (COM), and hands it the diagnostics site of each XAML thread.
 use crate::effect::{apply_accent, apply_chosen, see_through, style};
-use crate::tree::{read_rules, restyle_all, Engine, Watcher, ENGINES, RULES, STARTED};
+use crate::tree::{load_rules, report_unmatched, restyle_all, Engine, Watcher, ENGINES, STARTED};
 use crate::util::{log, wide};
 use crate::xaml::{IVisualTreeService, IVisualTreeServiceCallback2, IXamlDiagnostics};
 use crate::{CLSID_TAP, STYLE_EVENT};
@@ -64,9 +64,7 @@ impl IObjectWithSite_Impl for Tap_Impl {
         let v = SendVts(vts);
         std::thread::spawn(move || {
             let v = v;
-            *RULES
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = read_rules();
+            load_rules();
             let cb: IVisualTreeServiceCallback2 = Watcher { idx }.into();
             // SAFETY: a live service and our callback (it holds its
             // own reference).
@@ -91,6 +89,7 @@ impl IObjectWithSite_Impl for Tap_Impl {
                 // SAFETY: our event handle.
                 let r = unsafe { WaitForSingleObject(ev, 250) };
                 if r == WAIT_TIMEOUT {
+                    let _ = std::panic::catch_unwind(report_unmatched);
                     let s = style();
                     if see_through(&s) {
                         apply_accent(&s);

@@ -19,6 +19,8 @@ pub(crate) struct Rule {
     pub(crate) chain: Vec<Part>,
     pub(crate) prop: String,
     pub(crate) value: String,
+    /// The rule as written, to name it when it matches nothing.
+    pub(crate) line: String,
 }
 
 pub(crate) fn parse_part(s: &str) -> Option<Part> {
@@ -66,6 +68,7 @@ pub(crate) fn parse_rules(text: &str) -> Vec<Rule> {
             chain,
             prop: prop.trim().to_owned(),
             value: value.trim().to_owned(),
+            line: line.to_owned(),
         });
     }
     out
@@ -91,6 +94,10 @@ mod tests {
         assert_eq!(r[0].chain.len(), 2);
         assert_eq!(r[0].chain[1].name, "BackgroundFill");
         assert_eq!(r[0].value, "#80FF0000");
+        assert_eq!(
+            r[0].line,
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=#80FF0000"
+        );
         assert_eq!(
             r[1].chain[0].filter,
             Some((

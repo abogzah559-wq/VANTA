@@ -2,7 +2,9 @@
 //! VANTA's values in the registry.
 use crate::KEY;
 use windows::core::PCWSTR;
-use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+use windows::Win32::System::Registry::{
+    RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+};
 
 /// A line in `%TEMP%\vanta-shell.log`, for when the look doesn't show.
 pub(crate) fn log(line: &str) {
@@ -78,4 +80,24 @@ pub(crate) fn reg_text(name: &str) -> Option<String> {
     }
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     Some(String::from_utf16_lossy(&buf[..end]))
+}
+
+/// Keeps `value` as `name` under `HKCU\Software\VANTA\Shell`, for VANTA to
+/// read.
+pub(crate) fn reg_set_text(name: &str, value: &str) {
+    let key = wide(KEY);
+    let name = wide(name);
+    let value = wide(value);
+    // SAFETY: NUL-terminated strings alive for the call, and the value's
+    // size in bytes.
+    let _ = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            REG_SZ.0,
+            Some(value.as_ptr().cast()),
+            (value.len() * 2) as u32,
+        )
+    };
 }

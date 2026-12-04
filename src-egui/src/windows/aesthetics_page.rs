@@ -1053,6 +1053,8 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
     // The engine's two guards: a Windows build it wasn't tried on, and the
     // breaker that stops it when Explorer keeps dying with it.
     let blocked = crate::shell_guard::allowed().err();
+    // What the engine found nothing to change for, on this Windows.
+    let broken = shell_mods::broken(&m);
     match blocked {
         Some(crate::shell_guard::Blocked::Tripped) => {
             if guard_note(
@@ -1096,6 +1098,9 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                     .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
                     .collect();
                 picture_options(ui, dc, "shell-theme", &mut m.taskbar_theme, &options);
+            if broken.theme {
+                no_effect(ui, NO_EFFECT);
+            }
             },
         );
         block(ui, dc, "Start button", "", |ui| {
@@ -1109,6 +1114,9 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                     (true, "Hidden", "start-hidden"),
                 ],
             );
+            if broken.start {
+                no_effect(ui, NO_EFFECT);
+            }
         });
         // The clock and the date.
         block(
@@ -1130,6 +1138,9 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                 ui.add_space(6.0);
                 colour_row(ui, dc, "Time colour", &mut m.time_color);
                 colour_row(ui, dc, "Date colour", &mut m.date_color);
+                if broken.clock {
+                    no_effect(ui, NO_EFFECT);
+                }
             },
         );
         // The weather.
@@ -1149,6 +1160,12 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                     .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
                     .collect();
                 picture_options(ui, dc, "weather-style", &mut m.weather_style, &options);
+                if broken.weather {
+                    no_effect(
+                        ui,
+                        "This choice changes nothing right now: the weather isn't on the taskbar, or this version of Windows draws it differently.",
+                    );
+                }
             },
         );
     });
@@ -1156,6 +1173,28 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
         shell_mods::set(&m);
         *MODS.lock_safe() = Some(m);
     }
+}
+
+const NO_EFFECT: &str = "This choice doesn't work on this version of Windows.";
+
+/// A line under an option that is chosen but changes nothing here.
+fn no_effect(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(8.0);
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), 20.0),
+        ui_kit::row_layout(),
+        |ui| {
+            ui.add_space(16.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(10.0, 12.0), egui::Sense::hover());
+            ui.painter()
+                .circle_filled(rect.center(), 4.0, ui_kit::C_WARN);
+            ui.label(
+                egui::RichText::new(tr(text))
+                    .size(12.5)
+                    .color(ui_kit::C_WARN),
+            );
+        },
+    );
 }
 
 /// A note about the taskbar engine, with a button when there is something

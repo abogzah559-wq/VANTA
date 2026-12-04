@@ -2,7 +2,7 @@
 //! elements by the rules: every new element is remembered, queued and
 //! styled a moment later on its own XAML thread.
 use crate::rules::{parse_rules, type_matches, Part, Rule};
-use crate::util::{log, reg_text, tree_log, wide};
+use crate::util::{log, reg_set_text, reg_text, tree_log, wide};
 use crate::values::{make_value, property_info};
 use crate::xaml::{
     text, IVisualTreeService, IVisualTreeServiceCallback2, IVisualTreeServiceCallback2_Impl,
@@ -79,9 +79,86 @@ struct Node {
 /// The rules, read again when VANTA asks.
 pub(crate) static RULES: Mutex<Vec<Rule>> = Mutex::new(Vec::new());
 
-/// `HKCU\Software\VANTA\Shell\Rules`: every rule VANTA wants, one per line.
-pub(crate) fn read_rules() -> Vec<Rule> {
-    parse_rules(&reg_text("Rules").unwrap_or_default())
+/// The rules that have set something since they were read (by their
+/// lines), and when that list or the rules last changed.
+static MATCHED: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+static CHANGED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// How long the tree is given to settle before the rules that matched
+/// nothing are reported.
+const SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Reads `HKCU\Software\VANTA\Shell\Rules` (every rule VANTA wants, one
+/// per line) and starts the count of what they match over.
+pub(crate) fn load_rules() {
+    let rules = parse_rules(&reg_text("Rules").unwrap_or_default());
+    *RULES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = rules;
+    *MATCHED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *CHANGED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
+}
+
+/// A rule set a property on an element.
+fn note_match(rule: &Rule) {
+    let new = MATCHED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get_or_insert_with(Default::default)
+        .insert(rule.line.clone());
+    if new {
+        *CHANGED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
+    }
+}
+
+/// The lines of `rules` that are not in `matched`, one per line.
+pub(crate) fn unmatched_lines(
+    rules: &[Rule],
+    matched: &std::collections::HashSet<String>,
+) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for r in rules {
+        if !matched.contains(&r.line) && !out.contains(&r.line.as_str()) {
+            out.push(&r.line);
+        }
+    }
+    out.join("\n")
+}
+
+/// Once the tree has settled: tells VANTA which rules matched no element
+/// (`Unmatched`, one per line), so an option that does nothing on this
+/// build of Windows is shown as such instead of looking on. Called a few
+/// times a second.
+pub(crate) fn report_unmatched() {
+    {
+        let mut changed = CHANGED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match *changed {
+            Some(t) if t.elapsed() >= SETTLE => *changed = None,
+            _ => return,
+        }
+    }
+    let rules = RULES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let matched = MATCHED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default();
+    let lines = unmatched_lines(&rules, &matched);
+    if !lines.is_empty() {
+        log(&format!("styler: matched nothing:\n{lines}"));
+    }
+    reg_set_text("Unmatched", &lines);
 }
 
 fn part_matches(vts: &IVisualTreeService, handle: u64, node: &Node, part: &Part) -> bool {
@@ -159,6 +236,7 @@ fn style_element(
                 rule.prop, nodes[&handle].ty, nodes[&handle].name
             ));
             set.push((handle, index));
+            note_match(rule);
         } else {
             log(&format!("styler: set {} failed 0x{:08x}", rule.prop, hr.0));
         }
@@ -240,10 +318,7 @@ fn schedule_styling(idx: usize) {
 /// Clears everything set by rules and applies the current rules again
 /// to every element: on each XAML thread, through its dispatcher.
 pub(crate) fn restyle_all() {
-    let rules = read_rules();
-    *RULES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = rules;
+    load_rules();
     let count = {
         let mut guard = ENGINES
             .lock()
@@ -380,5 +455,27 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
             }
         }));
         S_OK
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unmatched_lines;
+    use crate::rules::parse_rules;
+
+    #[test]
+    fn a_rule_that_set_nothing_is_reported_once() {
+        let rules = parse_rules(
+            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=Transparent\n\
+             Taskbar.NoSuchElement#Nope | Opacity=0.5\n\
+             Taskbar.NoSuchElement#Nope | Opacity=0.5\n",
+        );
+        let matched = std::iter::once(rules[0].line.clone()).collect();
+        assert_eq!(
+            unmatched_lines(&rules, &matched),
+            "Taskbar.NoSuchElement#Nope | Opacity=0.5"
+        );
+        let all = rules.iter().map(|r| r.line.clone()).collect();
+        assert_eq!(unmatched_lines(&rules, &all), "");
     }
 }

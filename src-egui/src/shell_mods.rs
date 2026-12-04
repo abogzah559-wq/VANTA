@@ -67,7 +67,7 @@ const TIME: &str = "TextBlock#TimeInnerTextBlock";
 const DATE: &str = "TextBlock#DateInnerTextBlock";
 const WEATHER: &str = "AugmentedEntryPointButton > TextBlock";
 
-/// The rules of the clock's and the weather's looks and colours.
+/// The rules of the clock's look and colours.
 fn clock_rules(m: &Mods) -> String {
     let mut r = String::new();
     let mut add = |sel: &str, prop: &str, value: &str| {
@@ -103,8 +103,16 @@ fn clock_rules(m: &Mods) -> String {
     if !m.date_color.is_empty() {
         add(DATE, "Foreground", &m.date_color);
     }
-    // The weather's words carry their own colour and size, so only how
-    // much of it shows can change.
+    r
+}
+
+/// The rules of the weather's look. Its words carry their own colour and
+/// size, so only how much of it shows can change.
+fn weather_rules(m: &Mods) -> String {
+    let mut r = String::new();
+    let mut add = |sel: &str, prop: &str, value: &str| {
+        r.push_str(&format!("{sel} | {prop}={value}\n"));
+    };
     match m.weather_style.as_str() {
         "soft" => add(WEATHER, "Opacity", "0.55"),
         "icon" => add(WEATHER, "Visibility", "Collapsed"),
@@ -188,15 +196,93 @@ fn window_effect(theme: &str) -> &'static str {
     }
 }
 
+/// The rules of the chosen taskbar theme. A debug build can add one that
+/// matches nothing (`TZT_RIG_FAKE_RULE`), to see how that is shown.
+fn theme_rules(m: &Mods) -> String {
+    let mut r = taskbar_rules(&m.taskbar_theme).to_owned();
+    #[cfg(debug_assertions)]
+    if !r.is_empty() && std::env::var_os("TZT_RIG_FAKE_RULE").is_some() {
+        r.push_str("Taskbar.NoSuchElement#Nope | Opacity=0.5\n");
+    }
+    r
+}
+
+fn start_rules(m: &Mods) -> &'static str {
+    if m.hide_start {
+        "Taskbar.ExperienceToggleButton#LaunchListButton | Width=0\n"
+    } else {
+        ""
+    }
+}
+
 /// Every rule the chosen add-ons need, one per line.
 pub fn rules(m: &Mods) -> String {
-    let mut out = String::new();
-    out.push_str(taskbar_rules(&m.taskbar_theme));
-    if m.hide_start {
-        out.push_str("Taskbar.ExperienceToggleButton#LaunchListButton | Width=0\n");
-    }
+    let mut out = theme_rules(m);
+    out.push_str(start_rules(m));
     out.push_str(&clock_rules(m));
+    out.push_str(&weather_rules(m));
     out
+}
+
+/// Which of the chosen add-ons do nothing on this Windows: one of their
+/// rules found no element to change (Explorer's XAML differs between
+/// builds, and the weather may not be on the taskbar at all).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Broken {
+    pub theme: bool,
+    pub start: bool,
+    pub clock: bool,
+    pub weather: bool,
+}
+
+/// True when a line of `rules` is among the `unmatched` ones.
+fn any_unmatched(rules: &str, unmatched: &[String]) -> bool {
+    rules
+        .lines()
+        .any(|l| unmatched.iter().any(|u| u.trim() == l.trim()))
+}
+
+fn broken_among(m: &Mods, unmatched: &[String]) -> Broken {
+    Broken {
+        theme: any_unmatched(&theme_rules(m), unmatched),
+        start: any_unmatched(start_rules(m), unmatched),
+        clock: any_unmatched(&clock_rules(m), unmatched),
+        weather: any_unmatched(&weather_rules(m), unmatched),
+    }
+}
+
+/// What the engine reported as doing nothing, for the add-ons in `m`.
+pub fn broken(m: &Mods) -> Broken {
+    if !m.any() || crate::shell_guard::allowed().is_err() {
+        return Broken::default();
+    }
+    broken_among(m, &unmatched())
+}
+
+/// The rules the engine found no element for (read at most once a second).
+fn unmatched() -> Vec<String> {
+    use crate::lock_ext::LockSafe;
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, Vec<String>)>> =
+        std::sync::Mutex::new(None);
+    let mut last = LAST.lock_safe();
+    if let Some((at, lines)) = last.as_ref() {
+        if at.elapsed() < std::time::Duration::from_secs(1) {
+            return lines.clone();
+        }
+    }
+    #[cfg(windows)]
+    let lines: Vec<String> = {
+        use winreg::enums::HKEY_CURRENT_USER;
+        winreg::RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(vanta_shell::KEY)
+            .and_then(|k| k.get_value::<String, _>("Unmatched"))
+            .map(|s| s.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
+    };
+    #[cfg(not(windows))]
+    let lines: Vec<String> = Vec::new();
+    *last = Some((std::time::Instant::now(), lines.clone()));
+    lines
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -265,6 +351,8 @@ fn write_rules(rules: &str) {
     use winreg::enums::HKEY_CURRENT_USER;
     if let Ok((k, _)) = winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(vanta_shell::KEY) {
         let _ = k.set_value("Rules", &rules.to_owned());
+        // What the engine said of the rules before no longer holds.
+        let _ = k.delete_value("Unmatched");
     }
 }
 
@@ -426,5 +514,30 @@ mod tests {
         assert!(r.lines().all(|l| l.contains(" | ")));
         assert!(r.contains("TimeInnerTextBlock | Foreground=#FF60CDFF"));
         assert!(r.contains("AugmentedEntryPointButton > TextBlock | Visibility=Collapsed"));
+    }
+
+    #[test]
+    fn an_add_on_whose_rule_matched_nothing_is_the_broken_one() {
+        let m = Mods {
+            taskbar_theme: "pills".into(),
+            hide_start: true,
+            clock_style: "bold".into(),
+            weather_style: "soft".into(),
+            ..Mods::default()
+        };
+        assert_eq!(broken_among(&m, &[]), Broken::default());
+        let weather = vec!["AugmentedEntryPointButton > TextBlock | Opacity=0.55".to_owned()];
+        assert_eq!(
+            broken_among(&m, &weather),
+            Broken {
+                weather: true,
+                ..Broken::default()
+            }
+        );
+        let start = vec!["Taskbar.ExperienceToggleButton#LaunchListButton | Width=0".to_owned()];
+        assert!(broken_among(&m, &start).start);
+        // A line left from rules that are no longer chosen is nobody's.
+        let stale = vec!["Taskbar.Gone#Old | Opacity=0".to_owned()];
+        assert_eq!(broken_among(&m, &stale), Broken::default());
     }
 }
