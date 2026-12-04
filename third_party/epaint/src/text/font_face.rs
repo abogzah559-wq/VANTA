@@ -557,6 +557,17 @@ impl FontFace {
         advance
     }
 
+    /// How far the ink of `glyph_id` reaches left of its origin, unscaled
+    /// (0 when it stays inside): the tail of an Arabic reh or waw, which
+    /// hangs under whatever is drawn after it.
+    pub(super) fn left_overhang_unscaled(&self, glyph_id: GlyphId, metrics: &StyledMetrics) -> f32 {
+        let font_data = self.font.borrow_dependent();
+        let glyph_metrics = font_data
+            .skrifa
+            .glyph_metrics(skrifa::instance::Size::unscaled(), &metrics.location);
+        (-glyph_metrics.left_side_bearing(glyph_id).unwrap_or_default()).max(0.0)
+    }
+
     /// `\n` will result in `None`.
     ///
     /// Caller must pass [`StyledMetrics`] resolved against *this* face so that

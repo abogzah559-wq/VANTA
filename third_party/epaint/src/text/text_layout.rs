@@ -257,7 +257,8 @@ fn layout_shaped_run(
     let mut cluster_start_byte: usize = 0;
     let mut cluster_glyph_count: usize = 0;
 
-    for (info, pos) in iter::zip(glyph_buffer.glyph_infos(), glyph_buffer.glyph_positions()) {
+    let infos = glyph_buffer.glyph_infos();
+    for (index, (info, pos)) in iter::zip(infos, glyph_buffer.glyph_positions()).enumerate() {
         let glyph_id = skrifa::GlyphId::new(info.glyph_id);
         let cluster = info.cluster;
         let mut advance_width_px = pos.x_advance as f32 * px_scale;
@@ -287,6 +288,25 @@ fn layout_shaped_run(
             let (_, space_info) = fonts.glyph_info(ctx.family, ' ', face_metrics);
             let space_width_px = space_info.advance_width_unscaled.0 * px_scale;
             advance_width_px = thin_space_width * space_width_px;
+        }
+
+        // A space after a right-to-left letter whose tail hangs past its
+        // advance (reh, zain, waw in tight display fonts): the tail would
+        // fill the space and the two words read as one, so the space grows
+        // by what the tail takes. Glyphs are in visual order here, so that
+        // letter is the next one.
+        if chr == ' '
+            && let Some(next) = infos.get(index + 1)
+            && run_text
+                .get(next.cluster as usize..)
+                .and_then(|s| s.chars().next())
+                .is_some_and(super::bidi::is_rtl)
+            && let Some(face) = fonts.face(run.font_key)
+        {
+            let overhang_px = face
+                .left_overhang_unscaled(skrifa::GlyphId::new(next.glyph_id), face_metrics)
+                * px_scale;
+            advance_width_px = super::bidi::space_after_tail(advance_width_px, overhang_px);
         }
 
         // Apply extra_letter_spacing only at cluster boundaries,

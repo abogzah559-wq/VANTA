@@ -88,6 +88,13 @@ fn class(c: char) -> Class {
     }
 }
 
+/// The width of a space drawn after a letter whose tail reaches
+/// `overhang` into it: wider by the tail, so what is seen between the two
+/// words is the font's own space. At most twice the space.
+pub(crate) fn space_after_tail(space: f32, overhang: f32) -> f32 {
+    space + overhang.clamp(0.0, space.max(0.0))
+}
+
 /// The direction a paragraph is written in: that of its first strong letter.
 fn base_is_rtl(text: &str) -> bool {
     text.chars()
@@ -596,6 +603,16 @@ mod tests {
         // ")" comes first and is mirrored; the shaper mirrors the "(" in the
         // Arabic run itself.
         assert_eq!(order("نص (GPU)"), "(|GPU|نص (");
+    }
+
+    #[test]
+    fn a_space_after_a_tail_keeps_its_own_width_in_view() {
+        // "زر ابدأ": the reh's tail takes 2 px of a 3.5 px space.
+        assert_eq!(space_after_tail(3.5, 2.0), 5.5);
+        // No tail, no change; a tail never more than doubles the space.
+        assert_eq!(space_after_tail(3.5, 0.0), 3.5);
+        assert_eq!(space_after_tail(3.5, -1.0), 3.5);
+        assert_eq!(space_after_tail(3.5, 9.0), 7.0);
     }
 
     #[test]

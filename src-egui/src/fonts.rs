@@ -304,6 +304,39 @@ pub fn describe() -> String {
 mod tests {
     use super::*;
 
+    /// "زر ابدأ" was read as one word: the space between two short Arabic
+    /// words has to be there, and wide enough to see, in every family.
+    #[test]
+    fn a_space_between_two_short_arabic_words_is_kept() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(app_font_definitions());
+        let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            for family in [
+                egui::FontFamily::Proportional,
+                egui::FontFamily::Name(HEADING.into()),
+                egui::FontFamily::Name(MEDIUM.into()),
+            ] {
+                let width = |text: &str| {
+                    ctx.fonts_mut(|f| {
+                        f.layout_no_wrap(
+                            text.to_owned(),
+                            egui::FontId::new(14.0, family.clone()),
+                            egui::Color32::WHITE,
+                        )
+                    })
+                    .rect
+                    .width()
+                };
+                let space = width("زر ابدأ") - width("زر") - width("ابدأ");
+                assert!(
+                    space >= width(" ") - 0.01 && space >= 14.0 * 0.2,
+                    "{family:?}: the space is {space} points wide"
+                );
+            }
+        });
+        out.textures_delta.clear();
+    }
+
     #[test]
     fn the_regular_text_cut_is_preferred() {
         let mut files = [
