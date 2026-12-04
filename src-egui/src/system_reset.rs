@@ -147,6 +147,7 @@ pub fn reset_windows(dir: &Path) -> Report {
     // every add-on of the engine inside Explorer (theme, Start button,
     // clock, weather) cleared.
     crate::tweaks::set_taskbar("normal");
+    crate::taskbar_clock::reset();
     crate::shell_mods::reset();
     // The taskbar back at the bottom (Windows 10).
     if !crate::tweaks::is_windows_11() && crate::tweaks::taskbar_edge().is_some_and(|e| e != 3) {

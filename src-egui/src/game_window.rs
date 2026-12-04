@@ -35,34 +35,40 @@ pub fn covers(window: [i32; 4], monitor: [i32; 4]) -> bool {
 /// True while the window in front is full screen (a game, a video) and is
 /// not the desktop, the taskbar or one of this app's own windows.
 pub fn foreground_is_fullscreen() -> bool {
+    foreground_fullscreen_screen().is_some()
+}
+
+/// The screen (left, top, right, bottom) the window in front fills, when
+/// it is full screen and not the desktop, the taskbar or this app's own.
+pub fn foreground_fullscreen_screen() -> Option<[i32; 4]> {
     // SAFETY: no arguments; a null window is checked below.
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.is_invalid() {
-        return false;
+        return None;
     }
     let mut pid = 0u32;
     // SAFETY: `hwnd` is from the system and `pid` a valid out-pointer.
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
     // SAFETY: no arguments.
     if pid == unsafe { GetCurrentProcessId() } {
-        return false;
+        return None;
     }
     let mut class = [0u16; 64];
     // SAFETY: `class` is a writable buffer of the length passed.
     let n = unsafe { GetClassNameW(hwnd, &mut class) };
     let class = String::from_utf16_lossy(&class[..n.max(0) as usize]);
     if SHELL_CLASSES.contains(&class.as_str()) {
-        return false;
+        return None;
     }
     let mut rect = RECT::default();
     // SAFETY: `rect` is a valid out-pointer; a stale window fails.
     if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
-        return false;
+        return None;
     }
     // SAFETY: plain value argument.
     let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) };
     if monitor.is_invalid() {
-        return false;
+        return None;
     }
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
@@ -70,13 +76,11 @@ pub fn foreground_is_fullscreen() -> bool {
     };
     // SAFETY: `info` is sized and writable.
     if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
-        return false;
+        return None;
     }
     let m = info.rcMonitor;
-    covers(
-        [rect.left, rect.top, rect.right, rect.bottom],
-        [m.left, m.top, m.right, m.bottom],
-    )
+    let screen = [m.left, m.top, m.right, m.bottom];
+    covers([rect.left, rect.top, rect.right, rect.bottom], screen).then_some(screen)
 }
 
 /// Keeps `hwnd` out of screenshots, recordings and streams (`on`), or lets

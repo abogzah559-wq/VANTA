@@ -216,10 +216,41 @@ fn start_rules(m: &Mods) -> &'static str {
     }
 }
 
+/// The width (in the taskbar's own units) VANTA's clock covers Windows'
+/// with; 0 when it doesn't.
+static COVER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// VANTA draws the clock itself (`taskbar_clock`): Windows' own becomes
+/// invisible and as wide as VANTA's, so the taskbar keeps that room free
+/// and a click there still opens Windows' calendar. `None` gives the
+/// clock back.
+pub fn cover_clock(width: Option<u32>) {
+    let width = width.unwrap_or(0);
+    if COVER.swap(width, std::sync::atomic::Ordering::Relaxed) != width {
+        push(&load());
+    }
+}
+
+/// Windows' clock as a whole. (The panel inside it gets its width set by
+/// Windows again every minute, so the room is asked for here.)
+const CLOCK_BOX: &str = "SystemTray.DateTimeIconContent";
+
+/// The rules that make room for VANTA's clock.
+fn cover_rules(width: u32) -> String {
+    format!("{CLOCK_BOX} | Opacity=0\n{CLOCK_BOX} | Width={width}\n")
+}
+
 /// Every rule the chosen add-ons need, one per line.
 pub fn rules(m: &Mods) -> String {
     let mut out = theme_rules(m);
     out.push_str(start_rules(m));
+    let cover = COVER.load(std::sync::atomic::Ordering::Relaxed);
+    if cover > 0 {
+        // VANTA's own clock: the looks for Windows' clock don't apply.
+        out.push_str(&cover_rules(cover));
+        out.push_str(&weather_rules(m));
+        return out;
+    }
     out.push_str(&clock_rules(m));
     out.push_str(&weather_rules(m));
     out
@@ -353,7 +384,11 @@ pub fn retry() {
 /// itself stays saved for when it may.
 fn push(m: &Mods) {
     let (rules, any, effect) = if crate::shell_guard::allowed().is_ok() {
-        (rules(m), m.any(), window_effect(&m.taskbar_theme))
+        (
+            rules(m),
+            m.any() || COVER.load(std::sync::atomic::Ordering::Relaxed) > 0,
+            window_effect(&m.taskbar_theme),
+        )
     } else {
         (String::new(), false, "normal")
     };

@@ -1,0 +1,706 @@
+//! VANTA's clock on the taskbar (Windows 11): Windows' own clock is made
+//! invisible by the engine inside Explorer and given the width VANTA's
+//! needs; VANTA's is drawn over it in a small see-through window, one per
+//! taskbar. Clicks fall through to Windows' clock underneath, so its
+//! calendar opens as always and the window never takes the keyboard.
+//!
+//! One thread does it all and sleeps between ticks: a new picture only when
+//! what the clock says changes (or a flip card is turning).
+#![allow(unsafe_code)] // Win32 windows and UI Automation below.
+
+use crate::clock_face::{Clock, Now};
+use crate::lock_ext::LockSafe;
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
+
+/// What is chosen, kept in VANTA's data folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Saved {
+    /// VANTA draws the taskbar's clock.
+    pub on: bool,
+    pub clock: Clock,
+}
+
+fn path() -> Option<std::path::PathBuf> {
+    crate::windows::aesthetics_page::data_dir().map(|d| d.join("taskbar-clock.json"))
+}
+
+pub fn load() -> Saved {
+    path()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Counts every change, so the clock's thread reads the choice again.
+static CHANGED: AtomicU32 = AtomicU32::new(0);
+static NOW: Mutex<Option<Saved>> = Mutex::new(None);
+
+/// What the clock's thread should draw.
+fn current() -> Saved {
+    NOW.lock_safe().get_or_insert_with(load).clone()
+}
+
+/// Saves the choice and shows it at once.
+pub fn set(saved: &Saved) {
+    if let Some(p) = path() {
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Ok(b) = serde_json::to_vec_pretty(saved) {
+            let _ = std::fs::write(p, b);
+        }
+    }
+    *NOW.lock_safe() = Some(saved.clone());
+    CHANGED.fetch_add(1, Ordering::Relaxed);
+    start();
+}
+
+/// Windows' own clock back ("Reset everything").
+pub fn reset() {
+    let saved = current();
+    if saved.on {
+        set(&Saved { on: false, ..saved });
+    }
+}
+
+/// On VANTA's start, and whenever the clock is turned on: its thread, once.
+pub fn start() {
+    #[cfg(windows)]
+    {
+        static STARTED: std::sync::Once = std::sync::Once::new();
+        if !current().on || !crate::tweaks::is_windows_11() {
+            return;
+        }
+        STARTED.call_once(|| {
+            let _ = std::thread::Builder::new()
+                .name("taskbar-clock".into())
+                .spawn(win::run);
+        });
+    }
+}
+
+/// The moment, in the user's own time, with the Hijri day when Windows
+/// knows it.
+pub fn now() -> Now {
+    use chrono::{Datelike, Timelike};
+    let t = chrono::Local::now();
+    Now {
+        hour: t.hour(),
+        minute: t.minute(),
+        second: t.second(),
+        weekday: t.weekday().num_days_from_monday(),
+        day: t.day(),
+        month: t.month(),
+        year: t.year(),
+        hijri: hijri(t.year(), t.month(), t.day()),
+    }
+}
+
+/// Day, month and year out of "25/6/1448", whatever digits it is written
+/// in; `None` when it isn't a Hijri date.
+fn parse_hijri(text: &str) -> Option<(u32, u32, i32)> {
+    let plain: String = text
+        .chars()
+        .filter_map(|c| match c {
+            '/' => Some('/'),
+            c => c
+                .to_digit(10)
+                .or_else(|| {
+                    // Arabic-Indic digits.
+                    ('\u{0660}'..='\u{0669}')
+                        .contains(&c)
+                        .then(|| c as u32 - 0x0660)
+                })
+                .and_then(|d| char::from_digit(d, 10)),
+        })
+        .collect();
+    let mut parts = plain.split('/');
+    let day: u32 = parts.next()?.parse().ok()?;
+    let month: u32 = parts.next()?.parse().ok()?;
+    let year: i32 = parts.next()?.parse().ok()?;
+    ((1..=30).contains(&day) && (1..=12).contains(&month) && (1300..1700).contains(&year))
+        .then_some((day, month, year))
+}
+
+/// The Hijri (Umm al-Qura) day of a Gregorian one, asked of Windows once a
+/// day.
+fn hijri(year: i32, month: u32, day: u32) -> Option<(u32, u32, i32)> {
+    type Day = (i32, u32, u32);
+    type Hijri = Option<(u32, u32, i32)>;
+    static KEPT: Mutex<Option<(Day, Hijri)>> = Mutex::new(None);
+    let mut kept = KEPT.lock_safe();
+    if let Some((of, value)) = *kept {
+        if of == (year, month, day) {
+            return value;
+        }
+    }
+    #[cfg(windows)]
+    let value = win::hijri_text(year, month, day).and_then(|t| parse_hijri(&t));
+    #[cfg(not(windows))]
+    let value = None;
+    *kept = Some(((year, month, day), value));
+    value
+}
+
+/// Whether a tray button's spoken name carries a time ("Clock 10:48 PM…"),
+/// in any digits: that is how the clock is told from its neighbours.
+fn says_a_time(name: &str) -> bool {
+    let c: Vec<char> = name.chars().collect();
+    c.windows(4).any(|w| {
+        w[0].is_numeric()
+            && matches!(w[1], ':' | '.' | '\u{066B}')
+            && w[2].is_numeric()
+            && w[3].is_numeric()
+    })
+}
+
+#[cfg(windows)]
+mod win {
+    use super::{current, says_a_time, CHANGED};
+    use crate::clock_draw;
+    use crate::clock_face::{self, Flip, Setting, Style, Type};
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+    use windows::Win32::Globalization::{GetDateFormatEx, ENUM_DATE_FORMATS_FLAGS};
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetMonitorInfoW,
+        MonitorFromWindow, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER,
+        BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    /// The Hijri date of a day as Windows writes it for Saudi Arabia
+    /// ("d/M/yyyy" in the Umm al-Qura calendar).
+    pub(super) fn hijri_text(year: i32, month: u32, day: u32) -> Option<String> {
+        let date = windows::Win32::Foundation::SYSTEMTIME {
+            wYear: year as u16,
+            wMonth: month as u16,
+            wDay: day as u16,
+            ..Default::default()
+        };
+        let mut buf = [0u16; 64];
+        // SAFETY: the locale and format are NUL-terminated literals, `date`
+        // and `buf` are live for the call.
+        let n = unsafe {
+            GetDateFormatEx(
+                w!("ar-SA"),
+                ENUM_DATE_FORMATS_FLAGS(0),
+                Some(&date),
+                w!("d/M/yyyy"),
+                Some(&mut buf),
+                PCWSTR::null(),
+            )
+        };
+        (n > 1).then(|| String::from_utf16_lossy(&buf[..(n as usize - 1)]))
+    }
+
+    /// One taskbar and the clock drawn over it.
+    struct Bar {
+        taskbar: HWND,
+        window: HWND,
+        /// Windows' clock button, in screen pixels.
+        button: Option<RECT>,
+        /// Where the taskbar was when `button` was read.
+        bar_at: RECT,
+        shown: bool,
+        /// What the window shows now (nothing is drawn twice).
+        drawn: String,
+        placed: Option<(i32, i32, i32, i32)>,
+    }
+
+    unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        // Never the active window, never in the way of a click.
+        if m == WM_MOUSEACTIVATE {
+            return LRESULT(MA_NOACTIVATE as isize);
+        }
+        if m == WM_NCHITTEST {
+            return LRESULT(HTTRANSPARENT as isize);
+        }
+        // SAFETY: the default handling of a message for this window.
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+
+    const CLASS: PCWSTR = w!("VantaTaskbarClock");
+
+    fn make_window() -> Option<HWND> {
+        // SAFETY: plain window creation on this thread; the class is
+        // registered once (a second registration fails harmlessly).
+        unsafe {
+            let module = GetModuleHandleW(None).ok()?;
+            let class = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(wndproc),
+                hInstance: module.into(),
+                lpszClassName: CLASS,
+                ..Default::default()
+            };
+            RegisterClassExW(&class);
+            CreateWindowExW(
+                WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_TOPMOST,
+                CLASS,
+                w!("VANTA clock"),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                Some(module.into()),
+                None,
+            )
+            .ok()
+        }
+    }
+
+    /// Every taskbar: the main one, then each other screen's.
+    fn taskbars() -> Vec<HWND> {
+        let mut out = Vec::new();
+        // SAFETY: window lookups by class name.
+        unsafe {
+            if let Ok(h) = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) {
+                out.push(h);
+            }
+            let mut after: Option<HWND> = None;
+            while let Ok(h) =
+                FindWindowExW(None, after, w!("Shell_SecondaryTrayWnd"), PCWSTR::null())
+            {
+                out.push(h);
+                after = Some(h);
+                if out.len() > 16 {
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    fn rect_of(h: HWND) -> RECT {
+        let mut r = RECT::default();
+        // SAFETY: `r` is a live out-param.
+        unsafe {
+            let _ = GetWindowRect(h, &mut r);
+        }
+        r
+    }
+
+    /// Windows' clock button on a taskbar, in screen pixels.
+    fn clock_button(uia: &IUIAutomation, taskbar: HWND) -> Option<RECT> {
+        // SAFETY: COM calls on this thread's own UI Automation object.
+        unsafe {
+            let root = uia.ElementFromHandle(taskbar).ok()?;
+            let cond = uia.CreateTrueCondition().ok()?;
+            let all = root.FindAll(TreeScope_Descendants, &cond).ok()?;
+            let mut fallback = None;
+            for i in 0..all.Length().ok()? {
+                let Ok(e) = all.GetElement(i) else {
+                    continue;
+                };
+                let class = e
+                    .CurrentClassName()
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                if !class.contains("OmniButton") {
+                    continue;
+                }
+                let Ok(r) = e.CurrentBoundingRectangle() else {
+                    continue;
+                };
+                let name = e.CurrentName().map(|b| b.to_string()).unwrap_or_default();
+                if says_a_time(&name) {
+                    return Some(r);
+                }
+                if class.ends_with("Left") {
+                    fallback = Some(r);
+                }
+            }
+            fallback
+        }
+    }
+
+    /// The taskbar is on its screen (not slid away by auto-hide).
+    fn on_screen(taskbar: HWND, at: &RECT) -> bool {
+        // SAFETY: plain reads about a window and its monitor.
+        unsafe {
+            if !IsWindowVisible(taskbar).as_bool() {
+                return false;
+            }
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(
+                MonitorFromWindow(taskbar, MONITOR_DEFAULTTONEAREST),
+                &mut mi,
+            )
+            .as_bool()
+            {
+                return true;
+            }
+            let m = mi.rcMonitor;
+            at.top >= m.top - 2
+                && at.bottom <= m.bottom + 2
+                && at.left >= m.left - 2
+                && at.right <= m.right + 2
+        }
+    }
+
+    /// Puts premultiplied BGRA pixels on a see-through window at a place.
+    fn paint(window: HWND, x: i32, y: i32, w: u32, h: u32, pixels: &[u8]) {
+        // SAFETY: GDI objects made, used and freed here; `bits` points at
+        // `w * h * 4` bytes owned by the bitmap until it is deleted.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w as i32,
+                    biHeight: -(h as i32),
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits = std::ptr::null_mut();
+            if let Ok(bitmap) =
+                CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)
+            {
+                if !bits.is_null() && pixels.len() == (w * h * 4) as usize {
+                    std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
+                    let old = SelectObject(dc, bitmap.into());
+                    let blend = BLENDFUNCTION {
+                        BlendOp: AC_SRC_OVER as u8,
+                        BlendFlags: 0,
+                        SourceConstantAlpha: 255,
+                        AlphaFormat: AC_SRC_ALPHA as u8,
+                    };
+                    let _ = UpdateLayeredWindow(
+                        window,
+                        None,
+                        Some(&POINT { x, y }),
+                        Some(&SIZE {
+                            cx: w as i32,
+                            cy: h as i32,
+                        }),
+                        Some(dc),
+                        Some(&POINT { x: 0, y: 0 }),
+                        COLORREF(0),
+                        Some(&blend),
+                        ULW_ALPHA,
+                    );
+                    SelectObject(dc, old);
+                }
+                let _ = DeleteObject(bitmap.into());
+            }
+            let _ = DeleteDC(dc);
+        }
+    }
+
+    fn hide(bar: &mut Bar) {
+        if bar.shown {
+            // SAFETY: hides this thread's own window.
+            unsafe {
+                let _ = ShowWindow(bar.window, SW_HIDE);
+            }
+            bar.shown = false;
+        }
+    }
+
+    fn light_taskbar() -> bool {
+        use winreg::enums::HKEY_CURRENT_USER;
+        winreg::RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme"))
+            .is_ok_and(|v| v == 1)
+    }
+
+    /// Handles what Windows sent this thread's windows, then sleeps until
+    /// `wait` has passed or something arrives.
+    fn rest(wait: Duration) {
+        // SAFETY: this thread's own message queue.
+        unsafe {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            MsgWaitForMultipleObjects(None, false, wait.as_millis() as u32, QS_ALLINPUT);
+        }
+    }
+
+    const FLIP_TIME: Duration = Duration::from_millis(320);
+
+    pub(super) fn run() {
+        // SAFETY: COM for this thread, for its whole life.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        // SAFETY: plain COM creation on this thread.
+        let uia: Option<IUIAutomation> =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok();
+        let mut bars: Vec<Bar> = Vec::new();
+        let mut seen = u32::MAX;
+        let mut saved = current();
+        let mut cover: Option<u32> = None;
+        let mut located = Instant::now() - Duration::from_secs(60);
+        let mut looked = Instant::now() - Duration::from_secs(60);
+        // Until this moment the buttons are read often: the taskbar is
+        // still making room.
+        let mut settling = Instant::now() + Duration::from_secs(8);
+        // The screen a full-screen window in front fills, if any.
+        let mut fullscreen: Option<[i32; 4]> = None;
+        let mut light = light_taskbar();
+        let mut cards: Vec<String> = Vec::new();
+        let mut flip: Option<(Vec<String>, Instant)> = None;
+        loop {
+            let change = CHANGED.load(Ordering::Relaxed);
+            if change != seen {
+                seen = change;
+                saved = current();
+                settling = Instant::now() + Duration::from_secs(8);
+                cards.clear();
+                flip = None;
+                for bar in &mut bars {
+                    bar.drawn.clear();
+                }
+            }
+            let allowed = crate::shell_guard::allowed().is_ok();
+            if !saved.on || !allowed {
+                for bar in &mut bars {
+                    hide(bar);
+                }
+                if cover.take().is_some() {
+                    crate::shell_mods::cover_clock(None);
+                }
+                rest(Duration::from_millis(500));
+                continue;
+            }
+
+            // ── What the clock says now ──────────────────────────────────
+            let now = super::now();
+            let c = &saved.clock;
+            let families = if c.font == clock_face::Font::Thmanyah && !clock_draw::has_thmanyah() {
+                clock_face::Font::Geometric.families()
+            } else {
+                c.font.families()
+            };
+            let measure = |text: &str, t: Type| clock_draw::measure(families, text, t);
+            if c.style == Style::Flip {
+                let parts = clock_face::flip_parts(c, &now);
+                if !cards.is_empty() && cards != parts {
+                    flip = Some((cards.clone(), Instant::now()));
+                }
+                cards = parts;
+            }
+            let turning = flip.as_ref().and_then(|(from, since)| {
+                let p = since.elapsed().as_secs_f32() / FLIP_TIME.as_secs_f32();
+                (p < 1.0).then(|| Flip {
+                    from: from.clone(),
+                    // Eased: quick away, soft landing.
+                    progress: 1.0 - (1.0 - p).powi(2),
+                })
+            });
+            if turning.is_none() {
+                flip = None;
+            }
+
+            // ── Where the taskbars and their clocks are ──────────────────
+            if looked.elapsed() >= Duration::from_millis(240) {
+                looked = Instant::now();
+                fullscreen = crate::game_window::foreground_fullscreen_screen();
+                let live = taskbars();
+                bars.retain_mut(|b| {
+                    let keep = live.contains(&b.taskbar);
+                    if !keep {
+                        // SAFETY: destroys this thread's own window.
+                        unsafe {
+                            let _ = DestroyWindow(b.window);
+                        }
+                    }
+                    keep
+                });
+                for t in live {
+                    if !bars.iter().any(|b| b.taskbar == t) {
+                        if let Some(window) = make_window() {
+                            bars.push(Bar {
+                                taskbar: t,
+                                window,
+                                button: None,
+                                bar_at: RECT::default(),
+                                shown: false,
+                                drawn: String::new(),
+                                placed: None,
+                            });
+                            located = Instant::now() - Duration::from_secs(60);
+                        }
+                    }
+                }
+            }
+            let every = if Instant::now() < settling {
+                Duration::from_millis(300)
+            } else {
+                Duration::from_secs(5)
+            };
+            if located.elapsed() >= every {
+                located = Instant::now();
+                light = light_taskbar();
+                if let Some(uia) = &uia {
+                    for bar in &mut bars {
+                        bar.button = clock_button(uia, bar.taskbar);
+                        bar.bar_at = rect_of(bar.taskbar);
+                    }
+                }
+            }
+
+            // ── Draw and place ───────────────────────────────────────────
+            let mut wanted_cover = None;
+            for bar in &mut bars {
+                let Some(button) = bar.button else {
+                    hide(bar);
+                    continue;
+                };
+                let at = rect_of(bar.taskbar);
+                // The taskbar moved since its button was read (auto-hide
+                // sliding): the clock moves with it.
+                let (dx, dy) = (at.left - bar.bar_at.left, at.top - bar.bar_at.top);
+                let button = RECT {
+                    left: button.left + dx,
+                    right: button.right + dx,
+                    top: button.top + dy,
+                    bottom: button.bottom + dy,
+                };
+                let at_left = (button.left + button.right) / 2 < (at.left + at.right) / 2;
+                let setting = Setting {
+                    arabic: crate::i18n::is_arabic(),
+                    at_left,
+                    light_taskbar: light,
+                    families,
+                    measure: &measure,
+                };
+                let face = clock_face::face(c, &now, &setting, turning.as_ref());
+                wanted_cover = Some(face.width.ceil() as u32);
+                // SAFETY: a plain read about a window.
+                let dpi = unsafe { GetDpiForWindow(bar.taskbar) }.max(96) as f32;
+                let scale = dpi / 96.0;
+                let (w, h) = (
+                    (face.width * scale).ceil() as i32,
+                    (face.height * scale).ceil() as i32,
+                );
+                // Windows' clock has made room (the engine's rule is in):
+                // only then is VANTA's shown, never on top of neighbours.
+                let room = button.right - button.left >= w - 3;
+                // A game or a video fills this taskbar's screen.
+                let covered = fullscreen.is_some_and(|s| {
+                    let (cx, cy) = ((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+                    cx >= s[0] && cx < s[2] && cy >= s[1] && cy < s[3]
+                });
+                if !room || covered || !on_screen(bar.taskbar, &at) {
+                    hide(bar);
+                    continue;
+                }
+                let x = if at_left {
+                    button.left
+                } else {
+                    button.right - w
+                };
+                let y = button.top + ((button.bottom - button.top) - h) / 2;
+                let key = format!("{}|{scale}", face.body);
+                if key != bar.drawn || bar.placed != Some((x, y, w, h)) {
+                    if let Some((pw, ph, pixels)) = clock_draw::layer(&face, scale) {
+                        paint(bar.window, x, y, pw, ph, &pixels);
+                        bar.drawn = key;
+                        bar.placed = Some((x, y, w, h));
+                    }
+                }
+                // Above the taskbar, which comes forward whenever it is
+                // clicked.
+                // SAFETY: z-order and visibility of this thread's window.
+                unsafe {
+                    let _ = SetWindowPos(
+                        bar.window,
+                        Some(HWND_TOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                }
+                bar.shown = true;
+            }
+            if let Some(width) = wanted_cover {
+                if cover != Some(width) {
+                    cover = Some(width);
+                    crate::shell_mods::cover_clock(cover);
+                    settling = Instant::now() + Duration::from_secs(8);
+                }
+            }
+
+            // ── Sleep until there is something new to show ───────────────
+            let wait = if turning.is_some() {
+                Duration::from_millis(16)
+            } else {
+                let ms = chrono::Local::now().timestamp_subsec_millis() as u64;
+                // The next second, but never longer than the next look at
+                // the taskbars.
+                Duration::from_millis((1000 - ms.min(999)).min(250))
+            };
+            rest(wait);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_is_the_tray_button_whose_name_says_a_time() {
+        assert!(says_a_time("Clock 10:48 PM  5/12/2026"));
+        assert!(says_a_time("الساعة 10:48 م ‏5/‏12/‏2026"));
+        assert!(says_a_time("الساعة ١٠:٤٨ م"));
+        assert!(says_a_time("Uhr 22.48"));
+        assert!(!says_a_time("Notifications, do not disturb"));
+        assert!(!says_a_time("Speakers: 45%"));
+        assert!(!says_a_time(""));
+    }
+
+    #[test]
+    fn a_hijri_date_is_read_in_either_digits() {
+        assert_eq!(parse_hijri("25/6/1448"), Some((25, 6, 1448)));
+        assert_eq!(parse_hijri("٢٥/٦/١٤٤٨"), Some((25, 6, 1448)));
+        assert_eq!(
+            parse_hijri("\u{200f}25/\u{200f}6/\u{200f}1448"),
+            Some((25, 6, 1448))
+        );
+        // Windows answered in the Gregorian calendar: not a Hijri date.
+        assert_eq!(parse_hijri("5/12/2026"), None);
+        assert_eq!(parse_hijri("nonsense"), None);
+    }
+
+    #[test]
+    fn a_choice_from_an_older_version_still_reads() {
+        let saved: Saved = serde_json::from_str(r#"{"on":true,"clock":{"style":"Flip"}}"#).unwrap();
+        assert!(saved.on);
+        assert_eq!(saved.clock.style, crate::clock_face::Style::Flip);
+        assert!(
+            saved.clock.ampm,
+            "what the file doesn't say keeps its usual value"
+        );
+    }
+}

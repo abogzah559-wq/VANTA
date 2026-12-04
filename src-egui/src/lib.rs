@@ -10,6 +10,8 @@ pub mod app_icons;
 pub mod authenticode;
 pub mod brand;
 pub mod capture_link;
+pub mod clock_draw;
+pub mod clock_face;
 pub mod conflicts;
 pub mod dcomp_burst;
 pub mod desktop_icons;
@@ -56,6 +58,7 @@ pub mod single_instance;
 pub mod spark;
 pub mod steam_icons;
 pub mod system_reset;
+pub mod taskbar_clock;
 pub mod tempcolor;
 #[cfg(all(test, windows))]
 mod test_win;
