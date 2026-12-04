@@ -45,7 +45,7 @@ fn state() -> &'static Mutex<State> {
     S.get_or_init(|| {
         let saved = Saved::load();
         Mutex::new(State {
-            applied: saved.clone(),
+            applied: desktop_icons::applied().unwrap_or_else(|| saved.clone()),
             saved,
             apps: None,
             small: HashMap::new(),
@@ -530,13 +530,22 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
     ui.add_space(4.0);
     let busy = st.applying.is_some();
     let pending = st.saved != st.applied;
+    // Development: press one of the two buttons at the start.
+    let forced = if cfg!(debug_assertions) {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        let mut what = None;
+        ONCE.call_once(|| what = std::env::var("TZT_RIG_APPS_DO").ok());
+        what
+    } else {
+        None
+    };
     ui.horizontal(|ui| {
         let apply = ui
             .add_enabled_ui(!busy, |ui| {
                 theme::dialog_btn_primary(ui, tr("Apply to the desktop"))
             })
             .inner;
-        if apply.clicked() {
+        if apply.clicked() || forced.as_deref() == Some("apply") {
             st.saved.save();
             let saved = st.saved.clone();
             let apps = apps.clone();
@@ -557,7 +566,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                 theme::dialog_btn_secondary(ui, tr("All back to original"), dc)
             })
             .inner;
-        if back.clicked() {
+        if back.clicked() || forced.as_deref() == Some("original") {
             st.saved.look.mode = Mode::Original;
             st.saved.auto = false;
             st.saved.apps.clear();
@@ -596,7 +605,11 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                 let want = want.to_lowercase();
                 open = apps
                     .iter()
-                    .find(|a| !a.locked && a.name.to_lowercase().contains(&want))
+                    .find(|a| !a.locked && a.name.to_lowercase() == want)
+                    .or_else(|| {
+                        apps.iter()
+                            .find(|a| !a.locked && a.name.to_lowercase().contains(&want))
+                    })
                     .map(|a| a.key.clone());
             }
         });

@@ -125,7 +125,7 @@ pub fn auto_look(look: &Look, windows_dark: bool) -> Look {
 
 /// What was last put on the desktop (so a change of Windows' mode can put
 /// it there again).
-fn applied() -> Option<Saved> {
+pub fn applied() -> Option<Saved> {
     serde_json::from_slice(&std::fs::read(file("apps-applied.json")?).ok()?).ok()
 }
 
