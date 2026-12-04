@@ -981,13 +981,17 @@ fn paint_theme(p: &egui::Painter, r: Rect, theme: &str, no_start: bool) {
         let c = egui::pos2(x + size / 2.0, bar.center().y - 1.0);
         let cell = Rect::from_center_size(c, egui::vec2(size + 3.0, size + 3.0));
         match theme {
-            "pills" => p.rect_filled(cell, 4.0, Color32::from_white_alpha(40)),
-            "outline" => p.rect_stroke(
-                cell,
-                2.0,
-                Stroke::new(0.8, Color32::from_white_alpha(70)),
-                egui::StrokeKind::Inside,
-            ),
+            "pills" => {
+                p.rect_filled(cell, 4.0, Color32::from_white_alpha(40));
+            }
+            "outline" => {
+                p.rect_stroke(
+                    cell,
+                    2.0,
+                    Stroke::new(0.8, Color32::from_white_alpha(70)),
+                    egui::StrokeKind::Inside,
+                );
+            }
             _ => {}
         }
         let col = if i == 0 && !no_start {
