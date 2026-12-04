@@ -10,6 +10,7 @@ use crate::icon_looks::{self, Look, Mode};
 use crate::lock_ext::LockSafe;
 use crate::theme::{self, DialogColors};
 use crate::windows::apps_editor::{self, Editor};
+use crate::windows::apps_suggest::{self, Suggest};
 use crate::windows::ui_kit;
 use egui::{pos2, vec2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind};
 use image::RgbaImage;
@@ -31,6 +32,8 @@ struct State {
     textures: HashMap<String, egui::TextureHandle>,
     /// The app being edited, in its sheet.
     editor: Option<Editor>,
+    /// The shapes suggested for every app, in their sheet.
+    suggest: Option<Suggest>,
     picking: Option<(String, mpsc::Receiver<Option<String>>)>,
     /// An icon pack's file being chosen: to save into (`true`) or to take.
     pack: Option<(bool, mpsc::Receiver<Option<String>>)>,
@@ -50,6 +53,7 @@ fn state() -> &'static Mutex<State> {
             applying: None,
             textures: HashMap::new(),
             editor: None,
+            suggest: None,
             picking: None,
             pack: None,
             note: None,
@@ -352,6 +356,12 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
     // ── The apps ─────────────────────────────────────────────────────────
     let selected = st.editor.as_ref().map(|e| e.key.clone());
     let mut open: Option<String> = None;
+    let mut suggest_now = cfg!(debug_assertions) && {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        let mut first = false;
+        ONCE.call_once(|| first = std::env::var_os("TZT_RIG_APP_SUGGEST").is_some());
+        first
+    };
     card(
         ui,
         dc,
@@ -430,6 +440,21 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                     open = Some(app.key.clone());
                 }
             }
+            ui.add_space(8.0);
+            ui_kit::row(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(tr(
+                        "Let VANTA find a shape for each app by its name. You go through them before anything changes.",
+                    ))
+                    .size(12.5)
+                    .color(dc.muted),
+                );
+                ui.with_layout(ui_kit::end_layout(), |ui| {
+                    if theme::dialog_btn_secondary(ui, tr("Suggest for all apps"), dc).clicked() {
+                        suggest_now = true;
+                    }
+                });
+            });
         },
     );
 
@@ -579,22 +604,32 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
     if let Some(app) = open.and_then(|k| apps.iter().find(|a| a.key == k)) {
         st.editor = Some(Editor::open(app, &st.saved));
     }
+    if suggest_now && st.suggest.is_none() && st.editor.is_none() {
+        st.suggest = Some(apps_suggest::start(&apps, &st.saved, &ctx));
+    }
+    // The page's pane: from under the title bar to the window's far edge.
+    let clip = ui.clip_rect();
+    let screen = ctx.content_rect();
+    let pane = if ui_kit::rtl() {
+        Rect::from_min_max(
+            pos2(screen.left(), clip.top() - 18.0),
+            pos2(clip.right() + 24.0, screen.bottom()),
+        )
+    } else {
+        Rect::from_min_max(pos2(clip.left() - 24.0, clip.top() - 18.0), screen.max)
+    };
+    let suggesting = st.suggest.as_ref().is_some_and(|s| !s.closing);
+    let ts = ctx.animate_bool_with_time(egui::Id::unique("apps-suggest-in"), suggesting, 0.18);
+    if let Some(mut sg) = st.suggest.take() {
+        apps_suggest::show(&ctx, dc, &mut sg, &apps, &mut st.saved, pane, ts);
+        if !(sg.closing && ts <= 0.0) {
+            st.suggest = Some(sg);
+        }
+    }
     let shown = st.editor.as_ref().is_some_and(|e| !e.closing);
     let t = ctx.animate_bool_with_time(egui::Id::unique("apps-sheet-in"), shown, 0.18);
     if let Some(mut ed) = st.editor.take() {
         if let Some(app) = apps.iter().find(|a| a.key == ed.key) {
-            // The page's pane: from under the title bar to the window's
-            // far edge.
-            let clip = ui.clip_rect();
-            let screen = ctx.content_rect();
-            let pane = if ui_kit::rtl() {
-                Rect::from_min_max(
-                    pos2(screen.left(), clip.top() - 18.0),
-                    pos2(clip.right() + 24.0, screen.bottom()),
-                )
-            } else {
-                Rect::from_min_max(pos2(clip.left() - 24.0, clip.top() - 18.0), screen.max)
-            };
             let s = &mut *st;
             apps_editor::show(
                 &ctx,

@@ -292,7 +292,7 @@ fn rgb(c: Color32) -> [u8; 3] {
 
 /// The glyph an app starts with when a shape is first chosen: white on the
 /// app's own colour, or a logo on a light tile.
-fn first_glyph(hit: &Hit, app: &App) -> Glyph {
+pub(crate) fn first_glyph(hit: &Hit, app: &App) -> Glyph {
     let own = icon_looks::main_colour(&app.icon);
     if hit.palette {
         Glyph {
@@ -310,7 +310,7 @@ fn first_glyph(hit: &Hit, app: &App) -> Glyph {
     }
 }
 
-const UV: Rect = Rect {
+pub(crate) const UV: Rect = Rect {
     min: pos2(0.0, 0.0),
     max: pos2(1.0, 1.0),
 };
@@ -328,14 +328,33 @@ pub fn show(
     t: f32,
 ) {
     ed.pump(ctx);
+    let mut close = false;
+    sheet_area(ctx, dc, "apps-sheet", pane, t, &mut close, |ui| {
+        sheet(ui, dc, ed, app, saved, picking);
+    });
+    ed.closing |= close;
+}
+
+/// A sheet at the far edge of `pane`: what lies under it dims, and a
+/// click there or Escape sets `close`. `t` is how far it is in (0 gone,
+/// 1 fully shown).
+pub(crate) fn sheet_area(
+    ctx: &egui::Context,
+    dc: &DialogColors,
+    name: &'static str,
+    pane: Rect,
+    t: f32,
+    close: &mut bool,
+    add: impl FnOnce(&mut egui::Ui),
+) {
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        ed.closing = true;
+        *close = true;
     }
     let ease = 1.0 - (1.0 - t).powi(3);
     let rtl = ui_kit::rtl();
 
     // What lies under the sheet dims; a click there closes it.
-    egui::Area::new(egui::Id::unique("apps-sheet-dim"))
+    egui::Area::new(egui::Id::unique((name, "dim")))
         .order(egui::Order::Foreground)
         .fixed_pos(pane.min)
         .show(ctx, |ui| {
@@ -346,7 +365,7 @@ pub fn show(
                 Color32::from_black_alpha((120.0 * ease) as u8),
             );
             if resp.clicked() {
-                ed.closing = true;
+                *close = true;
             }
         });
 
@@ -356,7 +375,7 @@ pub fn show(
     } else {
         pane.right() - SHEET_W + slide
     };
-    let area = egui::Area::new(egui::Id::unique("apps-sheet"))
+    let area = egui::Area::new(egui::Id::unique(name))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(x, pane.top()))
         .show(ctx, |ui| {
@@ -374,7 +393,7 @@ pub fn show(
                 .show(ui, |ui| {
                     ui.set_width(SHEET_W);
                     ui.set_height(pane.height());
-                    sheet(ui, dc, ed, app, saved, picking);
+                    add(ui);
                 });
         });
     ctx.move_to_top(area.response.layer_id);

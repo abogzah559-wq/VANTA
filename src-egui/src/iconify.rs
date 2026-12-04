@@ -233,6 +233,91 @@ pub fn search(query: &str) -> Result<Vec<Hit>, Failed> {
     }
 }
 
+/// Words in a shape's name that say how it is drawn, not what it is.
+const STYLE_WORDS: [&str; 16] = [
+    "brand", "logo", "icon", "fill", "filled", "outline", "outlined", "line", "solid", "bold",
+    "twotone", "rounded", "round", "sharp", "baseline", "alt",
+];
+
+/// Whether the shape comes from a collection of apps' and companies' marks.
+fn is_brand(prefix: &str, name: &str) -> bool {
+    matches!(
+        prefix,
+        "simple-icons" | "logos" | "cib" | "devicon" | "devicon-plain" | "skill-icons" | "brandico"
+    ) || name.starts_with("brand-")
+        || name.ends_with("-brand")
+}
+
+/// The shape among `hits` that best stands for an app searched as
+/// `query`: one named exactly so, or starting with its first word; an
+/// app's own mark before a drawing of the word (Blender the program, not
+/// the kitchen one). With `brand_only` nothing but a mark will do — for a
+/// name cut short ("call of duty" → "call" must not become a telephone).
+pub fn best<'a>(hits: &'a [Hit], query: &str, brand_only: bool) -> Option<&'a Hit> {
+    let words: Vec<&str> = query.split(' ').filter(|w| !w.is_empty()).collect();
+    let first = *words.first()?;
+    if first.chars().count() < 3 {
+        return None;
+    }
+    let (joined, glued) = (words.join("-"), words.concat());
+    hits.iter()
+        .enumerate()
+        .filter_map(|(i, hit)| {
+            let (prefix, name) = parts(&hit.id)?;
+            let brand = is_brand(prefix, name);
+            if brand_only && !brand {
+                return None;
+            }
+            let core: Vec<&str> = name
+                .split('-')
+                .filter(|t| !STYLE_WORDS.contains(t))
+                .collect();
+            let whole = core.join("-");
+            let mut score = if whole == joined || whole == glued {
+                100
+            } else if core.first() == Some(&first) {
+                60 - 5 * (core.len() as i32 - 1)
+            } else {
+                return None;
+            };
+            if brand {
+                score += 30;
+            }
+            if !hit.palette {
+                score += 10;
+            }
+            if name
+                .split('-')
+                .any(|t| matches!(t, "outline" | "outlined" | "line"))
+            {
+                score -= 2;
+            }
+            // Equal scores: the library's own order.
+            Some((score, std::cmp::Reverse(i), hit))
+        })
+        .max_by_key(|(score, at, _)| (*score, *at))
+        .map(|(_, _, hit)| hit)
+}
+
+/// The shape to suggest for an app called `name`, by its full name first
+/// and then by fewer of its words. `Ok(None)` when nothing fits. Slow:
+/// call it off the UI thread.
+pub fn suggest(name: &str) -> Result<Option<Hit>, Failed> {
+    let mut query = query_for(name);
+    let mut cut = false;
+    while !query.is_empty() {
+        if let Some(hit) = best(&search(&query)?, &query, cut) {
+            return Ok(Some(hit.clone()));
+        }
+        match query.rsplit_once(' ') {
+            Some((shorter, _)) => query = shorter.to_owned(),
+            None => break,
+        }
+        cut = true;
+    }
+    Ok(None)
+}
+
 /// Whether `text` is an SVG picture (and not, say, an error page).
 fn is_svg(text: &str) -> bool {
     text.trim_start().starts_with("<svg") && text.len() < 1024 * 1024
@@ -357,6 +442,62 @@ mod tests {
             svg_url("mdi", "home"),
             "https://api.iconify.design/mdi/home.svg"
         );
+    }
+
+    fn hit(id: &str, palette: bool) -> Hit {
+        Hit {
+            id: id.to_owned(),
+            set: String::new(),
+            licence: "MIT".into(),
+            palette,
+        }
+    }
+
+    #[test]
+    fn the_suggestion_is_the_apps_own_mark_when_there_is_one() {
+        let hits = [
+            hit("mdi:blender", false),
+            hit("mdi:blender-outline", false),
+            hit("logos:blender", true),
+            hit("simple-icons:blender", false),
+            hit("mdi:blender-software", false),
+        ];
+        assert_eq!(
+            best(&hits, "blender", false).unwrap().id,
+            "simple-icons:blender"
+        );
+        let hits = [
+            hit("ic:baseline-discord", false),
+            hit("tabler:brand-discord", false),
+            hit("mdi:discord", false),
+        ];
+        assert_eq!(
+            best(&hits, "discord", false).unwrap().id,
+            "tabler:brand-discord"
+        );
+        // No mark: the plain drawing named so.
+        let hits = [hit("mdi:note-plus", false), hit("mdi:note", false)];
+        assert_eq!(best(&hits, "note", false).unwrap().id, "mdi:note");
+        let hits = [hit("simple-icons:obsstudio", false)];
+        assert_eq!(
+            best(&hits, "obs studio", false).unwrap().id,
+            "simple-icons:obsstudio"
+        );
+    }
+
+    #[test]
+    fn nothing_is_suggested_rather_than_something_unrelated() {
+        let phones = [hit("mdi:call", false), hit("ic:baseline-call", false)];
+        assert!(
+            best(&phones, "call", true).is_none(),
+            "a name cut short needs a mark"
+        );
+        assert!(best(&phones, "duty", false).is_none());
+        assert!(
+            best(&phones, "s h", false).is_none(),
+            "too short to mean anything"
+        );
+        assert!(best(&[], "discord", false).is_none());
     }
 
     #[test]

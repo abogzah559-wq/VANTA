@@ -1568,3 +1568,11 @@ The pack couldn't be saved there.	تعذّر حفظ الحزمة في هذا ا�
 That file isn't an icon pack VANTA can read.	هذا الملف ليس حزمة أيقونات يقرؤها VANTA.
 Taken: {} apps dressed. Apply to see them.	تم الاستيراد: {} تطبيق. اضغط «طبّق على سطح المكتب» لتراها.
 Taken: {} apps dressed, {} aren't on this PC. Apply to see them.	تم الاستيراد: {} تطبيق، و{} غير موجود على جهازك. اضغط «طبّق على سطح المكتب» لتراها.
+Suggestions	الاقتراحات
+The icon library can't be reached right now. Try again when you are online.	تعذّر الوصول إلى مكتبة الأيقونات الآن. حاول حين يتوفّر الإنترنت.
+Looking: {} of {} apps	جارٍ البحث: {} من {} تطبيق
+No shape in the library matches your apps' names. You can still search for each app yourself.	لا أيقونة في المكتبة تطابق أسماء تطبيقاتك. يمكنك البحث لكل تطبيق بنفسك.
+A shape was found for these apps. Switch off any you don't want; the others keep their icons.	وُجدت أيقونة لهذه التطبيقات. أطفئ ما لا تريده، وبقية التطبيقات تبقى على أيقوناتها.
+Use {} shapes	استعمل {} أيقونة
+Let VANTA find a shape for each app by its name. You go through them before anything changes.	دع VANTA يبحث عن أيقونة لكل تطبيق باسمه. تراجعها كلها قبل أن يتغيّر أي شيء.
+Suggest for all apps	اقترح لكل التطبيقات
