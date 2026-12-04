@@ -1576,3 +1576,22 @@ A shape was found for these apps. Switch off any you don't want; the others keep
 Use {} shapes	استعمل {} أيقونة
 Let VANTA find a shape for each app by its name. You go through them before anything changes.	دع VANTA يبحث عن أيقونة لكل تطبيق باسمه. تراجعها كلها قبل أن يتغيّر أي شيء.
 Suggest for all apps	اقترح لكل التطبيقات
+VANTA's clock	ساعة VANTA
+Time	الوقت
+12 hours	12 ساعة
+24 hours	24 ساعة
+AM and PM	ص / م
+Seconds	الثواني
+Date	التاريخ
+Day and date	اليوم والتاريخ
+Date only	التاريخ فقط
+Numbers	أرقام
+Calendar	التقويم
+Gregorian	ميلادي
+Hijri	هجري
+Geometric	هندسي
+Thmanyah	ثمانية
+Big	كبيرة
+Flip	قلّابة
+One line	سطر واحد
+Thin	رفيعة

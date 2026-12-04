@@ -1163,6 +1163,12 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
             "Clock and date",
             "The clock's look and colours on the taskbar",
             |ui| {
+                // VANTA's own clock, drawn over Windows' one; off, the
+                // looks below restyle Windows' clock instead.
+                if super::clock_ui::switch(ui, dc) {
+                    super::clock_ui::options(ui, dc);
+                    return;
+                }
                 let pictures: Vec<String> = shell_mods::CLOCK_STYLES
                     .iter()
                     .map(|(id, _)| format!("clock-{id}"))

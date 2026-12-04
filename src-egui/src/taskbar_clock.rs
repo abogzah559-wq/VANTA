@@ -11,7 +11,7 @@
 use crate::clock_face::{Clock, Now};
 use crate::lock_ext::LockSafe;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::Mutex;
 
 /// What is chosen, kept in VANTA's data folder.
@@ -38,8 +38,8 @@ pub fn load() -> Saved {
 static CHANGED: AtomicU32 = AtomicU32::new(0);
 static NOW: Mutex<Option<Saved>> = Mutex::new(None);
 
-/// What the clock's thread should draw.
-fn current() -> Saved {
+/// What is chosen now (what the clock's thread draws).
+pub fn current() -> Saved {
     NOW.lock_safe().get_or_insert_with(load).clone()
 }
 
@@ -56,6 +56,35 @@ pub fn set(saved: &Saved) {
     *NOW.lock_safe() = Some(saved.clone());
     CHANGED.fetch_add(1, Ordering::Relaxed);
     start();
+}
+
+/// Which end of the taskbar the clock was last found at: 0 not seen yet,
+/// 1 the left (a right-to-left Windows), 2 the right.
+static SIDE: AtomicU8 = AtomicU8::new(0);
+
+/// `clock` as it comes out on this PC's taskbar right now, `scale` pixels
+/// to the point, and whether the taskbar is light: for the pictures the
+/// choices are shown with.
+pub fn preview(clock: &Clock, scale: f32) -> Option<(image::RgbaImage, bool)> {
+    use crate::clock_face::{self, Setting, Type};
+    let families = clock.font.families();
+    let measure = |text: &str, t: Type| crate::clock_draw::measure(families, text, t);
+    #[cfg(windows)]
+    let light = win::light_taskbar();
+    #[cfg(not(windows))]
+    let light = false;
+    let setting = Setting {
+        arabic: crate::i18n::is_arabic(),
+        at_left: match SIDE.load(Ordering::Relaxed) {
+            0 => crate::i18n::is_arabic(),
+            side => side == 1,
+        },
+        light_taskbar: light,
+        families,
+        measure: &measure,
+    };
+    let face = clock_face::face(clock, &now(), &setting, None);
+    crate::clock_draw::picture(&face, scale).map(|p| (p, light))
 }
 
 /// Windows' own clock back ("Reset everything").
@@ -423,7 +452,7 @@ mod win {
         }
     }
 
-    fn light_taskbar() -> bool {
+    pub(super) fn light_taskbar() -> bool {
         use winreg::enums::HKEY_CURRENT_USER;
         winreg::RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
@@ -585,6 +614,7 @@ mod win {
                     bottom: button.bottom + dy,
                 };
                 let at_left = (button.left + button.right) / 2 < (at.left + at.right) / 2;
+                super::SIDE.store(if at_left { 1 } else { 2 }, Ordering::Relaxed);
                 let setting = Setting {
                     arabic: crate::i18n::is_arabic(),
                     at_left,
