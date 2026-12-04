@@ -29,6 +29,166 @@ struct State {
     message: Option<(String, bool, Instant)>,
     /// The test pattern shown full screen: on which screen, which pattern.
     test: Option<(usize, usize)>,
+    /// The guided calibration, while it runs.
+    wizard: Option<Wizard>,
+}
+
+/// One step of the guided calibration: what it shows and what its slider
+/// moves.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Step {
+    /// The screen's own brightness (DDC/CI), judged on near-black squares.
+    Brightness,
+    /// The screen's own contrast (DDC/CI), judged on near-white squares.
+    Contrast,
+    /// The darkest shades, through the colour curve.
+    Black,
+    /// The middle tones, through the colour curve.
+    Gamma,
+    /// Warm or cool whites.
+    Warmth,
+    /// Green or magenta whites.
+    Tint,
+    /// HDR: the darkest black the screen shows.
+    HdrBlack,
+    /// HDR: the brightest a small area gets.
+    HdrPeak,
+    /// HDR: the brightest the whole screen gets.
+    HdrFull,
+    /// HDR: how saturated colours look.
+    HdrSaturation,
+    /// Before and after; keep or not.
+    Done,
+}
+
+impl Step {
+    fn title(self) -> &'static str {
+        match self {
+            Step::Brightness => "Brightness",
+            Step::Contrast => "Contrast",
+            Step::Black => "Black level",
+            Step::Gamma => "Gamma",
+            Step::Warmth => "Warmth",
+            Step::Tint => "Tint",
+            Step::HdrBlack => "Darkest black",
+            Step::HdrPeak => "Peak brightness",
+            Step::HdrFull => "Full-screen brightness",
+            Step::HdrSaturation => "Colour saturation",
+            Step::Done => "Done",
+        }
+    }
+
+    fn hint(self) -> &'static str {
+        match self {
+            Step::Brightness => "Lower it until the first square disappears into the black, while the second stays just visible.",
+            Step::Contrast => "Raise it until the last squares are about to merge into the white, then step back one notch.",
+            Step::Black => "Move it until the first square disappears into the black, while the second stays just visible.",
+            Step::Gamma => "From a step back, move it until the middle patch melts into the lines around it.",
+            Step::Warmth => "Move it until the greys look neutral: neither blue nor orange.",
+            Step::Tint => "Move it until the greys look neutral: neither green nor pink.",
+            Step::HdrBlack => "Raise it until the squares just appear out of the black, then lower it until they are gone again.",
+            Step::HdrPeak => "Raise it until the pattern in the middle can no longer be seen.",
+            Step::HdrFull => "Raise it until the pattern in the middle can no longer be seen.",
+            Step::HdrSaturation => "Move it until the colours look rich but natural, not glowing.",
+            Step::Done => "Compare before and after. Keep it, and it stays on this screen at every sign-in.",
+        }
+    }
+}
+
+/// The guided calibration of one screen.
+struct Wizard {
+    rect: [i32; 4],
+    device: String,
+    monitor_id: String,
+    hmonitor: isize,
+    steps: Vec<Step>,
+    at: usize,
+    /// The colour curve as it was, and as it is being set.
+    start: ColorAdjust,
+    adj: ColorAdjust,
+    warmth: f32,
+    tint: f32,
+    /// The screen's own brightness and contrast: (min, now, max), and as
+    /// they were.
+    brightness: Option<(u32, u32, u32)>,
+    contrast: Option<(u32, u32, u32)>,
+    start_ddc: (Option<u32>, Option<u32>),
+    /// Showing how it was (the "before" of the last step).
+    before: bool,
+    /// HDR is on: the HDR steps, and their answers (nits, saturation).
+    hdr: Option<dcx::Hdr>,
+    hdr_black: f32,
+    hdr_peak: f32,
+    hdr_full: f32,
+    hdr_saturation: f32,
+    hdr_window: Option<crate::hdr_cal::Window>,
+}
+
+impl Wizard {
+    fn new(m: &Monitor, start: ColorAdjust) -> Self {
+        let mut steps = Vec::new();
+        let hdr = m.hdr.filter(|h| h.supported && h.on);
+        if hdr.is_some() {
+            // In HDR the colour curve doesn't apply: the HDR tests instead.
+            steps.extend([
+                Step::HdrBlack,
+                Step::HdrPeak,
+                Step::HdrFull,
+                Step::HdrSaturation,
+                Step::Done,
+            ]);
+        } else {
+            if m.brightness.is_some_and(|(a, _, b)| b > a) {
+                steps.push(Step::Brightness);
+            }
+            if m.contrast.is_some_and(|(a, _, b)| b > a) {
+                steps.push(Step::Contrast);
+            }
+            steps.extend([
+                Step::Black,
+                Step::Gamma,
+                Step::Warmth,
+                Step::Tint,
+                Step::Done,
+            ]);
+        }
+        // Warmth and tint as they come out of the saved gains.
+        let warmth = ((start.red - start.blue) / 0.3).clamp(-1.0, 1.0);
+        let tint = ((1.0 - start.green) / 0.15).clamp(-1.0, 1.0);
+        Self {
+            rect: m.rect,
+            device: m.device.clone(),
+            monitor_id: m.monitor_id.clone(),
+            hmonitor: m.hmonitor,
+            steps,
+            at: 0,
+            start,
+            adj: start,
+            warmth,
+            tint,
+            brightness: m.brightness,
+            contrast: m.contrast,
+            start_ddc: (m.brightness.map(|b| b.1), m.contrast.map(|c| c.1)),
+            before: false,
+            hdr,
+            hdr_black: 0.1,
+            hdr_peak: 600.0,
+            hdr_full: 400.0,
+            hdr_saturation: 1.0,
+            hdr_window: None,
+        }
+    }
+
+    fn step(&self) -> Step {
+        self.steps[self.at.min(self.steps.len() - 1)]
+    }
+
+    /// The gains from warmth and tint.
+    fn colour(&mut self) {
+        self.adj.red = 1.0 + 0.15 * self.warmth;
+        self.adj.blue = 1.0 - 0.15 * self.warmth;
+        self.adj.green = 1.0 - 0.15 * self.tint;
+    }
 }
 
 fn state() -> &'static Arc<Mutex<State>> {
@@ -274,6 +434,39 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
     let m = list[selected].clone();
     ui.add_space(10.0);
 
+    // Debug builds: `TZT_RIG_CALIBRATE=<step>` opens the calibration at that
+    // step, for screenshots.
+    if cfg!(debug_assertions) {
+        if let Some(at) = std::env::var("TZT_RIG_CALIBRATE")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| {
+                let start = st.adjust.get(&m.monitor_id).copied().unwrap_or_default();
+                let mut w = Wizard::new(&m, start);
+                w.at = at.min(w.steps.len() - 1);
+                st.wizard = Some(w);
+            });
+        }
+    }
+    // ── Guided calibration ───────────────────────────────────────────
+    ui_kit::group(
+        ui,
+        dc,
+        Some("Calibrate this screen"),
+        Some("A few full-screen tests, one at a time: move each slider until the picture looks right, and the screen is set from your answers. HDR screens get their own tests."),
+        |g| {
+            g.row("Start the tests", Some("Takes about a minute"), |ui| {
+                if crate::theme::dialog_btn_primary(ui, tr("Start")).clicked() {
+                    let start = st.adjust.get(&m.monitor_id).copied().unwrap_or_default();
+                    st.wizard = Some(Wizard::new(&m, start));
+                }
+            });
+        },
+    );
+    ui.add_space(14.0);
+
     // ── Light (DDC/CI) ───────────────────────────────────────────────
     section(
         ui,
@@ -486,6 +679,12 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
         }
     }
 
+    // The guided calibration, while it runs.
+    if st.wizard.is_some() {
+        drop(st);
+        wizard_window(ui.ctx());
+        return;
+    }
     // The test window, while open.
     if let Some((screen, pattern)) = st.test {
         let rect = list
@@ -716,6 +915,571 @@ fn steps(p: &egui::Painter, r: Rect, values: Vec<u8>, text: Color32) {
             v.to_string(),
             crate::fonts::medium(11.0),
             text,
+        );
+    }
+}
+
+/// The guided calibration on the chosen screen: the test picture (drawn
+/// here, or for HDR by its own HDR window), and a card with the step's
+/// slider.
+fn wizard_window(ctx: &egui::Context) {
+    let Some((rect, hdr)) = state()
+        .lock_safe()
+        .wizard
+        .as_ref()
+        .map(|w| (w.rect, w.hdr.is_some()))
+    else {
+        return;
+    };
+    let ppp = ctx.native_pixels_per_point().unwrap_or(1.0);
+    let full_pos = pos2(rect[0] as f32 / ppp, rect[1] as f32 / ppp);
+    let full_size = vec2(
+        (rect[2] - rect[0]) as f32 / ppp,
+        (rect[3] - rect[1]) as f32 / ppp,
+    );
+    // HDR: this window is only the card, over the HDR picture.
+    let (pos, size) = if hdr {
+        let card = card_rect(Rect::from_min_size(full_pos, full_size));
+        (card.min - vec2(16.0, 16.0), card.size() + vec2(32.0, 32.0))
+    } else {
+        (full_pos, full_size)
+    };
+    ctx.show_viewport_immediate(
+        egui::ViewportId::from_hash_of("vanta-calibration"),
+        egui::ViewportBuilder::default()
+            .with_title("VANTA calibration")
+            .with_position(pos)
+            .with_inner_size(size)
+            .with_decorations(false)
+            .with_always_on_top()
+            .with_transparent(hdr)
+            .with_taskbar(false),
+        |ctx, _| {
+            let shared = Arc::clone(state());
+            let mut st = shared.lock_safe();
+            let Some(mut w) = st.wizard.take() else {
+                return;
+            };
+            let mut finish: Option<bool> = None; // Some(keep)
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.viewport().close_requested()) {
+                finish = Some(false);
+            }
+            let step = w.step();
+            if w.hdr.is_some() {
+                let pic = match step {
+                    Step::HdrBlack => crate::hdr_cal::Picture {
+                        mode: 0,
+                        nits: w.hdr_black,
+                        saturation: 1.0,
+                    },
+                    Step::HdrPeak => crate::hdr_cal::Picture {
+                        mode: 1,
+                        nits: w.hdr_peak,
+                        saturation: 1.0,
+                    },
+                    Step::HdrFull => crate::hdr_cal::Picture {
+                        mode: 2,
+                        nits: w.hdr_full,
+                        saturation: 1.0,
+                    },
+                    _ => crate::hdr_cal::Picture {
+                        mode: 3,
+                        nits: 0.0,
+                        saturation: if w.before && step == Step::Done {
+                            1.0
+                        } else {
+                            w.hdr_saturation
+                        },
+                    },
+                };
+                match &w.hdr_window {
+                    Some(win) => *win.picture.lock_safe() = pic,
+                    None => w.hdr_window = Some(crate::hdr_cal::open(w.rect, pic)),
+                }
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        let card = ui.max_rect().shrink(16.0);
+                        card_ui(ui, card, &mut w, &mut finish);
+                    });
+                keep_on_top(ctx);
+            } else {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE.fill(Color32::BLACK))
+                    .show(ctx, |ui| {
+                        let r = ui.max_rect();
+                        let up = r.translate(vec2(0.0, -r.height() * 0.12));
+                        match step {
+                            Step::Brightness | Step::Black => {
+                                ui.painter().rect_filled(r, 0.0, Color32::BLACK);
+                                steps(
+                                    ui.painter(),
+                                    up,
+                                    (0..8).map(|i| (i * 3) as u8).collect(),
+                                    Color32::from_gray(90),
+                                );
+                            }
+                            Step::Contrast => {
+                                ui.painter().rect_filled(r, 0.0, Color32::WHITE);
+                                steps(
+                                    ui.painter(),
+                                    up,
+                                    (0..8).map(|i| (255 - 21 + i * 3) as u8).collect(),
+                                    Color32::from_gray(140),
+                                );
+                            }
+                            Step::Gamma => paint_gamma(ui, r),
+                            _ => paint_greys(ui, r),
+                        }
+                        let card = card_rect(r);
+                        card_ui(ui, card, &mut w, &mut finish);
+                    });
+                // Live: the curve on the graphics card.
+                let shown = if w.before && step == Step::Done {
+                    w.start
+                } else {
+                    w.adj
+                };
+                if Some(shown) != LAST_RAMP.lock_safe().replace(shown) {
+                    let _ = dcx::apply_ramp(&w.device, &shown.ramp());
+                }
+            }
+            match finish {
+                Some(keep) => {
+                    w.hdr_window = None;
+                    *LAST_RAMP.lock_safe() = None;
+                    if keep && w.hdr.is_some() {
+                        if let Some(hdr) = w.hdr {
+                            let (id, black, peak, sat) = (
+                                w.monitor_id.clone(),
+                                f64::from(w.hdr_black),
+                                f64::from(w.hdr_peak),
+                                f64::from(w.hdr_saturation),
+                            );
+                            let shared2 = Arc::clone(&shared);
+                            std::thread::spawn(move || {
+                                let r = crate::hdr_cal::keep(&hdr, &id, black, peak, sat);
+                                shared2.lock_safe().message = Some(match r {
+                                    Ok(()) => (
+                                        tr("Calibrated: the HDR profile is on this screen.")
+                                            .to_owned(),
+                                        true,
+                                        Instant::now(),
+                                    ),
+                                    Err(e) => (e, false, Instant::now()),
+                                });
+                            });
+                        }
+                    } else if keep {
+                        st.adjust.insert(w.monitor_id.clone(), w.adj);
+                        save(&st.adjust);
+                        let id = w.monitor_id.clone();
+                        let adj = w.adj;
+                        let shared2 = Arc::clone(&shared);
+                        std::thread::spawn(move || {
+                            if let Err(e) = dcx::keep(&id, &adj) {
+                                shared2.lock_safe().message = Some((e, false, Instant::now()));
+                            }
+                        });
+                        st.message = Some((
+                            tr("Calibrated: kept on this screen.").to_owned(),
+                            true,
+                            Instant::now(),
+                        ));
+                    } else if w.hdr.is_none() {
+                        // Back as it was: curve, brightness and contrast.
+                        let _ = dcx::apply_ramp(&w.device, &w.start.ramp());
+                        let (b, c, h) = (w.start_ddc.0, w.start_ddc.1, w.hmonitor);
+                        std::thread::spawn(move || {
+                            if let Some(b) = b {
+                                let _ = dcx::set_brightness(h, b);
+                            }
+                            if let Some(c) = c {
+                                let _ = dcx::set_contrast(h, c);
+                            }
+                        });
+                    }
+                    // The page reads the screens again (brightness moved).
+                    st.monitors = None;
+                    st.read_at = None;
+                }
+                None => st.wizard = Some(w),
+            }
+        },
+    );
+}
+
+/// The curve last put on the screen by the calibration (applied only when
+/// it changes).
+static LAST_RAMP: Mutex<Option<ColorAdjust>> = Mutex::new(None);
+
+fn card_rect(r: Rect) -> Rect {
+    let w = (r.width() * 0.42).clamp(460.0, 640.0);
+    Rect::from_center_size(pos2(r.center().x, r.bottom() - 150.0), vec2(w, 220.0))
+}
+
+/// Keeps the card above the HDR picture (both stay on top; the card must be
+/// the higher one).
+fn keep_on_top(ctx: &egui::Context) {
+    #[cfg(windows)]
+    {
+        let hwnd = crate::win_opacity::find_hwnd("VANTA calibration");
+        crate::win_opacity::raise_topmost(hwnd);
+    }
+    ctx.request_repaint_after(Duration::from_millis(500));
+}
+
+/// The step's card: title, what to look for, the slider, back and next.
+fn card_ui(ui: &mut egui::Ui, card: Rect, w: &mut Wizard, finish: &mut Option<bool>) {
+    let p = ui.painter().clone();
+    for k in 1..=8 {
+        let k = k as f32;
+        p.rect_filled(
+            card.expand(k * 1.5).translate(vec2(0.0, 3.0)),
+            20.0 + k,
+            Color32::from_black_alpha((34.0 / k) as u8),
+        );
+    }
+    p.rect_filled(
+        card,
+        20.0,
+        Color32::from_rgba_premultiplied(24, 24, 28, 248),
+    );
+    p.rect_stroke(
+        card,
+        20.0,
+        Stroke::new(1.0, Color32::from_rgb(58, 58, 66)),
+        egui::StrokeKind::Inside,
+    );
+    let step = w.step();
+    let inner = card.shrink2(vec2(26.0, 20.0));
+    // Step dots.
+    let n = w.steps.len();
+    for i in 0..n {
+        let c = pos2(
+            inner.center().x + (i as f32 - (n - 1) as f32 / 2.0) * 14.0,
+            inner.top() + 4.0,
+        );
+        let on = i == w.at;
+        p.circle_filled(
+            c,
+            if on { 4.0 } else { 3.0 },
+            if on {
+                Color32::from_rgb(236, 238, 244)
+            } else {
+                Color32::from_gray(80)
+            },
+        );
+    }
+    p.text(
+        pos2(inner.center().x, inner.top() + 30.0),
+        egui::Align2::CENTER_CENTER,
+        tr(step.title()),
+        crate::fonts::medium(19.0),
+        Color32::from_rgb(240, 241, 245),
+    );
+    let hint = p.layout(
+        tr(step.hint()).to_owned(),
+        egui::FontId::proportional(13.0),
+        Color32::from_gray(165),
+        inner.width(),
+    );
+    let hint_h = hint.size().y;
+    p.galley(
+        pos2(inner.center().x - hint.size().x / 2.0, inner.top() + 50.0),
+        hint,
+        Color32::from_gray(165),
+    );
+    let slider_y = inner.top() + 62.0 + hint_h + 18.0;
+    let track = Rect::from_min_size(
+        pos2(inner.left() + 10.0, slider_y - 12.0),
+        vec2(inner.width() - 20.0, 24.0),
+    );
+    // The value the slider moves, as 0…1.
+    let (mut t, label) = match step {
+        Step::Brightness | Step::Contrast => {
+            let v = if step == Step::Brightness {
+                w.brightness
+            } else {
+                w.contrast
+            };
+            let (a, now, b) = v.unwrap_or((0, 50, 100));
+            (
+                now.saturating_sub(a) as f32 / b.saturating_sub(a).max(1) as f32,
+                format!("{now}"),
+            )
+        }
+        Step::Black => (
+            (w.adj.black + 0.15) / 0.3,
+            format!("{:+.0}", w.adj.black * 100.0),
+        ),
+        Step::Gamma => ((w.adj.gamma - 0.7) / 0.7, format!("{:.2}", w.adj.gamma)),
+        Step::Warmth => ((w.warmth + 1.0) / 2.0, format!("{:+.0}", w.warmth * 100.0)),
+        Step::Tint => ((w.tint + 1.0) / 2.0, format!("{:+.0}", w.tint * 100.0)),
+        Step::HdrBlack => (w.hdr_black / 0.5, format!("{:.3} nits", w.hdr_black)),
+        Step::HdrPeak => (
+            (w.hdr_peak - 100.0) / 1900.0,
+            format!("{:.0} nits", w.hdr_peak),
+        ),
+        Step::HdrFull => (
+            (w.hdr_full - 100.0) / 1900.0,
+            format!("{:.0} nits", w.hdr_full),
+        ),
+        Step::HdrSaturation => (
+            w.hdr_saturation - 0.5,
+            format!("{:.0} %", w.hdr_saturation * 100.0),
+        ),
+        Step::Done => (0.0, String::new()),
+    };
+    t = t.clamp(0.0, 1.0);
+    if step != Step::Done {
+        let id = ui.scope_id().with(("cal", w.at));
+        let resp = ui.interact(track, id, egui::Sense::click_and_drag());
+        if let Some(pos) = resp.interact_pointer_pos() {
+            if resp.dragged() || resp.clicked() {
+                t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+                apply_t(w, step, t);
+            }
+        }
+        // Arrow keys for fine steps.
+        let nudge = ui.ctx().input(|i| {
+            if i.key_pressed(egui::Key::ArrowLeft) {
+                -1.0
+            } else if i.key_pressed(egui::Key::ArrowRight) {
+                1.0
+            } else {
+                0.0
+            }
+        });
+        if nudge != 0.0 {
+            let unit = match step {
+                Step::Brightness | Step::Contrast => {
+                    let v = if step == Step::Brightness {
+                        w.brightness
+                    } else {
+                        w.contrast
+                    };
+                    let (a, _, b) = v.unwrap_or((0, 50, 100));
+                    1.0 / b.saturating_sub(a).max(1) as f32
+                }
+                _ => 0.01,
+            };
+            t = (t + nudge * unit).clamp(0.0, 1.0);
+            apply_t(w, step, t);
+        }
+        let line = Rect::from_center_size(track.center(), vec2(track.width(), 4.0));
+        p.rect_filled(line, 2.0, Color32::from_gray(64));
+        p.rect_filled(
+            Rect::from_min_max(
+                line.min,
+                pos2(line.left() + line.width() * t, line.bottom()),
+            ),
+            2.0,
+            Color32::from_rgb(214, 218, 228),
+        );
+        p.circle_filled(
+            pos2(line.left() + line.width() * t, line.center().y),
+            if resp.hovered() || resp.dragged() {
+                9.0
+            } else {
+                8.0
+            },
+            Color32::WHITE,
+        );
+        p.text(
+            pos2(track.right(), track.top() - 6.0),
+            egui::Align2::RIGHT_BOTTOM,
+            label,
+            crate::fonts::medium(12.0),
+            Color32::from_gray(170),
+        );
+    } else {
+        // Before / after.
+        let half = Rect::from_center_size(track.center(), vec2(220.0, 30.0));
+        let left = Rect::from_min_max(half.min, pos2(half.center().x, half.bottom()));
+        let right = Rect::from_min_max(pos2(half.center().x, half.top()), half.max);
+        p.rect_filled(half, 15.0, Color32::from_gray(40));
+        let on = if w.before { left } else { right };
+        p.rect_filled(on.shrink(2.0), 13.0, Color32::from_gray(80));
+        for (r, text, before) in [(left, "Before", true), (right, "After", false)] {
+            p.text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                tr(text),
+                crate::fonts::medium(12.5),
+                Color32::WHITE,
+            );
+            if ui
+                .interact(r, ui.scope_id().with(("ba", before)), egui::Sense::click())
+                .clicked()
+            {
+                w.before = before;
+            }
+        }
+    }
+    // Back (or cancel) and next (or keep).
+    let by = inner.bottom() - 16.0;
+    let btn = |r: Rect, text: &str, primary: bool, hover: bool| {
+        let fill = match (primary, hover) {
+            (true, true) => Color32::from_rgb(250, 250, 252),
+            (true, false) => Color32::from_rgb(232, 234, 240),
+            (false, true) => Color32::from_gray(58),
+            (false, false) => Color32::from_gray(44),
+        };
+        p.rect_filled(r, 16.0, fill);
+        p.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            tr(text),
+            crate::fonts::medium(13.0),
+            if primary {
+                Color32::from_rgb(20, 20, 24)
+            } else {
+                Color32::WHITE
+            },
+        );
+    };
+    let next_r = Rect::from_center_size(pos2(inner.right() - 70.0, by), vec2(130.0, 34.0));
+    let back_r = Rect::from_center_size(pos2(inner.left() + 70.0, by), vec2(130.0, 34.0));
+    let last = step == Step::Done;
+    let nr = ui.interact(next_r, ui.scope_id().with("next"), egui::Sense::click());
+    btn(
+        next_r,
+        if last { "Keep" } else { "Next" },
+        true,
+        nr.hovered(),
+    );
+    if nr.clicked() || ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
+        if last {
+            *finish = Some(true);
+        } else {
+            w.at += 1;
+        }
+    }
+    let br = ui.interact(back_r, ui.scope_id().with("back"), egui::Sense::click());
+    btn(
+        back_r,
+        if w.at == 0 { "Cancel" } else { "Back" },
+        false,
+        br.hovered(),
+    );
+    if br.clicked() {
+        if w.at == 0 {
+            *finish = Some(false);
+        } else {
+            w.at -= 1;
+            w.before = false;
+        }
+    }
+}
+
+/// Moves the step's value to `t` (0…1).
+fn apply_t(w: &mut Wizard, step: Step, t: f32) {
+    match step {
+        Step::Brightness | Step::Contrast => {
+            let slot = if step == Step::Brightness {
+                &mut w.brightness
+            } else {
+                &mut w.contrast
+            };
+            if let Some((a, now, b)) = slot.as_mut() {
+                let v = (*a as f32 + t * b.saturating_sub(*a) as f32).round() as u32;
+                if v != *now {
+                    *now = v;
+                    // DDC/CI is slow: the latest value wins, one at a time.
+                    *DDC_NEXT.lock_safe() = Some((w.hmonitor, step == Step::Brightness, v));
+                    ddc_worker();
+                }
+            }
+        }
+        Step::Black => w.adj.black = -0.15 + 0.3 * t,
+        Step::Gamma => w.adj.gamma = 0.7 + 0.7 * t,
+        Step::Warmth => {
+            w.warmth = t * 2.0 - 1.0;
+            w.colour();
+        }
+        Step::Tint => {
+            w.tint = t * 2.0 - 1.0;
+            w.colour();
+        }
+        Step::HdrBlack => w.hdr_black = 0.5 * t,
+        Step::HdrPeak => w.hdr_peak = 100.0 + 1900.0 * t,
+        Step::HdrFull => w.hdr_full = 100.0 + 1900.0 * t,
+        Step::HdrSaturation => w.hdr_saturation = 0.5 + t,
+        Step::Done => {}
+    }
+}
+
+/// The next brightness or contrast for the screen: (monitor, brightness?,
+/// value).
+static DDC_NEXT: Mutex<Option<(isize, bool, u32)>> = Mutex::new(None);
+
+/// One thread sends the latest brightness or contrast, then the next.
+fn ddc_worker() {
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if BUSY.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        loop {
+            let next = DDC_NEXT.lock_safe().take();
+            let Some((h, brightness, v)) = next else {
+                break;
+            };
+            if brightness {
+                let _ = dcx::set_brightness(h, v);
+            } else {
+                let _ = dcx::set_contrast(h, v);
+            }
+        }
+        BUSY.store(false, std::sync::atomic::Ordering::Release);
+    });
+}
+
+/// Fine lines around a grey patch: at the right gamma the patch melts in.
+fn paint_gamma(ui: &mut egui::Ui, r: Rect) {
+    let p = ui.painter();
+    let ppp = ui.ctx().pixels_per_point();
+    let line = 1.0 / ppp;
+    let area = Rect::from_center_size(
+        r.center() - vec2(0.0, r.height() * 0.12),
+        vec2(r.width() * 0.5, r.height() * 0.45),
+    );
+    let mut y = area.top();
+    let mut on = false;
+    while y < area.bottom() {
+        p.rect_filled(
+            Rect::from_min_max(pos2(area.left(), y), pos2(area.right(), y + line)),
+            0.0,
+            if on { Color32::WHITE } else { Color32::BLACK },
+        );
+        on = !on;
+        y += line;
+    }
+    let patch =
+        Rect::from_center_size(area.center(), vec2(area.width() * 0.4, area.height() * 0.4));
+    p.rect_filled(patch, 0.0, grey(186));
+}
+
+/// Neutral greys, dark to light, to judge the white balance on.
+fn paint_greys(ui: &mut egui::Ui, r: Rect) {
+    let p = ui.painter();
+    p.rect_filled(r, 0.0, grey(18));
+    let area = Rect::from_center_size(
+        r.center() - vec2(0.0, r.height() * 0.12),
+        vec2(r.width() * 0.6, r.height() * 0.42),
+    );
+    let n = 9;
+    let w = area.width() / n as f32;
+    for i in 0..n {
+        let v = 40 + i * 215 / (n - 1);
+        p.rect_filled(
+            Rect::from_min_size(
+                pos2(area.left() + i as f32 * w, area.top()),
+                vec2(w + 1.0, area.height()),
+            ),
+            0.0,
+            grey(v as u8),
         );
     }
 }

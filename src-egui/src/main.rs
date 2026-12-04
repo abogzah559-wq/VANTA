@@ -724,6 +724,9 @@ impl eframe::App for TztRigApp {
                     if std::env::var("TZT_RIG_OPEN_PANEL").is_ok_and(|v| v == "filters") {
                         self.capture_panel.page = app::capture_panel::Page::Filters;
                     }
+                    if std::env::var("TZT_RIG_OPEN_PANEL").is_ok_and(|v| v == "viewer") {
+                        self.capture_panel.open_first = true;
+                    }
                 });
             }
         }

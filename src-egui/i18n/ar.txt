@@ -1490,3 +1490,26 @@ Two docks on one screen sit on top of each other. Close one of them.	شريطا�
 It sets the screen's colour curve too, so your adjustments in Screen light and colour are undone. Close it, or reset those adjustments.	يغيّر منحنى ألوان الشاشة أيضًا، فتُلغى تعديلاتك في «إضاءة الشاشة والألوان». أغلقه، أو أعد ضبط تلك التعديلات.
 CPU sensors	حساسات المعالج
 PawnIO driver · CPU temperature and power	تعريف PawnIO · حرارة المعالج واستهلاكه للطاقة
+Calibrate this screen	معايرة هذه الشاشة
+A few full-screen tests, one at a time: move each slider until the picture looks right, and the screen is set from your answers. HDR screens get their own tests.	اختبارات قليلة بملء الشاشة، واحد تلو الآخر: حرّك كل شريط حتى تبدو الصورة صحيحة، وتُضبط الشاشة من إجاباتك. شاشات HDR لها اختباراتها الخاصة.
+Start the tests	ابدأ الاختبارات
+Takes about a minute	تستغرق دقيقة تقريبًا
+Warmth	دفء الألوان
+Darkest black	أعمق أسود
+Peak brightness	ذروة السطوع
+Full-screen brightness	سطوع الشاشة كاملة
+Colour saturation	تشبّع الألوان
+Lower it until the first square disappears into the black, while the second stays just visible.	اخفضه حتى يختفي المربع الأول في السواد، ويبقى الثاني ظاهرًا بالكاد.
+Raise it until the last squares are about to merge into the white, then step back one notch.	ارفعه حتى تكاد المربعات الأخيرة تذوب في الأبيض، ثم ارجع درجة واحدة.
+Move it until the first square disappears into the black, while the second stays just visible.	حرّكه حتى يختفي المربع الأول في السواد، ويبقى الثاني ظاهرًا بالكاد.
+From a step back, move it until the middle patch melts into the lines around it.	ابتعد قليلًا عن الشاشة، وحرّكه حتى يذوب المربع الأوسط في الخطوط حوله.
+Move it until the greys look neutral: neither blue nor orange.	حرّكه حتى يبدو الرمادي محايدًا: لا أزرق ولا برتقالي.
+Move it until the greys look neutral: neither green nor pink.	حرّكه حتى يبدو الرمادي محايدًا: لا أخضر ولا وردي.
+Raise it until the squares just appear out of the black, then lower it until they are gone again.	ارفعه حتى تظهر المربعات من السواد، ثم اخفضه حتى تختفي من جديد.
+Raise it until the pattern in the middle can no longer be seen.	ارفعه حتى لا يعود النقش في المنتصف ظاهرًا.
+Move it until the colours look rich but natural, not glowing.	حرّكه حتى تبدو الألوان غنية لكن طبيعية، غير متوهّجة.
+Compare before and after. Keep it, and it stays on this screen at every sign-in.	قارن قبل وبعد. احفظها، وتبقى على هذه الشاشة في كل تسجيل دخول.
+Before	قبل
+After	بعد
+Calibrated: kept on this screen.	تمت المعايرة وحُفظت على هذه الشاشة.
+Calibrated: the HDR profile is on this screen.	تمت المعايرة: ملف HDR مفعّل على هذه الشاشة.

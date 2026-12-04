@@ -351,48 +351,8 @@ fn paint_preview(
     paint_taskbar(&clip, r, want, style, 1.0);
 }
 
-/// A choice drawn as a picture with its name under it; returns a click.
-fn tile(
-    ui: &mut egui::Ui,
-    dc: &DialogColors,
-    size: egui::Vec2,
-    chosen: bool,
-    name: &str,
-    paint: impl FnOnce(&egui::Painter, Rect),
-) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(size + vec2(0.0, 26.0), egui::Sense::click());
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let pic = Rect::from_min_size(rect.min, size);
-    let hover = ui
-        .ctx()
-        .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
-    let p = ui.painter();
-    p.rect_filled(pic, 12.0, dc.inset);
-    paint(&p.with_clip_rect(pic.shrink(1.0)), pic.shrink(1.0));
-    let ring = if chosen {
-        Stroke::new(2.5, ACCENT)
-    } else {
-        Stroke::new(1.0, dc.card_border.lerp_to_gamma(dc.muted, hover * 0.6))
-    };
-    p.rect_stroke(pic, 12.0, ring, egui::StrokeKind::Inside);
-    if chosen {
-        let c = pos2(pic.right() - 14.0, pic.top() + 14.0);
-        p.circle_filled(c, 9.0, ACCENT);
-        let st = Stroke::new(2.0, Color32::WHITE);
-        p.line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.0)], st);
-        p.line_segment([c + vec2(-1.0, 3.0), c + vec2(4.5, -3.5)], st);
-    }
-    p.text(
-        pos2(pic.center().x, pic.bottom() + 14.0),
-        egui::Align2::CENTER_CENTER,
-        tr(name),
-        crate::fonts::medium(12.5),
-        if chosen { dc.title } else { dc.muted },
-    );
-    resp.clicked()
-}
-
-/// A row of tiles, one per option, filling the width.
+/// The options one under the other: each a row with its name and a small
+/// preview under the name; the chosen one is marked.
 fn tiles<T: PartialEq + Clone>(
     ui: &mut egui::Ui,
     dc: &DialogColors,
@@ -401,20 +361,76 @@ fn tiles<T: PartialEq + Clone>(
     options: &[(T, &str)],
     paint: impl Fn(&egui::Painter, Rect, &T),
 ) {
-    let n = options.len().max(1) as f32;
-    let gap = 14.0;
-    let w = ((ui.available_width() - gap * (n - 1.0)) / n).min(220.0);
-    let size = vec2(w, (w * 0.56).round());
+    let pic = vec2(176.0, 64.0);
     ui.push_id(key, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for (v, name) in options {
-                let chosen = *value == *v;
-                if tile(ui, dc, size, chosen, name, |p, r| paint(p, r, v)) {
-                    *value = v.clone();
-                }
+        ui.spacing_mut().item_spacing.y = 6.0;
+        for (i, (v, name)) in options.iter().enumerate() {
+            let chosen = *value == *v;
+            let w = ui.available_width();
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, pic.y + 46.0), egui::Sense::click());
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let hover = ui
+                .ctx()
+                .animate_bool_with_time(resp.id.with(i), resp.hovered(), 0.12);
+            let p = ui.painter();
+            let bg = if chosen {
+                dc.inset
+            } else {
+                dc.card.lerp_to_gamma(dc.inset, hover)
+            };
+            p.rect_filled(rect, 12.0, bg);
+            if chosen {
+                p.rect_stroke(
+                    rect,
+                    12.0,
+                    Stroke::new(1.5, ACCENT),
+                    egui::StrokeKind::Inside,
+                );
             }
-        });
+            let rtl = ui_kit::rtl();
+            let pad = 14.0;
+            // The round mark, then the name.
+            let mark_x = if rtl {
+                rect.right() - pad - 9.0
+            } else {
+                rect.left() + pad + 9.0
+            };
+            let c = pos2(mark_x, rect.top() + 21.0);
+            if chosen {
+                p.circle_filled(c, 9.0, ACCENT);
+                let st = Stroke::new(2.0, Color32::WHITE);
+                p.line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.0)], st);
+                p.line_segment([c + vec2(-1.0, 3.0), c + vec2(4.5, -3.5)], st);
+            } else {
+                p.circle_stroke(c, 8.5, Stroke::new(1.5, dc.muted));
+            }
+            let (text_pos, align) = if rtl {
+                (pos2(c.x - 18.0, c.y), egui::Align2::RIGHT_CENTER)
+            } else {
+                (pos2(c.x + 18.0, c.y), egui::Align2::LEFT_CENTER)
+            };
+            p.text(
+                text_pos,
+                align,
+                tr(name),
+                crate::fonts::medium(13.5),
+                if chosen { dc.title } else { dc.muted },
+            );
+            // The small preview under the name.
+            let px = if rtl { text_pos.x - pic.x } else { text_pos.x };
+            let r = Rect::from_min_size(pos2(px, rect.top() + 36.0), pic);
+            p.rect_filled(r, 8.0, dc.card);
+            paint(&p.with_clip_rect(r.shrink(1.0)), r.shrink(1.0), v);
+            p.rect_stroke(
+                r,
+                8.0,
+                Stroke::new(1.0, dc.card_border),
+                egui::StrokeKind::Inside,
+            );
+            if resp.clicked() {
+                *value = v.clone();
+            }
+        }
     });
 }
 
@@ -480,7 +496,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
 
     // ── The preview ───────────────────────────────────────────────────
     let w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(w, (w * 0.42).min(360.0)), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(w, (w * 0.34).min(260.0)), egui::Sense::hover());
     let wall_tex = {
         let ctx = ui.ctx().clone();
         let id = egui::Id::unique("aesthetics-wallpaper");

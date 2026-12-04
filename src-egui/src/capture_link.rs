@@ -133,9 +133,7 @@ pub fn open_path(path: &Path) {
 
 /// Shows the file in its folder, selected.
 pub fn show_in_folder(path: &Path) {
-    let _ = std::process::Command::new(tzt_core::tweaks::system_tool("explorer.exe"))
-        .arg(format!("/select,{}", path.display()))
-        .spawn();
+    crate::shell_select::show_in_folder(path);
 }
 
 /// The notification for an event, if it gets one.

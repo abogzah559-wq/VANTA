@@ -25,6 +25,7 @@ pub mod game_window;
 pub mod geometry;
 pub mod gpu_guard;
 pub mod gpu_process;
+pub mod hdr_cal;
 #[cfg(windows)]
 pub mod hotkey;
 pub mod i18n;
@@ -42,6 +43,7 @@ pub mod ring;
 pub mod runtime;
 pub mod screen_color;
 pub mod screen_fx;
+pub mod shell_select;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod spark;

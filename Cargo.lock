@@ -4334,7 +4334,6 @@ dependencies = [
  "tzt-core",
  "tzt-fps",
  "ureq",
- "vanta-shell",
  "wgpu",
  "windows",
  "windows-core",
@@ -4467,14 +4466,6 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "vanta-shell"
-version = "0.1.0"
-dependencies = [
- "windows",
- "windows-core",
 ]
 
 [[package]]

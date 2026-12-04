@@ -591,14 +591,18 @@ pub fn overlay_anchor_position(
     let [mx, my, mw, mh] = monitor;
     let [w, h] = size;
     let [ix, iy] = content_inset;
-    match anchor {
+    let [x, y] = match anchor {
         "top-center" => [mx + ((mw - w) / 2.0).round(), my + margin - iy],
         "bottom-center" => [mx + ((mw - w) / 2.0).round(), my + mh - h - margin + iy],
         "top-left" => [mx + margin - ix, my + margin - iy],
         "bottom-left" => [mx + margin - ix, my + mh - h - margin + iy],
         "bottom-right" => [mx + mw - w - margin + ix, my + mh - h - margin + iy],
         _ => [mx + mw - w - margin + ix, my + margin - iy], // "top-right" (default)
-    }
+    };
+    // Never past the screen's edges: with the card's inner padding pulled
+    // back out, a small margin would put the card's edge (and, with the
+    // island open, the island) partly off screen.
+    [x.min(mx + mw - w).max(mx), y.min(my + mh - h).max(my)]
 }
 
 /// Where the tray hover card goes, in physical pixels: centred over the tray
@@ -1014,6 +1018,19 @@ mod tests {
             overlay_anchor_position("free", 10.0, size, monitor, [0.0, 0.0]),
             overlay_anchor_position("top-right", 10.0, size, monitor, [0.0, 0.0])
         );
+    }
+
+    #[test]
+    fn overlay_anchor_position_never_leaves_the_screen() {
+        // A margin smaller than the card's padding would put the card's
+        // edge past the screen's; it stays on the screen instead.
+        let monitor = [0.0, 0.0, 1920.0, 1080.0];
+        let [x, y] =
+            overlay_anchor_position("top-right", 2.0, [300.0, 500.0], monitor, [12.0, 12.0]);
+        assert!(x + 300.0 <= 1920.0 && y >= 0.0);
+        let [x, y] =
+            overlay_anchor_position("bottom-left", 0.0, [300.0, 500.0], monitor, [12.0, 12.0]);
+        assert!(x >= 0.0 && y + 500.0 <= 1080.0);
     }
 
     #[test]

@@ -206,6 +206,9 @@ pub struct Hdr {
     pub adapter_low: u32,
     pub adapter_high: i32,
     pub target: u32,
+    /// The desktop source this screen shows (what HDR profiles are tied
+    /// to, with the adapter).
+    pub source: u32,
 }
 
 #[cfg(windows)]
@@ -242,7 +245,7 @@ mod win {
     }
 
     /// Every active display path: (GDI name, friendly name, adapter, target).
-    fn paths() -> Vec<(String, String, LUID, u32)> {
+    fn paths() -> Vec<(String, String, LUID, u32, u32)> {
         let mut out = Vec::new();
         let (mut np, mut nm) = (0u32, 0u32);
         // SAFETY: sizes for the query below.
@@ -298,12 +301,13 @@ mod win {
                 from_wide(&tgt.monitorFriendlyDeviceName),
                 p.targetInfo.adapterId,
                 p.targetInfo.id,
+                p.sourceInfo.id,
             ));
         }
         out
     }
 
-    fn hdr_of(adapter: LUID, target: u32) -> Option<Hdr> {
+    fn hdr_of(adapter: LUID, target: u32, source: u32) -> Option<Hdr> {
         let mut info = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO {
             header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
                 r#type: DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
@@ -325,6 +329,7 @@ mod win {
             adapter_low: adapter.LowPart,
             adapter_high: adapter.HighPart,
             target,
+            source,
         })
     }
 
@@ -449,7 +454,7 @@ mod win {
                 .map(|p| p.1.clone())
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| device.trim_start_matches(r"\\.\").to_owned());
-            let hdr = path.and_then(|p| hdr_of(p.2, p.3));
+            let hdr = path.and_then(|p| hdr_of(p.2, p.3, p.4));
             let (brightness, contrast) = read_ddc(hmon);
             out.push(Monitor {
                 monitor_id: monitor_id(&device),

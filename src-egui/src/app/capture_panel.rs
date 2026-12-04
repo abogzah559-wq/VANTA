@@ -97,6 +97,12 @@ pub(crate) struct CapturePanel {
     reveal: super::popup::Reveal,
     /// The clip or screenshot open in the panel.
     viewer: Option<Viewer>,
+    /// The window spans the whole screen (the viewer is open beside the
+    /// panel), as last sized.
+    wide: bool,
+    /// Opens the newest capture once the gallery is read (a debug switch,
+    /// `TZT_RIG_OPEN_PANEL=viewer`).
+    pub(crate) open_first: bool,
 }
 
 /// A picture's pixels (RGBA, width, height), filled in by a thread.
@@ -954,9 +960,17 @@ impl TztRigApp {
             let vctx = ui.ctx().clone();
             let k = vctx.pixels_per_point();
             let height = screen[3] / k;
+            // The viewer opens big beside the panel, like the NVIDIA app's:
+            // the window then covers the whole screen.
+            let wide = panel.page == Page::Viewer && panel.viewer.is_some();
+            let width = if wide { screen[2] / k } else { WIDTH };
             panel
                 .reveal
-                .tick(&vctx, TITLE, egui::vec2(WIDTH, height), dcomp, main_hwnd);
+                .tick(&vctx, TITLE, egui::vec2(width, height), dcomp, main_hwnd);
+            if panel.frames > 1 && wide != panel.wide {
+                vctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(width, height)));
+            }
+            panel.wide = wide;
             #[cfg(windows)]
             if panel.frames <= 3 {
                 let hwnd = tzt_rig::win_opacity::find_hwnd(TITLE);
@@ -988,7 +1002,13 @@ impl TztRigApp {
 
             // The panel slides in from the left edge.
             let full = ui.max_rect();
-            let rect = full.translate(egui::vec2(-(1.0 - slide) * WIDTH, 0.0));
+            let strip = egui::Rect::from_min_size(full.min, egui::vec2(WIDTH, full.height()));
+            if wide {
+                let stage =
+                    egui::Rect::from_min_max(egui::pos2(full.left() + WIDTH, full.top()), full.max);
+                viewer_stage(ui, stage, panel, &mut asks);
+            }
+            let rect = strip.translate(egui::vec2(-(1.0 - slide) * WIDTH, 0.0));
             ui.painter().rect_filled(rect, 0.0, BG);
             ui.painter().line_segment(
                 [
@@ -1039,6 +1059,18 @@ impl TztRigApp {
             }
         });
 
+        if self.capture_panel.open_first {
+            let has = self
+                .capture_panel
+                .gallery
+                .lock_safe()
+                .as_ref()
+                .is_some_and(|v| !v.is_empty());
+            if has {
+                self.capture_panel.open_first = false;
+                asks.view = Some(0);
+            }
+        }
         for (write, change) in edits {
             tzt_rig::windows::settings::update_live(
                 &self.dialogs.settings_win,
@@ -1105,22 +1137,40 @@ impl TztRigApp {
 
 /// The clip or screenshot open in the panel: big, with a player's controls
 /// for a clip, the previous and next item, and where it is on disk.
-fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
-    let items = panel.gallery.lock_safe().clone().unwrap_or_default();
+/// The clip or screenshot itself, big, beside the panel (where the NVIDIA
+/// app shows it): the screen dimmed behind it, the player's controls under
+/// it. A click outside it goes back to the gallery.
+fn viewer_stage(ui: &mut egui::Ui, stage: egui::Rect, panel: &mut CapturePanel, asks: &mut Asks) {
+    let pictures_first = panel.pictures.clone();
     let Some(v) = panel.viewer.as_mut() else {
-        asks.go = Some(Page::Main);
         return;
     };
-    let rect = ui.max_rect();
-    let w = rect.width() - 32.0;
-    ui.add_space(16.0);
-    // The picture: the clip's latest frame, or the screenshot.
-    let (area, area_resp) = ui.allocate_exact_size(
-        egui::vec2(rect.width(), w * 9.0 / 16.0),
-        egui::Sense::click(),
+    let p = ui.painter().clone();
+    p.rect_filled(stage, 0.0, egui::Color32::from_black_alpha(200));
+    let backdrop = ui.interact(stage, ui.scope_id().with("stage"), egui::Sense::click());
+    // The biggest 16:9 that fits with room around it and the controls below.
+    let room = stage.shrink2(egui::vec2(56.0, 48.0));
+    let bar_h = 64.0;
+    let mw = room
+        .width()
+        .min((room.height() - bar_h - 16.0) * 16.0 / 9.0);
+    let media = egui::Rect::from_center_size(
+        egui::pos2(room.center().x, room.center().y - (bar_h + 16.0) / 2.0),
+        egui::vec2(mw, mw * 9.0 / 16.0),
     );
-    let media = egui::Rect::from_center_size(area.center(), egui::vec2(w, w * 9.0 / 16.0));
-    ui.painter().rect_filled(media, 12.0, egui::Color32::BLACK);
+    if backdrop.clicked() {
+        if let Some(pos) = backdrop.interact_pointer_pos() {
+            let bar_zone = egui::Rect::from_min_size(
+                egui::pos2(media.left(), media.bottom()),
+                egui::vec2(media.width(), bar_h + 24.0),
+            );
+            if !media.contains(pos) && !bar_zone.contains(pos) {
+                asks.go = Some(Page::Main);
+            }
+        }
+    }
+    let area_resp = ui.interact(media, ui.scope_id().with("media"), egui::Sense::click());
+    p.rect_filled(media, 14.0, egui::Color32::BLACK);
     let vctx = ui.ctx().clone();
     if let Some(player) = &v.player {
         let f = player.frame.lock_safe().clone();
@@ -1148,7 +1198,7 @@ fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
             v.image_shown = true;
         } else if v.texture.is_none() {
             // The small picture meanwhile.
-            if let Some((_, Some(t))) = panel.pictures.get(v.index) {
+            if let Some((_, Some(t))) = pictures_first.get(v.index) {
                 v.texture = Some(t.clone());
             }
         }
@@ -1191,17 +1241,24 @@ fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
             );
         }
         // The controls: play, time, the seek bar, sound.
-        ui.add_space(12.0);
-        let (bar, _) = ui.allocate_exact_size(egui::vec2(rect.width(), 40.0), egui::Sense::hover());
-        let inner = bar.shrink2(egui::vec2(16.0, 0.0));
+        let bar = egui::Rect::from_min_size(
+            egui::pos2(media.left(), media.bottom() + 16.0),
+            egui::vec2(media.width(), bar_h),
+        );
+        p.rect_filled(
+            bar,
+            16.0,
+            egui::Color32::from_rgba_premultiplied(26, 26, 30, 235),
+        );
+        let inner = bar.shrink2(egui::vec2(18.0, 0.0));
         let btn = egui::Rect::from_center_size(
-            egui::pos2(side_x(inner, 16.0), inner.center().y),
-            egui::vec2(34.0, 34.0),
+            egui::pos2(side_x(inner, 22.0), inner.center().y),
+            egui::vec2(44.0, 44.0),
         );
         let b = ui.interact(btn, ui.scope_id().with("play"), egui::Sense::click());
         ui.painter().circle_filled(
             btn.center(),
-            17.0,
+            22.0,
             egui::Color32::from_white_alpha(if b.hovered() { 34 } else { 20 }),
         );
         if st.playing {
@@ -1209,7 +1266,7 @@ fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
                 ui.painter().rect_filled(
                     egui::Rect::from_center_size(
                         btn.center() + egui::vec2(dx, 0.0),
-                        egui::vec2(4.0, 13.0),
+                        egui::vec2(5.0, 16.0),
                     ),
                     1.5,
                     TEXT,
@@ -1219,7 +1276,7 @@ fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
             icon(
                 ui.painter(),
                 btn.center() + egui::vec2(2.0, 0.0),
-                7.0,
+                9.0,
                 Icon::Play,
                 TEXT,
             );
@@ -1267,7 +1324,7 @@ fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
         );
         let g = ui
             .painter()
-            .layout_no_wrap(time, egui::FontId::proportional(12.0), SUB);
+            .layout_no_wrap(time, egui::FontId::proportional(14.0), SUB);
         let tw = g.size().x;
         let rtl = tzt_rig::windows::ui_kit::rtl();
         // The seek bar between the button and the time.
@@ -1333,6 +1390,17 @@ fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
     }
+}
+
+/// The panel's side of the viewer: what it is, the previous and next, where
+/// it is on disk, and deleting it.
+fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
+    let items = panel.gallery.lock_safe().clone().unwrap_or_default();
+    let Some(v) = panel.viewer.as_mut() else {
+        asks.go = Some(Page::Main);
+        return;
+    };
+    ui.add_space(8.0);
     // Its name, size and date.
     ui.add_space(14.0);
     let name = v
@@ -1370,12 +1438,7 @@ fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
     )
     .clicked()
     {
-        #[cfg(windows)]
-        {
-            let _ = std::process::Command::new("explorer.exe")
-                .arg(format!("/select,{}", v.path.display()))
-                .spawn();
-        }
+        tzt_rig::shell_select::show_in_folder(&v.path);
         asks.close = true;
     }
     let del_sub = if v.confirm_delete {

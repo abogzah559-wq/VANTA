@@ -34,6 +34,29 @@ fn as_hwnd(hwnd: isize) -> HWND {
 /// change, no activation. For placing a window exactly (the tray hover card)
 /// regardless of which monitor's DPI egui would convert a logical position
 /// with. No-op if hwnd is 0.
+/// Puts a topmost window above the other topmost windows (without moving,
+/// sizing or activating it).
+#[cfg(windows)]
+pub fn raise_topmost(hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    // SAFETY: plain-value arguments; user32 validates `hwnd`.
+    unsafe {
+        let _ = SetWindowPos(
+            as_hwnd(hwnd),
+            Some(windows::Win32::UI::WindowsAndMessaging::HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE
+                | windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE
+                | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
+        );
+    }
+}
+
 pub fn move_window(hwnd: isize, x: i32, y: i32) {
     if hwnd == 0 {
         return;
