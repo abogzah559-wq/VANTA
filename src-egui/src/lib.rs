@@ -17,6 +17,7 @@ pub mod display_control;
 pub mod dock_link;
 pub mod elevation;
 pub mod files_default;
+pub mod files_look;
 pub mod folder_guard;
 pub mod fonts;
 pub mod gallery;
