@@ -166,7 +166,6 @@ impl TztRigApp {
             let mut found_hwnd: isize = 0;
             let visible = self.dialogs.dialog_reveal.visible("control");
             let control_state = self.runtime.control.clone();
-            let peripherals = self.runtime.latest.peripherals.clone();
             let control_ui = &mut self.dialogs.control_ui;
             let settings_link = windows::control::SettingsLink {
                 state: &self.dialogs.settings_win,
@@ -211,7 +210,6 @@ impl TztRigApp {
                         &dc,
                         control_ui,
                         &look_link,
-                        &peripherals,
                         &settings_link,
                     );
                 },
@@ -238,7 +236,6 @@ impl TztRigApp {
             let wants_focus = focus.load(Ordering::Relaxed);
             let mut found_hwnd: isize = 0;
             let lhm_connected = self.runtime.latest.lhm_connected;
-            let hardware_problems = self.runtime.latest.hardware_problems.clone();
             let wallpaper_active = false;
             let control_state = self.runtime.control.clone();
             let cmd_tx = self.control_cmd_tx.clone();
@@ -272,7 +269,6 @@ impl TztRigApp {
                         wallpaper_active,
                         &control_state,
                         &cmd_tx,
-                        &hardware_problems,
                         &dc,
                         &requests,
                     );

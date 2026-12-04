@@ -14,7 +14,6 @@ use overview::overview_page;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tzt_core::control::{ControlCmd, ControlState};
-use tzt_core::lhm::Peripheral;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Page {
@@ -66,7 +65,6 @@ pub fn show(
     dc: &DialogColors,
     ui_state: &mut ControlUi,
     look_link: &LookLink,
-    _peripherals: &[Peripheral],
     settings_link: &SettingsLink,
 ) {
     let ctx = &ui.ctx().clone();

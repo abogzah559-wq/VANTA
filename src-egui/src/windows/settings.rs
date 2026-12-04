@@ -1211,7 +1211,7 @@ fn notifications_page(
         ui,
         dc,
         "Alerts",
-        "When VANTA warns you about heat, load or a low battery, and how.",
+        "When VANTA warns you about heat or load, and how.",
     );
     // Turned off in Windows: say so here, where someone looks first (#449).
     #[cfg(windows)]

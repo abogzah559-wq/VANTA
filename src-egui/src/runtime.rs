@@ -29,8 +29,8 @@ pub struct PanelThresholds {
     pub ram: (u8, u8),
     pub disk: (u8, u8),
     pub mb: (u8, u8),
+    /// Battery charge left, for the overlay's colour (lower is worse).
     pub battery: (u8, u8),
-    pub battery_power: (u8, u8),
 }
 
 impl Default for PanelThresholds {
@@ -48,7 +48,6 @@ impl Default for PanelThresholds {
             disk: (50, 60),
             mb: (70, 90),
             battery: (20, 10),
-            battery_power: (15, 25),
         }
     }
 }
@@ -72,9 +71,8 @@ impl PanelThresholds {
             gpu_mem: def.gpu_mem,         // not user-configurable
             ram: get("ram", def.ram),
             disk: get("disk", def.disk),
-            mb: def.mb, // not user-configurable
-            battery: get("battery", def.battery),
-            battery_power: get("battery_power", def.battery_power),
+            mb: def.mb,           // not user-configurable
+            battery: def.battery, // not user-configurable
         }
     }
 }

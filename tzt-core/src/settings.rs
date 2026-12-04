@@ -27,7 +27,6 @@ pub struct PanelLayout {
 /// - Load/usage percentage (cpu_load/gpu_load/ram_load): fires when the
 ///   reading **exceeds** the threshold, same direction as temperature but a
 ///   distinct key since the values are percentages, not °C.
-/// - Battery: fires when charge % **drops below** the threshold (warn > crit).
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct ComponentThresholds {
     pub warn: Option<u8>,
@@ -94,22 +93,6 @@ pub fn default_thresholds() -> HashMap<String, ComponentThresholds> {
             ComponentThresholds {
                 warn: Some(75),
                 crit: Some(90),
-            },
-        ),
-        (
-            // Battery charge: fires when % drops BELOW threshold (warn > crit).
-            "battery",
-            ComponentThresholds {
-                warn: Some(20),
-                crit: Some(10),
-            },
-        ),
-        (
-            // Battery power draw: fires when watts exceed threshold (warn < crit).
-            "battery_power",
-            ComponentThresholds {
-                warn: Some(15),
-                crit: Some(25),
             },
         ),
     ]
@@ -1554,14 +1537,10 @@ mod tests {
     }
 
     #[test]
-    fn default_thresholds_includes_battery_charge_and_power_keys() {
+    fn default_thresholds_have_no_battery_keys() {
         let t = super::default_thresholds();
-        let bat = t.get("battery").expect("battery key missing");
-        assert_eq!(bat.warn, Some(20), "battery warn should be 20 %");
-        assert_eq!(bat.crit, Some(10), "battery crit should be 10 %");
-        let pwr = t.get("battery_power").expect("battery_power key missing");
-        assert_eq!(pwr.warn, Some(15), "battery_power warn should be 15 W");
-        assert_eq!(pwr.crit, Some(25), "battery_power crit should be 25 W");
+        assert!(!t.contains_key("battery"));
+        assert!(!t.contains_key("battery_power"));
     }
 
     /// A v0 settings file as it would deserialize: empty `thresholds` map, the
@@ -1604,7 +1583,7 @@ mod tests {
             defaults.get("cpu"),
             "unconfigured v0 install must inherit default cpu thresholds"
         );
-        assert_eq!(s.thresholds.get("battery"), defaults.get("battery"));
+        assert_eq!(s.thresholds.get("disk"), defaults.get("disk"));
     }
 
     #[test]

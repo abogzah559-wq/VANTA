@@ -126,13 +126,7 @@ pub struct PollStats {
     pub processes: Vec<ProcessInfo>,
     // Per-process GPU engine usage (PDH \GPU Engine counters), top rows by util
     pub gpu_processes: Vec<GpuProcessInfo>,
-    // Wireless devices' batteries from the sidecar (PERIPHERALS panel, #290)
-    pub peripherals: Vec<tzt_core::lhm::Peripheral>,
-    // Hardware the sensor service no longer reads (#374) — Status's Problems
-    pub hardware_problems: Vec<tzt_core::control::Problem>,
-    // Active Control Center profile from the sensor service (#302) — the
-    // header chip's source in the wallpaper host, which has no control pipe
-    pub service_profile: Option<tzt_core::lhm::ActiveProfile>,
+
     // The microphone's mute as Windows sees it (#425): `None` = no
     // microphone, `Some(muted)` — the header's glyph and the tray's row,
     // polled here so the wallpaper host shows it too
@@ -874,15 +868,7 @@ pub async fn poll_loop(
             battery_power_w,
             processes,
             gpu_processes,
-            peripherals: lhm_data
-                .as_ref()
-                .map(|l| l.peripherals.clone())
-                .unwrap_or_default(),
-            hardware_problems: lhm_data
-                .as_ref()
-                .map(|l| l.hardware_problems.clone())
-                .unwrap_or_default(),
-            service_profile: lhm_data.as_ref().and_then(|l| l.active_profile.clone()),
+
             microphone,
             media,
             uptime_secs,
@@ -932,10 +918,7 @@ pub async fn poll_loop(
         if let Some(session) = active_session {
             // The main app knows the profile from the control pipe; the
             // wallpaper host (no control pipe) takes the service's (#302).
-            let profile = active_profile
-                .lock_safe()
-                .clone()
-                .or_else(|| stats.service_profile.as_ref().map(|p| p.id.clone()));
+            let profile = active_profile.lock_safe().clone();
             let payload = poll_stats_to_log_payload(&stats, profile);
             if let Err(e) = logging::append_stats_row(&payload, &dir, &session) {
                 debug::log_error(&dir, &format!("logging: csv write error — {e}"));

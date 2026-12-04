@@ -2,7 +2,6 @@
 //! helpers. Extracted from `main.rs`.
 
 use crate::menu_icons;
-use crate::theme;
 use eframe::egui;
 use std::sync::mpsc;
 use tray_icon::{
@@ -565,36 +564,6 @@ impl Tray {
                 let _ = self.icon.set_icon(Some(icon));
             }
         }
-    }
-}
-
-// ── Panel helpers ─────────────────────────────────────────────────────────────
-
-pub fn panel_label(key: &str) -> &'static str {
-    match key {
-        "header" => "Header",
-        "clock" => "Clock",
-        "cpu" => "CPU",
-        "gpu" => "GPU",
-        "ram" => "RAM",
-        "net" => "Network",
-        "disk" => "Disk",
-        "motherboard" => "Motherboard",
-        "process" => "Processes",
-        "gpu_processes" => "GPU Apps",
-        "power" => "System Power",
-        "battery" => "Battery",
-        "peripherals" => "Peripherals",
-        "media" => "Now Playing",
-        _ => "Panel",
-    }
-}
-
-/// Initial window height estimate for a panel (content + frame inner margin 16 px).
-pub fn panel_initial_h(key: &str) -> f32 {
-    match key {
-        "header" | "clock" => theme::PANEL_HEADER_H + 16.0,
-        _ => theme::PANEL_DATA_H + 16.0,
     }
 }
 

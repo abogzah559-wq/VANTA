@@ -153,10 +153,9 @@ fn problems_group(
     dc: &DialogColors,
     st: &StatusState,
     control: &ControlState,
-    hardware_problems: &[tzt_core::control::Problem],
 ) -> Option<tzt_core::control::ProblemAction> {
     let _ = (st, control);
-    let mut app_problems = hardware_problems.to_vec();
+    let mut app_problems: Vec<tzt_core::control::Problem> = Vec::new();
     #[cfg(windows)]
     app_problems.extend(crate::notify::off().map(crate::problems::notifications_off));
     #[cfg(windows)]
@@ -661,14 +660,7 @@ fn collect_and_open_diagnostics_impl(
             @{n='Message';e={(($_.Message -split [char]10)[0]).Trim()}}; \
         if ($s) { $s | Format-Table -AutoSize -Wrap | Out-String -Width 300 } else { 'None.' }",
     );
-    // The last line the sensor service sent and what the dashboard shows
-    // from it (#559): next to `sensor-tree.txt` it tells whether a missing
-    // value was lost in the service or in the app.
-    let dashboard_now_json = tzt_core::lhm::diagnostics_now(
-        tzt_core::settings::load_settings(dir)
-            .preferred_gpu
-            .as_deref(),
-    );
+
     let gpu_worker_txt = gpu_worker_status(
         std::fs::read_to_string(
             PathBuf::from(
@@ -719,7 +711,6 @@ fn collect_and_open_diagnostics_impl(
         ("wallpaper-engine.txt", wallpaper_engine_txt.as_bytes()),
         ("driver-updates.txt", driver_updates_txt.as_bytes()),
         ("gpu-worker.txt", gpu_worker_txt.as_bytes()),
-        ("dashboard-now.json", dashboard_now_json.as_bytes()),
     ];
 
     for (name, data) in entries {
@@ -863,7 +854,6 @@ pub fn show(
     wallpaper_active: bool,
     control: &ControlState,
     control_cmd_tx: &tokio::sync::mpsc::Sender<ControlCmd>,
-    hardware_problems: &[tzt_core::control::Problem],
     dc: &DialogColors,
     requests: &crate::windows::OpenRequests,
 ) {
@@ -977,8 +967,7 @@ pub fn show(
                         })
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            problem_action =
-                                problems_group(ui, dc, &st, control, hardware_problems);
+                            problem_action = problems_group(ui, dc, &st, control);
                             health_group(ui, dc, &st, control);
                             drivers_group(ui, dc, &st);
                             log_group(ui, dc, &st);

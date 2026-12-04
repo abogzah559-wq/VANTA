@@ -40,9 +40,7 @@ Back to their own functions	إعادة الوظائف الأصلية
 Back to this built-in profile's hardware defaults	العودة لإعدادات العتاد الافتراضية لهذا الملف
 Background	الخلفية
 Balanced	متوازن
-Battery	البطارية
 Battery charge	شحن البطارية
-Battery power draw	استهلاك البطارية
 Blue	أزرق
 Bottom left	أسفل اليسار
 Bottom right	أسفل اليمين
@@ -146,7 +144,6 @@ Dry-run mode	وضع التجربة
 Duplicate {}	نسخ {}
 Each panel in its own window, placed anywhere	كل لوحة في نافذة مستقلة في أي مكان
 Each screen can show a picture of its own	كل شاشة يمكن أن تعرض صورتها الخاصة
-Each wireless device (headset, mouse, keyboard — see Peripherals) alerts on its own, and not while it is charging.	كل جهاز لاسلكي (سماعة، ماوس، لوحة مفاتيح — انظر الملحقات) ينبّه وحده، ولا ينبّه أثناء الشحن.
 Effect	التأثير
 Energy	الطاقة
 English	English
@@ -257,9 +254,6 @@ Lock Overlay	تثبيت طبقة الأداء
 Lock or unlock the overlay	تثبيت طبقة الأداء أو فكه
 Look up	بحث
 Looking…	جارٍ البحث…
-Low-battery level	مستوى البطارية المنخفض
-Low-battery notifications	تنبيهات البطارية المنخفضة
-Low-battery warning at	التنبيه عند انخفاض البطارية إلى
 Lower is warmer	الأقل أدفأ
 MIT License	رخصة MIT
 Memory used	الذاكرة المستخدمة
@@ -287,8 +281,6 @@ Move up	تحريك لأعلى
 Mute Microphone	كتم الميكروفون
 Mute the microphone	كتم الميكروفون
 Mutes or unmutes it; which one is under General	يكتمه أو يشغّله، واختيار الميكروفون من قسم عام
-NO BATTERY	لا توجد بطارية
-NO WIRELESS DEVICES	لا توجد أجهزة لاسلكية
 NOTHING PLAYING	لا شيء يعمل
 NOW PLAYING	يعمل الآن
 Needs attention	يحتاج انتباه
@@ -312,7 +304,6 @@ No profiles yet.	لا توجد ملفات بعد.
 No recordings yet. Choose Start Recording in the tray menu to make one.	لا توجد تسجيلات بعد. اختر بدء التسجيل من قائمة الأيقونة.
 No release notes available.	لا توجد ملاحظات إصدار.
 No rules yet — add one below.	لا توجد قواعد بعد — أضف واحدة بالأسفل.
-No wireless devices	لا توجد أجهزة لاسلكية
 Noise reduction	تقليل الضجيج
 Normal	افتراضي
 Not answering	لا يستجيب
@@ -364,7 +355,6 @@ Peak current (EDC)	أعلى تيار (EDC)
 Peak {} %	الذروة {} %
 Peak {} GB	الذروة {} GB
 Performance	الأداء
-Peripherals	الملحقات
 Pick a level to change it; the mouse's DPI button picks the level in use.	اختر مستوى لتعديله، وزر DPI في الماوس يحدد المستوى المستخدم.
 Picking a level uses it now; the mouse's DPI button steps through the same levels.	اختيار مستوى يستخدمه فوراً، وزر DPI في الماوس يتنقل بين نفس المستويات.
 Picture	الصورة
@@ -382,7 +372,6 @@ Power limit {} %	حد الطاقة {} %
 Power limits	حدود الطاقة
 Power plans	خطط الطاقة
 Power saver	موفّر الطاقة
-Power saving when the battery is low	توفير الطاقة عند انخفاض البطارية
 Power supply	مزود الطاقة
 Preset	إعداد جاهز
 Press a key on it — its settings show as soon as it wakes up	اضغط أي زر فيه — تظهر إعداداته بمجرد أن يستيقظ
@@ -544,8 +533,6 @@ The headset doesn't answer	السماعة لا تستجيب
 The lamp is off now (from the tray or its own button). Save turns it on.	المصباح مطفأ الآن (من الأيقونة أو زره). حفظ يشغّله.
 The lamp is on now (from the tray or its own button). Save turns it off.	المصباح يعمل الآن (من الأيقونة أو زره). حفظ يطفئه.
 The language of the whole app	لغة البرنامج كاملاً
-The laptop and every wireless device — alerts when one drops below	الحاسوب المحمول وكل جهاز لاسلكي — ينبّه عند انخفاض أي منها عن
-The laptop only, while it runs on battery	الحاسوب المحمول فقط أثناء العمل على البطارية
 The last command to Wallpaper Engine failed. The details are in the log.	فشل آخر أمر لـ Wallpaper Engine. التفاصيل في السجل.
 The last request didn't go through. Try again; if it keeps happening, send diagnostics.	الطلب الأخير لم يكتمل. حاول مجدداً، وإذا تكرر أرسل التشخيص.
 The level in use — how far the pointer moves	المستوى المستخدم — مقدار حركة المؤشر
@@ -662,7 +649,6 @@ this profile	هذا الملف
 turn the desk lamp on or off	تشغيل مصباح المكتب أو إطفاؤه
 what's changed	ما الذي تغيّر
 {} (original)	{} (الأصلي)
-{} battery	بطارية {}
 {} columns	{} أعمدة
 {} copy	نسخة {}
 {} is asleep	{} في وضع السكون
@@ -759,7 +745,7 @@ The panels of live readings on the desktop	لوحات القراءات الحي�
 Off, VANTA stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى VANTA في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة أخرى.
 App	التطبيق
 The strip over your games: what it shows, where it sits and how it looks. Every change shows at once.	طبقة الأداء فوق ألعابك: ما تعرضه، وموضعها، ومظهرها. يظهر كل تغيير فوراً.
-When VANTA warns you about heat, load or a low battery, and how.	متى وكيف ينبّهك VANTA بشأن الحرارة أو الضغط على العتاد أو انخفاض البطارية.
+When VANTA warns you about heat or load, and how.	متى وكيف ينبّهك VANTA عند ارتفاع الحرارة أو الضغط على العتاد.
 Your desktop's background: a picture, a video or Wallpaper Engine.	خلفية سطح المكتب: صورة أو فيديو أو Wallpaper Engine.
 Waiting for the VANTA service…	بانتظار خدمة VANTA…
 Classic notch	نوتش كلاسيكي
@@ -1132,7 +1118,6 @@ Same picture	الصورة نفسها
 One per screen	واحدة لكل شاشة
 Its shortcut is off (Settings → Shortcuts)	اختصاره معطّل (الإعدادات ← الاختصارات)
 Alert when above	التنبيه عند تجاوز
-Alert at	التنبيه عند
 1 day	يوم واحد
 3 days	3 أيام
 7 days	7 أيام

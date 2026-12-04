@@ -71,20 +71,7 @@ const THRESHOLDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("disk", "Disk temperature", "°C", None),
     ("disk_usage", "Disk usage", "%", None),
 ];
-const BATTERY_THRESHOLDS: &[(&str, &str, &str, Option<&str>)] = &[
-    (
-        "battery",
-        "Battery charge",
-        "%",
-        Some("The laptop and every wireless device — alerts when one drops below"),
-    ),
-    (
-        "battery_power",
-        "Battery power draw",
-        "W",
-        Some("The laptop only, while it runs on battery"),
-    ),
-];
+
 /// Width of the unit after each row's fields.
 const UNIT_W: f32 = 26.0;
 
@@ -956,7 +943,7 @@ pub fn alerts_page(
         ui,
         dc,
         "Alerts",
-        "When VANTA warns you about heat, load or a low battery, and how.",
+        "When VANTA warns you about heat or load, and how.",
     );
     let _ = profile;
     let Some(look) = editor.look.as_mut() else {
@@ -1012,16 +999,7 @@ pub fn alerts_page(
             rows(g, THRESHOLDS);
         },
     );
-    ui_kit::group(
-        ui,
-        dc,
-        Some("Battery"),
-        Some("Each wireless device (headset, mouse, keyboard — see Peripherals) alerts on its own, and not while it is charging."),
-        |g| {
-            header(g, "Alert at");
-            rows(g, BATTERY_THRESHOLDS);
-        },
-    );
+
     editor.preview(link);
 }
 
