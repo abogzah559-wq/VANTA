@@ -181,6 +181,26 @@ pub fn scan(taskbar: bool) -> Vec<App> {
                 .and_then(|p| image::open(p).ok())
                 .map(|i| i.to_rgba8());
             let now = icon_location(&path);
+            // A Steam game whose icon file Steam has deleted: Windows (and
+            // what was kept from it) shows a blank page. Its picture is
+            // read from the game itself or from Steam's library instead.
+            let own = match &now {
+                Some((i, _)) if is_ours(i) => befores.get(&key).map(|b| b.icon.clone()),
+                Some((i, _)) => Some(i.clone()),
+                None => None,
+            };
+            if is_url(&path) && own.is_some_and(|i| !i.is_empty() && !Path::new(&i).is_file()) {
+                // Nothing of it left on the PC (a game no longer installed):
+                // a plain tile rather than the blank page.
+                let img = steam_icon(&path).unwrap_or_else(placeholder);
+                if let Some(p) = &kept {
+                    if let Some(d) = p.parent() {
+                        let _ = std::fs::create_dir_all(d);
+                    }
+                    let _ = img.save(p);
+                }
+                icon = Some(img);
+            }
             if icon.is_none() {
                 if now.as_ref().is_some_and(|(i, _)| is_ours(i)) {
                     // Changed by VANTA but its own picture is lost: show
@@ -458,6 +478,41 @@ fn url_icon(path: &Path, now: Option<&(String, i32)>) -> Option<RgbaImage> {
     icon_looks::load_picture(p).map(|i| fit(&i))
 }
 
+/// A Steam game's icon from the PC itself (see `steam_icons`): the game's
+/// own program when it has an icon, else the small picture Steam's library
+/// keeps. `None` when the shortcut isn't a Steam game's or nothing is found.
+#[cfg(windows)]
+fn steam_icon(path: &Path) -> Option<RgbaImage> {
+    use crate::steam_icons::{self, Source};
+    let text = String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned();
+    let id = steam_icons::app_id(&text)?;
+    let steam = steam_icons::steam_dir()?;
+    steam_icons::sources(&steam, id)
+        .into_iter()
+        .find_map(|source| match source {
+            Source::Program(exe) => has_icon(&exe).then(|| shell_icon(&exe)).flatten(),
+            Source::Picture(picture) => icon_looks::load_picture(&picture),
+        })
+}
+
+/// Whether a program carries an icon of its own (without one Windows shows
+/// its plain-window picture, which says nothing about the game).
+#[cfg(windows)]
+fn has_icon(exe: &Path) -> bool {
+    let w = wide(&exe.to_string_lossy());
+    // SAFETY: `w` is NUL-terminated and outlives the call; with index -1
+    // and no buffers the call only counts the icons.
+    unsafe {
+        windows::Win32::UI::Shell::ExtractIconExW(
+            windows::core::PCWSTR(w.as_ptr()),
+            -1,
+            None,
+            None,
+            0,
+        ) > 0
+    }
+}
+
 fn is_url(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("url"))
@@ -664,6 +719,65 @@ fn clear_backdrop(img: &mut RgbaImage) {
     }
 }
 
+/// The icon of a shortcut whose own picture is nowhere on the PC: a quiet
+/// dark tile with a "play" mark, the size and shape of the others.
+fn placeholder() -> RgbaImage {
+    const N: u32 = 256;
+    const SS: u32 = 3; // samples per pixel, each way
+    let inside_tile = |x: f32, y: f32| {
+        // A rounded square, 16 px in from the edges.
+        let (lo, hi, r) = (16.0, 240.0, 52.0);
+        if x < lo || x > hi || y < lo || y > hi {
+            return false;
+        }
+        let cx = x.clamp(lo + r, hi - r);
+        let cy = y.clamp(lo + r, hi - r);
+        (x - cx).hypot(y - cy) <= r
+    };
+    let inside_mark = |x: f32, y: f32| {
+        // A triangle pointing right, optically centred.
+        let (left, right, half) = (104.0, 168.0, 38.0);
+        x >= left && x <= right && (y - 128.0).abs() <= half * (right - x) / (right - left)
+    };
+    let mut out = RgbaImage::new(N, N);
+    for py in 0..N {
+        for px in 0..N {
+            let (mut tile, mut mark) = (0u32, 0u32);
+            for sy in 0..SS {
+                for sx in 0..SS {
+                    let x = px as f32 + (sx as f32 + 0.5) / SS as f32;
+                    let y = py as f32 + (sy as f32 + 0.5) / SS as f32;
+                    if inside_tile(x, y) {
+                        tile += 1;
+                        if inside_mark(x, y) {
+                            mark += 1;
+                        }
+                    }
+                }
+            }
+            if tile == 0 {
+                continue;
+            }
+            let all = (SS * SS) as f32;
+            // The tile a little lighter at the top; the mark a soft grey.
+            let shade = 46.0 - 10.0 * py as f32 / N as f32;
+            let m = mark as f32 / tile as f32;
+            let c = |base: f32, over: f32| (base * (1.0 - m) + over * m).round() as u8;
+            out.put_pixel(
+                px,
+                py,
+                image::Rgba([
+                    c(shade, 150.0),
+                    c(shade, 150.0),
+                    c(shade + 6.0, 160.0),
+                    (255.0 * tile as f32 / all).round() as u8,
+                ]),
+            );
+        }
+    }
+    out
+}
+
 /// The drawn part of `img`, centred on 256 pixels and made at least 200
 /// big.
 fn fit(img: &RgbaImage) -> RgbaImage {
@@ -722,6 +836,16 @@ fn notify_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_placeholder_is_a_tile_with_clear_corners() {
+        let p = placeholder();
+        assert_eq!(p.dimensions(), (256, 256));
+        assert_eq!(p.get_pixel(2, 2)[3], 0, "corners are clear");
+        assert_eq!(p.get_pixel(128, 40)[3], 255, "the tile is solid");
+        // The mark is lighter than the tile around it.
+        assert!(p.get_pixel(128, 128)[0] > p.get_pixel(60, 128)[0] + 60);
+    }
 
     #[test]
     fn a_small_icon_is_made_bigger() {

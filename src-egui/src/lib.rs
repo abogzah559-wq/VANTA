@@ -51,6 +51,7 @@ pub mod shell_select;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod spark;
+pub mod steam_icons;
 pub mod system_reset;
 pub mod tempcolor;
 #[cfg(all(test, windows))]
