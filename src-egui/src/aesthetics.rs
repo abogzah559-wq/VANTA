@@ -350,3 +350,32 @@ pub fn apply(have: &Looks, want: &Looks) -> bool {
         false
     }
 }
+
+#[cfg(test)]
+mod owned_values {
+    /// What this page sets is set here only: a tweak writing the same value
+    /// would show the same choice twice and each would undo the other.
+    #[test]
+    fn no_tweak_writes_a_value_the_looks_own() {
+        let owned = [
+            "TaskbarAl",
+            "TaskbarGlomLevel",
+            "SearchboxTaskbarMode",
+            "ShowTaskViewButton",
+            "TaskbarSmallIcons",
+            "HideIcons",
+            "ShowSecondsInSystemClock",
+            "AppsUseLightTheme",
+            "SystemUsesLightTheme",
+            "EnableTransparency",
+            "ColorPrevalence",
+        ];
+        for t in tzt_core::tweaks::catalog::all() {
+            for op in &t.ops {
+                if let tzt_core::tweaks::Op::Reg { name, .. } = op {
+                    assert!(!owned.contains(name), "{} writes {name}", t.id);
+                }
+            }
+        }
+    }
+}

@@ -143,9 +143,17 @@ pub fn reset_windows(dir: &Path) -> Report {
     if crate::dock_link::enabled() {
         crate::dock_link::set_enabled(false);
     }
-    // The taskbar's own look (Windows 11: the engine inside Explorer is
-    // told to give it back).
+    // The taskbar's own look: Windows 10's effect off, and on Windows 11
+    // every add-on of the engine inside Explorer (theme, Start button,
+    // clock, weather) cleared.
     crate::tweaks::set_taskbar("normal");
+    crate::shell_mods::reset();
+    // The taskbar back at the bottom (Windows 10).
+    if !crate::tweaks::is_windows_11() && crate::tweaks::taskbar_edge().is_some_and(|e| e != 3) {
+        crate::tweaks::set_taskbar_edge(3);
+    }
+    // Windows made see-through or pinned on top while VANTA ran.
+    crate::tweaks::restore_windows();
     // Every screen's colour back to plain.
     crate::display_control::reset_all();
     crate::windows::display_page::forget_all();

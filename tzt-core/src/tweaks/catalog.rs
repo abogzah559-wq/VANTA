@@ -39,7 +39,6 @@ fn svc(name: &'static str, on: Start, off: Start) -> Op {
 
 const ADV: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 const CDM: &str = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
-const PERS: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const MM: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile";
 
 fn t(
@@ -245,14 +244,6 @@ pub fn all() -> Vec<Tweak> {
             )],
         ),
         t(
-            "transparency_off",
-            Gaming,
-            "Turn off transparency effects",
-            "Windows draws its taskbar and menus without see-through effects: a little lighter on the graphics card.",
-            None,
-            vec![u(PERS, "EnableTransparency", 0, 1)],
-        ),
-        t(
             "background_apps_off",
             Gaming,
             "No apps in the background",
@@ -406,7 +397,6 @@ pub fn all() -> Vec<Tweak> {
             vec![
                 u_new(r"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1),
                 m(r"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1),
-                u(ADV, "ShowCopilotButton", 0, 1),
             ],
         ),
         t(
@@ -587,31 +577,20 @@ pub fn all() -> Vec<Tweak> {
             None,
             vec![m2(r"SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", 1, 0)],
         ),
-        t(
-            "dark_mode",
-            Files,
-            "Dark mode",
-            "Windows and apps use their dark look.",
-            None,
-            vec![u(PERS, "AppsUseLightTheme", 0, 1), u(PERS, "SystemUsesLightTheme", 0, 1)],
-        ),
         // ── Taskbar and Start ───────────────────────────────────────────
         t(
             "start_ads_off",
             Taskbar,
             "No ads or suggestions",
-            "Start, the lock screen and Settings stop suggesting apps and showing tips, and stop installing suggested apps.",
+            "Start and Settings stop suggesting apps and showing ads, and suggested apps are no longer added quietly.",
             Explorer,
             vec![
                 u(CDM, "SystemPaneSuggestionsEnabled", 0, 1),
                 u(CDM, "SilentInstalledAppsEnabled", 0, 1),
-                u(CDM, "SoftLandingEnabled", 0, 1),
                 u(CDM, "SubscribedContent-338388Enabled", 0, 1),
                 u(CDM, "SubscribedContent-338389Enabled", 0, 1),
                 u(CDM, "SubscribedContent-353694Enabled", 0, 1),
                 u(CDM, "SubscribedContent-353696Enabled", 0, 1),
-                u(CDM, "RotatingLockScreenOverlayEnabled", 0, 1),
-                m(r"SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableWindowsConsumerFeatures", 1),
             ],
         ),
         t(
@@ -650,22 +629,6 @@ pub fn all() -> Vec<Tweak> {
             ],
         ),
         t(
-            "search_box_off",
-            Taskbar,
-            "Hide the search box",
-            "The taskbar shows no search box (search still works from Start).",
-            Explorer,
-            vec![u(r"Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 0, 1)],
-        ),
-        t(
-            "task_view_off",
-            Taskbar,
-            "Hide Task View",
-            "Removes the Task View button (Win+Tab still works).",
-            Explorer,
-            vec![u(ADV, "ShowTaskViewButton", 0, 1)],
-        ),
-        t(
             "meet_now_off",
             Taskbar,
             "Hide Meet Now",
@@ -676,30 +639,6 @@ pub fn all() -> Vec<Tweak> {
                 "HideSCAMeetNow",
                 1,
             )],
-        ),
-        t(
-            "small_taskbar",
-            Taskbar,
-            "Small taskbar (Windows 10)",
-            "A thinner taskbar with smaller icons: more room on the screen.",
-            Explorer,
-            vec![u(ADV, "TaskbarSmallIcons", 1, 0)],
-        ),
-        t(
-            "clock_seconds",
-            Taskbar,
-            "Seconds on the clock",
-            "The taskbar clock shows seconds.",
-            Explorer,
-            vec![u(ADV, "ShowSecondsInSystemClock", 1, 0)],
-        ),
-        t(
-            "taskbar_left",
-            Taskbar,
-            "Taskbar icons on the left (Windows 11)",
-            "Start and the icons sit on the left, as in Windows 10.",
-            Explorer,
-            vec![u(ADV, "TaskbarAl", 0, 1)],
         ),
         t(
             "end_task_on",
@@ -1000,14 +939,6 @@ pub fn all() -> Vec<Tweak> {
             )],
         ),
         t(
-            "taskbar_labels",
-            Taskbar,
-            "App names on the taskbar (Windows 10)",
-            "Each open window gets its own button with its name, instead of one icon per app.",
-            Explorer,
-            vec![u(ADV, "TaskbarGlomLevel", 2, 0)],
-        ),
-        t(
             "start_more_pins",
             Taskbar,
             "More pins in Start (Windows 11)",
@@ -1182,20 +1113,6 @@ pub fn all() -> Vec<Tweak> {
                     Val::Sz("31".into()),
                 ),
             ],
-        ),
-        t(
-            "toggle_keys_off",
-            System,
-            "Turn off the Toggle Keys shortcut",
-            "Holding Num Lock for five seconds no longer turns on Toggle Keys in the middle of a game.",
-            None,
-            vec![reg(
-                Hive::User,
-                r"Control Panel\Accessibility\ToggleKeys",
-                "Flags",
-                Val::Sz("58".into()),
-                Val::Sz("62".into()),
-            )],
         ),
         t(
             "hover_fast",

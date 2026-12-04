@@ -1077,11 +1077,16 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
 /// applied as soon as they are picked.
 fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
     use crate::shell_mods;
-    static MODS: Mutex<Option<shell_mods::Mods>> = Mutex::new(None);
-    let mut m = MODS
-        .lock_safe()
-        .get_or_insert_with(shell_mods::load)
-        .clone();
+    // What is chosen, read again after a "Reset everything".
+    static MODS: Mutex<Option<(u32, shell_mods::Mods)>> = Mutex::new(None);
+    let epoch = shell_mods::epoch();
+    let mut m = {
+        let mut kept = MODS.lock_safe();
+        if kept.as_ref().is_none_or(|(e, _)| *e != epoch) {
+            *kept = Some((epoch, shell_mods::load()));
+        }
+        kept.as_ref().map(|(_, m)| m.clone()).unwrap_or_default()
+    };
     let before = m.clone();
     // The engine's two guards: a Windows build it wasn't tried on, and the
     // breaker that stops it when Explorer keeps dying with it.
@@ -1204,7 +1209,7 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
     });
     if m != before {
         shell_mods::set(&m);
-        *MODS.lock_safe() = Some(m);
+        *MODS.lock_safe() = Some((epoch, m));
     }
 }
 

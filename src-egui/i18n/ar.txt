@@ -939,8 +939,6 @@ No start-up delay	بلا تأخير عند بدء التشغيل
 Programs that start with Windows start at once, without Windows' few seconds of waiting.	تبدأ البرامج التي تعمل مع Windows فوراً، دون الثواني التي ينتظرها Windows عادةً.
 Instant menus	قوائم فورية
 Menus open without Windows' short delay.	تُفتح القوائم دون التأخير القصير المعتاد في Windows.
-Turn off transparency effects	إيقاف تأثيرات الشفافية
-Windows draws its taskbar and menus without see-through effects: a little lighter on the graphics card.	يعرض Windows شريط المهام والقوائم دون تأثيرات الشفافية، فيخف الحمل على بطاقة الرسومات قليلاً.
 No apps in the background	بلا تطبيقات في الخلفية
 Store apps stop running in the background when you aren't using them.	تتوقف تطبيقات المتجر عن العمل في الخلفية عندما لا تستخدمها.
 Turn off hibernation	إيقاف الإسبات
@@ -1001,28 +999,17 @@ Turn off shake to minimise	إيقاف الهزّ للتصغير
 Shaking a window by its title no longer minimises all the others.	هزّ النافذة من شريط عنوانها لا يُصغّر بقية النوافذ.
 Allow long paths	السماح بالمسارات الطويلة
 Programs can use file paths longer than 260 characters.	يمكن للبرامج استخدام مسارات ملفات تتجاوز 260 حرفاً.
-Dark mode	الوضع الداكن
-Windows and apps use their dark look.	يستخدم Windows والتطبيقات المظهر الداكن.
 No ads or suggestions	بلا إعلانات أو اقتراحات
-Start, the lock screen and Settings stop suggesting apps and showing tips, and stop installing suggested apps.	تتوقف قائمة ابدأ وشاشة القفل والإعدادات عن اقتراح التطبيقات وعرض النصائح وتثبيت التطبيقات المقترحة.
+Start and Settings stop suggesting apps and showing ads, and suggested apps are no longer added quietly.	تتوقف قائمة ابدأ والإعدادات عن اقتراح التطبيقات وعرض الإعلانات، ولا تُضاف التطبيقات المقترحة من تلقاء نفسها.
 No "Get even more out of Windows"	بلا «استفد أكثر من Windows»
 Windows stops showing its set-up suggestions after updates.	يتوقف Windows عن عرض اقتراحات الإعداد بعد التحديثات.
 No news and weather (Windows 10)	بلا أخبار وطقس (Windows 10)
 Removes the news and weather button from the taskbar.	يزيل زر الأخبار والطقس من شريط المهام.
 No Widgets (Windows 11)	بلا عناصر واجهة (Windows 11)
 Removes the Widgets button and its board.	يزيل زر عناصر الواجهة ولوحتها.
-Hide the search box	إخفاء مربع البحث
-The taskbar shows no search box (search still works from Start).	لا يظهر مربع البحث في شريط المهام (يبقى البحث متاحاً من قائمة ابدأ).
-Hide Task View	إخفاء طريقة عرض المهام
-Removes the Task View button (Win+Tab still works).	يزيل زر طريقة عرض المهام (يبقى Win+Tab يعمل).
 Hide Meet Now	إخفاء Meet Now
 Removes the Meet Now camera icon from the taskbar.	يزيل أيقونة كاميرا Meet Now من شريط المهام.
-Small taskbar (Windows 10)	شريط مهام صغير (Windows 10)
-A thinner taskbar with smaller icons: more room on the screen.	شريط مهام أنحف بأيقونات أصغر، ومساحة أكبر على الشاشة.
 Seconds on the clock	الثواني في الساعة
-The taskbar clock shows seconds.	تعرض ساعة شريط المهام الثواني.
-Taskbar icons on the left (Windows 11)	أيقونات شريط المهام في اليسار (Windows 11)
-Start and the icons sit on the left, as in Windows 10.	تكون قائمة ابدأ والأيقونات في اليسار كما في Windows 10.
 "End task" on the taskbar (Windows 11)	«إنهاء المهمة» في شريط المهام (Windows 11)
 Right-clicking a taskbar button offers to end the program.	النقر بالزر الأيمن على زر في شريط المهام يتيح إنهاء البرنامج.
 Turn off Storage Sense	إيقاف استشعار التخزين
@@ -1220,8 +1207,6 @@ Bottom	أسفل
 Top	أعلى
 Hide the Start button	إخفاء زر ابدأ
 The taskbar starts with your apps; the Windows key still opens Start	يبدأ شريط المهام بتطبيقاتك مباشرة، ويبقى مفتاح Windows يفتح قائمة ابدأ
-App names on the taskbar (Windows 10)	أسماء التطبيقات على شريط المهام (Windows 10)
-Each open window gets its own button with its name, instead of one icon per app.	لكل نافذة مفتوحة زرها الخاص باسمها، بدلاً من أيقونة واحدة لكل تطبيق.
 Choose a picture or video	اختر صورة أو فيديو
 Pictures and videos	الصور والفيديو
 Picture or video	صورة أو فيديو
@@ -1403,8 +1388,6 @@ Fewer service processes	عمليات خدمات أقل
 Windows' services share a few processes instead of one each: less memory and fewer threads to schedule.	خدمات Windows تتشارك عمليات قليلة بدل عملية لكل خدمة: ذاكرة أقل ومهام أقل للمعالج.
 Fastest key repeat	أسرع تكرار للمفاتيح
 A held key repeats at once and at the fastest rate.	المفتاح المضغوط يتكرر فوراً وبأعلى سرعة.
-Turn off the Toggle Keys shortcut	إيقاف اختصار مفاتيح التبديل
-Holding Num Lock for five seconds no longer turns on Toggle Keys in the middle of a game.	الضغط على Num Lock خمس ثواني ما عاد يشغّل مفاتيح التبديل وسط اللعب.
 Faster hover	تمرير أسرع
 Tips and previews show as soon as the pointer rests, not after almost half a second.	التلميحات والمعاينات تطلع أول ما يوقف المؤشر، مو بعد نص ثانية تقريباً.
 No size limit on network folders (WebDAV)	بدون حد لحجم ملفات مجلدات الشبكة (WebDAV)

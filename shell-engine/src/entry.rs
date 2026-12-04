@@ -171,8 +171,37 @@ type InitXamlDiag = unsafe extern "system" fn(PCWSTR, u32, PCWSTR, PCWSTR, GUID,
 /// Explorer has one XAML diagnostics core: started once, from any thread.
 static DIAG_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// One engine per Explorer. After an update the library has a new file
+/// name, so Windows would load it beside the one already running there and
+/// both would style the taskbar. The first to arrive takes a name in this
+/// process; a later copy sees it taken and stays out until Explorer starts
+/// again.
+fn first_engine_here() -> bool {
+    static FIRST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FIRST.get_or_init(|| {
+        use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+        use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+        // SAFETY: no arguments.
+        let pid = unsafe { GetCurrentProcessId() };
+        let name = wide(&format!("Local\\VantaShellEngine.{pid}"));
+        // SAFETY: a NUL-terminated name alive for the call. The handle is
+        // kept for the life of the process: that is what holds the name.
+        let made = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) };
+        // SAFETY: read right after the call it reports on.
+        let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        let first = made.is_ok() && !taken;
+        if !first {
+            log("hook: another engine already runs in this Explorer; this one stays out");
+        }
+        first
+    })
+}
+
 fn start_here() -> bool {
     if DIAG_STARTED.load(std::sync::atomic::Ordering::Acquire) {
+        return true;
+    }
+    if !first_engine_here() {
         return true;
     }
     use windows::Win32::System::LibraryLoader::{

@@ -314,6 +314,23 @@ pub fn set(m: &Mods) {
     push(m);
 }
 
+/// Counts every reset, so a page showing the add-ons reads them again.
+static EPOCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Changes with every [`reset`].
+pub fn epoch() -> u32 {
+    EPOCH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Every add-on off and the taskbar Windows' own again ("Reset
+/// everything").
+pub fn reset() {
+    if load().any() {
+        set(&Mods::default());
+    }
+    EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// On VANTA's start: what was chosen before, applied again.
 pub fn start() {
     #[cfg(windows)]
@@ -495,6 +512,37 @@ fn engine_copy() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whatever is chosen together, no two rules set the same property of
+    /// the same element: the later one would silently win.
+    #[test]
+    fn no_two_choices_set_the_same_property() {
+        for (theme, _) in TASKBAR_THEMES {
+            for hide_start in [false, true] {
+                for (clock, _) in CLOCK_STYLES {
+                    for (weather, _) in WEATHER_STYLES {
+                        let m = Mods {
+                            taskbar_theme: (*theme).into(),
+                            hide_start,
+                            clock_style: (*clock).into(),
+                            time_color: "#FF60CDFF".into(),
+                            date_color: "#FFFFFFFF".into(),
+                            weather_style: (*weather).into(),
+                        };
+                        let mut seen = std::collections::BTreeSet::new();
+                        for line in rules(&m).lines() {
+                            let (sel, set) = line.split_once(" | ").expect(line);
+                            let prop = set.split('=').next().unwrap_or_default();
+                            assert!(
+                                seen.insert((sel.to_owned(), prop.to_owned())),
+                                "{theme}/{hide_start}/{clock}/{weather}: {sel} | {prop} twice"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_theme_has_rules_but_windows() {

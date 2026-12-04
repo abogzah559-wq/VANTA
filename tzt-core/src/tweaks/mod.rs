@@ -608,6 +608,31 @@ mod tests {
         }
     }
 
+    /// Two tweaks that write the same value or service would fight: turning
+    /// one off would silently undo the other.
+    #[test]
+    fn no_two_tweaks_change_the_same_thing() {
+        let mut owner: std::collections::BTreeMap<String, &str> = Default::default();
+        let mut clashes = Vec::new();
+        for t in &catalog::all() {
+            for op in &t.ops {
+                let key = match op {
+                    Op::Reg {
+                        hive, path, name, ..
+                    } => format!("{hive:?}\\{}\\{name}", path.to_lowercase()),
+                    Op::Service { name, .. } => format!("service {name}"),
+                    Op::Cmd { .. } => continue,
+                };
+                if let Some(first) = owner.insert(key.clone(), t.id) {
+                    if first != t.id {
+                        clashes.push(format!("{first} / {}: {key}", t.id));
+                    }
+                }
+            }
+        }
+        assert!(clashes.is_empty(), "{}", clashes.join("\n"));
+    }
+
     #[test]
     fn user_only_tweaks_need_no_admin() {
         let t = catalog::find("show_file_extensions").unwrap();

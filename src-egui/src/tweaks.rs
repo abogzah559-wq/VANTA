@@ -158,6 +158,67 @@ mod win {
             let next = (f32::from(alpha) + delta * 25.5).clamp(51.0, 255.0) as u8;
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), next, LWA_ALPHA);
         }
+        remember(&SEE_THROUGH, hwnd);
+    }
+
+    /// The windows VANTA made see-through, and the ones it pinned on top:
+    /// kept so they can be put back (`restore_windows`).
+    static SEE_THROUGH: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+    static PINNED: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+
+    fn remember(list: &std::sync::Mutex<Vec<isize>>, hwnd: HWND) {
+        if let Ok(mut l) = list.lock() {
+            let h = hwnd.0 as isize;
+            if !l.contains(&h) {
+                l.push(h);
+            }
+        }
+    }
+
+    fn forget(list: &std::sync::Mutex<Vec<isize>>, hwnd: HWND) {
+        if let Ok(mut l) = list.lock() {
+            l.retain(|h| *h != hwnd.0 as isize);
+        }
+    }
+
+    fn take(list: &std::sync::Mutex<Vec<isize>>) -> Vec<isize> {
+        list.lock()
+            .map(|mut l| std::mem::take(&mut *l))
+            .unwrap_or_default()
+    }
+
+    /// Every window VANTA made see-through is solid again.
+    pub fn restore_opacity() {
+        for h in take(&SEE_THROUGH) {
+            let hwnd = HWND(h as *mut core::ffi::c_void);
+            // SAFETY: a window handle; one that is gone is skipped.
+            unsafe {
+                if IsWindow(Some(hwnd)).as_bool() {
+                    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+                }
+            }
+        }
+    }
+
+    /// Every window VANTA pinned on top is let go.
+    pub fn restore_on_top() {
+        for h in take(&PINNED) {
+            let hwnd = HWND(h as *mut core::ffi::c_void);
+            // SAFETY: a window handle; one that is gone is skipped.
+            unsafe {
+                if IsWindow(Some(hwnd)).as_bool() {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        Some(HWND_NOTOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+            }
+        }
     }
 
     fn ensure_hook() {
@@ -183,7 +244,10 @@ mod win {
     pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool) {
         VOLUME_WHEEL.store(volume_wheel, Ordering::Relaxed);
         ALT_DRAG.store(alt_drag, Ordering::Relaxed);
-        WHEEL_OPACITY.store(wheel_opacity, Ordering::Relaxed);
+        // Turned off: the windows it made see-through are solid again.
+        if WHEEL_OPACITY.swap(wheel_opacity, Ordering::Relaxed) && !wheel_opacity {
+            restore_opacity();
+        }
         if volume_wheel || alt_drag || wheel_opacity {
             ensure_hook();
         }
@@ -200,6 +264,11 @@ mod win {
             let on = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0;
             let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
             SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE).ok()?;
+            if on {
+                remember(&PINNED, hwnd);
+            } else {
+                forget(&PINNED, hwnd);
+            }
             Some(on)
         }
     }
@@ -313,102 +382,6 @@ mod win {
         out
     }
 
-    /// Windows 11: the taskbar is XAML inside Explorer, so the look is laid
-    /// by VANTA's shell engine loaded into Explorer (`vanta_shell.dll`).
-    /// It keeps the look on its own; here it is told of a change, and loaded
-    /// again when Explorer starts over.
-    fn shell_look(style: &str, code: u8) {
-        static LAST: AtomicU8 = AtomicU8::new(u8::MAX);
-        static WATCH: AtomicBool = AtomicBool::new(false);
-        if LAST.swap(code, Ordering::Relaxed) != code {
-            vanta_shell::host::set_style(style);
-            if code != 0 {
-                // Off the UI thread: loading into Explorer can take a moment.
-                let _ = std::thread::Builder::new()
-                    .name("shell-load".into())
-                    .spawn(load_shell);
-            } else if vanta_shell::host::refresh() {
-                // Windows' own look exactly as it draws it: Explorer starts
-                // over without the engine.
-                LOADED_IN.store(0, Ordering::Relaxed);
-                let _ = std::thread::Builder::new()
-                    .name("shell-normal".into())
-                    .spawn(tzt_core::tweaks::restart_explorer);
-            }
-        }
-        if code == 0 || WATCH.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let _ = std::thread::Builder::new()
-            .name("shell-engine".into())
-            .spawn(|| loop {
-                std::thread::sleep(std::time::Duration::from_secs(2));
-                if LAST.load(Ordering::Relaxed) == 0 {
-                    continue;
-                }
-                let now = vanta_shell::host::explorer_pid().unwrap_or(0);
-                if now != 0 && now != LOADED_IN.load(Ordering::Relaxed) {
-                    // A new Explorer: give it a moment to build its taskbar.
-                    std::thread::sleep(std::time::Duration::from_secs(2));
-                    load_shell();
-                }
-            });
-    }
-
-    /// The Explorer the engine was loaded into (its process id).
-    static LOADED_IN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-    /// Loads the engine into Explorer once per Explorer, or just tells it
-    /// to read the look again.
-    fn load_shell() {
-        static ONE: Mutex<()> = Mutex::new(());
-        let _one = ONE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(pid) = vanta_shell::host::explorer_pid() else {
-            return;
-        };
-        if (LOADED_IN.load(Ordering::Relaxed) == pid || vanta_shell::host::refresh())
-            && vanta_shell::host::found()
-        {
-            LOADED_IN.store(pid, Ordering::Relaxed);
-            vanta_shell::host::refresh();
-            return;
-        }
-        let Some(dll) = std::env::current_exe()
-            .ok()
-            .and_then(|e| e.parent().map(|d| d.join("vanta_shell.dll")))
-        else {
-            return;
-        };
-        if !dll.exists() {
-            shell_log("shell engine: vanta_shell.dll is missing");
-            return;
-        }
-        // Explorer starts over at most once per VANTA run for this.
-        static RESTARTED: AtomicBool = AtomicBool::new(false);
-        let result = if RESTARTED.load(Ordering::Relaxed) {
-            vanta_shell::host::inject(&dll)
-        } else {
-            vanta_shell::host::load_and_reach(&dll, || {
-                RESTARTED.store(true, Ordering::Relaxed);
-                // On its own thread: the engine is loaded meanwhile, as the
-                // new Explorer builds its taskbar.
-                std::thread::spawn(tzt_core::tweaks::restart_explorer);
-            })
-        };
-        match result {
-            Ok(pid) => LOADED_IN.store(pid, Ordering::Relaxed),
-            Err(e) => shell_log(&format!("shell engine: {e}")),
-        }
-    }
-
-    fn shell_log(line: &str) {
-        if let Some(dir) = crate::windows::aesthetics_page::data_dir() {
-            tzt_core::debug::append_debug_log(&dir, line);
-        }
-    }
-
     pub fn set_taskbar(style: &str) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         let code = match style {
@@ -418,11 +391,9 @@ mod win {
             _ => 0,
         };
         if super::is_windows_11() {
-            // The engine inside Explorer (shell-engine) isn't reliable yet on
-            // Windows 11 26H2: it reaches the taskbar only when it arrives
-            // while Explorer builds it. Off until it does; the look stays
-            // Windows' own.
-            let _ = (style, code, shell_look as fn(&str, u8));
+            // Windows 11 draws its taskbar with XAML, which this window
+            // effect doesn't reach: there the taskbar themes do it
+            // (`shell_mods`, through the engine inside Explorer).
             return;
         }
         let before = STYLE.swap(code, Ordering::Relaxed);
@@ -572,6 +543,16 @@ pub fn set_taskbar(style: &str) {
     win::set_taskbar(style);
     #[cfg(not(windows))]
     let _ = style;
+}
+
+/// Puts back the windows VANTA changed while it ran: the see-through ones
+/// solid, the pinned ones let go. Part of "Reset everything".
+pub fn restore_windows() {
+    #[cfg(windows)]
+    {
+        win::restore_opacity();
+        win::restore_on_top();
+    }
 }
 
 /// Pins the window in front on top (or unpins it); `None` when there is
