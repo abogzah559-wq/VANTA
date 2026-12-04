@@ -22,17 +22,17 @@ use tzt_rig::windows::capture_page::clock;
 
 const ID: &str = "capture-panel";
 const TITLE: &str = "VANTA \u{2014} Capture";
-const WIDTH: f32 = 470.0;
+const WIDTH: f32 = 512.0;
 /// The panel: near-black graphite, as the NVIDIA app's.
-const BG: egui::Color32 = egui::Color32::from_rgb(22, 22, 25);
-const LINE: egui::Color32 = egui::Color32::from_rgb(46, 46, 52);
+const BG: egui::Color32 = egui::Color32::from_rgb(32, 32, 34);
+const LINE: egui::Color32 = egui::Color32::from_rgb(58, 58, 62);
 const SUB: egui::Color32 = egui::Color32::from_rgb(150, 150, 160);
 const TEXT: egui::Color32 = egui::Color32::from_rgb(238, 238, 242);
 /// The brand's violet, for what is on.
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(124, 108, 255);
 const RED: egui::Color32 = egui::Color32::from_rgb(255, 69, 58);
-const ROW_H: f32 = 64.0;
-const HEAD_H: f32 = 64.0;
+const ROW_H: f32 = 72.0;
+const HEAD_H: f32 = 58.0;
 /// How long a page takes to slide in.
 const SLIDE: f32 = 0.2;
 
@@ -49,8 +49,6 @@ pub(crate) enum Page {
     Video,
     Files,
     Filters,
-    /// A saved clip or screenshot, open in the panel.
-    Viewer,
 }
 
 impl Page {
@@ -65,14 +63,13 @@ impl Page {
             Page::Video => "Video capture",
             Page::Files => "Files and disk space",
             Page::Filters => "Game filters",
-            Page::Viewer => "Gallery",
         }
     }
 
     /// The page the back arrow goes to.
     fn parent(self) -> Page {
         match self {
-            Page::Main | Page::Settings | Page::Filters | Page::Viewer => Page::Main,
+            Page::Main | Page::Settings | Page::Filters => Page::Main,
             _ => Page::Settings,
         }
     }
@@ -121,6 +118,10 @@ pub(crate) struct Viewer {
     image_shown: bool,
     confirm_delete: bool,
     muted: bool,
+    /// The sound's level, 0…1.
+    volume: f32,
+    /// The clip's size in pixels, once its first frame came.
+    size: Option<(u32, u32)>,
 }
 
 impl Viewer {
@@ -162,6 +163,8 @@ impl Viewer {
             image_shown: false,
             confirm_delete: false,
             muted: false,
+            volume: 1.0,
+            size: None,
         }
     }
 }
@@ -171,7 +174,7 @@ impl Viewer {
 type Edit = (bool, Box<dyn Fn(&mut Settings)>);
 
 /// The panel's line icons, drawn so they match at every size.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Icon {
     Gallery,
     Record,
@@ -191,6 +194,7 @@ enum Icon {
     Keys,
     Sound,
     Video,
+    Bin,
 }
 
 fn icon(p: &egui::Painter, c: egui::Pos2, r: f32, which: Icon, color: egui::Color32) {
@@ -307,6 +311,19 @@ fn icon(p: &egui::Painter, c: egui::Pos2, r: f32, which: Icon, color: egui::Colo
             p.circle_stroke(at(-0.25, -0.15), 0.5 * r, st);
             p.circle_stroke(at(0.25, -0.15), 0.5 * r, st);
             p.circle_stroke(at(0.0, 0.3), 0.5 * r, st);
+        }
+        Icon::Bin => {
+            // A lid with its handle, and the bin with two lines.
+            p.line_segment([at(-0.85, -0.6), at(0.85, -0.6)], st);
+            p.line_segment([at(-0.3, -0.6), at(-0.3, -0.85)], st);
+            p.line_segment([at(-0.3, -0.85), at(0.3, -0.85)], st);
+            p.line_segment([at(0.3, -0.85), at(0.3, -0.6)], st);
+            p.add(egui::Shape::closed_line(
+                vec![at(-0.65, -0.6), at(0.65, -0.6), at(0.5, 0.9), at(-0.5, 0.9)],
+                st,
+            ));
+            p.line_segment([at(-0.2, -0.25), at(-0.2, 0.55)], st);
+            p.line_segment([at(0.2, -0.25), at(0.2, 0.55)], st);
         }
         Icon::Folder => {
             p.add(egui::Shape::closed_line(
@@ -465,7 +482,7 @@ fn paint_switch(ui: &egui::Ui, id: egui::Id, c: egui::Pos2, on: bool) {
 /// One row: icon, title, a line under it, and what is on its end. The
 /// whole row is the button.
 fn row(ui: &mut egui::Ui, which: Option<Icon>, title: &str, sub: &str, end: End) -> egui::Response {
-    let h = if sub.is_empty() { 50.0 } else { ROW_H };
+    let h = if sub.is_empty() { 56.0 } else { ROW_H };
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::click());
     let hover = ui
@@ -482,12 +499,15 @@ fn row(ui: &mut egui::Ui, which: Option<Icon>, title: &str, sub: &str, end: End)
     let text_x = if let Some(which) = which {
         icon(
             &p,
-            egui::pos2(side_x(rect, 32.0), rect.center().y),
-            10.0,
+            egui::pos2(
+                side_x(rect, 28.0),
+                rect.center().y - if sub.is_empty() { 0.0 } else { 9.0 },
+            ),
+            10.5,
             which,
             TEXT,
         );
-        side_x(rect, 60.0)
+        side_x(rect, 56.0)
     } else {
         side_x(rect, 24.0)
     };
@@ -505,12 +525,12 @@ fn row(ui: &mut egui::Ui, which: Option<Icon>, title: &str, sub: &str, end: End)
         text_x - rect.left()
     };
     let room = rect.width() - indent - end_w - 8.0;
-    let title_font = tzt_rig::fonts::medium(14.5);
-    let sub_font = egui::FontId::proportional(12.0);
+    let title_font = tzt_rig::fonts::medium(15.5);
+    let sub_font = egui::FontId::proportional(13.0);
     let (ty, sy) = if sub.is_empty() {
         (rect.center().y, 0.0)
     } else {
-        (rect.center().y - 9.0, rect.center().y + 11.0)
+        (rect.center().y - 10.0, rect.center().y + 12.0)
     };
     p.text(
         egui::pos2(text_x, ty),
@@ -870,6 +890,10 @@ struct Asks {
     view: Option<usize>,
     /// Read the gallery again (a file was deleted).
     refresh_gallery: bool,
+    /// Close the viewer beside the panel.
+    close_viewer: bool,
+    /// Move this capture to the Recycle Bin.
+    delete: Option<std::path::PathBuf>,
 }
 
 /// The replay lengths offered, seconds.
@@ -962,7 +986,7 @@ impl TztRigApp {
             let height = screen[3] / k;
             // The viewer opens big beside the panel, like the NVIDIA app's:
             // the window then covers the whole screen.
-            let wide = panel.page == Page::Viewer && panel.viewer.is_some();
+            let wide = panel.viewer.is_some();
             let width = if wide { screen[2] / k } else { WIDTH };
             panel
                 .reveal
@@ -993,7 +1017,9 @@ impl TztRigApp {
                 asks.close = true;
             }
             if vctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                if panel.page == Page::Main {
+                if panel.viewer.is_some() {
+                    asks.close_viewer = true;
+                } else if panel.page == Page::Main {
                     asks.close = true;
                 } else {
                     asks.go = Some(panel.page.parent());
@@ -1055,7 +1081,6 @@ impl TztRigApp {
                 Page::Video => video_page(ui, &s, &mut edits),
                 Page::Files => files_page(ui, &s, &folder, &mut asks),
                 Page::Filters => filters_page(ui, &s, &mut edits),
-                Page::Viewer => viewer_page(ui, panel, &mut asks),
             }
         });
 
@@ -1084,9 +1109,6 @@ impl TztRigApp {
             let items = self.capture_panel.gallery.lock_safe().clone();
             if let Some(item) = items.as_ref().and_then(|v| v.get(n)) {
                 self.capture_panel.viewer = Some(Viewer::open(n, item, ctx));
-                if self.capture_panel.page != Page::Viewer {
-                    asks.go = Some(Page::Viewer);
-                }
             }
         }
         if asks.refresh_gallery {
@@ -1128,54 +1150,137 @@ impl TztRigApp {
         if asks.close {
             self.capture_panel.open = false;
         }
-        // Leaving the viewer stops the clip.
-        if self.capture_panel.page != Page::Viewer || !self.capture_panel.open {
+        if let Some(path) = asks.delete.take() {
+            // The clip stops first, so its file can go.
+            self.capture_panel.viewer = None;
+            let shared = std::sync::Arc::clone(&self.capture_panel.gallery);
+            let folder = folder.clone();
+            let ctx2 = ctx.clone();
+            recycle(path, move || gallery::refresh(folder, 12, &shared, ctx2));
+            self.capture_panel.pictures.clear();
+        }
+        // Closing the viewer, or the panel, stops the clip.
+        if asks.close_viewer || !self.capture_panel.open {
             self.capture_panel.viewer = None;
         }
     }
 }
 
-/// The clip or screenshot open in the panel: big, with a player's controls
-/// for a clip, the previous and next item, and where it is on disk.
-/// The clip or screenshot itself, big, beside the panel (where the NVIDIA
-/// app shows it): the screen dimmed behind it, the player's controls under
-/// it. A click outside it goes back to the gallery.
+/// The clip or screenshot open beside the panel, the way the NVIDIA app
+/// shows it: a card with its name and file, the picture, and a bar under it
+/// (play, the seek bar, time, sound and its level, the folder, the bin). The
+/// panel stays as it is beside it; nothing behind is dimmed.
+#[allow(clippy::too_many_lines)]
 fn viewer_stage(ui: &mut egui::Ui, stage: egui::Rect, panel: &mut CapturePanel, asks: &mut Asks) {
     let pictures_first = panel.pictures.clone();
+    let count = panel.gallery.lock_safe().as_ref().map_or(0, Vec::len);
     let Some(v) = panel.viewer.as_mut() else {
         return;
     };
     let p = ui.painter().clone();
-    p.rect_filled(stage, 0.0, egui::Color32::from_black_alpha(200));
-    let backdrop = ui.interact(stage, ui.scope_id().with("stage"), egui::Sense::click());
-    // The biggest 16:9 that fits with room around it and the controls below.
-    let room = stage.shrink2(egui::vec2(56.0, 48.0));
-    let bar_h = 64.0;
-    let mw = room
-        .width()
-        .min((room.height() - bar_h - 16.0) * 16.0 / 9.0);
-    let media = egui::Rect::from_center_size(
-        egui::pos2(room.center().x, room.center().y - (bar_h + 16.0) / 2.0),
-        egui::vec2(mw, mw * 9.0 / 16.0),
+    // The card: NVIDIA's proportions (24 px from the panel, 9 % from the
+    // top, the video 16:9 inside, the bar under it).
+    let head_h = 92.0;
+    let bar_h = 58.0;
+    let pad = 18.0;
+    let avail_w = stage.width() - 24.0 - 56.0;
+    let avail_h = stage.height() * 0.82;
+    let vid_w = (avail_w - pad * 2.0).min((avail_h - head_h - bar_h) * 16.0 / 9.0);
+    let card = egui::Rect::from_min_size(
+        egui::pos2(stage.left() + 24.0, stage.top() + stage.height() * 0.09),
+        egui::vec2(vid_w + pad * 2.0, head_h + vid_w * 9.0 / 16.0 + bar_h),
     );
-    if backdrop.clicked() {
-        if let Some(pos) = backdrop.interact_pointer_pos() {
-            let bar_zone = egui::Rect::from_min_size(
-                egui::pos2(media.left(), media.bottom()),
-                egui::vec2(media.width(), bar_h + 24.0),
-            );
-            if !media.contains(pos) && !bar_zone.contains(pos) {
-                asks.go = Some(Page::Main);
-            }
-        }
+    let card_bg = egui::Color32::from_rgb(31, 31, 33);
+    for k in 1..=6 {
+        let k = k as f32;
+        p.rect_filled(
+            card.expand(k * 2.0).translate(egui::vec2(0.0, 4.0)),
+            6.0 + k * 2.0,
+            egui::Color32::from_black_alpha((26.0 / k) as u8),
+        );
     }
-    let area_resp = ui.interact(media, ui.scope_id().with("media"), egui::Sense::click());
-    p.rect_filled(media, 14.0, egui::Color32::BLACK);
+    p.rect_filled(card, 6.0, card_bg);
+    let _ = ui.interact(card, ui.scope_id().with("card"), egui::Sense::click());
+
+    // ── The head: name, file, size; close ───────────────────────────
+    let name = v
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let title = v
+        .path
+        .parent()
+        .and_then(|d| d.file_name())
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| name.clone());
+    let meta = std::fs::metadata(&v.path).ok();
+    let size_mb = meta.as_ref().map_or(0.0, |m| m.len() as f64 / 1_048_576.0);
+    let rtl = tzt_rig::windows::ui_kit::rtl();
+    let lx = |x: f32| {
+        if rtl {
+            card.right() - x
+        } else {
+            card.left() + x
+        }
+    };
+    let rx = |x: f32| {
+        if rtl {
+            card.left() + x
+        } else {
+            card.right() - x
+        }
+    };
+    icon(
+        &p,
+        egui::pos2(lx(pad + 9.0), card.top() + 34.0),
+        8.0,
+        if v.player.is_some() {
+            Icon::Video
+        } else {
+            Icon::Camera
+        },
+        TEXT,
+    );
+    p.text(
+        egui::pos2(lx(pad + 26.0), card.top() + 34.0),
+        near_align(),
+        &title,
+        tzt_rig::fonts::medium(16.0),
+        TEXT,
+    );
+    p.text(
+        egui::pos2(lx(pad), card.top() + 61.0),
+        near_align(),
+        &name,
+        egui::FontId::proportional(13.5),
+        egui::Color32::from_gray(205),
+    );
+    let close = egui::Rect::from_center_size(
+        egui::pos2(rx(pad + 12.0), card.top() + 34.0),
+        egui::vec2(30.0, 30.0),
+    );
+    let cr = ui.interact(close, ui.scope_id().with("v-close"), egui::Sense::click());
+    if cr.hovered() {
+        p.rect_filled(close, 6.0, egui::Color32::from_white_alpha(18));
+    }
+    icon(&p, close.center(), 7.0, Icon::Close, TEXT);
+    if cr.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        asks.close_viewer = true;
+    }
+
+    // ── The picture ─────────────────────────────────────────────────
+    let media = egui::Rect::from_min_size(
+        egui::pos2(card.left() + pad, card.top() + head_h),
+        egui::vec2(vid_w, vid_w * 9.0 / 16.0),
+    );
+    p.rect_filled(media, 2.0, egui::Color32::BLACK);
     let vctx = ui.ctx().clone();
     if let Some(player) = &v.player {
         let f = player.frame.lock_safe().clone();
         if f.serial != v.serial && f.width > 0 {
             v.serial = f.serial;
+            v.size = Some((f.width, f.height));
             let img = egui::ColorImage::from_rgba_unmultiplied(
                 [f.width as usize, f.height as usize],
                 &f.rgba,
@@ -1197,28 +1302,119 @@ fn viewer_stage(ui: &mut egui::Ui, stage: egui::Rect, panel: &mut CapturePanel, 
             ));
             v.image_shown = true;
         } else if v.texture.is_none() {
-            // The small picture meanwhile.
             if let Some((_, Some(t))) = pictures_first.get(v.index) {
                 v.texture = Some(t.clone());
             }
         }
     }
     if let Some(t) = &v.texture {
-        // Fit inside, keeping the shape.
         let sz = t.size_vec2();
         let k = (media.width() / sz.x).min(media.height() / sz.y);
-        let shown = egui::Rect::from_center_size(media.center(), sz * k);
-        egui::Image::new(t).corner_radius(10).paint_at(ui, shown);
+        egui::Image::new(t).paint_at(ui, egui::Rect::from_center_size(media.center(), sz * k));
     } else {
         ui.put(
             egui::Rect::from_center_size(media.center(), egui::vec2(24.0, 24.0)),
             egui::Spinner::new(),
         );
     }
-    // A click on the clip plays or pauses it.
+    // The size of the picture and of the file, at the head's far end.
+    let dims = v
+        .size
+        .map(|(w, h)| format!("{w}x{h}    |    "))
+        .unwrap_or_default();
+    p.text(
+        egui::pos2(rx(pad), card.top() + 61.0),
+        far_align(),
+        format!("{dims}{size_mb:.2} MB"),
+        egui::FontId::proportional(13.5),
+        egui::Color32::from_gray(205),
+    );
+    // Previous and next, on the picture's sides.
+    let area = ui.interact(media, ui.scope_id().with("media"), egui::Sense::click());
+    let over = area.hovered();
+    for (fwd, x) in [(false, media.left() + 26.0), (true, media.right() - 26.0)] {
+        let target = if fwd ^ rtl {
+            (v.index + 1 < count).then_some(v.index + 1)
+        } else {
+            v.index.checked_sub(1)
+        };
+        let Some(target) = target else { continue };
+        let c = egui::pos2(x, media.center().y);
+        let r = egui::Rect::from_center_size(c, egui::vec2(32.0, 32.0));
+        let resp = ui.interact(r, ui.scope_id().with(("nav", fwd)), egui::Sense::click());
+        if over || resp.hovered() {
+            p.circle_filled(
+                c,
+                16.0,
+                egui::Color32::from_black_alpha(if resp.hovered() { 200 } else { 140 }),
+            );
+            let d = if fwd { 1.0 } else { -1.0 };
+            let s = egui::Stroke::new(1.8, TEXT);
+            p.line_segment(
+                [c + egui::vec2(-2.5 * d, -5.0), c + egui::vec2(2.5 * d, 0.0)],
+                s,
+            );
+            p.line_segment(
+                [c + egui::vec2(2.5 * d, 0.0), c + egui::vec2(-2.5 * d, 5.0)],
+                s,
+            );
+        }
+        if resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            asks.view = Some(target);
+        }
+    }
+
+    // ── The bar ─────────────────────────────────────────────────────
+    let bar = egui::Rect::from_min_max(
+        egui::pos2(card.left() + pad, media.bottom()),
+        egui::pos2(card.right() - pad, card.bottom()),
+    );
+    let cy = bar.center().y;
+    let bx = |x: f32| if rtl { bar.right() - x } else { bar.left() + x };
+    let ex = |x: f32| if rtl { bar.left() + x } else { bar.right() - x };
+    // The bin and the folder at the far end.
+    let bin = egui::Rect::from_center_size(egui::pos2(ex(12.0), cy), egui::vec2(30.0, 30.0));
+    let folder = egui::Rect::from_center_size(egui::pos2(ex(52.0), cy), egui::vec2(30.0, 30.0));
+    for (r, which, id) in [
+        (folder, Icon::Folder, "v-folder"),
+        (bin, Icon::Bin, "v-bin"),
+    ] {
+        let resp = ui.interact(r, ui.scope_id().with(id), egui::Sense::click());
+        if resp.hovered() {
+            p.rect_filled(r, 6.0, egui::Color32::from_white_alpha(18));
+        }
+        let color = if which == Icon::Bin && v.confirm_delete {
+            RED
+        } else {
+            TEXT
+        };
+        icon(&p, r.center(), 8.0, which, color);
+        let resp = resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(if which == Icon::Folder {
+                tr("Show in the folder")
+            } else if v.confirm_delete {
+                tr("Press again to delete it")
+            } else {
+                tr("Delete")
+            });
+        if resp.clicked() {
+            if which == Icon::Folder {
+                tzt_rig::shell_select::show_in_folder(&v.path);
+                asks.close = true;
+            } else if v.confirm_delete {
+                asks.delete = Some(v.path.clone());
+            } else {
+                v.confirm_delete = true;
+            }
+        }
+    }
     if let Some(player) = &v.player {
         let st = player.state();
-        if area_resp
+        if area
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()
         {
@@ -1229,123 +1425,149 @@ fn viewer_stage(ui: &mut egui::Ui, stage: egui::Rect, panel: &mut CapturePanel, 
             });
         }
         if !st.playing {
-            let c = media.center();
-            ui.painter()
-                .circle_filled(c, 28.0, egui::Color32::from_black_alpha(150));
+            p.circle_filled(media.center(), 40.0, egui::Color32::from_black_alpha(160));
             icon(
-                ui.painter(),
-                c + egui::vec2(3.0, 0.0),
-                12.0,
+                &p,
+                media.center() + egui::vec2(4.0, 0.0),
+                16.0,
                 Icon::Play,
-                egui::Color32::WHITE,
+                TEXT,
             );
         }
-        // The controls: play, time, the seek bar, sound.
-        let bar = egui::Rect::from_min_size(
-            egui::pos2(media.left(), media.bottom() + 16.0),
-            egui::vec2(media.width(), bar_h),
-        );
-        p.rect_filled(
-            bar,
-            16.0,
-            egui::Color32::from_rgba_premultiplied(26, 26, 30, 235),
-        );
-        let inner = bar.shrink2(egui::vec2(18.0, 0.0));
-        let btn = egui::Rect::from_center_size(
-            egui::pos2(side_x(inner, 22.0), inner.center().y),
-            egui::vec2(44.0, 44.0),
-        );
-        let b = ui.interact(btn, ui.scope_id().with("play"), egui::Sense::click());
-        ui.painter().circle_filled(
-            btn.center(),
-            22.0,
-            egui::Color32::from_white_alpha(if b.hovered() { 34 } else { 20 }),
-        );
+        // Play / pause at the start.
+        let play = egui::Rect::from_center_size(egui::pos2(bx(14.0), cy), egui::vec2(30.0, 30.0));
+        let pr = ui.interact(play, ui.scope_id().with("v-play"), egui::Sense::click());
+        if pr.hovered() {
+            p.rect_filled(play, 6.0, egui::Color32::from_white_alpha(18));
+        }
         if st.playing {
-            for dx in [-4.0, 4.0] {
-                ui.painter().rect_filled(
+            for dx in [-3.5, 3.5] {
+                p.rect_filled(
                     egui::Rect::from_center_size(
-                        btn.center() + egui::vec2(dx, 0.0),
-                        egui::vec2(5.0, 16.0),
+                        play.center() + egui::vec2(dx, 0.0),
+                        egui::vec2(3.5, 13.0),
                     ),
-                    1.5,
+                    1.0,
                     TEXT,
                 );
             }
         } else {
             icon(
-                ui.painter(),
-                btn.center() + egui::vec2(2.0, 0.0),
-                9.0,
+                &p,
+                play.center() + egui::vec2(1.5, 0.0),
+                7.0,
                 Icon::Play,
                 TEXT,
             );
         }
-        if b.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if pr.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             player.send(if st.playing {
                 tzt_rig::media_player::Cmd::Pause
             } else {
                 tzt_rig::media_player::Cmd::Play
             });
         }
-        let mute = egui::Rect::from_center_size(
-            egui::pos2(far_x(inner, 14.0), inner.center().y),
+        // The level of the sound, and the sound button before it.
+        let level =
+            egui::Rect::from_center_size(egui::pos2(ex(92.0 + 45.0), cy), egui::vec2(90.0, 22.0));
+        let snd = egui::Rect::from_center_size(
+            egui::pos2(ex(92.0 + 90.0 + 26.0), cy),
             egui::vec2(30.0, 30.0),
         );
-        let m = ui.interact(mute, ui.scope_id().with("mute"), egui::Sense::click());
+        let sr = ui.interact(snd, ui.scope_id().with("v-sound"), egui::Sense::click());
+        if sr.hovered() {
+            p.rect_filled(snd, 6.0, egui::Color32::from_white_alpha(18));
+        }
+        let quiet = v.muted || v.volume <= 0.001;
         icon(
-            ui.painter(),
-            mute.center(),
+            &p,
+            snd.center(),
             7.0,
             Icon::Sound,
-            if v.muted { SUB } else { TEXT },
+            if quiet { SUB } else { TEXT },
         );
-        if v.muted {
-            ui.painter().line_segment(
+        if quiet {
+            p.line_segment(
                 [
-                    mute.center() + egui::vec2(-8.0, -8.0),
-                    mute.center() + egui::vec2(8.0, 8.0),
+                    snd.center() + egui::vec2(-8.0, -8.0),
+                    snd.center() + egui::vec2(8.0, 8.0),
                 ],
-                egui::Stroke::new(2.0, RED),
+                egui::Stroke::new(1.8, SUB),
             );
         }
-        if m.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if sr.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             v.muted = !v.muted;
             player.send(tzt_rig::media_player::Cmd::Volume(if v.muted {
                 0.0
             } else {
-                1.0
+                f64::from(v.volume)
             }));
         }
+        let vr = ui.interact(
+            level,
+            ui.scope_id().with("v-level"),
+            egui::Sense::click_and_drag(),
+        );
+        let vline = egui::Rect::from_center_size(level.center(), egui::vec2(level.width(), 3.0));
+        p.rect_filled(vline, 1.5, egui::Color32::from_gray(70));
+        let shown = if v.muted { 0.0 } else { v.volume };
+        let vw = vline.width() * shown;
+        let vfill = if rtl {
+            egui::Rect::from_min_max(egui::pos2(vline.right() - vw, vline.top()), vline.max)
+        } else {
+            egui::Rect::from_min_max(vline.min, egui::pos2(vline.left() + vw, vline.bottom()))
+        };
+        p.rect_filled(vfill, 1.5, ACCENT);
+        let vk = egui::pos2(
+            if rtl {
+                vline.right() - vw
+            } else {
+                vline.left() + vw
+            },
+            cy,
+        );
+        if vr.hovered() || vr.dragged() {
+            p.circle_filled(vk, 11.0, ACCENT.gamma_multiply(0.3));
+        }
+        p.circle_filled(vk, 5.5, ACCENT);
+        if let Some(pos) = vr.interact_pointer_pos() {
+            if vr.dragged() || vr.clicked() {
+                let mut t = ((pos.x - vline.left()) / vline.width()).clamp(0.0, 1.0);
+                if rtl {
+                    t = 1.0 - t;
+                }
+                v.volume = t;
+                v.muted = false;
+                player.send(tzt_rig::media_player::Cmd::Volume(f64::from(t)));
+            }
+        }
+        // The time before the sound, the seek bar from the play button to it.
         let time = format!(
             "{} / {}",
             tzt_rig::media_player::clock(st.position),
             tzt_rig::media_player::clock(st.duration)
         );
-        let g = ui
-            .painter()
-            .layout_no_wrap(time, egui::FontId::proportional(14.0), SUB);
+        let g = p.layout_no_wrap(time, egui::FontId::proportional(14.0), TEXT);
         let tw = g.size().x;
-        let rtl = tzt_rig::windows::ui_kit::rtl();
-        // The seek bar between the button and the time.
-        let (l, r) = if rtl {
-            (mute.right() + 10.0 + tw + 12.0, btn.left() - 12.0)
+        let time_end = 92.0 + 90.0 + 26.0 + 30.0;
+        let time_x = if rtl {
+            bar.left() + time_end
         } else {
-            (btn.right() + 12.0, mute.left() - 10.0 - tw - 12.0)
+            bar.right() - time_end - tw
         };
-        let time_x = if rtl { mute.right() + 10.0 } else { r + 12.0 };
-        ui.painter().galley(
-            egui::pos2(time_x, inner.center().y - g.size().y / 2.0),
-            g,
-            SUB,
-        );
+        p.galley(egui::pos2(time_x, cy - g.size().y / 2.0), g, TEXT);
+        let (l, r) = if rtl {
+            (bar.left() + time_end + tw + 22.0, play.left() - 16.0)
+        } else {
+            (play.right() + 16.0, time_x - 22.0)
+        };
         let track = egui::Rect::from_min_max(
-            egui::pos2(l, inner.center().y - 10.0),
-            egui::pos2(r.max(l + 10.0), inner.center().y + 10.0),
+            egui::pos2(l, cy - 11.0),
+            egui::pos2(r.max(l + 10.0), cy + 11.0),
         );
         let seek = ui.interact(
             track,
-            ui.scope_id().with("seek"),
+            ui.scope_id().with("v-seek"),
             egui::Sense::click_and_drag(),
         );
         let frac = if st.duration > 0.0 {
@@ -1353,30 +1575,25 @@ fn viewer_stage(ui: &mut egui::Ui, stage: egui::Rect, panel: &mut CapturePanel, 
         } else {
             0.0
         };
-        let line = egui::Rect::from_center_size(track.center(), egui::vec2(track.width(), 4.0));
-        ui.painter()
-            .rect_filled(line, 2.0, egui::Color32::from_gray(60));
-        let filled_w = line.width() * frac;
-        let filled = if rtl {
-            egui::Rect::from_min_max(egui::pos2(line.right() - filled_w, line.top()), line.max)
+        let line = egui::Rect::from_center_size(track.center(), egui::vec2(track.width(), 3.0));
+        p.rect_filled(line, 1.5, egui::Color32::from_gray(70));
+        let fw = line.width() * frac;
+        let fill = if rtl {
+            egui::Rect::from_min_max(egui::pos2(line.right() - fw, line.top()), line.max)
         } else {
-            egui::Rect::from_min_max(line.min, egui::pos2(line.left() + filled_w, line.bottom()))
+            egui::Rect::from_min_max(line.min, egui::pos2(line.left() + fw, line.bottom()))
         };
-        ui.painter().rect_filled(filled, 2.0, ACCENT);
-        let knob_x = if rtl {
-            line.right() - filled_w
+        p.rect_filled(fill, 1.5, ACCENT);
+        let kx = if rtl {
+            line.right() - fw
         } else {
-            line.left() + filled_w
+            line.left() + fw
         };
-        ui.painter().circle_filled(
-            egui::pos2(knob_x, line.center().y),
-            if seek.hovered() || seek.dragged() {
-                7.0
-            } else {
-                5.0
-            },
-            TEXT,
-        );
+        if seek.hovered() || seek.dragged() {
+            p.circle_filled(egui::pos2(kx, cy), 12.0, ACCENT.gamma_multiply(0.3));
+        }
+        p.circle_stroke(egui::pos2(kx, cy), 7.0, egui::Stroke::new(2.0, ACCENT));
+        p.circle_filled(egui::pos2(kx, cy), 4.0, ACCENT);
         if let Some(pos) = seek.interact_pointer_pos() {
             if (seek.dragged() || seek.clicked()) && st.duration > 0.0 {
                 let mut t = ((pos.x - line.left()) / line.width()).clamp(0.0, 1.0);
@@ -1392,71 +1609,20 @@ fn viewer_stage(ui: &mut egui::Ui, stage: egui::Rect, panel: &mut CapturePanel, 
     }
 }
 
-/// The panel's side of the viewer: what it is, the previous and next, where
-/// it is on disk, and deleting it.
-fn viewer_page(ui: &mut egui::Ui, panel: &mut CapturePanel, asks: &mut Asks) {
-    let items = panel.gallery.lock_safe().clone().unwrap_or_default();
-    let Some(v) = panel.viewer.as_mut() else {
-        asks.go = Some(Page::Main);
-        return;
-    };
-    ui.add_space(8.0);
-    // Its name, size and date.
-    ui.add_space(14.0);
-    let name = v
-        .path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let meta = std::fs::metadata(&v.path).ok();
-    let size_mb = meta.as_ref().map_or(0.0, |m| m.len() as f64 / 1_048_576.0);
-    let when = meta
-        .and_then(|m| m.modified().ok())
-        .map(|t| {
-            chrono::DateTime::<chrono::Local>::from(t)
-                .format("%Y-%m-%d  %H:%M")
-                .to_string()
-        })
-        .unwrap_or_default();
-    note(ui, &format!("{name}\n{when}  ·  {size_mb:.1} MB"));
-    ui.add_space(6.0);
-    // Previous and next.
-    let n = items.len();
-    let (prev, next) = (v.index > 0, v.index + 1 < n);
-    if next && row(ui, Some(Icon::Chevron), "Next", "", End::Chevron).clicked() {
-        asks.view = Some(v.index + 1);
-    }
-    if prev && row(ui, Some(Icon::Back), "Previous", "", End::Chevron).clicked() {
-        asks.view = Some(v.index - 1);
-    }
-    if row(
-        ui,
-        Some(Icon::Folder),
-        "Show in the folder",
-        "",
-        End::Chevron,
-    )
-    .clicked()
-    {
-        tzt_rig::shell_select::show_in_folder(&v.path);
-        asks.close = true;
-    }
-    let del_sub = if v.confirm_delete {
-        tr("Press again to delete it for good")
-    } else {
-        ""
-    };
-    if row(ui, Some(Icon::Close), "Delete", del_sub, End::Nothing).clicked() {
-        if v.confirm_delete {
-            // The clip must stop before its file can go.
-            v.player = None;
-            let _ = std::fs::remove_file(&v.path);
-            asks.refresh_gallery = true;
-            asks.go = Some(Page::Main);
-        } else {
-            v.confirm_delete = true;
-        }
-    }
+/// Moves a saved capture to the Recycle Bin, trying again for a few seconds
+/// (the player lets go of the file a moment after it stops).
+fn recycle(path: std::path::PathBuf, done: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("capture-delete".into())
+        .spawn(move || {
+            for _ in 0..30 {
+                if tzt_rig::shell_select::recycle(&path) || !path.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            done();
+        });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1477,6 +1643,7 @@ fn main_page(
     // ── Gallery ─────────────────────────────────────────────
     let items = panel.gallery.lock_safe().clone();
     let count = items.as_ref().map_or(0, Vec::len);
+    let panel_view = panel.viewer.as_ref().map(|v| v.index);
     if row(
         ui,
         Some(Icon::Gallery),
@@ -1495,7 +1662,8 @@ fn main_page(
         asks.close = true;
     }
     // Three tiles of the screen's shape across the panel.
-    let tile_h = ((rect.width() - 32.0 - 52.0 - 16.0) / 3.0 * 9.0 / 16.0).round();
+    // Four near-square tiles, as in the NVIDIA app.
+    let tile_h = ((rect.width() - 32.0 - 52.0 - 24.0) / 4.0 * 0.92).round();
     let (strip, _) = ui.allocate_exact_size(
         egui::vec2(rect.width(), tile_h + 16.0),
         egui::Sense::hover(),
@@ -1536,7 +1704,7 @@ fn main_page(
                     })
                     .collect();
             }
-            const SHOW: usize = 3;
+            const SHOW: usize = 4;
             let from = panel.gallery_from.min(items.len().saturating_sub(SHOW));
             panel.gallery_from = from;
             let arrows = 26.0;
@@ -1556,14 +1724,14 @@ fn main_page(
                 let r = egui::Rect::from_min_size(egui::pos2(x0, inner.top()), egui::vec2(tw, th));
                 let resp = ui.interact(r, ui.scope_id().with(("g", n)), egui::Sense::click());
                 let p = ui.painter();
-                p.rect_filled(r, 8.0, egui::Color32::from_gray(36));
+                p.rect_filled(r, 4.0, egui::Color32::from_gray(36));
                 if let Some(t) = tex {
                     // Cover the tile, keeping the picture's shape.
                     let sz = t.size_vec2();
                     let k = (tw / sz.x).max(th / sz.y);
                     let show = egui::vec2(tw / (sz.x * k), th / (sz.y * k));
                     let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), show);
-                    egui::Image::new(t).uv(uv).corner_radius(8).paint_at(ui, r);
+                    egui::Image::new(t).uv(uv).corner_radius(4).paint_at(ui, r);
                 }
                 // What it is: a clip with its length, or a screenshot.
                 let (badge_icon, badge_text) = if it.video {
@@ -1576,35 +1744,33 @@ fn main_page(
                 } else {
                     (Icon::Camera, String::new())
                 };
-                let g = ui.painter().layout_no_wrap(
-                    badge_text,
-                    egui::FontId::proportional(10.5),
-                    egui::Color32::WHITE,
-                );
-                let pill_w = 20.0
-                    + if g.size().x > 0.0 {
-                        g.size().x + 4.0
-                    } else {
-                        0.0
-                    };
-                let pill = egui::Rect::from_min_size(
-                    egui::pos2(r.left() + 6.0, r.bottom() - 24.0),
-                    egui::vec2(pill_w, 18.0),
-                );
-                ui.painter()
-                    .rect_filled(pill, 9.0, egui::Color32::from_black_alpha(175));
-                icon(
-                    ui.painter(),
-                    egui::pos2(pill.left() + 10.0, pill.center().y),
-                    4.5,
-                    badge_icon,
-                    egui::Color32::WHITE,
-                );
-                ui.painter().galley(
-                    egui::pos2(pill.left() + 18.0, pill.center().y - g.size().y / 2.0),
-                    g,
-                    egui::Color32::WHITE,
-                );
+                let _ = badge_icon;
+                // Its length at the top corner, over a shade.
+                let open_here = panel_view == Some(n);
+                if !badge_text.is_empty() {
+                    ui.painter().text(
+                        egui::pos2(r.left() + 7.0, r.top() + 5.0) + egui::vec2(0.0, 1.0),
+                        egui::Align2::LEFT_TOP,
+                        &badge_text,
+                        tzt_rig::fonts::medium(12.5),
+                        egui::Color32::from_black_alpha(200),
+                    );
+                    ui.painter().text(
+                        egui::pos2(r.left() + 7.0, r.top() + 5.0),
+                        egui::Align2::LEFT_TOP,
+                        &badge_text,
+                        tzt_rig::fonts::medium(12.5),
+                        egui::Color32::WHITE,
+                    );
+                }
+                if open_here {
+                    ui.painter().rect_stroke(
+                        r,
+                        4.0,
+                        egui::Stroke::new(2.0, ACCENT),
+                        egui::StrokeKind::Inside,
+                    );
+                }
                 if resp.hovered() {
                     ui.painter().rect_stroke(
                         r,

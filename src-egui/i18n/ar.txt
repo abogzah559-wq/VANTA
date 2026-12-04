@@ -1494,10 +1494,6 @@ Darkest black	أعمق أسود
 Peak brightness	ذروة السطوع
 Full-screen brightness	سطوع الشاشة كاملة
 Colour saturation	تشبّع الألوان
-Lower it until the first square disappears into the black, while the second stays just visible.	اخفضه حتى يختفي المربع الأول في السواد، ويبقى الثاني ظاهرًا بالكاد.
-Raise it until the last squares are about to merge into the white, then step back one notch.	ارفعه حتى تكاد المربعات الأخيرة تذوب في الأبيض، ثم ارجع درجة واحدة.
-Move it until the first square disappears into the black, while the second stays just visible.	حرّكه حتى يختفي المربع الأول في السواد، ويبقى الثاني ظاهرًا بالكاد.
-From a step back, move it until the middle patch melts into the lines around it.	ابتعد قليلًا عن الشاشة، وحرّكه حتى يذوب المربع الأوسط في الخطوط حوله.
 Move it until the greys look neutral: neither blue nor orange.	حرّكه حتى يبدو الرمادي محايدًا: لا أزرق ولا برتقالي.
 Move it until the greys look neutral: neither green nor pink.	حرّكه حتى يبدو الرمادي محايدًا: لا أخضر ولا وردي.
 Raise it until the squares just appear out of the black, then lower it until they are gone again.	ارفعه حتى تظهر المربعات من السواد، ثم اخفضه حتى تختفي من جديد.
@@ -1508,3 +1504,8 @@ Before	قبل
 After	بعد
 Calibrated: kept on this screen.	تمت المعايرة وحُفظت على هذه الشاشة.
 Calibrated: the HDR profile is on this screen.	تمت المعايرة: ملف HDR مفعّل على هذه الشاشة.
+Press again to delete it	اضغط مرة ثانية لحذفه
+Lower it until every square still shows, the first one only just.	اخفضه حتى تظل كل المربعات ظاهرة، والأول بالكاد.
+Raise it until every square still shows against the white, the first one only just.	ارفعه حتى تظل كل المربعات ظاهرة على الأبيض، والأول بالكاد.
+Move it until every square shows, the first one only just.	حرّكه حتى تظهر كل المربعات، والأول بالكاد.
+From a step back, move it until the patch marked 2.2 melts into the lines around it.	ابتعد قليلًا عن الشاشة، وحرّكه حتى يذوب المربع المكتوب تحته 2.2 في الخطوط حوله.

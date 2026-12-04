@@ -80,10 +80,10 @@ impl Step {
 
     fn hint(self) -> &'static str {
         match self {
-            Step::Brightness => "Lower it until the first square disappears into the black, while the second stays just visible.",
-            Step::Contrast => "Raise it until the last squares are about to merge into the white, then step back one notch.",
-            Step::Black => "Move it until the first square disappears into the black, while the second stays just visible.",
-            Step::Gamma => "From a step back, move it until the middle patch melts into the lines around it.",
+            Step::Brightness => "Lower it until every square still shows, the first one only just.",
+            Step::Contrast => "Raise it until every square still shows against the white, the first one only just.",
+            Step::Black => "Move it until every square shows, the first one only just.",
+            Step::Gamma => "From a step back, move it until the patch marked 2.2 melts into the lines around it.",
             Step::Warmth => "Move it until the greys look neutral: neither blue nor orange.",
             Step::Tint => "Move it until the greys look neutral: neither green nor pink.",
             Step::HdrBlack => "Raise it until the squares just appear out of the black, then lower it until they are gone again.",
@@ -899,8 +899,8 @@ fn paint_pattern(ui: &mut egui::Ui, r: Rect, pattern: usize) {
 /// A row of squares in `values` across the middle, numbered.
 fn steps(p: &egui::Painter, r: Rect, values: Vec<u8>, text: Color32) {
     let n = values.len();
-    let gap = 10.0;
-    let side = ((r.width() - 120.0) / n as f32 - gap).min(110.0);
+    let gap = 4.0;
+    let side = ((r.width() * 0.8) / n as f32 - gap).min(64.0);
     let total = n as f32 * (side + gap) - gap;
     let x0 = r.center().x - total / 2.0;
     for (i, v) in values.iter().enumerate() {
@@ -908,11 +908,12 @@ fn steps(p: &egui::Painter, r: Rect, values: Vec<u8>, text: Color32) {
             pos2(x0 + i as f32 * (side + gap), r.center().y - side / 2.0),
             vec2(side, side),
         );
-        p.rect_filled(sq, 4.0, grey(*v));
+        p.rect_filled(sq, 0.0, grey(*v));
+        let label = if *v > 128 { 255 - *v } else { *v };
         p.text(
             pos2(sq.center().x, sq.bottom() + 16.0),
             egui::Align2::CENTER_CENTER,
-            v.to_string(),
+            label.to_string(),
             crate::fonts::medium(11.0),
             text,
         );
@@ -1010,29 +1011,33 @@ fn wizard_window(ctx: &egui::Context) {
                         let r = ui.max_rect();
                         let up = r.translate(vec2(0.0, -r.height() * 0.12));
                         match step {
+                            // Lagom's black level: twenty squares, 1 to 20
+                            // above black, each numbered.
                             Step::Brightness | Step::Black => {
                                 ui.painter().rect_filled(r, 0.0, Color32::BLACK);
                                 steps(
                                     ui.painter(),
                                     up,
-                                    (0..8).map(|i| (i * 3) as u8).collect(),
-                                    Color32::from_gray(90),
+                                    (1..=20).collect(),
+                                    Color32::from_gray(110),
                                 );
                             }
+                            // Lagom's white saturation: twenty squares, 20 to
+                            // 1 below white.
                             Step::Contrast => {
                                 ui.painter().rect_filled(r, 0.0, Color32::WHITE);
                                 steps(
                                     ui.painter(),
                                     up,
-                                    (0..8).map(|i| (255 - 21 + i * 3) as u8).collect(),
-                                    Color32::from_gray(140),
+                                    (235..=254).collect(),
+                                    Color32::from_gray(120),
                                 );
                             }
                             Step::Gamma => paint_gamma(ui, r),
                             _ => paint_greys(ui, r),
                         }
                         let card = card_rect(r);
-                        card_ui(ui, card, &mut w, &mut finish);
+                        card_ui_on(ui, card, Some(r), &mut w, &mut finish);
                     });
                 // Live: the curve on the graphics card.
                 let shown = if w.before && step == Step::Done {
@@ -1131,6 +1136,66 @@ fn keep_on_top(ctx: &egui::Context) {
 
 /// The step's card: title, what to look for, the slider, back and next.
 fn card_ui(ui: &mut egui::Ui, card: Rect, w: &mut Wizard, finish: &mut Option<bool>) {
+    card_ui_on(ui, card, None, w, finish);
+}
+
+/// The step's controls. On a full screen (`screen`), laid out the way the
+/// Windows HDR Calibration app does it: the title and what to look for at
+/// the top corner, the slider under the picture, back and next at the
+/// bottom corner, no card behind.
+fn card_ui_on(
+    ui: &mut egui::Ui,
+    card: Rect,
+    screen: Option<Rect>,
+    w: &mut Wizard,
+    finish: &mut Option<bool>,
+) {
+    if let Some(full) = screen {
+        let p = ui.painter().clone();
+        let step = w.step();
+        let light = matches!(step, Step::Contrast);
+        let (fg, sub) = if light {
+            (Color32::from_gray(20), Color32::from_gray(80))
+        } else {
+            (Color32::from_rgb(240, 241, 245), Color32::from_gray(160))
+        };
+        let rtl = crate::windows::ui_kit::rtl();
+        let (x, align) = if rtl {
+            (full.right() - 64.0, egui::Align2::RIGHT_TOP)
+        } else {
+            (full.left() + 64.0, egui::Align2::LEFT_TOP)
+        };
+        p.text(
+            pos2(x, full.top() + 112.0),
+            align,
+            format!("{} / {}", w.at + 1, w.steps.len()),
+            crate::fonts::medium(13.0),
+            sub,
+        );
+        p.text(
+            pos2(x, full.top() + 136.0),
+            align,
+            tr(step.title()),
+            crate::fonts::heading(30.0),
+            fg,
+        );
+        let hint = p.layout(
+            tr(step.hint()).to_owned(),
+            egui::FontId::proportional(15.0),
+            sub,
+            (full.width() * 0.4).max(360.0),
+        );
+        let hx = if rtl { x - hint.size().x } else { x };
+        p.galley(pos2(hx, full.top() + 182.0), hint, sub);
+        // The slider and the buttons, without a card.
+        let strip = Rect::from_center_size(
+            pos2(full.center().x, full.bottom() - 150.0),
+            vec2((full.width() * 0.42).clamp(460.0, 720.0), 180.0),
+        );
+        let _ = sub;
+        card_controls_at(ui, strip, strip.top() + 40.0, w, finish, fg, light);
+        return;
+    }
     let p = ui.painter().clone();
     for k in 1..=8 {
         let k = k as f32;
@@ -1191,6 +1256,37 @@ fn card_ui(ui: &mut egui::Ui, card: Rect, w: &mut Wizard, finish: &mut Option<bo
         Color32::from_gray(165),
     );
     let slider_y = inner.top() + 62.0 + hint_h + 18.0;
+    card_controls_at(
+        ui,
+        inner,
+        slider_y,
+        w,
+        finish,
+        Color32::from_rgb(214, 218, 228),
+        false,
+    );
+}
+
+/// The slider (or before / after) and back / next, in `inner`, the slider's
+/// line at `slider_y`.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn card_controls_at(
+    ui: &mut egui::Ui,
+    inner: Rect,
+    slider_y: f32,
+    w: &mut Wizard,
+    finish: &mut Option<bool>,
+    fg: Color32,
+    light: bool,
+) {
+    let p = ui.painter().clone();
+    let step = w.step();
+    let track_bg = if light {
+        Color32::from_gray(200)
+    } else {
+        Color32::from_gray(64)
+    };
+    let knob = if light { fg } else { Color32::WHITE };
     let track = Rect::from_min_size(
         pos2(inner.left() + 10.0, slider_y - 12.0),
         vec2(inner.width() - 20.0, 24.0),
@@ -1268,14 +1364,14 @@ fn card_ui(ui: &mut egui::Ui, card: Rect, w: &mut Wizard, finish: &mut Option<bo
             apply_t(w, step, t);
         }
         let line = Rect::from_center_size(track.center(), vec2(track.width(), 4.0));
-        p.rect_filled(line, 2.0, Color32::from_gray(64));
+        p.rect_filled(line, 2.0, track_bg);
         p.rect_filled(
             Rect::from_min_max(
                 line.min,
                 pos2(line.left() + line.width() * t, line.bottom()),
             ),
             2.0,
-            Color32::from_rgb(214, 218, 228),
+            fg,
         );
         p.circle_filled(
             pos2(line.left() + line.width() * t, line.center().y),
@@ -1284,7 +1380,7 @@ fn card_ui(ui: &mut egui::Ui, card: Rect, w: &mut Wizard, finish: &mut Option<bo
             } else {
                 8.0
             },
-            Color32::WHITE,
+            knob,
         );
         p.text(
             pos2(track.right(), track.top() - 6.0),
@@ -1436,14 +1532,17 @@ fn ddc_worker() {
     });
 }
 
-/// Fine lines around a grey patch: at the right gamma the patch melts in.
+/// Lagom's gamma chart: a field of fine black and white lines (50 % light)
+/// with solid patches, each the grey that matches it at one gamma; the
+/// screen's gamma is where a patch melts into the lines.
 fn paint_gamma(ui: &mut egui::Ui, r: Rect) {
     let p = ui.painter();
     let ppp = ui.ctx().pixels_per_point();
     let line = 1.0 / ppp;
+    let gammas = [1.6f32, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8];
     let area = Rect::from_center_size(
         r.center() - vec2(0.0, r.height() * 0.12),
-        vec2(r.width() * 0.5, r.height() * 0.45),
+        vec2((r.width() * 0.7).min(1100.0), r.height() * 0.34),
     );
     let mut y = area.top();
     let mut on = false;
@@ -1456,9 +1555,25 @@ fn paint_gamma(ui: &mut egui::Ui, r: Rect) {
         on = !on;
         y += line;
     }
-    let patch =
-        Rect::from_center_size(area.center(), vec2(area.width() * 0.4, area.height() * 0.4));
-    p.rect_filled(patch, 0.0, grey(186));
+    let n = gammas.len() as f32;
+    let cell = area.width() / n;
+    for (i, g) in gammas.iter().enumerate() {
+        let v = (255.0 * 0.5f32.powf(1.0 / g)).round() as u8;
+        let c = pos2(area.left() + cell * (i as f32 + 0.5), area.center().y);
+        let patch = Rect::from_center_size(c, vec2(cell * 0.5, area.height() * 0.5));
+        p.rect_filled(patch, 0.0, grey(v));
+        p.text(
+            pos2(c.x, area.bottom() + 22.0),
+            egui::Align2::CENTER_CENTER,
+            format!("{g:.1}"),
+            crate::fonts::medium(14.0),
+            if (*g - 2.2).abs() < 0.01 {
+                Color32::WHITE
+            } else {
+                Color32::from_gray(130)
+            },
+        );
+    }
 }
 
 /// Neutral greys, dark to light, to judge the white balance on.

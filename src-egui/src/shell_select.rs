@@ -33,3 +33,48 @@ pub fn show_in_folder(path: &std::path::Path) {
 
 #[cfg(not(windows))]
 pub fn show_in_folder(_path: &std::path::Path) {}
+
+/// Moves `path` to the Recycle Bin, quietly; `false` if Windows refused
+/// (the file is still in use, say).
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn recycle(path: &std::path::Path) -> bool {
+    use windows::Win32::UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
+        SHFILEOPSTRUCTW,
+    };
+    // A double-NUL-terminated list of one path.
+    let from: Vec<u16> = path
+        .as_os_str()
+        .encode_wide_vec()
+        .into_iter()
+        .chain([0, 0])
+        .collect();
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: windows::core::PCWSTR(from.as_ptr()),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
+        ..Default::default()
+    };
+    // SAFETY: `from` is double-NUL-terminated and outlives the call.
+    let r = unsafe { SHFileOperationW(&mut op) };
+    r == 0 && !op.fAnyOperationsAborted.as_bool()
+}
+
+#[cfg(not(windows))]
+pub fn recycle(path: &std::path::Path) -> bool {
+    std::fs::remove_file(path).is_ok()
+}
+
+#[cfg(windows)]
+trait EncodeWideVec {
+    fn encode_wide_vec(&self) -> Vec<u16>;
+}
+
+#[cfg(windows)]
+impl EncodeWideVec for std::ffi::OsStr {
+    fn encode_wide_vec(&self) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        self.encode_wide().collect()
+    }
+}
