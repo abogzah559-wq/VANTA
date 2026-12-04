@@ -978,38 +978,6 @@ fn main() {
         });
         std::process::exit(code);
     }
-    // The Windows 11 taskbar look, set from the command line (`--taskbar-look
-    // acrylic`, or normal): stored, laid by the engine in Explorer, and the
-    // outcome written to `%TEMP%\vanta-taskbar-look.txt`.
-    #[cfg(windows)]
-    if let Some(i) = args.iter().position(|a| a == "--taskbar-look") {
-        let style = args.get(i + 1).map_or("normal", String::as_str);
-        vanta_shell::host::set_style(style);
-        let outcome = if style == "normal" && vanta_shell::host::refresh() {
-            tzt_core::tweaks::restart_explorer();
-            "normal (Explorer started over)".to_owned()
-        } else if vanta_shell::host::refresh() {
-            "refreshed".to_owned()
-        } else if style == "normal" {
-            "normal (engine not loaded)".to_owned()
-        } else {
-            let dll = std::env::current_exe()
-                .ok()
-                .and_then(|e| e.parent().map(|d| d.join("vanta_shell.dll")));
-            match dll {
-                Some(d) if d.exists() => match vanta_shell::host::inject(&d) {
-                    Ok(pid) => format!("loaded into Explorer {pid}"),
-                    Err(e) => e,
-                },
-                _ => "vanta_shell.dll is missing".to_owned(),
-            }
-        };
-        let _ = std::fs::write(
-            std::env::temp_dir().join("vanta-taskbar-look.txt"),
-            format!("{style}: {outcome}"),
-        );
-        return;
-    }
     // Administrator rights, asked for once (see `elevation`).
     if let tzt_rig::elevation::Start::Exit = tzt_rig::elevation::start(&app_data_dir(), args) {
         return;

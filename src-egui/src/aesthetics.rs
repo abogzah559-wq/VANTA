@@ -32,8 +32,15 @@ const SHELL_ICONS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\S
 /// icon, which newer Windows 11 draws as a black square.
 const OLD_NO_ARROW: &str = r"%windir%\System32\shell32.dll,-50";
 
-/// A truly see-through icon of VANTA's own, written where every user can
-/// read it, put in place of the shortcut arrow.
+/// Where VANTA's see-through icon lives, as the registry names it.
+fn no_arrow_path() -> Option<String> {
+    let dir = std::path::PathBuf::from(std::env::var_os("ProgramData")?).join("VANTA");
+    Some(format!("{},0", dir.join("blank.ico").display()))
+}
+
+/// A see-through icon of VANTA's own (every pixel at the faintest alpha:
+/// Windows draws a fully empty overlay as a black square), written where
+/// every user can read it, put in place of the shortcut arrow.
 fn no_arrow() -> Option<String> {
     let dir = std::path::PathBuf::from(std::env::var_os("ProgramData")?).join("VANTA");
     let file = dir.join("blank.ico");
@@ -49,7 +56,21 @@ fn no_arrow() -> Option<String> {
 /// True when it changed something (the icons are then drawn again).
 #[cfg(windows)]
 pub fn fix_old_arrow() -> bool {
-    if sys::machine_sz(SHELL_ICONS, "29").as_deref() != Some(OLD_NO_ARROW) {
+    let now = sys::machine_sz(SHELL_ICONS, "29");
+    if now.is_some() && now == no_arrow_path() {
+        // Ours: kept up to date (an earlier one drew black squares).
+        let bytes: &[u8] = include_bytes!("../../assets/blank.ico");
+        let file = now
+            .as_deref()
+            .and_then(|v| v.strip_suffix(",0"))
+            .map(std::fs::read);
+        if !matches!(file, Some(Ok(ref b)) if b.as_slice() == bytes) && no_arrow().is_some() {
+            shell::refresh_icons();
+            return true;
+        }
+        return false;
+    }
+    if now.as_deref() != Some(OLD_NO_ARROW) {
         return false;
     }
     let Some(v) = no_arrow() else { return false };

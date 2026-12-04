@@ -368,7 +368,9 @@ mod win {
         let Some(pid) = vanta_shell::host::explorer_pid() else {
             return;
         };
-        if LOADED_IN.load(Ordering::Relaxed) == pid || vanta_shell::host::refresh() {
+        if (LOADED_IN.load(Ordering::Relaxed) == pid || vanta_shell::host::refresh())
+            && vanta_shell::host::found()
+        {
             LOADED_IN.store(pid, Ordering::Relaxed);
             vanta_shell::host::refresh();
             return;
@@ -383,7 +385,19 @@ mod win {
             shell_log("shell engine: vanta_shell.dll is missing");
             return;
         }
-        match vanta_shell::host::inject(&dll) {
+        // Explorer starts over at most once per VANTA run for this.
+        static RESTARTED: AtomicBool = AtomicBool::new(false);
+        let result = if RESTARTED.load(Ordering::Relaxed) {
+            vanta_shell::host::inject(&dll)
+        } else {
+            vanta_shell::host::load_and_reach(&dll, || {
+                RESTARTED.store(true, Ordering::Relaxed);
+                // On its own thread: the engine is loaded meanwhile, as the
+                // new Explorer builds its taskbar.
+                std::thread::spawn(tzt_core::tweaks::restart_explorer);
+            })
+        };
+        match result {
             Ok(pid) => LOADED_IN.store(pid, Ordering::Relaxed),
             Err(e) => shell_log(&format!("shell engine: {e}")),
         }
@@ -404,7 +418,11 @@ mod win {
             _ => 0,
         };
         if super::is_windows_11() {
-            shell_look(style, code);
+            // The engine inside Explorer (shell-engine) isn't reliable yet on
+            // Windows 11 26H2: it reaches the taskbar only when it arrives
+            // while Explorer builds it. Off until it does; the look stays
+            // Windows' own.
+            let _ = (style, code, shell_look as fn(&str, u8));
             return;
         }
         let before = STYLE.swap(code, Ordering::Relaxed);

@@ -78,13 +78,6 @@ fn task_build() -> Result<(), String> {
         "--manifest-path",
         "capture/Cargo.toml",
     ]))?;
-    // The Windows 11 taskbar engine (vanta_shell.dll).
-    run(Command::new("cargo").args([
-        "build",
-        "--release",
-        "--manifest-path",
-        "shell-engine/Cargo.toml",
-    ]))?;
     // The installer packs it next to the exes (#649).
     task_notices()
 }

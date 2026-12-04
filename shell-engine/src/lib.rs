@@ -23,6 +23,9 @@ pub const STYLE_EVENT: &str = "Local\\VantaShellStyle";
 /// The message that makes the hooked taskbar thread start the engine.
 pub const LOAD_MESSAGE: &str = "VantaShellLoad";
 
+/// Exists once the engine has found the taskbar's background.
+pub const FOUND_EVENT: &str = "Local\\VantaShellFound";
+
 /// Where the look is kept.
 pub const KEY: &str = r"Software\VANTA\Shell";
 
@@ -160,6 +163,61 @@ mod engine {
         unsafe fn ClearProperty(&self, instance: u64, property_index: u32) -> HRESULT;
     }
 
+    #[interface("18C9E2B6-3F43-4116-9F2B-FF935D7770D2")]
+    unsafe trait IXamlDiagnostics: windows::core::IUnknown {
+        unsafe fn GetDispatcher(&self, out: *mut *mut c_void) -> HRESULT;
+        unsafe fn GetUiLayer(&self, out: *mut *mut c_void) -> HRESULT;
+        unsafe fn GetApplication(&self, out: *mut *mut c_void) -> HRESULT;
+        unsafe fn GetIInspectableFromHandle(&self, handle: u64, out: *mut *mut c_void) -> HRESULT;
+        unsafe fn GetHandleFromIInspectable(&self, object: *mut c_void, out: *mut u64) -> HRESULT;
+    }
+
+    /// Windows.UI.Xaml.Media.VisualTreeHelper's static side (only the
+    /// tree walk is used; the first four keep their slots).
+    #[interface("24B935E3-52C7-4141-8BAC-A73D06130569")]
+    unsafe trait IVisualTreeHelperStatics: windows::core::IUnknown {
+        // IInspectable's three, keeping their slots.
+        unsafe fn GetIids(&self, count: *mut u32, iids: *mut *mut GUID) -> HRESULT;
+        unsafe fn GetRuntimeClassName(&self, name: *mut *mut c_void) -> HRESULT;
+        unsafe fn GetTrustLevel(&self, level: *mut i32) -> HRESULT;
+        unsafe fn FindElementsInHostCoordinatesPoint(
+            &self,
+            point: u64,
+            subtree: *mut c_void,
+            out: *mut *mut c_void,
+        ) -> HRESULT;
+        unsafe fn FindElementsInHostCoordinatesRect(
+            &self,
+            rect: *const c_void,
+            subtree: *mut c_void,
+            out: *mut *mut c_void,
+        ) -> HRESULT;
+        unsafe fn FindAllElementsInHostCoordinatesPoint(
+            &self,
+            point: u64,
+            subtree: *mut c_void,
+            hidden: u8,
+            out: *mut *mut c_void,
+        ) -> HRESULT;
+        unsafe fn FindAllElementsInHostCoordinatesRect(
+            &self,
+            rect: *const c_void,
+            subtree: *mut c_void,
+            hidden: u8,
+            out: *mut *mut c_void,
+        ) -> HRESULT;
+        unsafe fn GetChild(
+            &self,
+            reference: *mut c_void,
+            index: i32,
+            out: *mut *mut c_void,
+        ) -> HRESULT;
+        unsafe fn GetChildrenCount(&self, reference: *mut c_void, out: *mut i32) -> HRESULT;
+        unsafe fn GetParent(&self, reference: *mut c_void, out: *mut *mut c_void) -> HRESULT;
+    }
+
+    const IID_DEPENDENCY_OBJECT: GUID = GUID::from_u128(0x5c526665_f60e_4912_af59_5fe0680f089d);
+
     /// A taskbar rectangle we style, and its "Fill" property's index.
     #[derive(Clone, Copy)]
     struct Target {
@@ -171,7 +229,10 @@ mod engine {
 
     struct Engine {
         vts: IVisualTreeService,
+        diag: Option<IXamlDiagnostics>,
         targets: Vec<Target>,
+        /// When the tree was last walked by hand (see `walk_for_targets`).
+        walked: Option<std::time::Instant>,
     }
 
     // SAFETY: the diagnostics interface is free-threaded (it is built for
@@ -233,6 +294,197 @@ mod engine {
         matches!(style, "clear" | "blur" | "acrylic")
     }
 
+    /// The value (as text) of property `name` on element `handle`.
+    fn property_value(vts: &IVisualTreeService, handle: u64, name: &str) -> Option<String> {
+        let mut source_count = 0u32;
+        let mut sources: *mut PropertyChainSource = std::ptr::null_mut();
+        let mut count = 0u32;
+        let mut values: *mut PropertyChainValue = std::ptr::null_mut();
+        // SAFETY: as in `property_index`.
+        unsafe {
+            vts.GetPropertyValuesChain(
+                handle,
+                &mut source_count,
+                &mut sources,
+                &mut count,
+                &mut values,
+            )
+            .ok()
+            .ok()?;
+            let mut found = None;
+            for i in 0..count as usize {
+                let v = std::ptr::read(values.add(i));
+                if found.is_none() && v.property_name == name {
+                    found = Some(v.value.to_string());
+                }
+            }
+            for i in 0..source_count as usize {
+                drop(std::ptr::read(sources.add(i)));
+            }
+            CoTaskMemFree(Some(values.cast()));
+            CoTaskMemFree(Some(sources.cast()));
+            found
+        }
+    }
+
+    /// The taskbar's background rectangles, found by walking the XAML tree
+    /// from `start` up to its root and down again. Needed when the engine
+    /// arrives after the taskbar was built: Windows then reports only new
+    /// elements, so any new one inside the taskbar leads to the rest.
+    /// Runs on the XAML thread (the callback's).
+    fn walk_for_targets(
+        vts: &IVisualTreeService,
+        diag: &IXamlDiagnostics,
+        start: u64,
+    ) -> Vec<(u64, String)> {
+        use windows::core::{IInspectable, IUnknown};
+        let mut found = Vec::new();
+        // SAFETY: COM calls on this thread's XAML objects; every pointer
+        // handed back is owned (wrapped, so released when dropped).
+        unsafe {
+            let Ok(statics) =
+                windows::Win32::System::WinRT::RoGetActivationFactory::<IVisualTreeHelperStatics>(
+                    &windows::core::HSTRING::from("Windows.UI.Xaml.Media.VisualTreeHelper"),
+                )
+            else {
+                log("walk: no VisualTreeHelper");
+                return found;
+            };
+            let mut p = std::ptr::null_mut();
+            let hr = diag.GetIInspectableFromHandle(start, &mut p);
+            if hr.is_err() || p.is_null() {
+                log(&format!("walk: no object for the handle (0x{:08x})", hr.0));
+                return found;
+            }
+            let obj = IUnknown::from_raw(p);
+            let as_dep = |u: &IUnknown| -> Option<IUnknown> {
+                let mut d = std::ptr::null_mut();
+                u.query(&IID_DEPENDENCY_OBJECT, &mut d).ok().ok()?;
+                (!d.is_null()).then(|| IUnknown::from_raw(d))
+            };
+            let Some(mut cur) = as_dep(&obj) else {
+                log("walk: not a dependency object");
+                return found;
+            };
+            log("walk: climbing");
+            for _ in 0..200 {
+                let mut parent = std::ptr::null_mut();
+                if statics.GetParent(cur.as_raw(), &mut parent).is_err() || parent.is_null() {
+                    break;
+                }
+                cur = IUnknown::from_raw(parent);
+            }
+            log("walk: at the root");
+            let mut stack = vec![cur];
+            let mut seen = 0;
+            while let Some(o) = stack.pop() {
+                seen += 1;
+                if seen > 20_000 {
+                    break;
+                }
+                if seen % 200 == 1 {
+                    log(&format!("walk: {seen} so far, {} queued", stack.len()));
+                }
+                if let Ok(insp) = o.cast::<IInspectable>() {
+                    let class = insp
+                        .GetRuntimeClassName()
+                        .map(|c| c.to_string())
+                        .unwrap_or_default();
+                    if seen < 40 {
+                        log(&format!("walk: {class}"));
+                    }
+                    if class.ends_with(".Shapes.Rectangle") {
+                        log("walk: a rectangle");
+                        let mut h = 0u64;
+                        if diag
+                            .GetHandleFromIInspectable(insp.as_raw(), &mut h)
+                            .is_ok()
+                            && h != 0
+                        {
+                            if let Some(name) = property_value(vts, h, "Name") {
+                                if name == "BackgroundFill" || name == "BackgroundStroke" {
+                                    found.push((h, name));
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut n = 0i32;
+                if statics.GetChildrenCount(o.as_raw(), &mut n).is_err() {
+                    continue;
+                }
+                for i in 0..n {
+                    let mut c = std::ptr::null_mut();
+                    if statics.GetChild(o.as_raw(), i, &mut c).is_ok() && !c.is_null() {
+                        stack.push(IUnknown::from_raw(c));
+                    }
+                }
+            }
+            log(&format!("walk: {seen} elements, {} found", found.len()));
+        }
+        found
+    }
+
+    /// The walk asked for by the callback: engine and start element.
+    static PENDING: Mutex<Option<(usize, u64)>> = Mutex::new(None);
+
+    /// Runs the walk asked for by the callback, on the taskbar's thread.
+    unsafe extern "system" fn walk_later(
+        _: windows::Win32::Foundation::HWND,
+        _: u32,
+        id: usize,
+        _: u32,
+    ) {
+        // SAFETY: our own thread timer.
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::KillTimer(None, id) };
+        let _ = std::panic::catch_unwind(|| {
+            let Some((idx, start)) = PENDING
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+            else {
+                return;
+            };
+            let (vts, diag) = {
+                let guard = ENGINES
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let Some(e) = guard.get(idx) else { return };
+                let Some(d) = e.diag.clone() else { return };
+                (e.vts.clone(), d)
+            };
+            let found = walk_for_targets(&vts, &diag, start);
+            let mut guard = ENGINES
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(e) = guard.get_mut(idx) {
+                for (h, n) in found {
+                    let ok = add_target(e, h, false);
+                    log(&format!("target {n} (walk): {ok}"));
+                }
+            }
+        });
+    }
+
+    /// Adds a background rectangle as a target and gives it the look.
+    fn add_target(e: &mut Engine, handle: u64, winui: bool) -> bool {
+        let Some(fill) = property_index(&e.vts, handle, "Fill") else {
+            return false;
+        };
+        let t = Target {
+            handle,
+            fill,
+            winui,
+        };
+        e.targets.retain(|x| x.handle != t.handle);
+        e.targets.push(t);
+        mark_found();
+        if see_through(&style()) {
+            apply_xaml(&e.vts, &[t], true);
+        }
+        true
+    }
+
     /// The index of property `name` on element `handle`.
     fn property_index(vts: &IVisualTreeService, handle: u64, name: &str) -> Option<u32> {
         let mut source_count = 0u32;
@@ -287,6 +539,18 @@ mod engine {
         .ok()
         .ok()?;
         Some(h)
+    }
+
+    /// Lets VANTA see that the taskbar was found (a named event kept open
+    /// for the life of Explorer).
+    fn mark_found() {
+        static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if DONE.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return;
+        }
+        let name = wide(super::FOUND_EVENT);
+        // SAFETY: a named event of our own, never closed on purpose.
+        let _ = unsafe { CreateEventW(None, true, true, PCWSTR(name.as_ptr())) };
     }
 
     /// Makes the taskbar's own XAML background see-through, or gives it back.
@@ -401,7 +665,56 @@ mod engine {
         ) -> HRESULT {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let name = text(element.name);
+                static FIRST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let ty = text(element.type_name);
+                if FIRST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 12
+                    || (ty.starts_with("Taskbar.")
+                        && FIRST.load(std::sync::atomic::Ordering::Relaxed) < 60)
+                {
+                    // SAFETY: no arguments.
+                    let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+                    log(&format!(
+                        "tree[{}] on os thread {tid}: {} {}",
+                        self.idx,
+                        text(element.type_name),
+                        name
+                    ));
+                }
                 if name != "BackgroundFill" && name != "BackgroundStroke" {
+                    // Arrived late: a new element leads to the taskbar.
+                    // Only an element of the taskbar itself leads there.
+                    if mutation != 0 || !ty.starts_with("Taskbar.") {
+                        return;
+                    }
+                    let mut guard = ENGINES
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let Some(e) = guard.get_mut(self.idx) else {
+                        return;
+                    };
+                    let due = e.targets.is_empty()
+                        && e.walked.is_none_or(|t| t.elapsed().as_millis() > 500);
+                    if !due || e.diag.is_none() {
+                        return;
+                    }
+                    log(&format!("walk from {ty} {name}"));
+                    e.walked = Some(std::time::Instant::now());
+                    drop(guard);
+                    // Not inside the tree's own change: a moment later, once
+                    // the taskbar's thread is back in its message loop.
+                    *PENDING
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some((self.idx, element.handle));
+                    // SAFETY: a thread timer; its callback runs on this thread.
+                    unsafe {
+                        windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                            None,
+                            0,
+                            80,
+                            Some(walk_later),
+                        )
+                    };
                     return;
                 }
                 if !text(element.type_name).ends_with("Rectangle") {
@@ -414,20 +727,9 @@ mod engine {
                     return;
                 };
                 if mutation == 0 {
-                    let fill = property_index(&e.vts, element.handle, "Fill");
-                    log(&format!("target {name}: fill index {fill:?}"));
-                    if let Some(fill) = fill {
-                        let t = Target {
-                            handle: element.handle,
-                            fill,
-                            winui: text(element.type_name).starts_with("Microsoft."),
-                        };
-                        e.targets.retain(|x| x.handle != t.handle);
-                        e.targets.push(t);
-                        if see_through(&style()) {
-                            apply_xaml(&e.vts, &[t], true);
-                        }
-                    }
+                    let winui = text(element.type_name).starts_with("Microsoft.");
+                    let ok = add_target(e, element.handle, winui);
+                    log(&format!("target {name}: {ok}"));
                 } else {
                     e.targets.retain(|x| x.handle != element.handle);
                 }
@@ -445,10 +747,9 @@ mod engine {
             let Some(site) = site.as_ref() else {
                 return Ok(());
             };
-            log(&format!(
-                "engine: site given on thread {:?}",
-                std::thread::current().id()
-            ));
+            // SAFETY: no arguments.
+            let tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+            log(&format!("engine: site given on os thread {tid}"));
             let vts: IVisualTreeService = match site.cast() {
                 Ok(v) => v,
                 Err(e) => {
@@ -466,7 +767,15 @@ mod engine {
                 }
                 all.push(Engine {
                     vts: vts.clone(),
+                    diag: match site.cast::<IXamlDiagnostics>() {
+                        Ok(d) => Some(d),
+                        Err(e) => {
+                            log(&format!("engine: no diagnostics interface ({e})"));
+                            None
+                        }
+                    },
                     targets: Vec::new(),
+                    walked: None,
                 });
                 all.len() - 1
             };
@@ -519,7 +828,9 @@ mod engine {
                         .iter()
                         .map(|e| Engine {
                             vts: e.vts.clone(),
+                            diag: None,
                             targets: e.targets.clone(),
+                            walked: None,
                         })
                         .collect();
                     let _ =
@@ -642,8 +953,8 @@ mod engine {
                     PCWSTR::null(),
                 );
                 log(&format!(
-                    "hook: start {k} on thread {:?}: 0x{:08x}",
-                    std::thread::current().id(),
+                    "hook: start {k} on os thread {}: 0x{:08x}",
+                    windows::Win32::System::Threading::GetCurrentThreadId(),
                     r.0
                 ));
                 // ERROR_NOT_FOUND: this thread has no XAML (yet).
@@ -755,7 +1066,7 @@ pub mod host {
         let msg_name = wide(super::LOAD_MESSAGE);
         // Every thread with a window in the taskbar: its XAML may run on a
         // thread of its own, and only that thread's engine sees it.
-        let mut targets: Vec<(u32, windows::Win32::Foundation::HWND)> = vec![(tid, tray)];
+        let targets: Vec<(u32, windows::Win32::Foundation::HWND)> = vec![(tid, tray)];
         unsafe extern "system" fn each(
             h: windows::Win32::Foundation::HWND,
             l: LPARAM,
@@ -769,14 +1080,50 @@ pub mod host {
             }
             true.into()
         }
-        // SAFETY: the callback only touches `targets`, alive for the call.
+        // Every window of Explorer, top-level and inside: the taskbar's XAML
+        // can live on a thread of its own, with a window of its own.
+        struct Walk {
+            pid: u32,
+            found: Vec<(u32, windows::Win32::Foundation::HWND)>,
+        }
+        unsafe extern "system" fn top(
+            h: windows::Win32::Foundation::HWND,
+            l: LPARAM,
+        ) -> windows::core::BOOL {
+            // SAFETY: l is the Walk below, alive for the walk.
+            let w = unsafe { &mut *(l.0 as *mut Walk) };
+            let mut p = 0u32;
+            // SAFETY: a window from the walk.
+            unsafe { GetWindowThreadProcessId(h, Some(&mut p)) };
+            if p == w.pid {
+                // SAFETY: as above.
+                let t = unsafe { GetWindowThreadProcessId(h, None) };
+                if t != 0 && !w.found.iter().any(|(x, _)| *x == t) {
+                    w.found.push((t, h));
+                }
+                // SAFETY: the callback only touches `w.found`.
+                let _ = unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::EnumChildWindows(
+                        Some(h),
+                        Some(each),
+                        LPARAM(&mut w.found as *mut _ as isize),
+                    )
+                };
+            }
+            true.into()
+        }
+        let mut walk = Walk {
+            pid,
+            found: targets,
+        };
+        // SAFETY: the callback only touches `walk`, alive for the call.
         let _ = unsafe {
-            windows::Win32::UI::WindowsAndMessaging::EnumChildWindows(
-                Some(tray),
-                Some(each),
-                LPARAM(&mut targets as *mut _ as isize),
+            windows::Win32::UI::WindowsAndMessaging::EnumWindows(
+                Some(top),
+                LPARAM(&mut walk as *mut Walk as isize),
             )
         };
+        let targets = walk.found;
         // SAFETY: our own library, loaded here only to hand Windows its hook;
         // each hook is taken away once its thread has run it.
         unsafe {
@@ -793,6 +1140,17 @@ pub mod host {
                 ) -> windows::Win32::Foundation::LRESULT,
             >(proc));
             let msg = RegisterWindowMessageW(PCWSTR(msg_name.as_ptr()));
+            {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(std::env::temp_dir().join("vanta-shell.log"))
+                {
+                    let list: Vec<u32> = targets.iter().map(|(t, _)| *t).collect();
+                    let _ = writeln!(f, "host: hooking threads {list:?}");
+                }
+            }
             for (thread, window) in targets {
                 let Ok(hook) = SetWindowsHookExW(WH_CALLWNDPROC, proc, Some(module.into()), thread)
                 else {
@@ -823,13 +1181,142 @@ pub mod host {
         Err("the taskbar isn't ready yet".into())
     }
 
+    /// True once a loaded engine has found the taskbar's background.
+    pub fn found() -> bool {
+        use windows::Win32::System::Threading::SYNCHRONIZATION_SYNCHRONIZE;
+        let name = wide(super::FOUND_EVENT);
+        // SAFETY: opens the engine's event by name, if it exists.
+        match unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(name.as_ptr())) } {
+            Ok(ev) => {
+                // SAFETY: our handle, closed so the event lives only with
+                // the engine.
+                let _ = unsafe { windows::Win32::Foundation::CloseHandle(ev) };
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Loads the engine and makes sure it reaches the taskbar: the engine
+    /// only sees the taskbar while Explorer builds it, so when it is loaded
+    /// into a taskbar already built it finds nothing — then Explorer starts
+    /// over once and the engine is loaded as it builds the taskbar again.
+    /// `restart` starts Explorer over (VANTA's own way).
+    pub fn load_and_reach(dll: &std::path::Path, restart: impl Fn()) -> Result<u32, String> {
+        let pid = inject(dll)?;
+        for i in 0..60 {
+            if found() {
+                return Ok(pid);
+            }
+            // Arrived after the taskbar was built: a button that comes and
+            // goes gives the engine a new element to start its walk from.
+            if i == 10 {
+                poke_taskbar();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        restart();
+        let start = std::time::Instant::now();
+        let mut last = String::new();
+        while start.elapsed() < std::time::Duration::from_secs(40) {
+            match explorer_pid() {
+                Some(p) if p != pid => match inject(dll) {
+                    Ok(p) => {
+                        // Explorer builds the taskbar a little after its
+                        // XAML is up: give it time.
+                        // The taskbar's XAML may come up on a thread that
+                        // had no window yet: every new thread gets the hook.
+                        for i in 0..250 {
+                            if found() {
+                                return Ok(p);
+                            }
+                            if i % 5 == 4 {
+                                let _ = inject(dll);
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                        return Err("the engine didn't find the taskbar".into());
+                    }
+                    Err(e) => last = e,
+                },
+                _ => {}
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        Err(format!("the taskbar didn't come back in time ({last})"))
+    }
+
+    /// Shows a window with a taskbar button for a moment, off screen, so
+    /// the taskbar makes (and drops) a button.
+    pub fn poke_taskbar() {
+        use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, PeekMessageW,
+            RegisterClassW, ShowWindow, TranslateMessage, MSG, PM_REMOVE, SW_SHOWNOACTIVATE,
+            WNDCLASSW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW,
+        };
+        unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            // SAFETY: the default handling for our own window.
+            unsafe { DefWindowProcW(h, m, w, l) }
+        }
+        let class = wide("VantaTaskbarPoke");
+        let title = wide("VANTA");
+        // SAFETY: our own class and window, destroyed below; messages for it
+        // are pumped meanwhile.
+        unsafe {
+            let Ok(module) = GetModuleHandleW(PCWSTR::null()) else {
+                return;
+            };
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(proc),
+                hInstance: module.into(),
+                lpszClassName: PCWSTR(class.as_ptr()),
+                ..Default::default()
+            };
+            let _ = RegisterClassW(&wc);
+            let Ok(h) = CreateWindowExW(
+                WS_EX_APPWINDOW | WS_EX_NOACTIVATE,
+                PCWSTR(class.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                WS_OVERLAPPEDWINDOW,
+                -32000,
+                -32000,
+                10,
+                10,
+                None,
+                None,
+                Some(module.into()),
+                None,
+            ) else {
+                return;
+            };
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            let start = std::time::Instant::now();
+            while start.elapsed() < std::time::Duration::from_millis(900) {
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            let _ = DestroyWindow(h);
+        }
+    }
+
     /// Tells a loaded engine to read the look again.
     pub fn refresh() -> bool {
         let name = wide(STYLE_EVENT);
         // SAFETY: opens the engine's event by name, if it exists.
         match unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(name.as_ptr())) } {
-            // SAFETY: our handle.
-            Ok(ev) => unsafe { SetEvent(ev).is_ok() },
+            // SAFETY: our handle, closed right after: a handle left open
+            // would keep the event (and a dead engine) alive here.
+            Ok(ev) => unsafe {
+                let ok = SetEvent(ev).is_ok();
+                let _ = windows::Win32::Foundation::CloseHandle(ev);
+                ok
+            },
             Err(_) => false,
         }
     }

@@ -566,31 +566,34 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
 
     if cat == 0 {
         // ── Taskbar ───────────────────────────────────────────────────────
-        block(
-            ui,
-            dc,
-            "Taskbar look",
-            "Clear shows the desktop through it; blur and acrylic frost it",
-            |ui| {
-                let base = want.clone();
-                tiles(
-                    ui,
-                    dc,
-                    "style",
-                    &mut style,
-                    &[
-                        ("normal".to_owned(), "Normal"),
-                        ("clear".to_owned(), "Clear"),
-                        ("blur".to_owned(), "Blur"),
-                        ("acrylic".to_owned(), "Acrylic"),
-                    ],
-                    |p, r, s| {
-                        paint_wallpaper(p, r);
-                        paint_taskbar(p, r, &base, s, 0.7);
-                    },
-                );
-            },
-        );
+        // Windows 11: not offered until the taskbar engine is reliable.
+        if !win11 {
+            block(
+                ui,
+                dc,
+                "Taskbar look",
+                "Clear shows the desktop through it; blur and acrylic frost it",
+                |ui| {
+                    let base = want.clone();
+                    tiles(
+                        ui,
+                        dc,
+                        "style",
+                        &mut style,
+                        &[
+                            ("normal".to_owned(), "Normal"),
+                            ("clear".to_owned(), "Clear"),
+                            ("blur".to_owned(), "Blur"),
+                            ("acrylic".to_owned(), "Acrylic"),
+                        ],
+                        |p, r, s| {
+                            paint_wallpaper(p, r);
+                            paint_taskbar(p, r, &base, s, 0.7);
+                        },
+                    );
+                },
+            );
+        }
         if win11 {
             block(ui, dc, "Taskbar alignment", "", |ui| {
                 let base = want.clone();
