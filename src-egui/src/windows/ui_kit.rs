@@ -1376,6 +1376,46 @@ pub fn list_item(
     resp
 }
 
+/// What [`needs_vanta_badge`] says, and why, on hover.
+pub const NEEDS_VANTA: &str = "Needs VANTA running";
+const NEEDS_VANTA_WHY: &str = "VANTA draws this while it runs. Close or remove VANTA and Windows shows its own look again; your choice is kept for the next start.";
+
+/// The small pill on every option that only shows while VANTA runs (what
+/// its engine draws inside Windows), next to the option's title.
+pub fn needs_vanta_badge(ui: &mut Ui, dc: &DialogColors) -> Response {
+    let label = crate::i18n::tr(NEEDS_VANTA);
+    let font = FontId::proportional(11.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, dc.muted);
+    let (dot, gap, pad) = (6.0, 6.0, 8.0);
+    let w = galley.size().x + dot + gap + pad * 2.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        p.rect_filled(rect, CornerRadius::same(10), dc.inner);
+        p.rect_stroke(
+            rect,
+            CornerRadius::same(10),
+            Stroke::new(1.0_f32, dc.card_border),
+            StrokeKind::Inside,
+        );
+        // The dot leads on the reading side, the words follow it.
+        let (dot_x, text_x) = if rtl() {
+            (rect.right() - pad - dot / 2.0, rect.left() + pad)
+        } else {
+            (rect.left() + pad + dot / 2.0, rect.left() + pad + dot + gap)
+        };
+        p.circle_filled(egui::pos2(dot_x, rect.center().y), dot / 2.0, dc.toggle_on);
+        p.galley(
+            egui::pos2(text_x, rect.center().y - galley.size().y / 2.0),
+            galley,
+            dc.muted,
+        );
+    }
+    resp.on_hover_text(crate::i18n::tr(NEEDS_VANTA_WHY))
+}
+
 /// A pill-shaped choice (a profile). Filled while selected.
 pub fn chip(ui: &mut Ui, dc: &DialogColors, label: &str, selected: bool) -> Response {
     let font = FontId::proportional(13.0);

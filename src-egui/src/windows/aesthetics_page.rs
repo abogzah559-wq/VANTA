@@ -541,13 +541,46 @@ fn block(
     sub: &str,
     add: impl FnOnce(&mut egui::Ui),
 ) {
+    block_of(ui, dc, title, sub, false, add);
+}
+
+/// A [`block`] of something VANTA's engine draws inside Windows: it shows
+/// only while VANTA runs, and its title says so.
+fn live_block(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    title: &str,
+    sub: &str,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    block_of(ui, dc, title, sub, true, add);
+}
+
+fn block_of(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    title: &str,
+    sub: &str,
+    needs_vanta: bool,
+    add: impl FnOnce(&mut egui::Ui),
+) {
     ui_kit::card_frame(dc).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.with_layout(ui_kit::text_layout(), |ui| {
-            ui.label(
-                egui::RichText::new(tr(title))
-                    .font(crate::fonts::medium(15.0))
-                    .color(dc.title),
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), 22.0),
+                ui_kit::row_layout(),
+                |ui| {
+                    ui.label(
+                        egui::RichText::new(tr(title))
+                            .font(crate::fonts::medium(15.0))
+                            .color(dc.title),
+                    );
+                    if needs_vanta {
+                        ui.add_space(8.0);
+                        ui_kit::needs_vanta_badge(ui, dc);
+                    }
+                },
             );
             if !sub.is_empty() {
                 ui.add_space(2.0);
@@ -1082,7 +1115,7 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
         _ => {}
     }
     ui.add_enabled_ui(blocked.is_none(), |ui| {
-        block(
+        live_block(
             ui,
             dc,
             "Taskbar theme",
@@ -1103,7 +1136,7 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
             }
             },
         );
-        block(ui, dc, "Start button", "", |ui| {
+        live_block(ui, dc, "Start button", "", |ui| {
             picture_options(
                 ui,
                 dc,
@@ -1119,7 +1152,7 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
             }
         });
         // The clock and the date.
-        block(
+        live_block(
             ui,
             dc,
             "Clock and date",
@@ -1144,7 +1177,7 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
             },
         );
         // The weather.
-        block(
+        live_block(
             ui,
             dc,
             "Weather",
