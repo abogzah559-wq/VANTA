@@ -778,7 +778,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                     ],
                 );
             });
-            block(ui, dc, "Clock", "", |ui| {
+            block(ui, dc, "Seconds on the clock", "", |ui| {
                 picture_options(
                     ui,
                     dc,
@@ -1080,9 +1080,109 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
             ],
         );
     });
+    // The clock and the date.
+    block(
+        ui,
+        dc,
+        "Clock and date",
+        "The clock's look and colours on the taskbar",
+        |ui| {
+            let pictures: Vec<String> = shell_mods::CLOCK_STYLES
+                .iter()
+                .map(|(id, _)| format!("clock-{id}"))
+                .collect();
+            let options: Vec<(String, &str, &str)> = shell_mods::CLOCK_STYLES
+                .iter()
+                .zip(&pictures)
+                .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                .collect();
+            picture_options(ui, dc, "clock-style", &mut m.clock_style, &options);
+            ui.add_space(6.0);
+            colour_row(ui, dc, "Time colour", &mut m.time_color);
+            colour_row(ui, dc, "Date colour", &mut m.date_color);
+        },
+    );
+    // The weather.
+    block(
+        ui,
+        dc,
+        "Weather",
+        "The weather beside the apps on the taskbar",
+        |ui| {
+            let pictures: Vec<String> = shell_mods::WEATHER_STYLES
+                .iter()
+                .map(|(id, _)| format!("weather-{id}"))
+                .collect();
+            let options: Vec<(String, &str, &str)> = shell_mods::WEATHER_STYLES
+                .iter()
+                .zip(&pictures)
+                .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                .collect();
+            picture_options(ui, dc, "weather-style", &mut m.weather_style, &options);
+        },
+    );
     if m != before {
         shell_mods::set(&m);
         *MODS.lock_safe() = Some(m);
+    }
+}
+
+/// A name and the colours to pick from, as round swatches (Windows' own
+/// first, shown as a ring).
+fn colour_row(ui: &mut egui::Ui, dc: &DialogColors, name: &str, value: &mut String) {
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(w, 44.0), egui::Sense::hover());
+    let rtl = ui_kit::rtl();
+    let p = ui.painter().clone();
+    let (tx, align) = if rtl {
+        (rect.right() - 18.0, egui::Align2::RIGHT_CENTER)
+    } else {
+        (rect.left() + 18.0, egui::Align2::LEFT_CENTER)
+    };
+    p.text(
+        pos2(tx, rect.center().y),
+        align,
+        tr(name),
+        crate::fonts::medium(13.5),
+        dc.title,
+    );
+    let n = crate::shell_mods::COLOURS.len();
+    for (i, (hex, label)) in crate::shell_mods::COLOURS.iter().enumerate() {
+        let off = (n - 1 - i) as f32 * 30.0 + 26.0;
+        let x = if rtl {
+            rect.left() + off
+        } else {
+            rect.right() - off
+        };
+        let c = pos2(x, rect.center().y);
+        let r = Rect::from_center_size(c, vec2(26.0, 26.0));
+        let resp = ui
+            .interact(r, ui.scope_id().with((name, i)), egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(tr(label));
+        let chosen = *value == *hex;
+        if hex.is_empty() {
+            p.circle_stroke(c, 9.0, Stroke::new(1.5, dc.muted));
+            p.line_segment(
+                [c + vec2(-6.0, 6.0), c + vec2(6.0, -6.0)],
+                Stroke::new(1.5, dc.muted),
+            );
+        } else {
+            let col = u32::from_str_radix(&hex[3..], 16).unwrap_or(0xFFFFFF);
+            p.circle_filled(
+                c,
+                9.0,
+                Color32::from_rgb((col >> 16) as u8, (col >> 8) as u8, col as u8),
+            );
+        }
+        if chosen {
+            p.circle_stroke(c, 12.5, Stroke::new(2.0, ACCENT));
+        } else if resp.hovered() {
+            p.circle_stroke(c, 12.5, Stroke::new(1.0, dc.muted));
+        }
+        if resp.clicked() {
+            value.clone_from(&(*hex).to_owned());
+        }
     }
 }
 

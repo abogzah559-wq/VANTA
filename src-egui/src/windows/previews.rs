@@ -73,6 +73,43 @@ const PICTURES: &[(&str, &[u8])] = &[
         "taskview-1",
         include_bytes!("../../assets/previews/taskview-1.png"),
     ),
+    ("clock-", include_bytes!("../../assets/previews/clock-.png")),
+    (
+        "clock-bold",
+        include_bytes!("../../assets/previews/clock-bold.png"),
+    ),
+    (
+        "clock-big",
+        include_bytes!("../../assets/previews/clock-big.png"),
+    ),
+    (
+        "clock-time",
+        include_bytes!("../../assets/previews/clock-time.png"),
+    ),
+    (
+        "clock-light",
+        include_bytes!("../../assets/previews/clock-light.png"),
+    ),
+    (
+        "weather-",
+        include_bytes!("../../assets/previews/weather-.png"),
+    ),
+    (
+        "weather-soft",
+        include_bytes!("../../assets/previews/weather-soft.png"),
+    ),
+    (
+        "weather-icon",
+        include_bytes!("../../assets/previews/weather-icon.png"),
+    ),
+    (
+        "weather-text",
+        include_bytes!("../../assets/previews/weather-text.png"),
+    ),
+    (
+        "weather-hidden",
+        include_bytes!("../../assets/previews/weather-hidden.png"),
+    ),
     ("theme-", include_bytes!("../../assets/previews/theme-.png")),
     (
         "theme-clear",

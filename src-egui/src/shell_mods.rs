@@ -13,12 +13,121 @@ pub struct Mods {
     pub taskbar_theme: String,
     /// The Start button is gone from the taskbar.
     pub hide_start: bool,
+    /// The clock's look: "" (Windows' own) or a style's id.
+    pub clock_style: String,
+    /// The time's and the date's colours ("" = Windows' own).
+    pub time_color: String,
+    pub date_color: String,
+    /// The weather on the taskbar: its look.
+    pub weather_style: String,
 }
 
 impl Mods {
     pub fn any(&self) -> bool {
-        !self.taskbar_theme.is_empty() || self.hide_start
+        !self.taskbar_theme.is_empty()
+            || self.hide_start
+            || !self.clock_style.is_empty()
+            || !self.time_color.is_empty()
+            || !self.date_color.is_empty()
+            || !self.weather_style.is_empty()
     }
+}
+
+/// The clock's styles: id and name.
+pub const CLOCK_STYLES: &[(&str, &str)] = &[
+    ("", "Windows"),
+    ("bold", "Bold"),
+    ("big", "Big time"),
+    ("time", "Time only"),
+    ("light", "Light and airy"),
+];
+
+/// The weather's styles: id and name.
+pub const WEATHER_STYLES: &[(&str, &str)] = &[
+    ("", "Windows"),
+    ("soft", "Soft"),
+    ("icon", "Icon only"),
+    ("text", "Text only"),
+    ("hidden", "Hidden"),
+];
+
+/// The colours offered for the clock.
+pub const COLOURS: &[(&str, &str)] = &[
+    ("", "Windows"),
+    ("#FFFFFFFF", "White"),
+    ("#FF60CDFF", "Blue"),
+    ("#FF9F8CFF", "Violet"),
+    ("#FF6CE5A8", "Green"),
+    ("#FFFFB259", "Orange"),
+    ("#FFFF7AA8", "Pink"),
+    ("#FFFFD966", "Gold"),
+];
+
+const TIME: &str = "TextBlock#TimeInnerTextBlock";
+const DATE: &str = "TextBlock#DateInnerTextBlock";
+const WEATHER: &str = "AugmentedEntryPointButton > TextBlock";
+
+/// The rules of the clock's and the weather's looks and colours.
+fn clock_rules(m: &Mods) -> String {
+    let mut r = String::new();
+    let mut add = |sel: &str, prop: &str, value: &str| {
+        r.push_str(&format!("{sel} | {prop}={value}\n"));
+    };
+    match m.clock_style.as_str() {
+        "bold" => {
+            add(TIME, "FontWeight", "SemiBold");
+            add(TIME, "FontSize", "13");
+            add(DATE, "FontSize", "11");
+        }
+        "big" => {
+            add(TIME, "FontWeight", "SemiBold");
+            add(TIME, "FontSize", "17");
+            add(DATE, "FontSize", "10");
+        }
+        "time" => {
+            add(TIME, "FontWeight", "SemiBold");
+            add(TIME, "FontSize", "15");
+            add(DATE, "Visibility", "Collapsed");
+        }
+        "light" => {
+            add(TIME, "FontWeight", "Light");
+            add(TIME, "FontSize", "14");
+            add(DATE, "FontWeight", "Light");
+            add(DATE, "Opacity", "0.7");
+        }
+        _ => {}
+    }
+    if !m.time_color.is_empty() {
+        add(TIME, "Foreground", &m.time_color);
+    }
+    if !m.date_color.is_empty() {
+        add(DATE, "Foreground", &m.date_color);
+    }
+    // The weather's words carry their own colour and size, so only how
+    // much of it shows can change.
+    match m.weather_style.as_str() {
+        "soft" => add(WEATHER, "Opacity", "0.55"),
+        "icon" => add(WEATHER, "Visibility", "Collapsed"),
+        "text" => {
+            add(
+                "AugmentedEntryPointButton > Image",
+                "Visibility",
+                "Collapsed",
+            );
+            add(
+                "AugmentedEntryPointButton > AnimatedVisualPlayer",
+                "Visibility",
+                "Collapsed",
+            );
+        }
+        "hidden" => add(
+            "Taskbar.AugmentedEntryPointButton",
+            "Visibility",
+            "Collapsed",
+        ),
+        _ => {}
+    }
+    r
 }
 
 /// The taskbar themes: id and name.
@@ -86,6 +195,7 @@ pub fn rules(m: &Mods) -> String {
     if m.hide_start {
         out.push_str("Taskbar.ExperienceToggleButton#LaunchListButton | Width=0\n");
     }
+    out.push_str(&clock_rules(m));
     out
 }
 
@@ -236,9 +346,15 @@ mod tests {
         let m = Mods {
             taskbar_theme: "pills".into(),
             hide_start: true,
+            clock_style: "big".into(),
+            time_color: "#FF60CDFF".into(),
+            weather_style: "icon".into(),
+            ..Mods::default()
         };
         let r = rules(&m);
         assert!(r.contains("LaunchListButton | Width=0"));
         assert!(r.lines().all(|l| l.contains(" | ")));
+        assert!(r.contains("TimeInnerTextBlock | Foreground=#FF60CDFF"));
+        assert!(r.contains("AugmentedEntryPointButton > TextBlock | Visibility=Collapsed"));
     }
 }

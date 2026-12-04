@@ -1520,3 +1520,17 @@ Start button	زر ابدأ
 Pills	كبسولات
 Midnight	أسود
 Frosted	مُثلّج
+Clock and date	الساعة والتاريخ
+The clock's look and colours on the taskbar	شكل الساعة وألوانها في شريط المهام
+Time colour	لون الوقت
+Date colour	لون التاريخ
+Weather	الطقس
+The weather beside the apps on the taskbar	الطقس بجانب التطبيقات في شريط المهام
+Big time	وقت كبير
+Time only	الوقت فقط
+Light and airy	خفيف
+Icon only	الأيقونة فقط
+Violet	بنفسجي
+Gold	ذهبي
+Soft	هادئ
+Text only	النص فقط
