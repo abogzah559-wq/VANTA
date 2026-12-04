@@ -113,112 +113,121 @@ pub fn show(
         }))
         .show(ui, |ui| {
             let profile_name = crate::i18n::tr("this profile");
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    // Which page shows, for its fade-in.
-                    let key = {
-                        use std::hash::{Hash, Hasher};
-                        let mut h = std::collections::hash_map::DefaultHasher::new();
-                        format!("{:?}", ui_state.tab).hash(&mut h);
-                        h.finish()
-                    };
-                    ui.ctx()
-                        .data_mut(|d| d.insert_temp(egui::Id::unique("page_shown_key"), key));
-                    centered_column(ui, |ui| match ui_state.tab {
-                        Page::Overview => overview_page(ui, dc, settings_link.latest),
-                        Page::Overlay => {
-                            profile_look::overlay_page(
-                                ui,
-                                dc,
-                                profile_name,
-                                &mut ui_state.look,
-                                look_link,
-                            );
-                            ui.add_space(8.0);
-                            ui_kit::skip_next_page_header(ui);
-                            settings_section(
-                                ui,
-                                dc,
-                                crate::windows::settings::Page::Overlay,
-                                look_link,
-                                settings_link,
-                            );
-                        }
-                        Page::Desktop => {
-                            profile_look::desktop_page(
-                                ui,
-                                dc,
-                                profile_name,
-                                &mut ui_state.look,
-                                look_link,
-                            );
-                            ui.add_space(8.0);
-                            ui_kit::skip_next_page_header(ui);
-                            settings_section(
-                                ui,
-                                dc,
-                                crate::windows::settings::Page::Background,
-                                look_link,
-                                settings_link,
-                            );
-                        }
-                        Page::Alerts => {
-                            profile_look::alerts_page(
-                                ui,
-                                dc,
-                                profile_name,
-                                &mut ui_state.look,
-                                look_link,
-                            );
-                            ui.add_space(8.0);
-                            ui_kit::skip_next_page_header(ui);
-                            settings_section(
-                                ui,
-                                dc,
-                                crate::windows::settings::Page::Notifications,
-                                look_link,
-                                settings_link,
-                            );
-                        }
-                        Page::Display => crate::windows::display_page::page(ui, dc),
-                        Page::Tweaks => settings_section(
+            let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+            // Debug builds only: `TZT_RIG_SCROLL=<px>` holds the page
+            // scrolled there, for screenshots of its lower parts.
+            if cfg!(debug_assertions) {
+                if let Some(y) = std::env::var("TZT_RIG_SCROLL")
+                    .ok()
+                    .and_then(|v| v.parse::<f32>().ok())
+                {
+                    area = area.vertical_scroll_offset(y);
+                }
+            }
+            area.show(ui, |ui| {
+                // Which page shows, for its fade-in.
+                let key = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    format!("{:?}", ui_state.tab).hash(&mut h);
+                    h.finish()
+                };
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::unique("page_shown_key"), key));
+                centered_column(ui, |ui| match ui_state.tab {
+                    Page::Overview => overview_page(ui, dc, settings_link.latest),
+                    Page::Overlay => {
+                        profile_look::overlay_page(
                             ui,
                             dc,
-                            crate::windows::settings::Page::Tweaks,
+                            profile_name,
+                            &mut ui_state.look,
                             look_link,
-                            settings_link,
-                        ),
-                        Page::Aesthetics => settings_section(
+                        );
+                        ui.add_space(8.0);
+                        ui_kit::skip_next_page_header(ui);
+                        settings_section(
                             ui,
                             dc,
-                            crate::windows::settings::Page::Aesthetics,
+                            crate::windows::settings::Page::Overlay,
                             look_link,
                             settings_link,
-                        ),
-                        Page::Capture => settings_section(
+                        );
+                    }
+                    Page::Desktop => {
+                        profile_look::desktop_page(
                             ui,
                             dc,
-                            crate::windows::settings::Page::Capture,
+                            profile_name,
+                            &mut ui_state.look,
                             look_link,
-                            settings_link,
-                        ),
-                        Page::Shortcuts => settings_section(
+                        );
+                        ui.add_space(8.0);
+                        ui_kit::skip_next_page_header(ui);
+                        settings_section(
                             ui,
                             dc,
-                            crate::windows::settings::Page::Shortcuts,
+                            crate::windows::settings::Page::Background,
                             look_link,
                             settings_link,
-                        ),
-                        Page::General => settings_section(
+                        );
+                    }
+                    Page::Alerts => {
+                        profile_look::alerts_page(
                             ui,
                             dc,
-                            crate::windows::settings::Page::General,
+                            profile_name,
+                            &mut ui_state.look,
+                            look_link,
+                        );
+                        ui.add_space(8.0);
+                        ui_kit::skip_next_page_header(ui);
+                        settings_section(
+                            ui,
+                            dc,
+                            crate::windows::settings::Page::Notifications,
                             look_link,
                             settings_link,
-                        ),
-                    });
+                        );
+                    }
+                    Page::Display => crate::windows::display_page::page(ui, dc),
+                    Page::Tweaks => settings_section(
+                        ui,
+                        dc,
+                        crate::windows::settings::Page::Tweaks,
+                        look_link,
+                        settings_link,
+                    ),
+                    Page::Aesthetics => settings_section(
+                        ui,
+                        dc,
+                        crate::windows::settings::Page::Aesthetics,
+                        look_link,
+                        settings_link,
+                    ),
+                    Page::Capture => settings_section(
+                        ui,
+                        dc,
+                        crate::windows::settings::Page::Capture,
+                        look_link,
+                        settings_link,
+                    ),
+                    Page::Shortcuts => settings_section(
+                        ui,
+                        dc,
+                        crate::windows::settings::Page::Shortcuts,
+                        look_link,
+                        settings_link,
+                    ),
+                    Page::General => settings_section(
+                        ui,
+                        dc,
+                        crate::windows::settings::Page::General,
+                        look_link,
+                        settings_link,
+                    ),
                 });
+            });
         });
 
     // The app-wide settings: applied and saved as they change.
