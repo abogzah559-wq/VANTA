@@ -133,6 +133,15 @@ pub const ALL_OVERLAY_METRICS: &[OverlayMetric] = &[
         extract: |s| s.frame_ms.map(f64::from),
         color: None,
     },
+    // Drawn, not written: the last minute of frame times as a line. Shares
+    // the frame time's label, so the two sit in one cell.
+    OverlayMetric {
+        key: FRAME_GRAPH,
+        label: "FT",
+        unit: "",
+        extract: |s| s.frame_ms.map(f64::from),
+        color: None,
+    },
     OverlayMetric {
         key: "cpu_load",
         label: "CPU",
@@ -289,6 +298,80 @@ pub const ALL_OVERLAY_METRICS: &[OverlayMetric] = &[
     },
 ];
 
+/// The metric that is a small graph of frame times.
+const FRAME_GRAPH: &str = "frame_graph";
+/// The graph's width at the overlay's own font size.
+const GRAPH_W: f32 = 58.0;
+/// How many readings the graph holds: a minute, one a second.
+const GRAPH_POINTS: usize = 60;
+
+fn is_graph(m: &OverlayMetric) -> bool {
+    m.key == FRAME_GRAPH
+}
+
+fn graph_width(font_size: f32) -> f32 {
+    (GRAPH_W * font_size / CHIP_FONT_SIZE).round()
+}
+
+/// The frame times of the last minute, oldest first, and how many readings
+/// in a row had none (no game in front).
+static FRAME_TIMES: std::sync::Mutex<(std::collections::VecDeque<f32>, u8)> =
+    std::sync::Mutex::new((std::collections::VecDeque::new(), 0));
+
+/// Told each reading's frame time, once a second. A few readings without
+/// one (the game closed, or went behind) empty the graph.
+pub fn note_frame_time(ms: Option<f32>) {
+    use crate::lock_ext::LockSafe;
+    let mut g = FRAME_TIMES.lock_safe();
+    match ms.filter(|m| m.is_finite() && *m > 0.0) {
+        Some(ms) => {
+            g.1 = 0;
+            g.0.push_back(ms);
+            while g.0.len() > GRAPH_POINTS {
+                g.0.pop_front();
+            }
+        }
+        None => {
+            g.1 = g.1.saturating_add(1);
+            if g.1 >= 3 {
+                g.0.clear();
+            }
+        }
+    }
+}
+
+fn frame_times() -> Vec<f32> {
+    use crate::lock_ext::LockSafe;
+    FRAME_TIMES.lock_safe().0.iter().copied().collect()
+}
+
+/// The graph's line inside `rect`: the newest reading at the right edge,
+/// one step per reading, a longer frame higher. The top of the graph is a
+/// little above the longest frame, and never under twice the usual one, so
+/// a steady game draws a calm line low down and a stutter stands out.
+fn graph_line(times: &[f32], rect: egui::Rect) -> Vec<egui::Pos2> {
+    if times.len() < 2 {
+        return Vec::new();
+    }
+    let mut sorted = times.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let usual = sorted[sorted.len() / 2];
+    let longest = sorted[sorted.len() - 1];
+    let top = (longest * 1.1).max(usual * 2.0).max(0.001);
+    let step = rect.width() / (GRAPH_POINTS as f32 - 1.0);
+    let first_x = rect.right() - step * (times.len() as f32 - 1.0);
+    times
+        .iter()
+        .enumerate()
+        .map(|(i, ms)| {
+            egui::pos2(
+                first_x + step * i as f32,
+                rect.bottom() - rect.height() * (ms / top).clamp(0.0, 1.0),
+            )
+        })
+        .collect()
+}
+
 fn find_metric(key: &str) -> Option<&'static OverlayMetric> {
     ALL_OVERLAY_METRICS.iter().find(|m| m.key == key)
 }
@@ -385,6 +468,10 @@ fn group_widths(
                 line_h = line_h.max(label.size().y);
                 let mut w = label.size().x;
                 for m in &g.metrics {
+                    if is_graph(m) {
+                        w += label_gap + graph_width(font_id.size);
+                        continue;
+                    }
                     let v = f.layout_no_wrap(value(m), font_id.clone(), Color32::WHITE);
                     line_h = line_h.max(v.size().y);
                     w += label_gap + v.size().x;
@@ -980,8 +1067,21 @@ pub fn draw_overlay(
 
     // Lay out every piece of text once, coloured.
     let label_color = look.text.gamma_multiply(0.85);
+    enum Piece {
+        Text(std::sync::Arc<egui::Galley>),
+        /// The frame times to draw, and the line's colour.
+        Graph(Vec<f32>, Color32),
+    }
+    impl Piece {
+        fn width(&self, font_size: f32) -> f32 {
+            match self {
+                Piece::Text(g) => g.size().x,
+                Piece::Graph(..) => graph_width(font_size),
+            }
+        }
+    }
     struct Cell {
-        pieces: Vec<std::sync::Arc<egui::Galley>>,
+        pieces: Vec<Piece>,
         width: f32,
     }
     let mut line_h = 0.0_f32;
@@ -989,23 +1089,37 @@ pub fn draw_overlay(
         groups
             .iter()
             .map(|g| {
-                let mut pieces =
-                    vec![f.layout_no_wrap(g.label.to_owned(), font_id.clone(), label_color)];
+                let mut pieces = vec![Piece::Text(f.layout_no_wrap(
+                    g.label.to_owned(),
+                    font_id.clone(),
+                    label_color,
+                ))];
                 for m in &g.metrics {
+                    if is_graph(m) {
+                        // Nothing to draw yet: the cell shows its label alone.
+                        let times = frame_times();
+                        if times.len() >= 2 && (m.extract)(latest).is_some() {
+                            let colour = value_color(th, latest, thresholds, m, look);
+                            pieces.push(Piece::Graph(times, colour));
+                        }
+                        continue;
+                    }
                     let text = chip_value(m, (m.extract)(latest));
                     if text.is_empty() {
                         continue;
                     }
-                    pieces.push(f.layout_no_wrap(
+                    pieces.push(Piece::Text(f.layout_no_wrap(
                         text,
                         font_id.clone(),
                         value_color(th, latest, thresholds, m, look),
-                    ));
+                    )));
                 }
-                let width = pieces.iter().map(|p| p.size().x).sum::<f32>()
+                let width = pieces.iter().map(|p| p.width(font_id.size)).sum::<f32>()
                     + label_gap * (pieces.len() as f32 - 1.0);
                 for p in &pieces {
-                    line_h = line_h.max(p.size().y);
+                    if let Piece::Text(g) = p {
+                        line_h = line_h.max(g.size().y);
+                    }
                 }
                 Cell {
                     pieces,
@@ -1080,9 +1194,29 @@ pub fn draw_overlay(
         for (c, cell) in row.iter().enumerate() {
             let mut px = cx;
             for piece in &cell.pieces {
-                let py = top + ((line_h - piece.size().y) / 2.0).round();
-                painter.galley(egui::pos2(px.round(), py), piece.clone(), look.text);
-                px += piece.size().x + label_gap;
+                match piece {
+                    Piece::Text(galley) => {
+                        let py = top + ((line_h - galley.size().y) / 2.0).round();
+                        painter.galley(egui::pos2(px.round(), py), galley.clone(), look.text);
+                    }
+                    Piece::Graph(times, colour) => {
+                        // A little shorter than the text, centred on its line.
+                        let h = (line_h * 0.8).round();
+                        let rect = egui::Rect::from_min_size(
+                            egui::pos2(px.round(), top + ((line_h - h) / 2.0).round()),
+                            egui::vec2(graph_width(font_id.size), h),
+                        );
+                        painter.line_segment(
+                            [rect.left_bottom(), rect.right_bottom()],
+                            egui::Stroke::new(1.0, colour.gamma_multiply(0.22)),
+                        );
+                        painter.add(egui::Shape::line(
+                            graph_line(times, rect),
+                            egui::Stroke::new((1.3 * sc).max(1.0), *colour),
+                        ));
+                    }
+                }
+                px += piece.width(font_id.size) + label_gap;
             }
             cx += col_w.get(c).copied().unwrap_or(cell.width) + group_gap;
         }
@@ -1140,6 +1274,41 @@ mod tests {
             // Must not panic; a default (mostly zeroed) snapshot is a valid input.
             let _ = (m.extract)(&stats);
         }
+    }
+
+    #[test]
+    fn the_graph_draws_the_newest_frame_at_the_right_and_a_stutter_high() {
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 10.0), egui::vec2(59.0, 10.0));
+        assert!(graph_line(&[7.0], rect).is_empty());
+        let mut times = vec![7.0_f32; 30];
+        times[20] = 40.0;
+        let line = graph_line(&times, rect);
+        assert_eq!(line.len(), 30);
+        assert!((line[29].x - rect.right()).abs() < 0.01);
+        // One step per reading, so a short history starts part way in.
+        assert!((line[0].x - (rect.right() - 29.0)).abs() < 0.01);
+        // The stutter is the highest point; steady frames sit low.
+        let highest = line.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+        assert_eq!(line[20].y, highest);
+        assert!(line[0].y > rect.center().y);
+        assert!(line.iter().all(|p| rect.expand(0.01).contains(*p)));
+        // A steady game: a calm line in the lower half.
+        let calm = graph_line(&[7.0; 60], rect);
+        assert!((calm[0].x - rect.left()).abs() < 0.01);
+        assert!(calm.iter().all(|p| (p.y - rect.center().y).abs() < 0.01));
+    }
+
+    #[test]
+    fn the_graph_empties_when_the_game_is_gone() {
+        for _ in 0..70 {
+            note_frame_time(Some(8.0));
+        }
+        assert_eq!(frame_times().len(), GRAPH_POINTS);
+        note_frame_time(None);
+        note_frame_time(Some(f32::NAN));
+        assert_eq!(frame_times().len(), GRAPH_POINTS);
+        note_frame_time(None);
+        assert!(frame_times().is_empty());
     }
 
     #[test]

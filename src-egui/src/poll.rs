@@ -810,6 +810,25 @@ pub async fn poll_loop(
 
         #[cfg(windows)]
         let frames = fps_reader.foreground();
+        // A development build can make up a game's frames, to look at the
+        // overlay without one: TZT_RIG_FAKE_FPS.
+        #[cfg(windows)]
+        let frames = if cfg!(debug_assertions) && std::env::var_os("TZT_RIG_FAKE_FPS").is_some() {
+            use std::sync::atomic::{AtomicU32, Ordering};
+            static N: AtomicU32 = AtomicU32::new(0);
+            let n = N.fetch_add(1, Ordering::Relaxed);
+            let wave = ((n as f32) * 0.9).sin() * 0.5;
+            let frame_ms = if n % 11 == 7 { 15.5 } else { 6.9 + wave };
+            Some(tzt_fps::AppFrames {
+                pid: 0,
+                fps: 1000.0 / frame_ms,
+                frame_ms,
+                low_1pct: 97.0,
+                last_frame_ms: 0,
+            })
+        } else {
+            frames
+        };
         #[cfg(not(windows))]
         let frames: Option<tzt_fps::AppFrames> = None;
 

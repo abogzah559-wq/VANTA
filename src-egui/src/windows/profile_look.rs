@@ -836,6 +836,7 @@ fn metric_name(key: &str) -> Option<&'static str> {
         "fps" => "Frame rate (FPS)",
         "fps_low" => "1% low frame rate",
         "frame_time" => "Frame time",
+        "frame_graph" => "Frame time graph",
         "cpu_load" => "CPU load",
         "cpu_temp" => "CPU temperature",
         "cpu_freq" => "CPU clock speed",

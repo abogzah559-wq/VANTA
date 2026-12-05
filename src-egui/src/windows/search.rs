@@ -52,6 +52,11 @@ pub const INDEX: &[Entry] = &[
         "fps cpu gpu ram temperature overlay",
     ),
     e("Presets", Page::Overlay, "overlay"),
+    e(
+        "Frame time graph",
+        Page::Overlay,
+        "fps frametime graph 1% low stutter رسم",
+    ),
     e("Shape", Page::Overlay, "overlay"),
     e("Position", Page::Overlay, "overlay corner place"),
     e("Distance from the edge", Page::Overlay, "overlay margin"),

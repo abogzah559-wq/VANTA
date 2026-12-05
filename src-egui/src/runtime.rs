@@ -120,6 +120,7 @@ impl Runtime {
             self.gpu_spark.push(stats.gpu_load.unwrap_or(0.0) as f32);
             self.net_up_spark.push(stats.net_up_mbps as f32);
             self.net_dn_spark.push(stats.net_down_mbps as f32);
+            crate::overlay::note_frame_time(stats.frame_ms);
             self.latest = stats;
             changed = true;
         }

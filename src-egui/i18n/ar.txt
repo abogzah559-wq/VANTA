@@ -1742,3 +1742,4 @@ From the programs open now, or its file	من البرامج المفتوحة ا�
 Browse…	استعراض…
 Open now	المفتوحة الآن
 Nothing to add	لا شيء للإضافة
+Frame time graph	رسم زمن الإطار
