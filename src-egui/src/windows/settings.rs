@@ -1278,7 +1278,38 @@ fn notifications_page(
                 }
             });
         });
-    });
+        ui.add_space(6.0);
+        ui_kit::group(
+            ui,
+            dc,
+            Some("Do not disturb"),
+            Some("VANTA keeps quiet by itself. What it had to say waits in Windows' notification centre."),
+            |g| {
+                g.row(
+                    "While a game fills the screen",
+                    Some("Off: alerts are shown over the game"),
+                    |ui| {
+                        ui_kit::toggle(ui, dc, &mut draft.quiet_in_games);
+                    },
+                );
+                g.row(
+                    "While recording a video",
+                    Some("Nothing of VANTA's lands in the recording"),
+                    |ui| {
+                        ui_kit::toggle(ui, dc, &mut draft.quiet_while_recording);
+                    },
+                );
+                g.row(
+                    "Critical alerts still show",
+                    Some("A part too hot is worth the interruption"),
+                    |ui| {
+                        ui.add_enabled_ui(draft.quiet_in_games || draft.quiet_while_recording, |ui| {
+                            ui_kit::toggle(ui, dc, &mut draft.quiet_but_critical);
+                        });
+                    },
+                );
+            },
+        );    });
 }
 /// The General page's microphone footnote, naming its shortcut (#569).
 fn microphone_footnote(chord: Option<Shortcut>) -> String {

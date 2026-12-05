@@ -193,8 +193,9 @@ static NOTICES: Mutex<Vec<NoticeItem>> = Mutex::new(Vec::new());
 /// Queues a notice for the on-screen toast (it shows over games, where
 /// Windows' own notifications don't).
 pub fn show_notice(title: &str, message: &str, kind: Notice) {
-    // The master switch silences everything.
-    if !crate::alerts::all_on() {
+    // The master switch silences everything; while recording, what is only
+    // good news waits (it would be filmed).
+    if !crate::alerts::all_on() || (kind == Notice::Done && crate::alerts::quiet_for_recording()) {
         return;
     }
     let mut q = NOTICES.lock_safe();
@@ -421,9 +422,13 @@ fn run(
                         at: Instant::now(),
                     });
                 }
-                Event::RecordingStarted(p) => st.recording = Some((p.clone(), Instant::now())),
+                Event::RecordingStarted(p) => {
+                    st.recording = Some((p.clone(), Instant::now()));
+                    crate::alerts::set_recording(true);
+                }
                 Event::RecordingSaved(p) => {
                     st.recording = None;
+                    crate::alerts::set_recording(false);
                     st.last = Some(Saved {
                         kind: Request::Record,
                         path: p.clone(),
@@ -463,6 +468,7 @@ fn run(
                 let mut st = status.lock_safe();
                 st.running = false;
                 st.recording = None;
+                crate::alerts::set_recording(false);
                 st.replay_since = None;
                 if quick {
                     fails += 1;

@@ -77,8 +77,22 @@ pub fn send_as(kind: Kind, title: &str, message: &str) -> Result<(), String> {
     let title = crate::i18n::translate(title).unwrap_or_else(|| title.to_owned());
     let message = crate::i18n::translate(message).unwrap_or_else(|| message.to_owned());
     let (title, message) = (title.as_str(), message.as_str());
-    let carded = crate::banner::show(kind, title, message);
-
+    // Do not disturb by itself: during a game or a recording it waits in
+    // Windows' notification centre, or is said over the game.
+    let carded = match crate::alerts::say_now(kind == Kind::Critical) {
+        crate::alerts::Say::Card => crate::banner::show(kind, title, message),
+        crate::alerts::Say::OverGame => {
+            use crate::capture_link::Notice;
+            let notice = if kind == Kind::Critical {
+                Notice::Problem
+            } else {
+                Notice::Done
+            };
+            crate::capture_link::show_notice(title, message, notice);
+            true
+        }
+        crate::alerts::Say::Wait => true,
+    };
     // WinRT needs an apartment on this thread; "already initialised" is fine.
     // SAFETY: plain values, no pointers.
     let _ = unsafe {
@@ -90,7 +104,8 @@ pub fn send_as(kind: Kind, title: &str, message: &str) -> Result<(), String> {
         let xml = XmlDocument::new()?;
         xml.LoadXml(&HSTRING::from(toast_xml(title, message)))?;
         let toast = ToastNotification::CreateToastNotification(&xml)?;
-        // The card is what shows; Windows only keeps the entry.
+        // The card is what shows (or nothing may now); Windows only keeps
+        // the entry.
         if carded {
             toast.SetSuppressPopup(true)?;
         }

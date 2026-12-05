@@ -25,6 +25,81 @@ pub fn all_on() -> bool {
     ALL_ON.load(Ordering::Relaxed)
 }
 
+/// Do not disturb by itself: the three choices on the Alerts page, and
+/// whether VANTA is recording a video now.
+static QUIET_GAMES: AtomicBool = AtomicBool::new(true);
+static QUIET_RECORDING: AtomicBool = AtomicBool::new(true);
+static QUIET_BUT_CRITICAL: AtomicBool = AtomicBool::new(true);
+static RECORDING: AtomicBool = AtomicBool::new(false);
+
+/// Sets the do-not-disturb choices, from the settings.
+pub fn set_quiet(in_games: bool, while_recording: bool, but_critical: bool) {
+    QUIET_GAMES.store(in_games, Ordering::Relaxed);
+    QUIET_RECORDING.store(while_recording, Ordering::Relaxed);
+    QUIET_BUT_CRITICAL.store(but_critical, Ordering::Relaxed);
+}
+
+/// Told by the capture when a video recording starts and ends.
+pub fn set_recording(on: bool) {
+    RECORDING.store(on, Ordering::Relaxed);
+}
+
+/// True while a recording is on and VANTA keeps quiet for it.
+pub fn quiet_for_recording() -> bool {
+    RECORDING.load(Ordering::Relaxed) && QUIET_RECORDING.load(Ordering::Relaxed)
+}
+
+/// What becomes of something VANTA has to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Say {
+    /// VANTA's card, as always.
+    Card,
+    /// The notice drawn over games: a card would not be seen there.
+    OverGame,
+    /// Nothing on the screen: it waits in Windows' notification centre.
+    Wait,
+}
+
+/// What is going on, for [`say`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Now {
+    /// A game (or a presentation) fills the screen.
+    pub game: bool,
+    pub recording: bool,
+    pub quiet_games: bool,
+    pub quiet_recording: bool,
+    pub but_critical: bool,
+}
+
+/// Decides where something goes. `critical`: a critical alert.
+pub fn say(now: Now, critical: bool) -> Say {
+    let quiet = (now.game && now.quiet_games) || (now.recording && now.quiet_recording);
+    if quiet && !(critical && now.but_critical) {
+        return Say::Wait;
+    }
+    // Over a game a card is not seen (and must not take the game out of
+    // full screen): the notice drawn over games says it.
+    if now.game {
+        Say::OverGame
+    } else {
+        Say::Card
+    }
+}
+
+/// [`say`] for right now.
+pub fn say_now(critical: bool) -> Say {
+    say(
+        Now {
+            game: !crate::banner::taking_notifications(),
+            recording: RECORDING.load(Ordering::Relaxed),
+            quiet_games: QUIET_GAMES.load(Ordering::Relaxed),
+            quiet_recording: QUIET_RECORDING.load(Ordering::Relaxed),
+            but_critical: QUIET_BUT_CRITICAL.load(Ordering::Relaxed),
+        },
+        critical,
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlertLevel {
     Warn,
@@ -114,6 +189,53 @@ pub fn pending_alerts(stats: &PollStats, settings: &Settings) -> Vec<PendingAler
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vanta_keeps_quiet_in_a_game_or_a_recording_but_for_what_is_critical() {
+        let calm = Now {
+            game: false,
+            recording: false,
+            quiet_games: true,
+            quiet_recording: true,
+            but_critical: true,
+        };
+        assert_eq!(say(calm, false), Say::Card);
+        let game = Now { game: true, ..calm };
+        assert_eq!(say(game, false), Say::Wait);
+        // Critical is said over the game, where it is seen.
+        assert_eq!(say(game, true), Say::OverGame);
+        let recording = Now {
+            recording: true,
+            ..calm
+        };
+        assert_eq!(say(recording, false), Say::Wait);
+        assert_eq!(say(recording, true), Say::Card);
+        // Critical too can be kept quiet.
+        let strict = Now {
+            but_critical: false,
+            ..recording
+        };
+        assert_eq!(say(strict, true), Say::Wait);
+        // Switched off: alerts go over the game, and cards show while recording.
+        let loud = Now {
+            quiet_games: false,
+            quiet_recording: false,
+            game: true,
+            recording: true,
+            ..calm
+        };
+        assert_eq!(say(loud, false), Say::OverGame);
+        assert_eq!(
+            say(
+                Now {
+                    game: false,
+                    ..loud
+                },
+                false
+            ),
+            Say::Card
+        );
+    }
     use std::collections::HashMap;
     use tzt_core::settings::ComponentThresholds;
 

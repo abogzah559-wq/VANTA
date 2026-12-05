@@ -1711,3 +1711,11 @@ VANTA takes its settings and starts again. What is chosen now is replaced.	سي�
 This file is not a VANTA backup.	هذا الملف ليس نسخة احتياطية من VANTA.
 This backup was made by a newer VANTA. Update VANTA first.	هذه النسخة من إصدار أحدث من VANTA. حدّث VANTA أولاً.
 The file could not be read or written.	تعذّرت قراءة الملف أو كتابته.
+Do not disturb	عدم الإزعاج
+VANTA keeps quiet by itself. What it had to say waits in Windows' notification centre.	يصمت VANTA من نفسه، وما أراد قوله ينتظرك في مركز إشعارات Windows.
+While a game fills the screen	أثناء لعبة بملء الشاشة
+Off: alerts are shown over the game	عند الإيقاف: تظهر التنبيهات فوق اللعبة
+While recording a video	أثناء تسجيل فيديو
+Nothing of VANTA's lands in the recording	لا يظهر شيء من VANTA داخل التسجيل
+Critical alerts still show	التنبيهات الحرجة تظهر دائماً
+A part too hot is worth the interruption	قطعة حرارتها خطرة تستحق المقاطعة

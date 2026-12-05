@@ -207,6 +207,12 @@ fn drawing(
 
 static QUEUE: OnceLock<Sender<Card>> = OnceLock::new();
 
+/// Whether Windows shows notifications now: not during a game filling the
+/// screen or a presentation.
+pub fn taking_notifications() -> bool {
+    win::taking_notifications()
+}
+
 /// Shows a card with these words (already in the user's language). False
 /// when Windows isn't taking notifications now, or the card can't be made:
 /// nothing is shown then.

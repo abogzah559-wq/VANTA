@@ -918,11 +918,16 @@ fn main() {
                             "Notifications from VANTA show like this.".to_owned(),
                         ),
                     };
+                    // TZT_RIG_QUIET=recording: as if a video were being recorded.
+                    if std::env::var("TZT_RIG_QUIET").as_deref() == Ok("recording") {
+                        tzt_rig::alerts::set_recording(true);
+                    }
+                    let goes = tzt_rig::alerts::say_now(matches!(kind, Kind::Critical));
                     let sent = tzt_rig::notify::send_as(kind, title, &message);
                     debug::log_debug(
                         &app_data_dir(),
                         &format!(
-                            "banner: {one}: {sent:?}, on {}, off in Windows {:?}",
+                            "banner: {one}: {sent:?}, goes {goes:?}, on {}, off in Windows {:?}",
                             tzt_rig::alerts::all_on(),
                             tzt_rig::notify::off()
                         ),

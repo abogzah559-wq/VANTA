@@ -156,6 +156,11 @@ pub const INDEX: &[Entry] = &[
     e("Critical alerts", Page::Alerts, "temperature"),
     e("Thresholds", Page::Alerts, "limits temperature usage"),
     e("Microphone muted or unmuted", Page::Alerts, "mic"),
+    e(
+        "Do not disturb",
+        Page::Alerts,
+        "quiet silence focus game recording عدم الازعاج",
+    ),
     // Shortcuts
     e("Shortcuts", Page::Shortcuts, "hotkeys keys keyboard اختصار"),
     // General

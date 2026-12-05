@@ -93,6 +93,11 @@ impl Runtime {
     pub fn new(ctx: &egui::Context, s: &settings::Settings) -> Self {
         crate::i18n::apply(ctx, s);
         crate::alerts::set_all(s.notifications);
+        crate::alerts::set_quiet(
+            s.quiet_in_games,
+            s.quiet_while_recording,
+            s.quiet_but_critical,
+        );
         Self {
             latest: PollStats::default(),
             cpu_spark: Sparkline::new(60),
@@ -127,5 +132,10 @@ impl Runtime {
         self.thresholds = PanelThresholds::from_settings(s);
         self.psu_watts = s.psu_watts;
         crate::alerts::set_all(s.notifications);
+        crate::alerts::set_quiet(
+            s.quiet_in_games,
+            s.quiet_while_recording,
+            s.quiet_but_critical,
+        );
     }
 }

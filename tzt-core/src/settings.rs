@@ -384,6 +384,17 @@ pub struct Settings {
     /// detailed switches below say.
     #[serde(default = "default_true")]
     pub notifications: bool,
+    /// Do not disturb by itself: while a game fills the screen, alerts
+    /// wait in Windows' notification centre instead of showing.
+    #[serde(default = "default_true")]
+    pub quiet_in_games: bool,
+    /// The same while VANTA records a video, so nothing of VANTA's lands
+    /// in the recording.
+    #[serde(default = "default_true")]
+    pub quiet_while_recording: bool,
+    /// Critical alerts show even then.
+    #[serde(default = "default_true")]
+    pub quiet_but_critical: bool,
     /// Whether to send notifications when a WARNING threshold is crossed.
     #[serde(default = "default_true")]
     pub notify_on_warn: bool,
@@ -880,6 +891,9 @@ impl Default for Settings {
             thresholds: default_thresholds(),
             alert_cooldown_secs: default_alert_cooldown_secs(),
             notifications: true,
+            quiet_in_games: true,
+            quiet_while_recording: true,
+            quiet_but_critical: true,
             notify_on_warn: true,
             notify_on_crit: true,
             microphone_device: None,
