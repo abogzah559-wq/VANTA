@@ -1042,6 +1042,7 @@ fn main() {
     )
     .expect("eframe");
 
+    tzt_rig::shell_mods::leave();
     debug::append_debug_log(&dir, "shutdown: clean");
     runtime.shutdown_background();
 }

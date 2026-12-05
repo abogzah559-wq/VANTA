@@ -450,25 +450,6 @@ pub fn face(
     })
 }
 
-/// The clock's drawing and the weather's as one: the clock keeps the
-/// taskbar's corner (`at_left`: the left one) and the weather stands on its
-/// inner side.
-pub fn beside(clock: Face, weather: Face, at_left: bool) -> Face {
-    let (clock_x, weather_x) = if at_left {
-        (0.0, clock.width)
-    } else {
-        (weather.width, 0.0)
-    };
-    Face {
-        width: clock.width + weather.width,
-        height: clock.height,
-        body: format!(
-            "<g transform=\"translate({clock_x} 0)\">{}</g><g transform=\"translate({weather_x} 0)\">{}</g>",
-            clock.body, weather.body
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,7 +548,5 @@ mod tests {
         let text = draw(Style::Text).expect("text");
         assert!(!text.body.contains("<svg") && text.body.contains("24°"));
         assert!(compact.width < full.width);
-        let both = beside(full.clone(), compact.clone(), true);
-        assert_eq!(both.width, full.width + compact.width);
     }
 }

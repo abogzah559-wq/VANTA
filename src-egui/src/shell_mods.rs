@@ -231,6 +231,17 @@ pub fn cover_clock(width: Option<u32>) {
     }
 }
 
+/// On VANTA's way out: Windows' own clock shows again, since VANTA's goes
+/// with it. Done before this returns.
+pub fn leave() {
+    if COVER.swap(0, std::sync::atomic::Ordering::Relaxed) > 0
+        && crate::shell_guard::allowed().is_ok()
+    {
+        let m = load();
+        apply(&rules(&m), m.any());
+    }
+}
+
 /// Windows' clock as a whole. (The panel inside it gets its width set by
 /// Windows again every minute, so the room is asked for here.)
 const CLOCK_BOX: &str = "SystemTray.DateTimeIconContent";

@@ -2,6 +2,8 @@
 //! this PC: Bahnschrift, Segoe UI and, when it is installed, Thmanyah. No
 //! font travels with VANTA.
 
+#![allow(unsafe_code)] // Mapping the font files, below.
+
 use crate::clock_face::{Face, Type};
 use crate::lock_ext::LockSafe;
 use image::RgbaImage;
@@ -46,6 +48,14 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
                     let _ = db.load_font_file(entry.path());
                 }
             }
+        }
+        // Each font file is opened once and stays mapped: otherwise it is
+        // opened again for every piece of text drawn.
+        let ids: Vec<_> = db.faces().map(|f| f.id).collect();
+        for id in ids {
+            // SAFETY: the mapped files are Windows' own installed fonts,
+            // which aren't rewritten while they are in use.
+            let _ = unsafe { db.make_shared_face_data(id) };
         }
         Arc::new(db)
     })

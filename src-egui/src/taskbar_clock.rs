@@ -533,6 +533,29 @@ mod win {
 
     const FLIP_TIME: Duration = Duration::from_millis(320);
 
+    /// A picture for a see-through window: width, height, pixels.
+    type Layer = (u32, u32, Vec<u8>);
+
+    /// Two pictures as one, `left` then `right`, as tall as the taller.
+    pub(super) fn side_by_side(left: &Layer, right: &Layer) -> Layer {
+        let (w, h) = (left.0 + right.0, left.1.max(right.1));
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        for (part, at) in [(left, 0), (right, left.0)] {
+            let (pw, ph, pixels) = part;
+            for row in 0..*ph {
+                let from = (row * pw * 4) as usize;
+                let to = ((row * w + at) * 4) as usize;
+                let n = (pw * 4) as usize;
+                if let (Some(src), Some(dst)) =
+                    (pixels.get(from..from + n), out.get_mut(to..to + n))
+                {
+                    dst.copy_from_slice(src);
+                }
+            }
+        }
+        (w, h, out)
+    }
+
     pub(super) fn run() {
         // SAFETY: COM for this thread, for its whole life.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
@@ -553,6 +576,7 @@ mod win {
         let mut light = light_taskbar();
         let mut cards: Vec<String> = Vec::new();
         let mut flip: Option<(Vec<String>, Instant)> = None;
+        let mut weather_made: Option<(String, Layer)> = None;
         loop {
             let change = CHANGED.load(Ordering::Relaxed);
             if change != seen {
@@ -640,7 +664,11 @@ mod win {
             let every = if Instant::now() < settling {
                 Duration::from_millis(300)
             } else {
-                Duration::from_secs(5)
+                // Reading the buttons costs Explorer and VANTA some work,
+                // and the clock keeps its corner: a look now and then is
+                // enough once it has settled (a taskbar that changes size
+                // is read at once, below).
+                Duration::from_secs(30)
             };
             if located.elapsed() >= every {
                 located = Instant::now();
@@ -655,6 +683,7 @@ mod win {
 
             // ── Draw and place ───────────────────────────────────────────
             let mut wanted_cover = None;
+            let mut made: Option<(String, Layer)> = None;
             for bar in &mut bars {
                 let Some(button) = bar.button else {
                     hide(bar);
@@ -664,6 +693,13 @@ mod win {
                 // The taskbar moved since its button was read (auto-hide
                 // sliding): the clock moves with it.
                 let (dx, dy) = (at.left - bar.bar_at.left, at.top - bar.bar_at.top);
+                let size = |r: &RECT| (r.right - r.left, r.bottom - r.top);
+                if size(&at) != size(&bar.bar_at) && located.elapsed() >= Duration::from_millis(300)
+                {
+                    // Another size (a new resolution or scale): its buttons
+                    // are elsewhere now.
+                    located = Instant::now() - Duration::from_secs(60);
+                }
                 let button = RECT {
                     left: button.left + dx,
                     right: button.right + dx,
@@ -679,16 +715,15 @@ mod win {
                     families,
                     measure: &measure,
                 };
-                let mut face = clock_face::face(c, &now, &setting, turning.as_ref());
-                if let Some(weather) = super::weather_face(c, &setting) {
-                    face = crate::weather::beside(face, weather, at_left);
-                }
-                wanted_cover = Some(face.width.ceil() as u32);
+                let face = clock_face::face(c, &now, &setting, turning.as_ref());
+                let weather = super::weather_face(c, &setting);
+                let weather_width = weather.as_ref().map_or(0.0, |f| f.width);
+                wanted_cover = Some((face.width.ceil() + weather_width.ceil()) as u32);
                 // SAFETY: a plain read about a window.
                 let dpi = unsafe { GetDpiForWindow(bar.taskbar) }.max(96) as f32;
                 let scale = dpi / 96.0;
                 let (w, h) = (
-                    (face.width * scale).ceil() as i32,
+                    (face.width * scale).ceil() as i32 + (weather_width * scale).ceil() as i32,
                     (face.height * scale).ceil() as i32,
                 );
                 // Windows' clock has made room (the engine's rule is in):
@@ -709,10 +744,36 @@ mod win {
                     button.right - w
                 };
                 let y = button.top + ((button.bottom - button.top) - h) / 2;
-                let key = format!("{}|{scale}", face.body);
+                let key = format!(
+                    "{}|{}|{scale}|{at_left}",
+                    face.body,
+                    weather.as_ref().map_or("", |f| f.body.as_str())
+                );
                 if key != bar.drawn || bar.placed != Some((x, y, w, h)) {
-                    if let Some((pw, ph, pixels)) = clock_draw::layer(&face, scale) {
-                        paint(bar.window, x, y, pw, ph, &pixels);
+                    // Taskbars that show the same thing share one picture.
+                    if made.as_ref().is_none_or(|(of, _)| *of != key) {
+                        // The weather's picture is kept: the clock's alone
+                        // is made again as it changes (a card that turns
+                        // is thirty of them a second).
+                        let beside = weather.as_ref().and_then(|f| {
+                            let of = format!("{}|{scale}", f.body);
+                            if weather_made.as_ref().is_none_or(|(k, _)| *k != of) {
+                                weather_made = clock_draw::layer(f, scale).map(|l| (of, l));
+                            }
+                            weather_made.as_ref().map(|(_, l)| l)
+                        });
+                        made = clock_draw::layer(&face, scale).map(|clock| {
+                            let both = match beside {
+                                // The clock keeps the taskbar's corner.
+                                Some(w) if at_left => side_by_side(&clock, w),
+                                Some(w) => side_by_side(w, &clock),
+                                None => clock,
+                            };
+                            (key.clone(), both)
+                        });
+                    }
+                    if let Some((_, (pw, ph, pixels))) = &made {
+                        paint(bar.window, x, y, *pw, *ph, pixels);
                         bar.drawn = key;
                         bar.placed = Some((x, y, w, h));
                     }
@@ -743,7 +804,9 @@ mod win {
 
             // ── Sleep until there is something new to show ───────────────
             let wait = if turning.is_some() {
-                Duration::from_millis(16)
+                // Thirty pictures a second: smooth for a card that turns in
+                // a third of one.
+                Duration::from_millis(33)
             } else {
                 let ms = chrono::Local::now().timestamp_subsec_millis() as u64;
                 // The next second, but never longer than the next look at
@@ -768,6 +831,18 @@ mod tests {
         assert!(!says_a_time("Notifications, do not disturb"));
         assert!(!says_a_time("Speakers: 45%"));
         assert!(!says_a_time(""));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn two_pictures_stand_side_by_side() {
+        let left = (1, 2, vec![1, 1, 1, 1, 2, 2, 2, 2]);
+        let right = (2, 1, vec![3, 3, 3, 3, 4, 4, 4, 4]);
+        let (w, h, px) = win::side_by_side(&left, &right);
+        assert_eq!((w, h), (3, 2));
+        assert_eq!(px[..12], [1, 1, 1, 1, 3, 3, 3, 3, 4, 4, 4, 4]);
+        // Under the shorter one: nothing.
+        assert_eq!(px[12..], [2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
     #[test]
