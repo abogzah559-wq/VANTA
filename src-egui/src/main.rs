@@ -857,6 +857,7 @@ fn main() {
         for (name, host) in [
             ("TZT_RIG_START_RULES", Host::Start),
             ("TZT_RIG_PANEL_RULES", Host::Panel),
+            ("TZT_RIG_SETTINGS_RULES", Host::Settings),
         ] {
             if let Ok(rules) = std::env::var(name) {
                 set_rules(host, &rules.replace(';', "\n"));

@@ -34,6 +34,8 @@ pub struct Mods {
     pub panel_theme: String,
     /// File Explorer's bars: "" (Windows' own) or a look's id.
     pub files_theme: String,
+    /// The Settings app's background: "" (Windows' own) or a look's id.
+    pub settings_theme: String,
 }
 
 impl Mods {
@@ -321,6 +323,28 @@ pub fn panel_rules(theme: &str) -> &'static str {
     }
 }
 
+/// The Settings app's looks: id and name.
+pub const SETTINGS_THEMES: &[(&str, &str)] = &[
+    ("", "Windows"),
+    ("midnight", "Midnight"),
+    ("accent", "Accent colour"),
+];
+
+/// The rules of a Settings look, for the engine in the Settings app's own
+/// process (`shell_hosts`): what its pages are laid on, solid black or a
+/// wash of the accent colour over the window's own material.
+pub fn settings_rules(theme: &str) -> String {
+    let under = match theme {
+        "midnight" => "#FF000000".to_owned(),
+        "accent" => {
+            let [r, g, b] = crate::window_look::accent_colour();
+            format!("#38{r:02X}{g:02X}{b:02X}")
+        }
+        _ => return String::new(),
+    };
+    format!("Grid#RootPageGrid | Background={under}\n")
+}
+
 /// File Explorer's looks: id and name.
 pub const FILES_THEMES: &[(&str, &str)] = &[
     ("", "Windows"),
@@ -381,6 +405,11 @@ pub fn leave() {
     #[cfg(windows)]
     if !load().files_theme.is_empty() && crate::shell_guard::allowed().is_ok() {
         live::files_off();
+    }
+    // So does the Settings app's: it is a new process each time it is
+    // opened, and one opened without VANTA would be plain beside this one.
+    if !load().settings_theme.is_empty() {
+        crate::shell_hosts::set_rules(crate::shell_hosts::Host::Settings, "");
     }
     if COVER.swap(0, std::sync::atomic::Ordering::Relaxed) > 0
         && crate::shell_guard::allowed().is_ok()
@@ -592,7 +621,11 @@ pub fn start() {
     #[cfg(windows)]
     crate::shell_guard::start(vanta_shell::host::explorer_pid());
     let m = load();
-    if m.any() || !m.start_theme.is_empty() || !m.panel_theme.is_empty() {
+    if m.any()
+        || !m.start_theme.is_empty()
+        || !m.panel_theme.is_empty()
+        || !m.settings_theme.is_empty()
+    {
         push(&m);
     } else {
         // A look an earlier run left on the Start menu or the panel goes.
@@ -630,6 +663,10 @@ fn push(m: &Mods) {
         start_menu_rules(&m.start_theme),
     );
     crate::shell_hosts::set_rules(crate::shell_hosts::Host::Panel, panel_rules(&m.panel_theme));
+    crate::shell_hosts::set_rules(
+        crate::shell_hosts::Host::Settings,
+        &settings_rules(&m.settings_theme),
+    );
     std::thread::spawn(move || apply(&rules, &files, any));
 }
 
@@ -866,6 +903,7 @@ mod tests {
                             start_theme: String::new(),
                             panel_theme: String::new(),
                             files_theme: String::new(),
+                            settings_theme: String::new(),
                         };
                         let mut seen = std::collections::BTreeSet::new();
                         for line in rules(&m).lines() {
@@ -892,6 +930,9 @@ mod tests {
         }
         for (id, _) in PANEL_THEMES {
             assert_eq!(panel_rules(id).is_empty(), id.is_empty(), "{id}");
+        }
+        for (id, _) in SETTINGS_THEMES {
+            assert_eq!(settings_rules(id).is_empty(), id.is_empty(), "{id}");
         }
     }
 

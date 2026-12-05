@@ -47,6 +47,8 @@ pub(crate) enum Home {
     Panel,
     /// An Explorer that only has folder windows (the taskbar is another's).
     Files,
+    /// The Settings app (`SystemSettings.exe`).
+    Settings,
 }
 
 /// Whether the taskbar is this process's own.
@@ -75,6 +77,7 @@ pub(crate) fn home() -> Home {
         match exe.as_str() {
             "startmenuexperiencehost" => Home::Start,
             "shellhost" | "shellexperiencehost" => Home::Panel,
+            "systemsettings" => Home::Settings,
             "explorer" if !taskbar_is_here() => Home::Files,
             _ => Home::Explorer,
         }
@@ -126,6 +129,7 @@ pub(crate) fn rules_file(home: Home) -> &'static str {
         Home::Explorer | Home::Files => "",
         Home::Start => "start-rules.txt",
         Home::Panel => "panel-rules.txt",
+        Home::Settings => "settings-rules.txt",
     }
 }
 

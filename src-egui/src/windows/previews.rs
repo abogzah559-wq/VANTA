@@ -124,6 +124,18 @@ const PICTURES: &[(&str, &[u8])] = &[
         "snap-windows",
         include_bytes!("../../assets/previews/snap-windows.png"),
     ),
+    (
+        "settings-",
+        include_bytes!("../../assets/previews/settings-.png"),
+    ),
+    (
+        "settings-midnight",
+        include_bytes!("../../assets/previews/settings-midnight.png"),
+    ),
+    (
+        "settings-accent",
+        include_bytes!("../../assets/previews/settings-accent.png"),
+    ),
     ("files-", include_bytes!("../../assets/previews/files-.png")),
     (
         "files-seamless",

@@ -1666,3 +1666,6 @@ Middle click closes the app	النقرة الوسطى تغلق البرنامج
 Click a running app on the taskbar with the wheel to close its window, instead of opening another one	انقر بعجلة الفأرة على برنامج مفتوح في شريط المهام لتغلق نافذته، بدل فتح نافذة جديدة
 Taskbar hides for full windows	إخفاء الشريط مع النوافذ المكبَّرة
 The taskbar stays in view and slides away only while a window fills the screen	يبقى شريط المهام ظاهراً، وينزلق مبتعداً فقط ما دامت نافذة تملأ الشاشة
+Settings app	تطبيق الإعدادات
+What the pages of Windows' Settings are laid on	الخلفية التي تُعرض عليها صفحات إعدادات Windows
+Settings closed twice right after this look went on, so it is left as Windows draws it until VANTA starts again.	أُغلق تطبيق الإعدادات مرتين فور تفعيل هذا المظهر، لذا سيبقى بمظهر Windows إلى أن يُعاد تشغيل VANTA.

@@ -22,6 +22,8 @@ pub enum Host {
     Start,
     /// The notification centre and quick settings.
     Panel,
+    /// The Settings app.
+    Settings,
 }
 
 impl Host {
@@ -31,6 +33,7 @@ impl Host {
         match self {
             Host::Start => &["StartMenuExperienceHost.exe"],
             Host::Panel => &["ShellHost.exe", "ShellExperienceHost.exe"],
+            Host::Settings => &["SystemSettings.exe"],
         }
     }
 
@@ -39,6 +42,7 @@ impl Host {
         match self {
             Host::Start => "start-rules.txt",
             Host::Panel => "panel-rules.txt",
+            Host::Settings => "settings-rules.txt",
         }
     }
 
@@ -49,6 +53,7 @@ impl Host {
 
 /// Ending this soon after the engine was loaded counts against it.
 const SOON: Duration = Duration::from_secs(20);
+
 /// This many times and the process is left alone.
 const LIMIT: u32 = 2;
 
@@ -60,20 +65,32 @@ struct State {
     loaded_in: u32,
     loaded_at: Option<Instant>,
     strikes: u32,
+    /// Kept open on the process the engine is in, to ask how it ended
+    /// (0: none).
+    handle: isize,
 }
 
-static STATES: Mutex<[State; 2]> = Mutex::new([
+static STATES: Mutex<[State; 3]> = Mutex::new([
     State {
         wanted: false,
         loaded_in: 0,
         loaded_at: None,
         strikes: 0,
+        handle: 0,
     },
     State {
         wanted: false,
         loaded_in: 0,
         loaded_at: None,
         strikes: 0,
+        handle: 0,
+    },
+    State {
+        wanted: false,
+        loaded_in: 0,
+        loaded_at: None,
+        strikes: 0,
+        handle: 0,
     },
 ]);
 
@@ -183,6 +200,7 @@ fn left_over(host: Host) -> bool {
 pub fn clear() {
     set_rules(Host::Start, "");
     set_rules(Host::Panel, "");
+    set_rules(Host::Settings, "");
 }
 
 /// Whether `host` was left alone after ending with the engine twice.
@@ -205,7 +223,11 @@ fn tend(host: Host) {
             let state = &mut states[host.index()];
             if state.loaded_in != 0 && state.loaded_in != now {
                 // The process with the engine is gone.
-                if state.loaded_at.is_some_and(|t| t.elapsed() < SOON) {
+                // The Settings app is closed by hand all the time, often
+                // moments after it was opened: only a crash counts.
+                let crashed = ended::crashed(std::mem::take(&mut state.handle));
+                let counts = host != Host::Settings || crashed;
+                if counts && state.loaded_at.is_some_and(|t| t.elapsed() < SOON) {
                     state.strikes += 1;
                     log(&format!(
                         "{exe} ended soon after the engine was loaded ({} of {LIMIT})",
@@ -226,6 +248,7 @@ fn tend(host: Host) {
                 let mut states = STATES.lock_safe();
                 let state = &mut states[host.index()];
                 state.loaded_in = pid;
+                state.handle = ended::watch(pid);
                 state.loaded_at = Some(Instant::now());
             }
             Err(e) => log(&format!("{exe}: {e}")),
@@ -235,7 +258,7 @@ fn tend(host: Host) {
     let _ = host;
 }
 
-/// The thread that looks at both every few seconds, once.
+/// The thread that looks at each of them every second, once.
 fn watch() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
@@ -244,7 +267,68 @@ fn watch() {
             .spawn(|| loop {
                 tend(Host::Start);
                 tend(Host::Panel);
-                std::thread::sleep(Duration::from_secs(3));
+                tend(Host::Settings);
+                std::thread::sleep(Duration::from_secs(1));
             });
     });
+}
+
+/// How a process ended: by itself (closed) or by a fault.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod ended {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    /// A handle kept on the process, to ask later how it ended (0: none).
+    pub fn watch(pid: u32) -> isize {
+        // SAFETY: the handle is closed in `crashed`.
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map_or(0, |h| h.0 as isize)
+    }
+
+    /// Whether the process behind `handle` ended with a fault (Windows'
+    /// error codes for one start at 0xC0000000). Closes the handle.
+    pub fn crashed(handle: isize) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        let h = HANDLE(handle as *mut _);
+        let mut code = 0u32;
+        // SAFETY: a handle from `watch`, closed here once.
+        unsafe {
+            let ok = GetExitCodeProcess(h, &mut code).is_ok();
+            let _ = CloseHandle(h);
+            ok && is_fault(code)
+        }
+    }
+
+    pub fn is_fault(code: u32) -> bool {
+        (0xC000_0000..0xD000_0000).contains(&code)
+    }
+}
+
+#[cfg(not(windows))]
+mod ended {
+    pub fn watch(_pid: u32) -> isize {
+        0
+    }
+    pub fn crashed(_handle: isize) -> bool {
+        false
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn only_a_fault_counts_as_a_crash() {
+        assert!(super::ended::is_fault(0xC000_0005));
+        assert!(super::ended::is_fault(0xC000_0409));
+        // Closed by hand, or ended from the task manager.
+        assert!(!super::ended::is_fault(0));
+        assert!(!super::ended::is_fault(1));
+        assert!(!super::ended::is_fault(0xFFFF_FFFF));
+    }
 }
