@@ -112,6 +112,46 @@ const PICTURES: &[(&str, &[u8])] = &[
     ),
     ("theme-", include_bytes!("../../assets/previews/theme-.png")),
     (
+        "win-corners-windows",
+        include_bytes!("../../assets/previews/win-corners-windows.png"),
+    ),
+    (
+        "win-corners-small",
+        include_bytes!("../../assets/previews/win-corners-small.png"),
+    ),
+    (
+        "win-corners-square",
+        include_bytes!("../../assets/previews/win-corners-square.png"),
+    ),
+    (
+        "win-border-windows",
+        include_bytes!("../../assets/previews/win-border-windows.png"),
+    ),
+    (
+        "win-border-hidden",
+        include_bytes!("../../assets/previews/win-border-hidden.png"),
+    ),
+    (
+        "win-border-accent",
+        include_bytes!("../../assets/previews/win-border-accent.png"),
+    ),
+    (
+        "win-border-colour",
+        include_bytes!("../../assets/previews/win-border-colour.png"),
+    ),
+    (
+        "win-title-windows",
+        include_bytes!("../../assets/previews/win-title-windows.png"),
+    ),
+    (
+        "win-title-micaalt",
+        include_bytes!("../../assets/previews/win-title-micaalt.png"),
+    ),
+    (
+        "win-title-acrylic",
+        include_bytes!("../../assets/previews/win-title-acrylic.png"),
+    ),
+    (
         "theme-clear",
         include_bytes!("../../assets/previews/theme-clear.png"),
     ),

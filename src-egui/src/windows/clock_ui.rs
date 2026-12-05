@@ -401,7 +401,7 @@ fn colour_row(ui: &mut egui::Ui, dc: &DialogColors, name: &str, value: &mut Opti
 
 /// A name and round swatches; with `automatic`, a ring first that stands
 /// for "follow the taskbar".
-fn colours(
+pub(super) fn colours(
     ui: &mut egui::Ui,
     dc: &DialogColors,
     name: &str,

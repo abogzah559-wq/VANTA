@@ -437,7 +437,7 @@ fn tiles<T: PartialEq + Clone>(
 /// The options as a list of rows, the way System Settings shows choices:
 /// each row with its mark and name, and a real picture of Windows with that
 /// option on at its far end (sharp, at the screen's own pixels).
-fn picture_options<T: PartialEq + Clone>(
+pub(super) fn picture_options<T: PartialEq + Clone>(
     ui: &mut egui::Ui,
     dc: &DialogColors,
     key: &str,
@@ -553,7 +553,7 @@ fn block(
 
 /// A [`block`] of something VANTA's engine draws inside Windows: it shows
 /// only while VANTA runs, and its title says so.
-fn live_block(
+pub(super) fn live_block(
     ui: &mut egui::Ui,
     dc: &DialogColors,
     title: &str,
@@ -676,6 +676,18 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
 
     // ── The sections, as a segmented bar with a sliding highlight ────
     let cats = ["Taskbar", "Desktop", "Windows and colours", "Handy extras"];
+    // A development build can open at a section: TZT_RIG_SECTION=0..3.
+    if cfg!(debug_assertions) {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            if let Some(n) = std::env::var("TZT_RIG_SECTION")
+                .ok()
+                .and_then(|s| s.parse::<usize>().ok())
+            {
+                state().lock_safe().category = n;
+            }
+        });
+    }
     let mut cat = state().lock_safe().category.min(cats.len() - 1);
     {
         let w = ui.available_width().min(640.0);
@@ -985,6 +997,10 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                 ui_kit::toggle(ui, dc, &mut want.accent_titles);
             });
         });
+        if win11 {
+            ui.add_space(16.0);
+            super::window_look_ui::blocks(ui, dc);
+        }
     }
 
     if cat == 3 {

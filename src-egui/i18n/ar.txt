@@ -1633,3 +1633,13 @@ Remove this kit	احذف هذا الطقم
 Making the apps' icons…	جارٍ تجهيز أيقونات التطبيقات…
 Remove one of your kits to save another.	احذف أحد أطقمك لتحفظ طقماً آخر.
 What is on now isn't one of the kits.	الشكل الحالي ليس من الأطقم المحفوظة.
+Window corners	زوايا النوافذ
+Of every app's window	لنوافذ كل البرامج
+Small	صغيرة
+Window border	حدّ النوافذ
+The thin line round every window	الخط الرفيع المحيط بكل نافذة
+My colour	لون من اختياري
+Title bars	شريط العنوان
+What the top of a classic app's window is made of	خامة أعلى النافذة في البرامج التقليدية
+Deep Mica	Mica داكن
+Title-bar materials need Windows 11 22H2 or newer.	خامات شريط العنوان تحتاج Windows 11 بإصدار 22H2 أو أحدث.

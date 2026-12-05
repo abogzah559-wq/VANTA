@@ -81,6 +81,7 @@ pub mod win32_dark_mode;
 pub mod win32_wallpaper;
 #[cfg(windows)]
 pub mod win_opacity;
+pub mod window_look;
 pub mod windows;
 
 // Re-exported so the modules (and the binaries) can refer to `crate::PollStats`.

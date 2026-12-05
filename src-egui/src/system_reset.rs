@@ -150,6 +150,8 @@ pub fn reset_windows(dir: &Path) -> Report {
     crate::weather::reset();
     crate::taskbar_clock::reset();
     crate::shell_mods::reset();
+    // Every window's corners, border and title bar as Windows draws them.
+    crate::window_look::reset();
     // The taskbar back at the bottom (Windows 10).
     if !crate::tweaks::is_windows_11() && crate::tweaks::taskbar_edge().is_some_and(|e| e != 3) {
         crate::tweaks::set_taskbar_edge(3);

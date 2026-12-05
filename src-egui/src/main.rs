@@ -831,6 +831,8 @@ fn main() {
     // VANTA's clock on the taskbar, when it is on.
     tzt_rig::taskbar_clock::start();
     tzt_rig::weather::start();
+    // The look chosen for every app's window.
+    tzt_rig::window_look::start();
     // A development build can be told to quit by itself after some seconds,
     // the way "Quit" in the tray menu does, to check what quitting leaves.
     if cfg!(debug_assertions) {
@@ -841,6 +843,7 @@ fn main() {
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(secs));
                 tzt_rig::shell_mods::leave();
+                tzt_rig::window_look::leave();
                 std::process::exit(0);
             });
         }
@@ -1104,6 +1107,7 @@ fn main() {
     .expect("eframe");
 
     tzt_rig::shell_mods::leave();
+    tzt_rig::window_look::leave();
     debug::append_debug_log(&dir, "shutdown: clean");
     runtime.shutdown_background();
 }
