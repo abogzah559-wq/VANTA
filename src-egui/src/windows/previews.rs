@@ -111,6 +111,27 @@ const PICTURES: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/previews/weather-hidden.png"),
     ),
     ("theme-", include_bytes!("../../assets/previews/theme-.png")),
+    ("icons-", include_bytes!("../../assets/previews/icons-.png")),
+    (
+        "icons-small",
+        include_bytes!("../../assets/previews/icons-small.png"),
+    ),
+    (
+        "icons-large",
+        include_bytes!("../../assets/previews/icons-large.png"),
+    ),
+    (
+        "spacing-",
+        include_bytes!("../../assets/previews/spacing-.png"),
+    ),
+    (
+        "spacing-tight",
+        include_bytes!("../../assets/previews/spacing-tight.png"),
+    ),
+    (
+        "spacing-wide",
+        include_bytes!("../../assets/previews/spacing-wide.png"),
+    ),
     (
         "win-corners-windows",
         include_bytes!("../../assets/previews/win-corners-windows.png"),

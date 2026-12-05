@@ -1202,6 +1202,44 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                 no_effect(ui, NO_EFFECT);
             }
         });
+        live_block(ui, dc, "Icon size", "The apps' icons on the taskbar", |ui| {
+            let options: Vec<(String, &str, String)> = shell_mods::ICON_SIZES
+                .iter()
+                .map(|(id, name)| ((*id).to_owned(), *name, format!("icons-{id}")))
+                .collect();
+            let options: Vec<(String, &str, &str)> = options
+                .iter()
+                .map(|(id, name, pic)| (id.clone(), *name, pic.as_str()))
+                .collect();
+            if let Some(v) = picture_options(ui, dc, "shell-icons", &mut m.icon_size, &options) {
+                over = Some(shell_mods::Mods {
+                    icon_size: v,
+                    ..m.clone()
+                });
+            }
+            if broken.icons && !m.icon_size.is_empty() {
+                no_effect(ui, NO_EFFECT);
+            }
+        });
+        live_block(ui, dc, "Space between icons", "", |ui| {
+            let options: Vec<(String, &str, String)> = shell_mods::SPACINGS
+                .iter()
+                .map(|(id, name)| ((*id).to_owned(), *name, format!("spacing-{id}")))
+                .collect();
+            let options: Vec<(String, &str, &str)> = options
+                .iter()
+                .map(|(id, name, pic)| (id.clone(), *name, pic.as_str()))
+                .collect();
+            if let Some(v) = picture_options(ui, dc, "shell-spacing", &mut m.spacing, &options) {
+                over = Some(shell_mods::Mods {
+                    spacing: v,
+                    ..m.clone()
+                });
+            }
+            if broken.icons && !m.spacing.is_empty() {
+                no_effect(ui, NO_EFFECT);
+            }
+        });
         // The clock and the date.
         live_block(
             ui,

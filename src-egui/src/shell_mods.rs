@@ -21,6 +21,11 @@ pub struct Mods {
     pub date_color: String,
     /// The weather on the taskbar: its look.
     pub weather_style: String,
+    /// The apps' icons on the taskbar: "" (Windows' own size), "small" or
+    /// "large".
+    pub icon_size: String,
+    /// The room between them: "" (Windows' own), "tight" or "wide".
+    pub spacing: String,
 }
 
 impl Mods {
@@ -31,6 +36,8 @@ impl Mods {
             || !self.time_color.is_empty()
             || !self.date_color.is_empty()
             || !self.weather_style.is_empty()
+            || !self.icon_size.is_empty()
+            || !self.spacing.is_empty()
     }
 }
 
@@ -209,6 +216,34 @@ fn theme_rules(m: &Mods) -> String {
     r
 }
 
+/// The sizes of the apps' icons on the taskbar: id and name.
+pub const ICON_SIZES: &[(&str, &str)] = &[("", "Windows"), ("small", "Small"), ("large", "Large")];
+
+/// The room between the apps' icons: id and name.
+pub const SPACINGS: &[(&str, &str)] = &[("", "Windows"), ("tight", "Tight"), ("wide", "Wide")];
+
+/// The icons' size and the room between them. The room is a margin round
+/// each button, so a button showing its window's name keeps its width.
+fn icon_rules(m: &Mods) -> String {
+    let mut out = String::new();
+    let size = match m.icon_size.as_str() {
+        "small" => 18,
+        "large" => 32,
+        _ => 0,
+    };
+    if size > 0 {
+        out.push_str(&format!(
+            "TaskListButton > Image#Icon | Width={size}\nTaskListButton > Image#Icon | Height={size}\n"
+        ));
+    }
+    match m.spacing.as_str() {
+        "tight" => out.push_str("Taskbar.TaskListButton | Margin=-3,0,-3,0\n"),
+        "wide" => out.push_str("Taskbar.TaskListButton | Margin=6,0,6,0\n"),
+        _ => {}
+    }
+    out
+}
+
 fn start_rules(m: &Mods) -> &'static str {
     if m.hide_start {
         "Taskbar.ExperienceToggleButton#LaunchListButton | Width=0\n"
@@ -256,6 +291,7 @@ fn cover_rules(width: u32) -> String {
 pub fn rules(m: &Mods) -> String {
     let mut out = theme_rules(m);
     out.push_str(start_rules(m));
+    out.push_str(&icon_rules(m));
     let cover = COVER.load(std::sync::atomic::Ordering::Relaxed);
     if cover > 0 {
         // VANTA's own clock: the looks for Windows' clock don't apply.
@@ -275,6 +311,7 @@ pub fn rules(m: &Mods) -> String {
 pub struct Broken {
     pub theme: bool,
     pub start: bool,
+    pub icons: bool,
     pub clock: bool,
     pub weather: bool,
 }
@@ -290,6 +327,7 @@ fn broken_among(m: &Mods, unmatched: &[String]) -> Broken {
     Broken {
         theme: any_unmatched(&theme_rules(m), unmatched),
         start: any_unmatched(start_rules(m), unmatched),
+        icons: any_unmatched(&icon_rules(m), unmatched),
         clock: any_unmatched(&clock_rules(m), unmatched),
         weather: any_unmatched(&weather_rules(m), unmatched),
     }
@@ -638,6 +676,8 @@ mod tests {
                             time_color: "#FF60CDFF".into(),
                             date_color: "#FFFFFFFF".into(),
                             weather_style: (*weather).into(),
+                            icon_size: "large".into(),
+                            spacing: "wide".into(),
                         };
                         let mut seen = std::collections::BTreeSet::new();
                         for line in rules(&m).lines() {

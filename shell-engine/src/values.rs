@@ -6,11 +6,14 @@ use windows::Win32::System::Com::CoTaskMemFree;
 
 /// The index and the value type of property `name` on `handle`, and its
 /// current value as text.
+/// A value set on the element itself (`BaseValueSourceLocal`).
+const SOURCE_LOCAL: i32 = 4;
+
 pub(crate) fn property_info(
     vts: &IVisualTreeService,
     handle: u64,
     name: &str,
-) -> Option<(u32, String, String)> {
+) -> Option<(u32, String, String, bool)> {
     let mut source_count = 0u32;
     let mut sources: *mut PropertyChainSource = std::ptr::null_mut();
     let mut count = 0u32;
@@ -40,7 +43,11 @@ pub(crate) fn property_info(
                 } else {
                     ty
                 };
-                found = Some((v.index, ty, v.value.to_string()));
+                // Whether the element itself was given this value (by
+                // Windows' own code), rather than a style or the default.
+                let local = (v.property_chain_index as usize) < source_count as usize
+                    && (*sources.add(v.property_chain_index as usize)).source == SOURCE_LOCAL;
+                found = Some((v.index, ty, v.value.to_string(), local));
             }
         }
         for i in 0..source_count as usize {

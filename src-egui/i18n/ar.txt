@@ -1643,3 +1643,8 @@ Title bars	شريط العنوان
 What the top of a classic app's window is made of	خامة أعلى النافذة في البرامج التقليدية
 Deep Mica	Mica داكن
 Title-bar materials need Windows 11 22H2 or newer.	خامات شريط العنوان تحتاج Windows 11 بإصدار 22H2 أو أحدث.
+The apps' icons on the taskbar	أيقونات البرامج في شريط المهام
+Space between icons	المسافة بين الأيقونات
+Large	كبيرة
+Tight	متقاربة
+Wide	متباعدة

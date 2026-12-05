@@ -13,6 +13,25 @@ use windows::core::{implement, Interface, HRESULT, PCWSTR};
 use windows::Win32::Foundation::S_OK;
 use windows::Win32::System::Threading::CreateEventW;
 
+/// A property a rule set on an element, and what Windows itself had put
+/// there before (its type and text), if it had: taking the rule away gives
+/// that back, where clearing the property would lose it.
+#[derive(Clone)]
+pub(crate) struct Applied {
+    handle: u64,
+    index: u32,
+    before: Option<(String, String)>,
+}
+
+/// Whether a value of this type reads back from its text as it was: a
+/// number or a switch. (A brush or another object shows as a handle.)
+fn is_plain(value_type: &str) -> bool {
+    matches!(
+        value_type.rsplit('.').next().unwrap_or(value_type),
+        "Double" | "Single" | "Int32" | "Boolean"
+    )
+}
+
 /// One XAML thread of Explorer, as the engine knows it.
 pub(crate) struct Engine {
     pub(crate) vts: IVisualTreeService,
@@ -21,8 +40,8 @@ pub(crate) struct Engine {
     roots: Vec<u64>,
     /// Every element so far: its type, name and parent (for rules).
     nodes: std::collections::HashMap<u64, Node>,
-    /// What the rules set: element and property, to clear again.
-    applied: Vec<(u64, u32)>,
+    /// What the rules set, to undo again.
+    applied: Vec<Applied>,
     /// New elements waiting to be styled, and whether a run is asked for.
     queue: Vec<u64>,
     queued: bool,
@@ -170,7 +189,7 @@ fn part_matches(vts: &IVisualTreeService, handle: u64, node: &Node, part: &Part)
     }
     match &part.filter {
         None => true,
-        Some((k, v)) => property_info(vts, handle, k).is_some_and(|(_, _, now)| now == *v),
+        Some((k, v)) => property_info(vts, handle, k).is_some_and(|(_, _, now, _)| now == *v),
     }
 }
 
@@ -215,13 +234,13 @@ fn style_element(
     nodes: &std::collections::HashMap<u64, Node>,
     rules: &[Rule],
     handle: u64,
-) -> Vec<(u64, u32)> {
+) -> Vec<Applied> {
     let mut set = Vec::new();
     for rule in rules {
         if !rule_matches(vts, nodes, handle, rule) {
             continue;
         }
-        let Some((index, value_type, _)) = property_info(vts, handle, &rule.prop) else {
+        let Some((index, value_type, now, local)) = property_info(vts, handle, &rule.prop) else {
             log(&format!("styler: no property {} here", rule.prop));
             continue;
         };
@@ -235,7 +254,11 @@ fn style_element(
                 "styler: {} ({value_type}) set on {}#{}",
                 rule.prop, nodes[&handle].ty, nodes[&handle].name
             ));
-            set.push((handle, index));
+            set.push(Applied {
+                handle,
+                index,
+                before: (local && is_plain(&value_type)).then(|| (value_type.clone(), now)),
+            });
             note_match(rule);
         } else {
             log(&format!("styler: set {} failed 0x{:08x}", rule.prop, hr.0));
@@ -292,9 +315,24 @@ fn schedule_styling(idx: usize) {
                     cleared,
                 )
             };
-            for (h, i) in cleared {
+            for a in cleared {
+                let before = a
+                    .before
+                    .as_ref()
+                    .and_then(|(ty, text)| make_value(&vts, diag.as_ref(), ty, text));
                 // SAFETY: a handle and index set before.
-                let _ = unsafe { vts.ClearProperty(h, i) };
+                unsafe {
+                    match before {
+                        Some(v) => {
+                            if vts.SetProperty(a.handle, v, a.index).is_err() {
+                                let _ = vts.ClearProperty(a.handle, a.index);
+                            }
+                        }
+                        None => {
+                            let _ = vts.ClearProperty(a.handle, a.index);
+                        }
+                    }
+                }
             }
             let mut set = Vec::new();
             for h in queue {
@@ -307,7 +345,17 @@ fn schedule_styling(idx: usize) {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get_mut(idx)
             {
-                e.applied.extend(set);
+                // What was there before the first rule is what is kept: a
+                // second styling of the same element sees the rule's value.
+                for a in set {
+                    if !e
+                        .applied
+                        .iter()
+                        .any(|b| b.handle == a.handle && b.index == a.index)
+                    {
+                        e.applied.push(a);
+                    }
+                }
             }
         });
         Ok(())
@@ -417,7 +465,7 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
                             }
                         }
                         e.nodes.retain(|h, _| !dead.contains(h));
-                        e.applied.retain(|(h, _)| !dead.contains(h));
+                        e.applied.retain(|a| !dead.contains(&a.handle));
                         e.queue.retain(|h| !dead.contains(h));
                     }
                 }
