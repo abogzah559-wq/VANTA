@@ -26,6 +26,8 @@ pub struct Mods {
     pub icon_size: String,
     /// The room between them: "" (Windows' own), "tight" or "wide".
     pub spacing: String,
+    /// An app's icon grows while the pointer is over it, as on a dock.
+    pub dock_hover: bool,
 }
 
 impl Mods {
@@ -38,6 +40,7 @@ impl Mods {
             || !self.weather_style.is_empty()
             || !self.icon_size.is_empty()
             || !self.spacing.is_empty()
+            || self.dock_hover
     }
 }
 
@@ -240,6 +243,17 @@ fn icon_rules(m: &Mods) -> String {
         "tight" => out.push_str("Taskbar.TaskListButton | Margin=-3,0,-3,0\n"),
         "wide" => out.push_str("Taskbar.TaskListButton | Margin=6,0,6,0\n"),
         _ => {}
+    }
+    if m.dock_hover {
+        // As far as the taskbar's height leaves room for the icon's size.
+        let grow = match m.icon_size.as_str() {
+            "small" => "1.4",
+            "large" => "1.2",
+            _ => "1.3",
+        };
+        out.push_str(&format!(
+            "TaskListButton > Image#Icon | HoverScale={grow}\n"
+        ));
     }
     out
 }
@@ -678,6 +692,7 @@ mod tests {
                             weather_style: (*weather).into(),
                             icon_size: "large".into(),
                             spacing: "wide".into(),
+                            dock_hover: true,
                         };
                         let mut seen = std::collections::BTreeSet::new();
                         for line in rules(&m).lines() {

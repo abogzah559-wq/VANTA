@@ -1240,6 +1240,29 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                 no_effect(ui, NO_EFFECT);
             }
         });
+        live_block(
+            ui,
+            dc,
+            "Icons grow under the pointer",
+            "As on a dock: the app under the pointer lifts a little",
+            |ui| {
+                if let Some(v) = picture_options(
+                    ui,
+                    dc,
+                    "shell-dock",
+                    &mut m.dock_hover,
+                    &[(false, "Off", "dock-0"), (true, "On", "dock-1")],
+                ) {
+                    over = Some(shell_mods::Mods {
+                        dock_hover: v,
+                        ..m.clone()
+                    });
+                }
+                if broken.icons && m.dock_hover {
+                    no_effect(ui, NO_EFFECT);
+                }
+            },
+        );
         // The clock and the date.
         live_block(
             ui,

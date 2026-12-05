@@ -53,6 +53,7 @@ mod effect;
 mod entry;
 #[cfg(windows)]
 pub mod host;
+mod hover;
 #[cfg(windows)]
 mod rules;
 #[cfg(windows)]

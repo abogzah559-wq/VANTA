@@ -227,6 +227,58 @@ fn rule_matches(
     true
 }
 
+/// The XAML element behind a handle.
+fn element_of(diag: &IXamlDiagnostics, handle: u64) -> Option<crate::hover::Element> {
+    let mut p = std::ptr::null_mut();
+    // SAFETY: an out pointer; the result is owned (wrapped below).
+    let hr = unsafe { diag.GetIInspectableFromHandle(handle, &mut p) };
+    if hr.is_err() || p.is_null() {
+        return None;
+    }
+    // SAFETY: an owned interface pointer from the call above.
+    let insp = unsafe { windows::core::IInspectable::from_raw(p) };
+    crate::hover::Element::of(&insp)
+}
+
+/// `… | HoverScale=1.25`: the element grows while the pointer is over the
+/// ancestor the rule's first part names (or over itself, when the rule has
+/// one part).
+fn hover_rule(
+    diag: Option<&IXamlDiagnostics>,
+    nodes: &std::collections::HashMap<u64, Node>,
+    handle: u64,
+    rule: &Rule,
+) -> bool {
+    let Some(diag) = diag else {
+        return false;
+    };
+    let Ok(scale) = rule.value.parse::<f32>() else {
+        return false;
+    };
+    let mut source = handle;
+    if rule.chain.len() > 1 {
+        let first = &rule.chain[0];
+        let mut at = nodes.get(&handle).map_or(0, |n| n.parent);
+        let mut found = None;
+        for _ in 0..200 {
+            let Some(n) = nodes.get(&at) else { break };
+            if type_matches(&n.ty, &first.ty) && (first.name.is_empty() || n.name == first.name) {
+                found = Some(at);
+                break;
+            }
+            at = n.parent;
+        }
+        let Some(found) = found else {
+            return false;
+        };
+        source = found;
+    }
+    let (Some(source), Some(target)) = (element_of(diag, source), element_of(diag, handle)) else {
+        return false;
+    };
+    crate::hover::add(handle, &source, &target, scale.clamp(1.0, 1.6))
+}
+
 /// Applies every matching rule to one element; returns what was set.
 fn style_element(
     vts: &IVisualTreeService,
@@ -238,6 +290,18 @@ fn style_element(
     let mut set = Vec::new();
     for rule in rules {
         if !rule_matches(vts, nodes, handle, rule) {
+            continue;
+        }
+        // Not a property of XAML's: the engine's own growing under the
+        // pointer.
+        if rule.prop == "HoverScale" {
+            if hover_rule(diag, nodes, handle, rule) {
+                log(&format!(
+                    "styler: HoverScale set on {}#{}",
+                    nodes[&handle].ty, nodes[&handle].name
+                ));
+                note_match(rule);
+            }
             continue;
         }
         let Some((index, value_type, now, local)) = property_info(vts, handle, &rule.prop) else {
@@ -296,13 +360,14 @@ fn schedule_styling(idx: usize) {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            let (vts, diag, nodes, queue, cleared) = {
+            let (vts, diag, nodes, queue, cleared, reset) = {
                 let mut guard = ENGINES
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let Some(e) = guard.get_mut(idx) else { return };
                 e.queued = false;
-                let cleared = if std::mem::take(&mut e.reset) {
+                let reset = std::mem::take(&mut e.reset);
+                let cleared = if reset {
                     std::mem::take(&mut e.applied)
                 } else {
                     Vec::new()
@@ -313,8 +378,14 @@ fn schedule_styling(idx: usize) {
                     e.nodes.clone(),
                     std::mem::take(&mut e.queue),
                     cleared,
+                    reset,
                 )
             };
+            if reset {
+                crate::hover::clear();
+            } else {
+                crate::hover::prune(|h| nodes.contains_key(&h));
+            }
             for a in cleared {
                 let before = a
                     .before
