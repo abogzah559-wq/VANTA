@@ -725,6 +725,8 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
         }
     }
     ui.add_space(20.0);
+    // Another section fades in and rises into place.
+    ui_kit::motion::enter(ui, egui::Id::unique("aesthetics-section-in"), cat as u64);
 
     if cat == 0 {
         // ── Taskbar ───────────────────────────────────────────────────────

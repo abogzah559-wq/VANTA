@@ -307,18 +307,13 @@ fn centered_column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let page = ui
         .ctx()
         .data(|d| d.get_temp::<u64>(egui::Id::unique("page_shown_key")));
-    let t = ui.ctx().animate_bool_with_time_and_easing(
-        egui::Id::unique(("page_in", page)),
-        true,
-        0.22,
-        egui::emath::easing::cubic_out,
-    );
+    let t = ui_kit::motion::entered(ui.ctx(), egui::Id::unique("page_in"), page.unwrap_or(0));
     let avail = ui.available_rect_before_wrap();
     let w = avail.width().min(MAX_PAGE_WIDTH);
     let rect = egui::Rect::from_min_size(
         egui::pos2(
             (avail.center().x - w / 2.0).round(),
-            avail.top() + (1.0 - t) * 10.0,
+            avail.top() + (1.0 - t) * ui_kit::motion::RISE,
         ),
         egui::vec2(w, avail.height().max(1.0)),
     );

@@ -312,6 +312,109 @@ pub fn resize_edges(ui: &Ui, dc: &DialogColors) {
     }
 }
 
+/// Motion, the same everywhere: how long things take and how they ease, so
+/// the app moves as one piece.
+pub mod motion {
+    use eframe::egui;
+
+    /// A pointer passing over something, a mark appearing.
+    pub const QUICK: f32 = 0.15;
+    /// Something opening, sliding or changing place.
+    pub const SMOOTH: f32 = 0.20;
+    /// How far new content rises into place, in points.
+    pub const RISE: f32 = 10.0;
+
+    /// Fast away, soft landing: 0..1 in, 0..1 out.
+    pub fn ease(t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        1.0 - (1.0 - t).powi(3)
+    }
+
+    /// How far in (0..1, eased) the thing shown under `id` is since `key`
+    /// last changed: 0 on the frame it changes, 1 once it has settled. The
+    /// first thing ever shown under `id` is simply there.
+    pub fn entered(ctx: &egui::Context, id: egui::Id, key: u64) -> f32 {
+        let now = ctx.input(|i| i.time);
+        let kept: Option<(u64, f64)> = ctx.data(|d| d.get_temp(id));
+        let since = match kept {
+            Some((k, since)) if k == key => since,
+            // Nothing before it: no entrance.
+            None => {
+                ctx.data_mut(|d| d.insert_temp(id, (key, f64::NEG_INFINITY)));
+                return 1.0;
+            }
+            Some(_) => {
+                ctx.data_mut(|d| d.insert_temp(id, (key, now)));
+                now
+            }
+        };
+        let t = ((now - since) as f32 / SMOOTH).clamp(0.0, 1.0);
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
+        ease(t)
+    }
+
+    /// The rest of `ui` fades in and rises into place whenever `key`
+    /// changes (a new page, another tab).
+    pub fn enter(ui: &mut egui::Ui, id: egui::Id, key: u64) {
+        let t = entered(ui.ctx(), id, key);
+        if t < 1.0 {
+            ui.set_opacity(t);
+            ui.add_space((1.0 - t) * RISE);
+        }
+    }
+
+    /// 0..1 as the pointer comes over something and leaves it.
+    pub fn hover(ctx: &egui::Context, id: egui::Id, over: bool) -> f32 {
+        ctx.animate_bool_with_time(id, over, QUICK)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{ease, entered};
+        use eframe::egui;
+
+        #[test]
+        fn easing_starts_fast_and_lands_softly() {
+            assert_eq!(ease(0.0), 0.0);
+            assert_eq!(ease(1.0), 1.0);
+            // Past half way at a third of the time, nearly there at two.
+            assert!(ease(0.33) > 0.65);
+            assert!(ease(0.66) > 0.95);
+            assert_eq!(ease(2.0), 1.0);
+            assert_eq!(ease(-1.0), 0.0);
+        }
+
+        #[test]
+        fn new_content_comes_in_over_a_fifth_of_a_second() {
+            let ctx = egui::Context::default();
+            let id = egui::Id::unique("test-entered");
+            let at = |time: f64, key: u64| {
+                let mut got = 0.0;
+                let input = egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| got = entered(ui.ctx(), id, key));
+                // Nothing draws these frames.
+                out.textures_delta.clear();
+                got
+            };
+            // The first thing shown is simply there.
+            assert_eq!(at(1.0, 7), 1.0);
+            assert_eq!(at(1.5, 7), 1.0);
+            // Another one starts from nothing and settles.
+            assert_eq!(at(2.0, 8), 0.0);
+            let half = at(2.1, 8);
+            assert!(half > 0.5 && half < 1.0, "{half}");
+            assert_eq!(at(2.3, 8), 1.0);
+            // Going back comes in again.
+            assert_eq!(at(3.0, 7), 0.0);
+        }
+    }
+}
+
 /// A page's title and what it is about, above its groups.
 pub fn page_header(ui: &mut Ui, dc: &DialogColors, title: &str, subtitle: &str) {
     // A second part of a page drawn under the first keeps the first's title.
