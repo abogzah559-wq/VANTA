@@ -79,6 +79,39 @@ fn badge(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
         .galley(rect.center() - galley.size() / 2.0, galley, color);
 }
 
+/// How a tweak stands, for its badge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// Windows has it now.
+    Applied,
+    NotApplied,
+    /// Switched here, not yet applied.
+    Waiting,
+    /// Windows would not say.
+    Unknown,
+}
+
+/// A tweak's standing from what was read from Windows itself (`read`) and
+/// a change waiting for "Apply" (`pending`). Never from the settings.
+fn standing(read: Option<bool>, pending: Option<bool>) -> Standing {
+    match (pending, read) {
+        (Some(want), have) if Some(want) != have => Standing::Waiting,
+        (_, Some(true)) => Standing::Applied,
+        (_, Some(false)) => Standing::NotApplied,
+        (_, None) => Standing::Unknown,
+    }
+}
+
+fn standing_badge(ui: &mut egui::Ui, dc: &DialogColors, s: Standing) {
+    let (words, colour) = match s {
+        Standing::Applied => ("Applied", egui::Color32::from_rgb(52, 199, 89)),
+        Standing::NotApplied => ("Not applied", dc.muted),
+        Standing::Waiting => ("Waiting", egui::Color32::from_rgb(255, 159, 10)),
+        Standing::Unknown => ("Can't tell", dc.muted),
+    };
+    badge(ui, words, colour);
+}
+
 fn restart_words(r: Restart) -> Option<&'static str> {
     match r {
         Restart::None => None,
@@ -217,10 +250,22 @@ pub fn page(
         "Make Windows faster, quieter and more private. Every change says what it does, and turning it off puts back what was there before.",
     );
     let ctx = ui.ctx().clone();
+    // A development build can open with the list filtered: TZT_RIG_TWEAK_FILTER.
+    if cfg!(debug_assertions) {
+        if let Ok(f) = std::env::var("TZT_RIG_TWEAK_FILTER") {
+            let mut st = state().lock_safe();
+            if st.read_at.is_none() {
+                st.filter = f;
+            }
+        }
+    }
+    // Read again every few seconds while the page shows: a change made in
+    // Windows itself turns up on its badge.
     let stale = state()
         .lock_safe()
         .read_at
-        .is_none_or(|t| t.elapsed() > Duration::from_secs(30));
+        .is_none_or(|t| t.elapsed() > Duration::from_secs(8));
+    ctx.request_repaint_after(Duration::from_secs(8));
     if stale {
         refresh(&ctx);
     }
@@ -447,6 +492,8 @@ pub fn page(
                             st.pending.insert(t.id, on);
                         }
                     }
+                    // Read from Windows itself, not from what VANTA remembers.
+                    standing_badge(ui, dc, standing(read, st.pending.get(t.id).copied()));
                     if let Some(words) = restart_words(t.restart) {
                         badge(ui, words, egui::Color32::from_rgb(10, 132, 255));
                     }
@@ -547,5 +594,23 @@ pub fn page(
                     }
                 });
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_badge_says_what_windows_has_unless_a_change_waits() {
+        assert_eq!(standing(Some(true), None), Standing::Applied);
+        assert_eq!(standing(Some(false), None), Standing::NotApplied);
+        assert_eq!(standing(None, None), Standing::Unknown);
+        // Switched but not applied yet: neither claimed.
+        assert_eq!(standing(Some(false), Some(true)), Standing::Waiting);
+        assert_eq!(standing(Some(true), Some(false)), Standing::Waiting);
+        assert_eq!(standing(None, Some(true)), Standing::Waiting);
+        // A switch put back to what Windows has is no change.
+        assert_eq!(standing(Some(true), Some(true)), Standing::Applied);
     }
 }

@@ -1743,3 +1743,7 @@ Browse…	استعراض…
 Open now	المفتوحة الآن
 Nothing to add	لا شيء للإضافة
 Frame time graph	رسم زمن الإطار
+Applied	مطبّق
+Not applied	غير مطبّق
+Waiting	بانتظار التطبيق
+Can't tell	تعذّرت القراءة
