@@ -190,6 +190,10 @@ mod win {
     /// The windows that have a place on the taskbar, front to back, each
     /// with the app name it is grouped by (when one can be read) and its
     /// program's path.
+    pub(super) fn window_programs() -> Vec<String> {
+        app_windows().into_iter().map(|(_, _, exe)| exe).collect()
+    }
+
     fn app_windows() -> Vec<(isize, Option<String>, String)> {
         let mut out = Vec::new();
         for h in all_windows() {
@@ -449,6 +453,11 @@ mod win {
 
 #[cfg(windows)]
 pub use win::OURS;
+
+/// The program file of every app window open now.
+pub fn window_programs() -> Vec<String> {
+    win::window_programs()
+}
 
 /// A middle click on this taskbar at this point, already swallowed by the
 /// mouse hook: closes the app's window, or plays the click back.

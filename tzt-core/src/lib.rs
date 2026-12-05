@@ -3,6 +3,7 @@ pub mod control;
 pub mod cpu_sensors;
 pub mod debug;
 pub mod desktop_background;
+pub mod game_profiles;
 pub mod hardware;
 pub mod lhm;
 pub mod logging;

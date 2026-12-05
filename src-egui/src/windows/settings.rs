@@ -152,6 +152,8 @@ fn carry_live(dst: &mut settings::Settings, live: &settings::Settings) {
     dst.look_profile = live.look_profile.clone();
     dst.desktop_background_before = live.desktop_background_before.clone();
     dst.wallpaper_engine_before = live.wallpaper_engine_before.clone();
+    // A running game's profile keeps what it switched.
+    tzt_core::game_profiles::carry_active(dst, live);
 }
 
 /// The draft as the app should run it now, keeping what other places
@@ -203,7 +205,11 @@ pub fn page(
                 let _ = settings::persist_settings(dir, &live);
             }
         }
-        Page::Overlay => overlay_page(ui, dc, draft, saved, reload, dir, dcomp_available, saved_at),
+        Page::Overlay => {
+            overlay_page(ui, dc, draft, saved, reload, dir, dcomp_available, saved_at);
+            let now = live_preview(draft, &saved.lock_safe());
+            crate::windows::games_ui::group(ui, dc, draft, &now);
+        }
         Page::Background => background_page(ui, dc, draft, video_pick),
         Page::Notifications => notifications_page(ui, dc, draft, requests),
         Page::Shortcuts => shortcuts_page(ui, dc, &mut draft.shortcuts, capture, shortcut_note),

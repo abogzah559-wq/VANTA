@@ -28,6 +28,7 @@ pub mod files_default;
 pub mod folder_guard;
 pub mod fonts;
 pub mod gallery;
+pub mod game_watch;
 #[cfg(windows)]
 pub mod game_window;
 pub mod geometry;

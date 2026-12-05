@@ -61,6 +61,11 @@ pub const INDEX: &[Entry] = &[
     e("Hide from captures", Page::Overlay, "overlay recording"),
     e("Island", Page::Overlay, "notch music"),
     e("Click-through", Page::Overlay, "overlay mouse"),
+    e(
+        "Game profiles",
+        Page::Overlay,
+        "per game profile overlay recording screen لعبة بروفايل",
+    ),
     // Capture
     e(
         "Capture",

@@ -1731,3 +1731,14 @@ Window corners, border and title bars	زوايا النوافذ وحدودها �
 App icons	أيقونات التطبيقات
 more changes	تغييراً آخر
 Show all	عرض الكل
+Game profiles	ملفات الألعاب
+While one of these games runs, VANTA uses what was kept for it, and what you had comes back when it closes. Set things up the way you want them in the game, then add it or press Update.	ما دامت إحدى هذه الألعاب تعمل يستخدم VANTA ما حُفظ لها، وتعود إعداداتك عند إغلاقها. اضبط كل شيء كما تريده في اللعبة، ثم أضفها أو اضغط «تحديث».
+Running now	تعمل الآن
+Keeps the overlay, recording and screen settings as they are now	يحفظ إعدادات الطبقة والتسجيل والشاشة كما هي الآن
+Switches	ما الذي يتبدّل
+Screen filter	فلتر الشاشة
+Add a game	إضافة لعبة
+From the programs open now, or its file	من البرامج المفتوحة الآن، أو من ملفها
+Browse…	استعراض…
+Open now	المفتوحة الآن
+Nothing to add	لا شيء للإضافة

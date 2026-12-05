@@ -1117,6 +1117,12 @@ fn main() {
                     gpu_lost.clone(),
                 );
             }
+            // The games with a profile of their own.
+            tzt_rig::game_watch::start(
+                current_settings.clone(),
+                settings_reload.clone(),
+                dir.clone(),
+            );
             let gpu_started_at = Instant::now();
             let gpu_retry_count: u32 = std::env::var("TZT_RIG_GPU_RETRY_COUNT")
                 .ok()
