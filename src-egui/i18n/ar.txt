@@ -1656,5 +1656,9 @@ The panel that opens from the network and sound icons	اللوحة التي تف
 Quick settings closed twice with this look on, so it is left as Windows draws it until VANTA starts again.	أُغلقت الإعدادات السريعة مرتين مع هذا المظهر، فتُركت بشكل ويندوز الأصلي إلى أن يُعاد تشغيل VANTA.
 Seamless	موحّد
 The tabs, the address bar and the buttons under it, as one surface	الألسنة وشريط العنوان والأزرار تحته كسطح واحد
+Windows that stick	التصاق النوافذ
+A window you drag or resize stops exactly at an edge it comes near. Hold Alt to place it freely.	النافذة التي تسحبها أو تغيّر حجمها تقف تماماً عند الحافة القريبة منها. اضغط Alt أثناء السحب لتضعها بحرّية.
+The screen's edges	حواف الشاشة
+Edges and other windows	حواف الشاشة والنوافذ الأخرى
 Icons grow under the pointer	تكبير الأيقونة تحت المؤشر
 As on a dock: the app under the pointer lifts a little	كما في الـDock: أيقونة البرنامج الذي تحت المؤشر ترتفع قليلاً

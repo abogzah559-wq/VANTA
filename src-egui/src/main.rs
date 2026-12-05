@@ -833,6 +833,8 @@ fn main() {
     tzt_rig::weather::start();
     // The look chosen for every app's window.
     tzt_rig::window_look::start();
+    // Windows that stick to edges while dragged, when chosen.
+    tzt_rig::window_snap::start();
     // A development build can hand the Start menu's or the notification
     // centre's engine rules to try: TZT_RIG_START_RULES / TZT_RIG_PANEL_RULES
     // (rules separated by ";").

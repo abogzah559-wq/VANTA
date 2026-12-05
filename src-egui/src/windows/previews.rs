@@ -112,6 +112,18 @@ const PICTURES: &[(&str, &[u8])] = &[
     ),
     ("theme-", include_bytes!("../../assets/previews/theme-.png")),
     ("dock-0", include_bytes!("../../assets/previews/dock-0.png")),
+    (
+        "snap-off",
+        include_bytes!("../../assets/previews/snap-off.png"),
+    ),
+    (
+        "snap-edges",
+        include_bytes!("../../assets/previews/snap-edges.png"),
+    ),
+    (
+        "snap-windows",
+        include_bytes!("../../assets/previews/snap-windows.png"),
+    ),
     ("files-", include_bytes!("../../assets/previews/files-.png")),
     (
         "files-seamless",

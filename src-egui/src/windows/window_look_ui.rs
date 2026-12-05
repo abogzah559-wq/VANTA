@@ -117,4 +117,44 @@ pub fn blocks(ui: &mut egui::Ui, dc: &DialogColors) {
         window_look::preview(change.as_ref());
     }
     window_look::preview_alive();
+    snapping(ui, dc);
+}
+
+/// Windows that stick to edges while they are dragged.
+fn snapping(ui: &mut egui::Ui, dc: &DialogColors) {
+    use crate::window_snap::{self, Mode};
+    static KEPT: Mutex<Option<(u32, window_snap::Saved)>> = Mutex::new(None);
+    let epoch = window_snap::epoch();
+    let mut snap = {
+        let mut kept = KEPT.lock_safe();
+        if kept.as_ref().is_none_or(|(e, _)| *e != epoch) {
+            *kept = Some((epoch, window_snap::current()));
+        }
+        kept.as_ref().map(|(_, s)| s.clone()).unwrap_or_default()
+    };
+    let before = snap.clone();
+    live_block(
+        ui,
+        dc,
+        "Windows that stick",
+        "A window you drag or resize stops exactly at an edge it comes near. Hold Alt to place it freely.",
+        |ui| {
+            // Resting on a choice shows nothing by itself: it is felt
+            // while dragging a window.
+            let _ = picture_options(
+                ui,
+                dc,
+                "win-snap",
+                &mut snap.mode,
+                &[
+                    (Mode::Off, "Off", "snap-off"),
+                    (Mode::Edges, "The screen's edges", "snap-edges"),
+                    (Mode::Windows, "Edges and other windows", "snap-windows"),
+                ],
+            );
+        },
+    );
+    if snap != before {
+        window_snap::set(&snap);
+    }
 }
