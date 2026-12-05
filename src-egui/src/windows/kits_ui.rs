@@ -80,6 +80,8 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
         });
     }
     let mut remove: Option<String> = None;
+    // The kit the pointer rests on: its taskbar and clock are tried live.
+    let mut over: Option<Kit> = None;
     ui.spacing_mut().item_spacing.y = GAP;
     for row in all.chunks(per_row) {
         let (strip, _) =
@@ -209,10 +211,37 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
                     removed = true;
                 }
             }
+            if resp.hovered() && !chosen {
+                over = Some((*kit).clone());
+            }
             if resp.clicked() && !removed && !chosen {
                 put_on = Some((*kit).clone());
             }
         }
+    }
+    if put_on.is_none() {
+        let id = egui::Id::unique("live-kit");
+        if let Some(change) = super::live_preview::settle(ui.ctx(), id, over) {
+            match &change {
+                Some(kit) => {
+                    crate::shell_mods::preview(Some(&crate::shell_mods::Mods {
+                        taskbar_theme: kit.theme.clone(),
+                        ..crate::shell_mods::load()
+                    }));
+                    // The clock only where it is on both now and in the
+                    // kit: turning it on makes room on the taskbar, which
+                    // isn't a thing to try in passing.
+                    let both = kit.clock_on && now.clock_on;
+                    crate::taskbar_clock::preview_show(both.then_some(&kit.clock));
+                }
+                None => {
+                    crate::shell_mods::preview(None);
+                    crate::taskbar_clock::preview_show(None);
+                }
+            }
+        }
+        crate::shell_mods::preview_alive();
+        crate::taskbar_clock::preview_alive();
     }
     if let Some(name) = remove {
         kits::remove_mine(&name);

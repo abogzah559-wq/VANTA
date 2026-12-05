@@ -3,6 +3,7 @@
 //! rules written for VANTA; the chosen ones are joined and handed to the
 //! engine, which applies them live (and clears them when turned off).
 
+use crate::lock_ext::LockSafe;
 use serde::{Deserialize, Serialize};
 
 /// What is turned on.
@@ -353,8 +354,64 @@ fn save(m: &Mods) {
 /// Saves the add-ons and has the engine apply them (loading it into
 /// Explorer first when needed).
 pub fn set(m: &Mods) {
+    *TRIED.lock_safe() = None;
     save(m);
     push(m);
+}
+
+/// Add-ons being tried on the taskbar without being chosen, and when the
+/// page trying them last said it is still there.
+static TRIED: std::sync::Mutex<Option<(Mods, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+/// Shows `m` on the taskbar without saving it (`None`: what is chosen
+/// again). The page that tries it calls [`preview_alive`] while it does:
+/// when it stops (closed, hidden), the chosen add-ons come back by
+/// themselves.
+pub fn preview(m: Option<&Mods>) {
+    static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering;
+    match m {
+        Some(m) => {
+            *TRIED.lock_safe() = Some((m.clone(), std::time::Instant::now()));
+            push(m);
+            if !WATCHING.swap(true, Ordering::AcqRel) {
+                std::thread::spawn(|| loop {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    let mut tried = TRIED.lock_safe();
+                    match tried.as_ref() {
+                        None => {
+                            // Said while the lock is held, so a trying
+                            // that starts now starts its own watch.
+                            WATCHING.store(false, Ordering::Release);
+                            break;
+                        }
+                        Some((_, seen))
+                            if seen.elapsed() > std::time::Duration::from_millis(1200) =>
+                        {
+                            *tried = None;
+                            WATCHING.store(false, Ordering::Release);
+                            drop(tried);
+                            push(&load());
+                            break;
+                        }
+                        Some(_) => {}
+                    }
+                });
+            }
+        }
+        None => {
+            if TRIED.lock_safe().take().is_some() {
+                push(&load());
+            }
+        }
+    }
+}
+
+/// The page trying add-ons is still showing.
+pub fn preview_alive() {
+    if let Some((_, seen)) = TRIED.lock_safe().as_mut() {
+        *seen = std::time::Instant::now();
+    }
 }
 
 /// Counts every reset, so a page showing the add-ons reads them again.

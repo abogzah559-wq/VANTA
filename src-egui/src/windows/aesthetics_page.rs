@@ -443,9 +443,12 @@ fn picture_options<T: PartialEq + Clone>(
     key: &str,
     value: &mut T,
     options: &[(T, &str, &str)],
-) {
+) -> Option<T> {
     let ctx = ui.ctx().clone();
     let ppp = ctx.pixels_per_point();
+    // The option the pointer rests on, when it isn't the chosen one (it
+    // can be tried live, see `live_preview`).
+    let mut over = None;
     ui.push_id(key, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let n = options.len();
@@ -526,11 +529,15 @@ fn picture_options<T: PartialEq + Clone>(
                     egui::StrokeKind::Outside,
                 );
             }
+            if resp.hovered() && !chosen {
+                over = Some(v.clone());
+            }
             if resp.clicked() {
                 *value = v.clone();
             }
         }
     });
+    over
 }
 
 /// A titled block on the page holding tiles.
@@ -1095,6 +1102,8 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
         kept.as_ref().map(|(_, m)| m.clone()).unwrap_or_default()
     };
     let before = m.clone();
+    // The option the pointer rests on, as the add-ons would be with it.
+    let mut over: Option<shell_mods::Mods> = None;
     // The engine's two guards: a Windows build it wasn't tried on, and the
     // breaker that stops it when Explorer keeps dying with it.
     let blocked = crate::shell_guard::allowed().err();
@@ -1142,14 +1151,21 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                     .zip(&pictures)
                     .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
                     .collect();
-                picture_options(ui, dc, "shell-theme", &mut m.taskbar_theme, &options);
+                if let Some(v) =
+                    picture_options(ui, dc, "shell-theme", &mut m.taskbar_theme, &options)
+                {
+                    over = Some(shell_mods::Mods {
+                        taskbar_theme: v,
+                        ..m.clone()
+                    });
+                }
             if broken.theme {
                 no_effect(ui, NO_EFFECT);
             }
             },
         );
         live_block(ui, dc, "Start button", "", |ui| {
-            picture_options(
+            if let Some(v) = picture_options(
                 ui,
                 dc,
                 "shell-start",
@@ -1158,7 +1174,12 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                     (false, "Shown", "start-shown"),
                     (true, "Hidden", "start-hidden"),
                 ],
-            );
+            ) {
+                over = Some(shell_mods::Mods {
+                    hide_start: v,
+                    ..m.clone()
+                });
+            }
             if broken.start {
                 no_effect(ui, NO_EFFECT);
             }
@@ -1185,7 +1206,14 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                     .zip(&pictures)
                     .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
                     .collect();
-                picture_options(ui, dc, "clock-style", &mut m.clock_style, &options);
+                if let Some(v) =
+                    picture_options(ui, dc, "clock-style", &mut m.clock_style, &options)
+                {
+                    over = Some(shell_mods::Mods {
+                        clock_style: v,
+                        ..m.clone()
+                    });
+                }
                 ui.add_space(6.0);
                 colour_row(ui, dc, "Time colour", &mut m.time_color);
                 colour_row(ui, dc, "Date colour", &mut m.date_color);
@@ -1210,7 +1238,14 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                     .zip(&pictures)
                     .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
                     .collect();
-                picture_options(ui, dc, "weather-style", &mut m.weather_style, &options);
+                if let Some(v) =
+                    picture_options(ui, dc, "weather-style", &mut m.weather_style, &options)
+                {
+                    over = Some(shell_mods::Mods {
+                        weather_style: v,
+                        ..m.clone()
+                    });
+                }
                 if broken.weather {
                     no_effect(
                         ui,
@@ -1223,6 +1258,30 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
     if m != before {
         shell_mods::set(&m);
         *MODS.lock_safe() = Some((epoch, m));
+    } else if blocked.is_none() {
+        // A development build can be started as if the pointer rested on a
+        // taskbar theme for its first seconds, to watch it come and go.
+        if cfg!(debug_assertions) {
+            static STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+            let started = *STARTED.get_or_init(Instant::now);
+            if let (true, Ok(theme)) = (
+                started.elapsed() < Duration::from_secs(14),
+                std::env::var("TZT_RIG_HOVER_THEME"),
+            ) {
+                over = Some(shell_mods::Mods {
+                    taskbar_theme: theme,
+                    ..m.clone()
+                });
+                ui.ctx().request_repaint_after(Duration::from_millis(200));
+            }
+        }
+        // Resting on an option tries it on the real taskbar; leaving it
+        // puts the chosen one back.
+        let id = egui::Id::unique("live-shell-mods");
+        if let Some(change) = super::live_preview::settle(ui.ctx(), id, over) {
+            shell_mods::preview(change.as_ref());
+        }
+        shell_mods::preview_alive();
     }
 }
 

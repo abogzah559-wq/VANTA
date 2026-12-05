@@ -150,7 +150,7 @@ pub fn options(ui: &mut egui::Ui, dc: &DialogColors) {
     let ctx = ui.ctx().clone();
     let faces: Vec<(Style, &str)> = Style::ALL.iter().map(|s| (*s, s.name())).collect();
     let shown = c.clone();
-    picture_rows(
+    let over = picture_rows(
         ui,
         dc,
         "taskbar-clock-faces",
@@ -242,6 +242,14 @@ pub fn options(ui: &mut egui::Ui, dc: &DialogColors) {
     weather_options(ui, dc, &c);
     if c != before.clock {
         taskbar_clock::set(&Saved { clock: c, ..before });
+    } else {
+        // Resting on a face tries it on the real taskbar.
+        let tried = over.map(|style| Clock { style, ..c.clone() });
+        let id = egui::Id::unique("live-taskbar-clock");
+        if let Some(change) = super::live_preview::settle(ui.ctx(), id, tried) {
+            taskbar_clock::preview_show(change.as_ref());
+        }
+        taskbar_clock::preview_alive();
     }
     // The pictures follow the minute.
     ui.ctx()
@@ -257,7 +265,9 @@ fn picture_rows<T: PartialEq + Copy>(
     value: &mut T,
     options: &[(T, &str)],
     picture: impl Fn(&T) -> Option<(egui::TextureHandle, bool)>,
-) {
+) -> Option<T> {
+    // The option the pointer rests on, when it isn't the chosen one.
+    let mut over = None;
     let ctx = ui.ctx().clone();
     let ppp = ctx.pixels_per_point();
     ui.push_id(key, |ui| {
@@ -352,11 +362,15 @@ fn picture_rows<T: PartialEq + Copy>(
                 ),
                 egui::StrokeKind::Outside,
             );
+            if resp.hovered() && !chosen {
+                over = Some(style);
+            }
             if resp.clicked() {
                 *value = style;
             }
         }
     });
+    over
 }
 
 /// A name on the reading side and its control at the far end.

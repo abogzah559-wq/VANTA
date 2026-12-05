@@ -38,7 +38,47 @@ pub fn load() -> Saved {
 static CHANGED: AtomicU32 = AtomicU32::new(0);
 static NOW: Mutex<Option<Saved>> = Mutex::new(None);
 
-/// What is chosen now (what the clock's thread draws).
+/// A clock being tried on the taskbar without being chosen, and when the
+/// page trying it last said it is still there.
+static TRIED: Mutex<Option<(Clock, std::time::Instant)>> = Mutex::new(None);
+
+/// Shows `clock` on the taskbar without saving it (`None`: the chosen one
+/// again). Only while VANTA's clock is on. The page that tries it calls
+/// [`preview_alive`] while it does; when it stops, the chosen clock comes
+/// back by itself.
+pub fn preview_show(clock: Option<&Clock>) {
+    let mut tried = TRIED.lock_safe();
+    let before = tried.take();
+    *tried = clock.map(|c| (c.clone(), std::time::Instant::now()));
+    if before.map(|(c, _)| c) != clock.cloned() {
+        CHANGED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// The page trying a clock is still showing.
+pub fn preview_alive() {
+    if let Some((_, seen)) = TRIED.lock_safe().as_mut() {
+        *seen = std::time::Instant::now();
+    }
+}
+
+/// What the clock's thread draws: the chosen clock, or the one being
+/// tried.
+fn showing() -> Saved {
+    let mut saved = current();
+    let mut tried = TRIED.lock_safe();
+    match tried.as_ref() {
+        Some((_, seen)) if seen.elapsed() > std::time::Duration::from_millis(1200) => {
+            // The page that tried it is gone.
+            *tried = None;
+        }
+        Some((clock, _)) if saved.on => saved.clock = clock.clone(),
+        _ => {}
+    }
+    saved
+}
+
+/// What is chosen now.
 pub fn current() -> Saved {
     NOW.lock_safe().get_or_insert_with(load).clone()
 }
@@ -54,6 +94,7 @@ pub fn set(saved: &Saved) {
         }
     }
     *NOW.lock_safe() = Some(saved.clone());
+    *TRIED.lock_safe() = None;
     CHANGED.fetch_add(1, Ordering::Relaxed);
     start();
 }
@@ -245,7 +286,7 @@ fn says_a_time(name: &str) -> bool {
 
 #[cfg(windows)]
 mod win {
-    use super::{current, says_a_time, CHANGED};
+    use super::{says_a_time, CHANGED};
     use crate::clock_draw;
     use crate::clock_face::{self, Flip, Setting, Style, Type};
     use std::sync::atomic::Ordering;
@@ -565,7 +606,7 @@ mod win {
             unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok();
         let mut bars: Vec<Bar> = Vec::new();
         let mut seen = u32::MAX;
-        let mut saved = current();
+        let mut saved = super::showing();
         let mut cover: Option<u32> = None;
         let mut located = Instant::now() - Duration::from_secs(60);
         let mut looked = Instant::now() - Duration::from_secs(60);
@@ -582,9 +623,12 @@ mod win {
         let mut raised = Instant::now();
         loop {
             let change = CHANGED.load(Ordering::Relaxed);
-            if change != seen {
+            // The chosen clock, or one being tried (which goes away by
+            // itself when its page does).
+            let latest = super::showing();
+            if change != seen || latest != saved {
                 seen = change;
-                saved = current();
+                saved = latest;
                 settling = Instant::now() + Duration::from_secs(8);
                 cards.clear();
                 flip = None;
