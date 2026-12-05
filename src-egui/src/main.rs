@@ -890,8 +890,34 @@ fn main() {
         }
     }
 
-    // A development build can show its notification cards at start, to look
-    // at them: TZT_RIG_BANNER=note,warning,critical,mic,muted,long.
+    // A development build can undo one change by its name a few seconds
+    // after it starts, and logs the list before and after: TZT_RIG_CHANGES.
+    if cfg!(debug_assertions) {
+        if let Ok(what) = std::env::var("TZT_RIG_CHANGES") {
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(6));
+                let dir = app_data_dir();
+                let names = |dir: &std::path::Path| {
+                    tzt_rig::changes::list(dir)
+                        .iter()
+                        .map(|c| c.title)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                debug::log_debug(&dir, &format!("changes: in place: {}", names(&dir)));
+                let found = tzt_rig::changes::list(&dir)
+                    .into_iter()
+                    .find(|c| c.title == what);
+                if let Some(c) = found {
+                    let r = tzt_rig::changes::undo(&dir, &c.undo);
+                    debug::log_debug(&dir, &format!("changes: undone {what}: {r:?}"));
+                    debug::log_debug(&dir, &format!("changes: in place: {}", names(&dir)));
+                }
+            });
+        }
+    }
+
+    // A development build can show its notification cards at start, to look    // at them: TZT_RIG_BANNER=note,warning,critical,mic,muted,long.
     if cfg!(debug_assertions) {
         if let Ok(which) = std::env::var("TZT_RIG_BANNER") {
             std::thread::spawn(move || {

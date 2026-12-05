@@ -13,6 +13,7 @@ pub mod backup;
 pub mod banner;
 pub mod brand;
 pub mod capture_link;
+pub mod changes;
 pub mod clock_draw;
 pub mod clock_face;
 pub mod conflicts;

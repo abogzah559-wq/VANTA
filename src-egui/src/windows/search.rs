@@ -183,6 +183,11 @@ pub const INDEX: &[Entry] = &[
         "restore defaults undo",
     ),
     e("Session recording", Page::General, "history"),
+    e(
+        "What VANTA changed",
+        Page::General,
+        "undo changes list applied revert تراجع",
+    ),
 ];
 
 /// Text made plain for matching: lower case; Arabic without its marks and

@@ -204,6 +204,16 @@ pub fn is_on(t: &Tweak) -> Option<bool> {
     any.then_some(true)
 }
 
+/// The tweaks VANTA turned on that are still on: those it kept a "before"
+/// for. A setting that was already that way before VANTA is not one.
+pub fn turned_on_here(dir: &Path) -> Vec<Tweak> {
+    let backup = load_backup(dir);
+    catalog::all()
+        .into_iter()
+        .filter(|t| backup.contains_key(t.id) && is_on(t) != Some(false))
+        .collect()
+}
+
 /// Turns tweaks on or off: `(id, on)` pairs. Returns what failed.
 pub fn apply(dir: &Path, changes: &[(String, bool)]) -> Vec<String> {
     let mut backup = load_backup(dir);

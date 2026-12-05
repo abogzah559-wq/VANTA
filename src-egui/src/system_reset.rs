@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use tzt_core::settings::Settings;
 
-fn looks_file(dir: &Path) -> PathBuf {
+pub(crate) fn looks_file(dir: &Path) -> PathBuf {
     dir.join("looks-before.json")
 }
 
@@ -41,7 +41,7 @@ pub fn remember_looks(dir: &Path) {
 }
 
 /// How Windows looked before VANTA, or Windows' own defaults.
-fn looks_before(dir: &Path) -> crate::aesthetics::Looks {
+pub(crate) fn looks_before(dir: &Path) -> crate::aesthetics::Looks {
     let win11 = crate::tweaks::is_windows_11();
     let defaults = crate::aesthetics::Looks {
         align: u32::from(win11),

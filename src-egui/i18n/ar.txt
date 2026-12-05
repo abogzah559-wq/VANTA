@@ -1719,3 +1719,15 @@ While recording a video	أثناء تسجيل فيديو
 Nothing of VANTA's lands in the recording	لا يظهر شيء من VANTA داخل التسجيل
 Critical alerts still show	التنبيهات الحرجة تظهر دائماً
 A part too hot is worth the interruption	قطعة حرارتها خطرة تستحق المقاطعة
+What VANTA changed	ما الذي غيّره VANTA
+Every change VANTA made in Windows that is in place now. Undo one here, or all of them below.	كل تغيير أجراه VANTA في Windows وما زال قائماً. تراجع عن واحد هنا، أو عن الكل من الأسفل.
+Nothing: Windows is as VANTA found it	لا شيء: Windows كما وجده VANTA
+Tweak	تويك
+Small taskbar icons	أيقونات صغيرة في شريط المهام
+Light or dark apps	الوضع الفاتح أو الداكن للتطبيقات
+Light or dark taskbar and Start	الوضع الفاتح أو الداكن لشريط المهام وقائمة ابدأ
+Taskbar, Start and File Explorer looks	مظهر شريط المهام وقائمة ابدأ ومستكشف الملفات
+Window corners, border and title bars	زوايا النوافذ وحدودها وأشرطة عناوينها
+App icons	أيقونات التطبيقات
+more changes	تغييراً آخر
+Show all	عرض الكل

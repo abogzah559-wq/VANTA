@@ -260,4 +260,5 @@ mod tests {
 }
 pub mod accent_ui;
 pub mod backup_ui;
+pub mod changes_ui;
 pub mod window_look_ui;
