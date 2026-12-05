@@ -420,15 +420,15 @@ impl TztRigApp {
             }
             self.alert_cooldowns.insert(key, Instant::now());
 
-            let title = match alert.level {
-                alerts::AlertLevel::Warn => "Warning",
-                alerts::AlertLevel::Crit => "Critical",
+            let (title, kind) = match alert.level {
+                alerts::AlertLevel::Warn => ("Warning", tzt_rig::notify::Kind::Warning),
+                alerts::AlertLevel::Crit => ("Critical", tzt_rig::notify::Kind::Critical),
             };
             let message = format!("{}: {:.0}", alert.label, alert.value);
             // Off the UI thread — the first toast loads the notification
             // platform.
             std::thread::spawn(move || {
-                let _ = tzt_rig::notify::send(title, &message);
+                let _ = tzt_rig::notify::send_as(kind, title, &message);
             });
         }
     }
@@ -464,8 +464,13 @@ impl TztRigApp {
                 // show the new state now rather than up to a second later.
                 self.runtime.latest.microphone = Some(mic.muted);
                 if notify {
+                    let kind = if mic.muted {
+                        tzt_rig::notify::Kind::MicrophoneMuted
+                    } else {
+                        tzt_rig::notify::Kind::Microphone
+                    };
                     std::thread::spawn(move || {
-                        let _ = tzt_rig::notify::send("Microphone", &body);
+                        let _ = tzt_rig::notify::send_as(kind, "Microphone", &body);
                     });
                 }
             }
@@ -837,6 +842,48 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_secs(secs));
                 tzt_rig::shell_mods::leave();
                 std::process::exit(0);
+            });
+        }
+    }
+
+    // A development build can show its notification cards at start, to look
+    // at them: TZT_RIG_BANNER=note,warning,critical,mic,muted,long.
+    if cfg!(debug_assertions) {
+        if let Ok(which) = std::env::var("TZT_RIG_BANNER") {
+            std::thread::spawn(move || {
+                use tzt_rig::notify::Kind;
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                for one in which.split(',') {
+                    let (kind, title, message) = match one {
+                        "warning" => (Kind::Warning, "Warning", "CPU: 86".to_owned()),
+                        "critical" => (Kind::Critical, "Critical", "GPU: 97".to_owned()),
+                        "mic" => (Kind::Microphone, "Microphone", "Microphone on".to_owned()),
+                        "muted" => (
+                            Kind::MicrophoneMuted,
+                            "Microphone",
+                            "Microphone muted".to_owned(),
+                        ),
+                        "long" => (
+                            Kind::Note,
+                            "Test notification",
+                            "Notifications from VANTA show like this. ".repeat(3),
+                        ),
+                        _ => (
+                            Kind::Note,
+                            "Test notification",
+                            "Notifications from VANTA show like this.".to_owned(),
+                        ),
+                    };
+                    let sent = tzt_rig::notify::send_as(kind, title, &message);
+                    debug::log_debug(
+                        &app_data_dir(),
+                        &format!(
+                            "banner: {one}: {sent:?}, on {}, off in Windows {:?}",
+                            tzt_rig::alerts::all_on(),
+                            tzt_rig::notify::off()
+                        ),
+                    );
+                }
             });
         }
     }

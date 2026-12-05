@@ -112,10 +112,14 @@ pub fn measure(families: &str, text: &str, t: Type) -> f32 {
 }
 
 fn pixmap(face: &Face, scale: f32) -> Option<tiny_skia::Pixmap> {
-    let tree = usvg::Tree::from_str(&face.svg(), &options()).ok()?;
+    svg_pixmap(&face.svg(), face.width, face.height, scale)
+}
+
+fn svg_pixmap(svg: &str, width: f32, height: f32, scale: f32) -> Option<tiny_skia::Pixmap> {
+    let tree = usvg::Tree::from_str(svg, &options()).ok()?;
     let (w, h) = (
-        (face.width * scale).ceil() as u32,
-        (face.height * scale).ceil() as u32,
+        (width * scale).ceil() as u32,
+        (height * scale).ceil() as u32,
     );
     let mut pixmap = tiny_skia::Pixmap::new(w.max(1), h.max(1))?;
     resvg::render(
@@ -141,7 +145,17 @@ pub fn picture(face: &Face, scale: f32) -> Option<RgbaImage> {
 /// red, alpha, each colour already multiplied by the alpha. Width, height,
 /// bytes.
 pub fn layer(face: &Face, scale: f32) -> Option<(u32, u32, Vec<u8>)> {
-    let pixmap = pixmap(face, scale)?;
+    as_layer(&pixmap(face, scale)?)
+}
+
+/// Any drawing of `width` × `height` points, with this PC's fonts, as
+/// [`layer`] gives a clock's.
+pub fn svg_layer(svg: &str, width: f32, height: f32, scale: f32) -> Option<(u32, u32, Vec<u8>)> {
+    as_layer(&svg_pixmap(svg, width, height, scale)?)
+}
+
+#[allow(clippy::unnecessary_wraps)] // Reads as the last step of either caller.
+fn as_layer(pixmap: &tiny_skia::Pixmap) -> Option<(u32, u32, Vec<u8>)> {
     let mut out = Vec::with_capacity(pixmap.data().len());
     for p in pixmap.pixels() {
         out.extend_from_slice(&[p.blue(), p.green(), p.red(), p.alpha()]);

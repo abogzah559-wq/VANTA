@@ -13,6 +13,7 @@
 
 #![allow(unsafe_code)]
 
+pub use crate::banner::Kind;
 use crate::problems::NotificationsOff;
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -51,9 +52,19 @@ fn register_at(dir: &Path, key_path: &str) -> Result<(), String> {
         .map_err(|e| format!("registry: {e}"))
 }
 
-/// Shows a toast. Quick (no process start), but call it off the UI thread
-/// anyway: the first WinRT call loads the notification platform.
+/// Tells the user something, as a plain note. See [`send_as`].
 pub fn send(title: &str, message: &str) -> Result<(), String> {
+    send_as(Kind::Note, title, message)
+}
+
+/// Tells the user something: VANTA's own card on the screen
+/// ([`crate::banner`]), and a quiet entry in Windows' notification centre.
+/// The card is VANTA's and doesn't wait on Windows' notification settings;
+/// only during a game filling the screen or a presentation is none shown,
+/// and Windows decides what becomes of its own.
+/// Call it off the UI thread: the first WinRT call loads the notification
+/// platform.
+pub fn send_as(kind: Kind, title: &str, message: &str) -> Result<(), String> {
     // The master switch silences everything.
     if !crate::alerts::all_on() {
         return Ok(());
@@ -66,6 +77,7 @@ pub fn send(title: &str, message: &str) -> Result<(), String> {
     let title = crate::i18n::translate(title).unwrap_or_else(|| title.to_owned());
     let message = crate::i18n::translate(message).unwrap_or_else(|| message.to_owned());
     let (title, message) = (title.as_str(), message.as_str());
+    let carded = crate::banner::show(kind, title, message);
 
     // WinRT needs an apartment on this thread; "already initialised" is fine.
     // SAFETY: plain values, no pointers.
@@ -78,6 +90,10 @@ pub fn send(title: &str, message: &str) -> Result<(), String> {
         let xml = XmlDocument::new()?;
         xml.LoadXml(&HSTRING::from(toast_xml(title, message)))?;
         let toast = ToastNotification::CreateToastNotification(&xml)?;
+        // The card is what shows; Windows only keeps the entry.
+        if carded {
+            toast.SetSuppressPopup(true)?;
+        }
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)
     };
     show().map_err(|e| e.to_string())

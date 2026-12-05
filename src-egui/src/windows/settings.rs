@@ -1205,7 +1205,7 @@ fn notifications_page(
     ui: &mut egui::Ui,
     dc: &DialogColors,
     draft: &mut settings::Settings,
-    requests: &OpenRequests,
+    _requests: &OpenRequests,
 ) {
     ui_kit::page_header(
         ui,
@@ -1213,15 +1213,6 @@ fn notifications_page(
         "Alerts",
         "When VANTA warns you about heat or load, and how.",
     );
-    // Turned off in Windows: say so here, where someone looks first (#449).
-    #[cfg(windows)]
-    if let Some(why) = crate::notify::off() {
-        let problem = crate::problems::notifications_off(why);
-        if let Some(action) = ui_kit::notice(ui, dc, &problem) {
-            crate::windows::run_problem_action(ui.ctx(), &action, requests);
-        }
-        ui.add_space(4.0);
-    }
     // The master switch, then what it lets through.
     ui_kit::group(ui, dc, None, None, |g| {
         g.row(

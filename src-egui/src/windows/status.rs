@@ -153,8 +153,6 @@ fn problems_group(
 ) -> Option<tzt_core::control::ProblemAction> {
     let mut app_problems: Vec<tzt_core::control::Problem> = Vec::new();
     #[cfg(windows)]
-    app_problems.extend(crate::notify::off().map(crate::problems::notifications_off));
-    #[cfg(windows)]
     app_problems.extend(crate::problems::hotkeys_taken(&crate::hotkey::taken()));
     let problems = app_problems;
     if problems.is_empty() {

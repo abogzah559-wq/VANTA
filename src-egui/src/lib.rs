@@ -8,6 +8,7 @@ pub mod alerts;
 pub mod app_icons;
 #[cfg(windows)]
 pub mod authenticode;
+pub mod banner;
 pub mod brand;
 pub mod capture_link;
 pub mod clock_draw;
@@ -38,6 +39,7 @@ pub mod icon_pack;
 pub mod iconify;
 pub mod island;
 pub mod kits;
+pub mod layered;
 pub mod lock_ext;
 pub mod media_player;
 pub mod menu_icons;

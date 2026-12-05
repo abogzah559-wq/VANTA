@@ -292,12 +292,10 @@ mod win {
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
     use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Globalization::{GetDateFormatEx, ENUM_DATE_FORMATS_FLAGS};
     use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetMonitorInfoW,
-        MonitorFromWindow, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER,
-        BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
@@ -488,59 +486,6 @@ mod win {
         }
     }
 
-    /// Puts premultiplied BGRA pixels on a see-through window at a place.
-    fn paint(window: HWND, x: i32, y: i32, w: u32, h: u32, pixels: &[u8]) {
-        // SAFETY: GDI objects made, used and freed here; `bits` points at
-        // `w * h * 4` bytes owned by the bitmap until it is deleted.
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w as i32,
-                    biHeight: -(h as i32),
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut bits = std::ptr::null_mut();
-            if let Ok(bitmap) =
-                CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)
-            {
-                if !bits.is_null() && pixels.len() == (w * h * 4) as usize {
-                    std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
-                    let old = SelectObject(dc, bitmap.into());
-                    let blend = BLENDFUNCTION {
-                        BlendOp: AC_SRC_OVER as u8,
-                        BlendFlags: 0,
-                        SourceConstantAlpha: 255,
-                        AlphaFormat: AC_SRC_ALPHA as u8,
-                    };
-                    let _ = UpdateLayeredWindow(
-                        window,
-                        None,
-                        Some(&POINT { x, y }),
-                        Some(&SIZE {
-                            cx: w as i32,
-                            cy: h as i32,
-                        }),
-                        Some(dc),
-                        Some(&POINT { x: 0, y: 0 }),
-                        COLORREF(0),
-                        Some(&blend),
-                        ULW_ALPHA,
-                    );
-                    SelectObject(dc, old);
-                }
-                let _ = DeleteObject(bitmap.into());
-            }
-            let _ = DeleteDC(dc);
-        }
-    }
-
     fn hide(bar: &mut Bar) {
         if bar.shown {
             // SAFETY: hides this thread's own window.
@@ -557,20 +502,6 @@ mod win {
             .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
             .and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme"))
             .is_ok_and(|v| v == 1)
-    }
-
-    /// Handles what Windows sent this thread's windows, then sleeps until
-    /// `wait` has passed or something arrives.
-    fn rest(wait: Duration) {
-        // SAFETY: this thread's own message queue.
-        unsafe {
-            let mut msg = MSG::default();
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            MsgWaitForMultipleObjects(None, false, wait.as_millis() as u32, QS_ALLINPUT);
-        }
     }
 
     const FLIP_TIME: Duration = Duration::from_millis(320);
@@ -644,7 +575,7 @@ mod win {
                 if cover.take().is_some() {
                     crate::shell_mods::cover_clock(None);
                 }
-                rest(Duration::from_millis(500));
+                crate::layered::rest(Duration::from_millis(500));
                 continue;
             }
 
@@ -827,7 +758,7 @@ mod win {
                         });
                     }
                     if let Some((_, (pw, ph, pixels))) = &made {
-                        paint(bar.window, x, y, *pw, *ph, pixels);
+                        crate::layered::paint(bar.window, x, y, *pw, *ph, pixels, 255);
                         bar.drawn = key;
                         bar.placed = Some((x, y, w, h));
                     }
@@ -872,7 +803,7 @@ mod win {
                 // the taskbars.
                 Duration::from_millis((1000 - ms.min(999)).min(250))
             };
-            rest(wait);
+            crate::layered::rest(wait);
         }
     }
 }
