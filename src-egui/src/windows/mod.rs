@@ -256,4 +256,5 @@ mod tests {
         assert!(ctx.output(|o| o.commands.is_empty()));
     }
 }
+pub mod accent_ui;
 pub mod window_look_ui;

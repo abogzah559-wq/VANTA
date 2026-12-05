@@ -3,6 +3,7 @@
 // Tests build their inputs field by field, which reads best there.
 #![cfg_attr(test, allow(clippy::field_reassign_with_default))]
 
+pub mod accent;
 pub mod aesthetics;
 pub mod alerts;
 pub mod app_icons;

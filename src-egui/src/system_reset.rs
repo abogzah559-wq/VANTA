@@ -155,6 +155,8 @@ pub fn reset_windows(dir: &Path) -> Report {
     // Every window's corners, border and title bar as Windows draws them.
     crate::window_look::reset();
     crate::window_snap::reset();
+    // Windows' accent colour as it was before VANTA chose it.
+    crate::accent::reset();
     // The taskbar back in view if VANTA hid it for a window filling the screen.
     crate::taskbar_extras::leave();
     // The taskbar back at the bottom (Windows 10).

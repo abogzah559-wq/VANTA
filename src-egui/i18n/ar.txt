@@ -1669,3 +1669,9 @@ The taskbar stays in view and slides away only while a window fills the screen	�
 Settings app	تطبيق الإعدادات
 What the pages of Windows' Settings are laid on	الخلفية التي تُعرض عليها صفحات إعدادات Windows
 Settings closed twice right after this look went on, so it is left as Windows draws it until VANTA starts again.	أُغلق تطبيق الإعدادات مرتين فور تفعيل هذا المظهر، لذا سيبقى بمظهر Windows إلى أن يُعاد تشغيل VANTA.
+The colour of switches, links and highlights everywhere in Windows. From the background, it changes by itself when the background does.	لون المفاتيح والروابط والتمييز في كل Windows. عند أخذه من الخلفية يتغيّر تلقائياً كلما تغيّرت.
+Taken from	المصدر
+The background	الخلفية
+My own	اختياري
+Teal	فيروزي
+Grey	رمادي

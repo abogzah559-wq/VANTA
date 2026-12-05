@@ -847,6 +847,8 @@ fn main() {
     tzt_rig::window_look::start();
     // Windows that stick to edges while dragged, when chosen.
     tzt_rig::window_snap::start();
+    // Windows' accent colour, when VANTA chooses it.
+    tzt_rig::accent::start();
     // The taskbar back in view if a crash left it hidden by VANTA.
     tzt_rig::taskbar_extras::leave();
     // A development build can hand the Start menu's or the notification

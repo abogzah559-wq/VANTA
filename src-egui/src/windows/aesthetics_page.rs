@@ -992,6 +992,8 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                 );
             },
         );
+        super::accent_ui::group(ui, dc);
+        ui.add_space(14.0);
         ui_kit::group(ui, dc, Some("Windows"), None, |g| {
             g.row("Accent colour on title bars", None, |ui| {
                 ui_kit::toggle(ui, dc, &mut want.accent_titles);
