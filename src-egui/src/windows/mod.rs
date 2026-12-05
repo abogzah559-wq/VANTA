@@ -15,6 +15,7 @@ pub mod profile_look;
 pub mod search;
 pub mod settings;
 pub mod status;
+pub mod tour;
 pub mod tweaks_page;
 pub mod ui_kit;
 pub mod updater;

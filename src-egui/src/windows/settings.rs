@@ -463,6 +463,15 @@ fn general_page(
                 ui_kit::toggle(ui, dc, &mut draft.autostart_enabled);
             },
         );
+        g.row(
+            "Welcome tour",
+            Some("The few screens shown the first time VANTA opened"),
+            |ui| {
+                if theme::dialog_btn_secondary(ui, tr("Show again"), dc).clicked() {
+                    crate::windows::tour::open();
+                }
+            },
+        );
         g.row("Language", Some("The language of the whole app"), |ui| {
             let label = |code: &str| {
                 if code == "en" {

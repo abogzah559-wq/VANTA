@@ -1679,3 +1679,21 @@ Double-click hides the icons	نقرة مزدوجة تخفي الأيقونات
 Double-click an empty spot of the desktop to clear it, and again to bring the icons back (while VANTA runs)	انقر مرتين على مكان فارغ في سطح المكتب لإخلائه، ومرة أخرى لإرجاع الأيقونات (ما دام VANTA يعمل)
 Search settings	ابحث في الإعدادات
 Nothing found	لا نتائج
+Skip	تخطّي
+Show again	اعرضها مجدداً
+Welcome tour	جولة الترحيب
+The few screens shown the first time VANTA opened	الشاشات القصيرة التي ظهرت عند أول تشغيل لـVANTA
+Welcome to VANTA	مرحباً بك في VANTA
+Pick a look to start with. Everything in it can be changed later in Aesthetics.	اختر مظهراً تبدأ به. كل ما فيه قابل للتغيير لاحقاً من «جمالية».
+Choose your colour	اختر لونك
+Windows' accent colour: keep it, take it from your background, or pick one.	لون التمييز في Windows: أبقِه كما هو، أو خذه من خلفيتك، أو اختر لوناً.
+Keys worth knowing	اختصارات تستحق الحفظ
+They work everywhere, in games too. Change any of them in Shortcuts.	تعمل في كل مكان، حتى داخل الألعاب. غيّر أياً منها من «الاختصارات».
+You're set	كل شيء جاهز
+VANTA keeps running in the tray, next to the clock. Open it from there any time.	يبقى VANTA يعمل بجانب الساعة في شريط المهام. افتحه من هناك متى شئت.
+Show or hide the overlay	إظهار طبقة الأداء أو إخفاؤها
+Open the capture panel	فتح لوحة التسجيل
+Save the last moments	حفظ اللحظات الأخيرة
+Start or stop a recording	بدء التسجيل أو إيقافه
+Take a screenshot	التقاط صورة للشاشة
+Mute or unmute the microphone	كتم الميكروفون أو تشغيله

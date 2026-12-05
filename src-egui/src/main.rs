@@ -939,6 +939,8 @@ fn main() {
     }
     tzt_rig::notify::watch_setting();
 
+    // First time here (no settings yet): the welcome tour shows once.
+    tzt_rig::windows::tour::at_start(!tzt_core::settings::settings_path(&dir).exists());
     let s = settings::load_settings(&dir);
     // The tray menu is built before the first frame, in this language.
     tzt_rig::i18n::set_language(&s.language);

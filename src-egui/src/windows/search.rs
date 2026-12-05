@@ -162,6 +162,7 @@ pub const INDEX: &[Entry] = &[
     e("General", Page::General, "settings"),
     e("Start with Windows", Page::General, "startup boot"),
     e("Language", Page::General, "arabic english لغة"),
+    e("Welcome tour", Page::General, "first run intro guide"),
     e("Font", Page::General, "typeface"),
     e("Updates", Page::General, "version"),
     e(
