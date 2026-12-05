@@ -21,6 +21,10 @@ mod win {
     static VOLUME_WHEEL: AtomicBool = AtomicBool::new(false);
     static ALT_DRAG: AtomicBool = AtomicBool::new(false);
     static WHEEL_OPACITY: AtomicBool = AtomicBool::new(false);
+    static MIDDLE_CLOSE: AtomicBool = AtomicBool::new(false);
+    /// The middle button went down on the taskbar and was swallowed: its
+    /// release is swallowed too.
+    static MIDDLE_HELD: AtomicBool = AtomicBool::new(false);
     /// The window being moved with Alt + drag (0 = none).
     static DRAGGING: AtomicIsize = AtomicIsize::new(0);
     static DRAG_FROM: Mutex<(POINT, RECT)> = Mutex::new((
@@ -134,6 +138,29 @@ mod win {
                 None
             }
             WM_LBUTTONUP if DRAGGING.swap(0, Ordering::Relaxed) != 0 => swallow,
+            WM_MBUTTONDOWN
+                if MIDDLE_CLOSE.load(Ordering::Relaxed)
+                    && info.dwExtraInfo != crate::taskbar_extras::OURS =>
+            {
+                let root = root_at(info.pt);
+                if !matches!(
+                    class_of(root).as_str(),
+                    "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+                ) {
+                    return None;
+                }
+                MIDDLE_HELD.store(true, Ordering::Relaxed);
+                // Answered off the hook's thread: which button it is takes
+                // a moment to find out.
+                crate::taskbar_extras::middle_click(root.0 as isize, info.pt.x, info.pt.y);
+                swallow
+            }
+            WM_MBUTTONUP
+                if info.dwExtraInfo != crate::taskbar_extras::OURS
+                    && MIDDLE_HELD.swap(false, Ordering::Relaxed) =>
+            {
+                swallow
+            }
             _ => None,
         }
     }
@@ -241,14 +268,15 @@ mod win {
             });
     }
 
-    pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool) {
+    pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool, middle_close: bool) {
         VOLUME_WHEEL.store(volume_wheel, Ordering::Relaxed);
+        MIDDLE_CLOSE.store(middle_close, Ordering::Relaxed);
         ALT_DRAG.store(alt_drag, Ordering::Relaxed);
         // Turned off: the windows it made see-through are solid again.
         if WHEEL_OPACITY.swap(wheel_opacity, Ordering::Relaxed) && !wheel_opacity {
             restore_opacity();
         }
-        if volume_wheel || alt_drag || wheel_opacity {
+        if volume_wheel || alt_drag || wheel_opacity || middle_close {
             ensure_hook();
         }
     }
@@ -445,11 +473,11 @@ mod win {
 }
 
 /// Sets what the mouse hook does (it starts once anything needs it).
-pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool) {
+pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool, middle_close: bool) {
     #[cfg(windows)]
-    win::set_mouse(volume_wheel, alt_drag, wheel_opacity);
+    win::set_mouse(volume_wheel, alt_drag, wheel_opacity, middle_close);
     #[cfg(not(windows))]
-    let _ = (volume_wheel, alt_drag, wheel_opacity);
+    let _ = (volume_wheel, alt_drag, wheel_opacity, middle_close);
 }
 
 /// Hides the Start button from the taskbar (Windows 10), or shows it.

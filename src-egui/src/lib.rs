@@ -63,6 +63,7 @@ pub mod spark;
 pub mod steam_icons;
 pub mod system_reset;
 pub mod taskbar_clock;
+pub mod taskbar_extras;
 pub mod tempcolor;
 #[cfg(all(test, windows))]
 mod test_win;

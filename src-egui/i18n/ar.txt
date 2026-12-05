@@ -1662,3 +1662,7 @@ The screen's edges	حواف الشاشة
 Edges and other windows	حواف الشاشة والنوافذ الأخرى
 Icons grow under the pointer	تكبير الأيقونة تحت المؤشر
 As on a dock: the app under the pointer lifts a little	كما في الـDock: أيقونة البرنامج الذي تحت المؤشر ترتفع قليلاً
+Middle click closes the app	النقرة الوسطى تغلق البرنامج
+Click a running app on the taskbar with the wheel to close its window, instead of opening another one	انقر بعجلة الفأرة على برنامج مفتوح في شريط المهام لتغلق نافذته، بدل فتح نافذة جديدة
+Taskbar hides for full windows	إخفاء الشريط مع النوافذ المكبَّرة
+The taskbar stays in view and slides away only while a window fills the screen	يبقى شريط المهام ظاهراً، وينزلق مبتعداً فقط ما دامت نافذة تملأ الشاشة

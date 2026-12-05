@@ -110,6 +110,8 @@ pub fn reset_settings(s: &mut Settings) {
     s.tweak_alt_drag = d.tweak_alt_drag;
     s.tweak_wheel_opacity = d.tweak_wheel_opacity;
     s.tweak_hide_start = d.tweak_hide_start;
+    s.tweak_middle_close = d.tweak_middle_close;
+    s.tweak_hide_filled = d.tweak_hide_filled;
     s.taskbar_style = d.taskbar_style;
 }
 
@@ -153,6 +155,8 @@ pub fn reset_windows(dir: &Path) -> Report {
     // Every window's corners, border and title bar as Windows draws them.
     crate::window_look::reset();
     crate::window_snap::reset();
+    // The taskbar back in view if VANTA hid it for a window filling the screen.
+    crate::taskbar_extras::leave();
     // The taskbar back at the bottom (Windows 10).
     if !crate::tweaks::is_windows_11() && crate::tweaks::taskbar_edge().is_some_and(|e| e != 3) {
         crate::tweaks::set_taskbar_edge(3);

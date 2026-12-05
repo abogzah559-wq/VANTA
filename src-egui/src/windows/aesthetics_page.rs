@@ -1016,6 +1016,12 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
             g.row("Volume on the taskbar", Some("Scroll the mouse wheel over the taskbar to turn the volume up or down"), |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.tweak_volume_wheel);
             });
+            g.row("Middle click closes the app", Some("Click a running app on the taskbar with the wheel to close its window, instead of opening another one"), |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.tweak_middle_close);
+            });
+            g.row("Taskbar hides for full windows", Some("The taskbar stays in view and slides away only while a window fills the screen"), |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.tweak_hide_filled);
+            });
             g.row("Alt + drag moves windows", Some("Hold Alt and drag anywhere in a window to move it"), |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.tweak_alt_drag);
             });

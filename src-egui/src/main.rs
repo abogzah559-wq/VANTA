@@ -606,12 +606,23 @@ impl eframe::App for TztRigApp {
         // Global hotkeys — drained here, before `render_overlay_viewport`
         // below, so a keypress takes effect the same frame it's noticed
         // instead of one frame late.
-        let (wheel, alt_drag, wheel_opacity, taskbar, hide_start, picture) = {
+        let (
+            wheel,
+            alt_drag,
+            wheel_opacity,
+            middle_close,
+            hide_filled,
+            taskbar,
+            hide_start,
+            picture,
+        ) = {
             let s = self.current_settings.lock_safe();
             (
                 s.tweak_volume_wheel,
                 s.tweak_alt_drag,
                 s.tweak_wheel_opacity,
+                s.tweak_middle_close,
+                s.tweak_hide_filled,
                 s.taskbar_style.clone(),
                 s.tweak_hide_start,
                 PictureWant {
@@ -629,7 +640,8 @@ impl eframe::App for TztRigApp {
                 },
             )
         };
-        tzt_rig::tweaks::set_mouse(wheel, alt_drag, wheel_opacity);
+        tzt_rig::tweaks::set_mouse(wheel, alt_drag, wheel_opacity, middle_close);
+        tzt_rig::taskbar_extras::set_hide_when_filled(hide_filled);
         tzt_rig::tweaks::set_taskbar(&taskbar);
         {
             let s = self.current_settings.lock_safe();
@@ -835,6 +847,8 @@ fn main() {
     tzt_rig::window_look::start();
     // Windows that stick to edges while dragged, when chosen.
     tzt_rig::window_snap::start();
+    // The taskbar back in view if a crash left it hidden by VANTA.
+    tzt_rig::taskbar_extras::leave();
     // A development build can hand the Start menu's or the notification
     // centre's engine rules to try: TZT_RIG_START_RULES / TZT_RIG_PANEL_RULES
     // (rules separated by ";").
@@ -860,6 +874,7 @@ fn main() {
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(secs));
                 tzt_rig::shell_mods::leave();
+                tzt_rig::taskbar_extras::leave();
                 tzt_rig::window_look::leave();
                 std::process::exit(0);
             });
@@ -1124,6 +1139,7 @@ fn main() {
     .expect("eframe");
 
     tzt_rig::shell_mods::leave();
+    tzt_rig::taskbar_extras::leave();
     tzt_rig::window_look::leave();
     debug::append_debug_log(&dir, "shutdown: clean");
     runtime.shutdown_background();

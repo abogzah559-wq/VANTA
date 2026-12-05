@@ -604,6 +604,12 @@ pub struct Settings {
     /// key still opens Start).
     #[serde(default)]
     pub tweak_hide_start: bool,
+    /// A middle click on a taskbar button closes that app's window.
+    #[serde(default)]
+    pub tweak_middle_close: bool,
+    /// The taskbar slides away only while a window fills its screen.
+    #[serde(default)]
+    pub tweak_hide_filled: bool,
     /// Instant replay: the last `capture_seconds` are kept, ready to save.
     #[serde(default)]
     pub capture_replay: bool,
@@ -931,6 +937,8 @@ impl Default for Settings {
             tweak_alt_drag: false,
             tweak_wheel_opacity: false,
             tweak_hide_start: false,
+            tweak_middle_close: false,
+            tweak_hide_filled: false,
             capture_replay: false,
             capture_seconds: default_capture_seconds(),
             capture_fps: default_capture_fps(),
