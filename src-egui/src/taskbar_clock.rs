@@ -264,6 +264,7 @@ mod win {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
     /// The Hijri date of a day as Windows writes it for Saudi Arabia
@@ -577,6 +578,8 @@ mod win {
         let mut cards: Vec<String> = Vec::new();
         let mut flip: Option<(Vec<String>, Instant)> = None;
         let mut weather_made: Option<(String, Layer)> = None;
+        let mut front_before = 0isize;
+        let mut raised = Instant::now();
         loop {
             let change = CHANGED.load(Ordering::Relaxed);
             if change != seen {
@@ -682,6 +685,13 @@ mod win {
             }
 
             // ── Draw and place ───────────────────────────────────────────
+            // SAFETY: no arguments.
+            let front = unsafe { GetForegroundWindow() }.0 as isize;
+            let raise = front != front_before || raised.elapsed() >= Duration::from_secs(2);
+            if raise {
+                front_before = front;
+                raised = Instant::now();
+            }
             let mut wanted_cover = None;
             let mut made: Option<(String, Layer)> = None;
             for bar in &mut bars {
@@ -779,7 +789,11 @@ mod win {
                     }
                 }
                 // Above the taskbar, which comes forward whenever it is
-                // clicked.
+                // clicked: put there when the window in front changes, and
+                // now and then, not at every tick (it isn't free).
+                if bar.shown && !raise {
+                    continue;
+                }
                 // SAFETY: z-order and visibility of this thread's window.
                 unsafe {
                     let _ = SetWindowPos(
@@ -805,8 +819,9 @@ mod win {
             // ── Sleep until there is something new to show ───────────────
             let wait = if turning.is_some() {
                 // Thirty pictures a second: smooth for a card that turns in
-                // a third of one.
-                Duration::from_millis(33)
+                // a third of one. With the seconds showing a card turns
+                // every second, on every taskbar: twenty, to stay light.
+                Duration::from_millis(if saved.clock.seconds { 50 } else { 33 })
             } else {
                 let ms = chrono::Local::now().timestamp_subsec_millis() as u64;
                 // The next second, but never longer than the next look at

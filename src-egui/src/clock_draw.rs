@@ -214,6 +214,63 @@ mod tests {
         }
     }
 
+    /// How long one picture takes (run with `--release --ignored
+    /// --nocapture` to see): what a turning card costs thirty times a
+    /// second.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    #[cfg(windows)]
+    fn how_long_a_picture_takes() {
+        for style in Style::ALL {
+            let c = Clock {
+                style,
+                seconds: true,
+                ..Clock::default()
+            };
+            let families = c.font.families();
+            let measure = |text: &str, t: Type| measure(families, text, t);
+            let s = Setting {
+                arabic: true,
+                at_left: true,
+                light_taskbar: false,
+                families,
+                measure: &measure,
+            };
+            let flip = (style == Style::Flip).then(|| Flip {
+                from: vec!["10".into(), "47".into(), "29".into()],
+                progress: 0.4,
+            });
+            let started = std::time::Instant::now();
+            for _ in 0..50 {
+                let _ = clock_face::face(&c, &now(), &s, flip.as_ref());
+            }
+            let laying = started.elapsed() / 50;
+            let face = clock_face::face(&c, &now(), &s, flip.as_ref());
+            let started = std::time::Instant::now();
+            for _ in 0..50 {
+                let _ = usvg::Tree::from_str(&face.svg(), &options());
+            }
+            let reading = started.elapsed() / 50;
+            let started = std::time::Instant::now();
+            for _ in 0..50 {
+                let _ = layer(&face, 1.5);
+            }
+            let whole = started.elapsed() / 50;
+            // After a pause the processor has gone slow and cold: this is
+            // what a frame of a turning card really costs.
+            let mut spaced = std::time::Duration::ZERO;
+            for _ in 0..20 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let t = std::time::Instant::now();
+                let _ = layer(&face, 1.5);
+                spaced += t.elapsed();
+            }
+            println!(
+                "{style:?}: layout {laying:?}, reading the drawing {reading:?}, whole picture {whole:?}, after a pause {:?}",
+                spaced / 20
+            );
+        }
+    }
     #[test]
     #[cfg(windows)]
     fn text_is_measured_with_the_real_font() {
