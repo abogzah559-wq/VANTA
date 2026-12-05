@@ -826,6 +826,20 @@ fn main() {
     // VANTA's clock on the taskbar, when it is on.
     tzt_rig::taskbar_clock::start();
     tzt_rig::weather::start();
+    // A development build can be told to quit by itself after some seconds,
+    // the way "Quit" in the tray menu does, to check what quitting leaves.
+    if cfg!(debug_assertions) {
+        if let Some(secs) = std::env::var("TZT_RIG_QUIT_AFTER")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+        {
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(secs));
+                tzt_rig::shell_mods::leave();
+                std::process::exit(0);
+            });
+        }
+    }
 
     // Opt the process into dark mode for OS-drawn UI elements (tray context menu).
     #[cfg(windows)]
