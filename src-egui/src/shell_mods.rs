@@ -28,6 +28,8 @@ pub struct Mods {
     pub spacing: String,
     /// An app's icon grows while the pointer is over it, as on a dock.
     pub dock_hover: bool,
+    /// The Start menu's look: "" (Windows' own) or a theme's id.
+    pub start_theme: String,
 }
 
 impl Mods {
@@ -258,6 +260,35 @@ fn icon_rules(m: &Mods) -> String {
     out
 }
 
+/// The Start menu's themes: id and name.
+pub const START_THEMES: &[(&str, &str)] = &[
+    ("", "Windows"),
+    ("clear", "Clear"),
+    ("glass", "Glass"),
+    ("midnight", "Midnight"),
+];
+
+/// The rules of a Start menu theme, for the engine in the Start menu's own
+/// process (`shell_hosts`): what the menu is laid on, from see-through to
+/// solid black.
+pub fn start_menu_rules(theme: &str) -> &'static str {
+    match theme {
+        "clear" => concat!(
+            "Border#AcrylicBorder | Background=#33000000\n",
+            "Border#AcrylicOverlay | Background=Transparent\n",
+        ),
+        "glass" => concat!(
+            "Border#AcrylicBorder | Background=#A0101014\n",
+            "Border#AcrylicOverlay | Background=Transparent\n",
+        ),
+        "midnight" => concat!(
+            "Border#AcrylicBorder | Background=#FF000000\n",
+            "Border#AcrylicOverlay | Background=Transparent\n",
+        ),
+        _ => "",
+    }
+}
+
 fn start_rules(m: &Mods) -> &'static str {
     if m.hide_start {
         "Taskbar.ExperienceToggleButton#LaunchListButton | Width=0\n"
@@ -483,7 +514,7 @@ pub fn epoch() -> u32 {
 /// Every add-on off and the taskbar Windows' own again ("Reset
 /// everything").
 pub fn reset() {
-    if load().any() {
+    if load() != Mods::default() {
         set(&Mods::default());
     }
     EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -494,8 +525,11 @@ pub fn start() {
     #[cfg(windows)]
     crate::shell_guard::start(vanta_shell::host::explorer_pid());
     let m = load();
-    if m.any() {
+    if m.any() || !m.start_theme.is_empty() {
         push(&m);
+    } else {
+        // A look an earlier run left on the Start menu goes.
+        crate::shell_hosts::set_rules(crate::shell_hosts::Host::Start, "");
     }
 }
 
@@ -522,6 +556,11 @@ fn push(m: &Mods) {
     vanta_shell::host::set_style(effect);
     #[cfg(not(windows))]
     let _ = effect;
+    // The Start menu has an engine of its own, in its own process.
+    crate::shell_hosts::set_rules(
+        crate::shell_hosts::Host::Start,
+        start_menu_rules(&m.start_theme),
+    );
     std::thread::spawn(move || apply(&rules, any));
 }
 
@@ -693,6 +732,7 @@ mod tests {
                             icon_size: "large".into(),
                             spacing: "wide".into(),
                             dock_hover: true,
+                            start_theme: String::new(),
                         };
                         let mut seen = std::collections::BTreeSet::new();
                         for line in rules(&m).lines() {
@@ -706,6 +746,13 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn every_start_theme_has_rules_but_windows() {
+        for (id, _) in START_THEMES {
+            assert_eq!(start_menu_rules(id).is_empty(), id.is_empty(), "{id}");
         }
     }
 

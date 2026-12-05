@@ -1,0 +1,245 @@
+//! The shell engine in the Start menu's and the notification centre's own
+//! processes (the taskbar's is Explorer, see `shell_mods`).
+//!
+//! Both run in app containers: they can't read VANTA's registry key or its
+//! folders, so they get a copy of the engine in a folder they may read,
+//! with their rules in a file beside it; the engine looks at that file a
+//! few times a second.
+//!
+//! Each is watched on its own: when one of them ends within moments of
+//! being given the engine, twice, it is left alone for the rest of this
+//! run. (Windows starts such a process again by itself, so nothing is lost
+//! but that look.)
+
+use crate::lock_ext::LockSafe;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    /// The Start menu.
+    Start,
+    /// The notification centre and quick settings.
+    Panel,
+}
+
+impl Host {
+    fn exe(self) -> &'static str {
+        match self {
+            Host::Start => "StartMenuExperienceHost.exe",
+            Host::Panel => "ShellExperienceHost.exe",
+        }
+    }
+
+    /// The engine reads its rules from this file beside itself.
+    fn rules_file(self) -> &'static str {
+        match self {
+            Host::Start => "start-rules.txt",
+            Host::Panel => "panel-rules.txt",
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Ending this soon after the engine was loaded counts against it.
+const SOON: Duration = Duration::from_secs(20);
+/// This many times and the process is left alone.
+const LIMIT: u32 = 2;
+
+#[derive(Default)]
+struct State {
+    /// Whether rules are set (the engine is wanted there).
+    wanted: bool,
+    /// The process the engine is in (0: none), and since when.
+    loaded_in: u32,
+    loaded_at: Option<Instant>,
+    strikes: u32,
+}
+
+static STATES: Mutex<[State; 2]> = Mutex::new([
+    State {
+        wanted: false,
+        loaded_in: 0,
+        loaded_at: None,
+        strikes: 0,
+    },
+    State {
+        wanted: false,
+        loaded_in: 0,
+        loaded_at: None,
+        strikes: 0,
+    },
+]);
+
+fn log(line: &str) {
+    if let Some(dir) = crate::windows::aesthetics_page::data_dir() {
+        tzt_core::debug::append_debug_log(&dir, &format!("shell add-ons: {line}"));
+    }
+}
+
+/// The folder app containers may read: the engine's copy and the rules.
+fn open_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+            .join("VANTA")
+            .join("shell-open");
+        std::fs::create_dir_all(&dir).ok()?;
+        // "All application packages" may read and run what is in it
+        // (Windows' own tool for a folder's permissions).
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let ok = std::process::Command::new("icacls")
+                .arg(&dir)
+                .args(["/grant", "*S-1-15-2-1:(OI)(CI)(RX)"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .is_ok_and(|o| o.status.success());
+            if !ok {
+                log("the engine's folder couldn't be opened to app containers");
+                return None;
+            }
+            // Its notes (a log, for when a look doesn't show) go in a
+            // folder of their own it may write to.
+            let notes = dir.join("log");
+            let _ = std::fs::create_dir_all(&notes);
+            let _ = std::process::Command::new("icacls")
+                .arg(&notes)
+                .args(["/grant", "*S-1-15-2-1:(OI)(CI)(M)"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+        Some(dir)
+    })
+    .clone()
+}
+
+/// The engine's copy in [`open_dir`], named after its size and date so a
+/// new build never overwrites one that is loaded.
+fn engine_copy() -> Option<PathBuf> {
+    let src = std::env::current_exe()
+        .ok()?
+        .with_file_name("vanta_shell.dll");
+    let meta = std::fs::metadata(&src).ok()?;
+    let stamp = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let dst = open_dir()?.join(format!("vanta_shell-{}-{stamp}.dll", meta.len()));
+    if !dst.exists() {
+        std::fs::copy(&src, &dst).ok()?;
+    }
+    Some(dst)
+}
+
+/// Gives `host` its rules (one per line; empty: none), and the engine if
+/// it hasn't got it. Returns at once; the loading happens on a thread.
+pub fn set_rules(host: Host, rules: &str) {
+    if !crate::tweaks::is_windows_11() || crate::shell_guard::allowed().is_err() {
+        return;
+    }
+    let wanted = !rules.trim().is_empty();
+    {
+        let mut states = STATES.lock_safe();
+        let state = &mut states[host.index()];
+        // Nothing was ever set and nothing is now: no folder, no file
+        // (unless an earlier run left rules an engine may still be reading).
+        if !wanted && !state.wanted && state.loaded_in == 0 && !left_over(host) {
+            return;
+        }
+        state.wanted = wanted;
+    }
+    let Some(dir) = open_dir() else {
+        return;
+    };
+    let _ = std::fs::write(dir.join(host.rules_file()), rules);
+    if wanted {
+        watch();
+    }
+}
+
+/// Whether `host`'s rules file from an earlier run still has rules in it.
+fn left_over(host: Host) -> bool {
+    std::env::var_os("LOCALAPPDATA").is_some_and(|base| {
+        let file = PathBuf::from(base)
+            .join("VANTA")
+            .join("shell-open")
+            .join(host.rules_file());
+        std::fs::metadata(file).is_ok_and(|m| m.len() > 0)
+    })
+}
+
+/// Windows' own look back for both ("Reset everything", and on quitting:
+/// the engine stays in the process but has no rules).
+pub fn clear() {
+    set_rules(Host::Start, "");
+    set_rules(Host::Panel, "");
+}
+
+/// Whether `host` was left alone after ending with the engine twice.
+pub fn stopped(host: Host) -> bool {
+    STATES.lock_safe()[host.index()].strikes >= LIMIT
+}
+
+/// One look at `host`: the engine goes into its process when it is wanted
+/// and not there.
+fn tend(host: Host) {
+    #[cfg(windows)]
+    {
+        let now = vanta_shell::host::pid_of(host.exe()).unwrap_or(0);
+        {
+            let mut states = STATES.lock_safe();
+            let state = &mut states[host.index()];
+            if state.loaded_in != 0 && state.loaded_in != now {
+                // The process with the engine is gone.
+                if state.loaded_at.is_some_and(|t| t.elapsed() < SOON) {
+                    state.strikes += 1;
+                    log(&format!(
+                        "{} ended soon after the engine was loaded ({} of {LIMIT})",
+                        host.exe(),
+                        state.strikes
+                    ));
+                }
+                state.loaded_in = 0;
+            }
+            if !state.wanted || now == 0 || state.loaded_in == now || state.strikes >= LIMIT {
+                return;
+            }
+        }
+        let Some(dll) = engine_copy() else {
+            return;
+        };
+        match vanta_shell::host::inject_into(&dll, host.exe()) {
+            Ok(pid) => {
+                let mut states = STATES.lock_safe();
+                let state = &mut states[host.index()];
+                state.loaded_in = pid;
+                state.loaded_at = Some(Instant::now());
+            }
+            Err(e) => log(&format!("{}: {e}", host.exe())),
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = host;
+}
+
+/// The thread that looks at both every few seconds, once.
+fn watch() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("shell-hosts".into())
+            .spawn(|| loop {
+                tend(Host::Start);
+                tend(Host::Panel);
+                std::thread::sleep(Duration::from_secs(3));
+            });
+    });
+}

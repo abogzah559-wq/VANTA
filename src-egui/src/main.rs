@@ -833,6 +833,20 @@ fn main() {
     tzt_rig::weather::start();
     // The look chosen for every app's window.
     tzt_rig::window_look::start();
+    // A development build can hand the Start menu's or the notification
+    // centre's engine rules to try: TZT_RIG_START_RULES / TZT_RIG_PANEL_RULES
+    // (rules separated by ";").
+    if cfg!(debug_assertions) {
+        use tzt_rig::shell_hosts::{set_rules, Host};
+        for (name, host) in [
+            ("TZT_RIG_START_RULES", Host::Start),
+            ("TZT_RIG_PANEL_RULES", Host::Panel),
+        ] {
+            if let Ok(rules) = std::env::var(name) {
+                set_rules(host, &rules.replace(';', "\n"));
+            }
+        }
+    }
     // A development build can be told to quit by itself after some seconds,
     // the way "Quit" in the tray menu does, to check what quitting leaves.
     if cfg!(debug_assertions) {

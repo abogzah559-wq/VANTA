@@ -1263,6 +1263,39 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                 }
             },
         );
+        live_block(
+            ui,
+            dc,
+            "Start menu",
+            "What the menu is laid on, from see-through to solid black",
+            |ui| {
+                let pictures: Vec<String> = shell_mods::START_THEMES
+                    .iter()
+                    .map(|(id, _)| format!("startmenu-{id}"))
+                    .collect();
+                let options: Vec<(String, &str, &str)> = shell_mods::START_THEMES
+                    .iter()
+                    .zip(&pictures)
+                    .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                    .collect();
+                if let Some(v) =
+                    picture_options(ui, dc, "start-theme", &mut m.start_theme, &options)
+                {
+                    over = Some(shell_mods::Mods {
+                        start_theme: v,
+                        ..m.clone()
+                    });
+                }
+                if !m.start_theme.is_empty()
+                    && crate::shell_hosts::stopped(crate::shell_hosts::Host::Start)
+                {
+                    no_effect(
+                        ui,
+                        "The Start menu closed twice with this look on, so it is left as Windows draws it until VANTA starts again.",
+                    );
+                }
+            },
+        );
         // The clock and the date.
         live_block(
             ui,

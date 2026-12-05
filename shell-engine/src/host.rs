@@ -160,6 +160,113 @@ pub fn inject(dll: &std::path::Path) -> Result<u32, String> {
     Err("the taskbar isn't ready yet".into())
 }
 
+/// The running process named `exe` ("StartMenuExperienceHost.exe"), if
+/// there is one.
+pub fn pid_of(exe: &str) -> Option<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    // SAFETY: a snapshot of the process list, walked and closed here.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = None;
+        if Process32FirstW(snap, &mut entry).is_ok() {
+            loop {
+                let len = entry
+                    .szExeFile
+                    .iter()
+                    .position(|c| *c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+                if name.eq_ignore_ascii_case(exe) {
+                    found = Some(entry.th32ProcessID);
+                    break;
+                }
+                if Process32NextW(snap, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = windows::Win32::Foundation::CloseHandle(snap);
+        found
+    }
+}
+
+/// Loads the engine (`dll`, a full path the process can read) into the
+/// process named `exe`: the Start menu's or the notification centre's.
+/// Their windows aren't among the ones `EnumWindows` lists, so every
+/// top-level window is asked for, one after the other. Returns the
+/// process it was loaded into.
+pub fn inject_into(dll: &std::path::Path, exe: &str) -> Result<u32, String> {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, RegisterWindowMessageW, SendMessageTimeoutW, SetWindowsHookExW,
+        UnhookWindowsHookEx, HOOKPROC, SMTO_ABORTIFHUNG, WH_CALLWNDPROC,
+    };
+    let pid = pid_of(exe).ok_or("it isn't running")?;
+    let mut targets: Vec<(u32, HWND)> = Vec::new();
+    let mut at: Option<HWND> = None;
+    for _ in 0..20_000 {
+        // SAFETY: walks the top-level windows; `at` is the one before.
+        let Ok(h) = (unsafe { FindWindowExW(None, at, PCWSTR::null(), PCWSTR::null()) }) else {
+            break;
+        };
+        let mut owner = 0u32;
+        // SAFETY: a window from the walk.
+        let thread = unsafe { GetWindowThreadProcessId(h, Some(&mut owner)) };
+        if owner == pid && thread != 0 && !targets.iter().any(|(t, _)| *t == thread) {
+            targets.push((thread, h));
+        }
+        at = Some(h);
+    }
+    if targets.is_empty() {
+        return Err("it has no window yet".into());
+    }
+    let path = wide(&dll.to_string_lossy());
+    let msg_name = wide(crate::LOAD_MESSAGE);
+    // SAFETY: our own library, loaded here only to hand Windows its hook;
+    // each hook is taken away once its thread has run it.
+    unsafe {
+        let module = LoadLibraryW(PCWSTR(path.as_ptr()))
+            .map_err(|e| format!("can't open the engine ({e})"))?;
+        let proc = GetProcAddress(module, windows::core::s!("VantaCallWndHook"))
+            .ok_or("the engine has no hook")?;
+        let proc: HOOKPROC = Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            unsafe extern "system" fn(i32, WPARAM, LPARAM) -> windows::Win32::Foundation::LRESULT,
+        >(proc));
+        let msg = RegisterWindowMessageW(PCWSTR(msg_name.as_ptr()));
+        let mut hooked = 0;
+        for (thread, window) in targets {
+            let Ok(hook) = SetWindowsHookExW(WH_CALLWNDPROC, proc, Some(module.into()), thread)
+            else {
+                continue;
+            };
+            hooked += 1;
+            let mut out = 0usize;
+            SendMessageTimeoutW(
+                window,
+                msg,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                10_000,
+                Some(&mut out),
+            );
+            let _ = UnhookWindowsHookEx(hook);
+        }
+        if hooked == 0 {
+            return Err("no thread of it could be reached".into());
+        }
+    }
+    Ok(pid)
+}
+
 /// True once a loaded engine has found the taskbar's background.
 pub fn found() -> bool {
     use windows::Win32::System::Threading::SYNCHRONIZATION_SYNCHRONIZE;

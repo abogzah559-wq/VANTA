@@ -54,6 +54,7 @@ pub mod runtime;
 pub mod screen_color;
 pub mod screen_fx;
 pub mod shell_guard;
+pub mod shell_hosts;
 pub mod shell_mods;
 pub mod shell_select;
 #[cfg(windows)]

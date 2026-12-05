@@ -85,9 +85,21 @@ impl IObjectWithSite_Impl for Tap_Impl {
             // Explorer puts its own window effect back now and then
             // (Start opening, a theme change), so it is laid again a
             // few times a second as well as when asked.
+            let explorer = crate::util::home() == crate::util::Home::Explorer;
+            let mut read = crate::util::rules_text();
             loop {
                 // SAFETY: our event handle.
                 let r = unsafe { WaitForSingleObject(ev, 250) };
+                if r == WAIT_TIMEOUT && !explorer {
+                    // VANTA can't reach an event inside an app container:
+                    // the rules' file is looked at instead.
+                    let now = crate::util::rules_text();
+                    if now != read {
+                        read = now;
+                        let _ = std::panic::catch_unwind(restyle_all);
+                    }
+                    continue;
+                }
                 if r == WAIT_TIMEOUT {
                     let _ = std::panic::catch_unwind(report_unmatched);
                     let s = style();
@@ -99,7 +111,9 @@ impl IObjectWithSite_Impl for Tap_Impl {
                 if r.0 != 0 {
                     break;
                 }
-                let _ = std::panic::catch_unwind(apply_chosen);
+                if explorer {
+                    let _ = std::panic::catch_unwind(apply_chosen);
+                }
                 let _ = std::panic::catch_unwind(restyle_all);
             }
         });

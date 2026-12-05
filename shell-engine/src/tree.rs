@@ -2,8 +2,8 @@
 //! elements by the rules: every new element is remembered, queued and
 //! styled a moment later on its own XAML thread.
 use crate::rules::{parse_rules, type_matches, Part, Rule};
-use crate::util::{log, reg_set_text, reg_text, tree_log, wide};
-use crate::values::{make_value, property_info};
+use crate::util::{log, reg_set_text, tree_log, wide};
+use crate::values::{make_value, property_info, Source};
 use crate::xaml::{
     text, IVisualTreeService, IVisualTreeServiceCallback2, IVisualTreeServiceCallback2_Impl,
     IVisualTreeServiceCallback_Impl, IXamlDiagnostics, ParentChildRelation, VisualElement,
@@ -21,6 +21,9 @@ pub(crate) struct Applied {
     handle: u64,
     index: u32,
     before: Option<(String, String)>,
+    /// The object Windows itself had put there (a brush…), kept alive to
+    /// be put back.
+    before_object: Option<windows::core::IInspectable>,
 }
 
 /// Whether a value of this type reads back from its text as it was: a
@@ -110,7 +113,7 @@ const SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
 /// Reads `HKCU\Software\VANTA\Shell\Rules` (every rule VANTA wants, one
 /// per line) and starts the count of what they match over.
 pub(crate) fn load_rules() {
-    let rules = parse_rules(&reg_text("Rules").unwrap_or_default());
+    let rules = parse_rules(&crate::util::rules_text());
     *RULES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = rules;
@@ -177,7 +180,10 @@ pub(crate) fn report_unmatched() {
     if !lines.is_empty() {
         log(&format!("styler: matched nothing:\n{lines}"));
     }
-    reg_set_text("Unmatched", &lines);
+    // Only Explorer can write to VANTA's key.
+    if crate::util::home() == crate::util::Home::Explorer {
+        reg_set_text("Unmatched", &lines);
+    }
 }
 
 fn part_matches(vts: &IVisualTreeService, handle: u64, node: &Node, part: &Part) -> bool {
@@ -304,12 +310,26 @@ fn style_element(
             }
             continue;
         }
-        let Some((index, value_type, now, local)) = property_info(vts, handle, &rule.prop) else {
+        let Some((index, value_type, now, source)) = property_info(vts, handle, &rule.prop) else {
             log(&format!("styler: no property {} here", rule.prop));
             continue;
         };
         let Some(v) = make_value(vts, diag, &value_type, &rule.value) else {
             continue;
+        };
+        // What Windows had put there itself, if it is an object: held
+        // before the rule's value takes its place.
+        let before_object = match (source, diag) {
+            (Source::LocalObject(object), Some(diag)) => {
+                let mut p = std::ptr::null_mut();
+                // SAFETY: an out pointer; the result is owned (wrapped
+                // below).
+                let hr = unsafe { diag.GetIInspectableFromHandle(object, &mut p) };
+                (hr.is_ok() && !p.is_null())
+                    // SAFETY: an owned interface pointer from the call.
+                    .then(|| unsafe { windows::core::IInspectable::from_raw(p) })
+            }
+            _ => None,
         };
         // SAFETY: handles from this service.
         let hr = unsafe { vts.SetProperty(handle, v, index) };
@@ -321,7 +341,9 @@ fn style_element(
             set.push(Applied {
                 handle,
                 index,
-                before: (local && is_plain(&value_type)).then(|| (value_type.clone(), now)),
+                before: (source == Source::LocalPlain && is_plain(&value_type))
+                    .then(|| (value_type.clone(), now)),
+                before_object: before_object.clone(),
             });
             note_match(rule);
         } else {
@@ -387,10 +409,18 @@ fn schedule_styling(idx: usize) {
                 crate::hover::prune(|h| nodes.contains_key(&h));
             }
             for a in cleared {
-                let before = a
-                    .before
-                    .as_ref()
-                    .and_then(|(ty, text)| make_value(&vts, diag.as_ref(), ty, text));
+                let before = match (&a.before_object, diag.as_ref()) {
+                    (Some(object), Some(diag)) => {
+                        let mut h = 0u64;
+                        // SAFETY: a live object and an out value.
+                        let hr = unsafe { diag.GetHandleFromIInspectable(object.as_raw(), &mut h) };
+                        (hr.is_ok() && h != 0).then_some(h)
+                    }
+                    _ => a
+                        .before
+                        .as_ref()
+                        .and_then(|(ty, text)| make_value(&vts, diag.as_ref(), ty, text)),
+                };
                 // SAFETY: a handle and index set before.
                 unsafe {
                     match before {
@@ -487,7 +517,7 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
                         let ty = text(element.type_name);
                         let nm = text(element.name);
                         if std::env::var_os("VANTA_SHELL_TREE").is_some()
-                            || std::path::Path::new(&std::env::temp_dir().join("vanta-tree.on"))
+                            || std::path::Path::new(&crate::util::notes_dir().join("vanta-tree.on"))
                                 .exists()
                         {
                             tree_log(&format!("{}{ty}#{nm}", "  ".repeat(depth as usize)));

@@ -1648,5 +1648,8 @@ Space between icons	المسافة بين الأيقونات
 Large	كبيرة
 Tight	متقاربة
 Wide	متباعدة
+Start menu	قائمة ابدأ
+What the menu is laid on, from see-through to solid black	خلفية القائمة، من الشفافة إلى السوداء الكاملة
+The Start menu closed twice with this look on, so it is left as Windows draws it until VANTA starts again.	أُغلقت قائمة ابدأ مرتين مع هذا المظهر، فتُركت بشكل ويندوز الأصلي إلى أن يُعاد تشغيل VANTA.
 Icons grow under the pointer	تكبير الأيقونة تحت المؤشر
 As on a dock: the app under the pointer lifts a little	كما في الـDock: أيقونة البرنامج الذي تحت المؤشر ترتفع قليلاً
