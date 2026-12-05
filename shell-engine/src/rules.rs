@@ -2,7 +2,8 @@
 //!
 //! A rule is one line: `selector | Property=Value`. The selector is one or
 //! more parts joined by ` > `: the last part is the element itself, each
-//! earlier part one of its ancestors (in that order, any depth). A part is
+//! earlier part one of its ancestors (in that order, any depth); joined by
+//! ` >> ` instead, the earlier part is its very parent. A part is
 //! `Type#Name[Property=Value]`, every piece optional; a type matches by its
 //! full name or its last part(s) (`TaskListButton` matches
 //! `Taskbar.TaskListButton`).
@@ -12,6 +13,8 @@ pub(crate) struct Part {
     pub(crate) ty: String,
     pub(crate) name: String,
     pub(crate) filter: Option<(String, String)>,
+    /// Written after ` >> `: the part before it is this one's very parent.
+    pub(crate) direct: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +47,7 @@ pub(crate) fn parse_part(s: &str) -> Option<Part> {
         ty: ty.to_owned(),
         name: name.to_owned(),
         filter,
+        direct: false,
     })
 }
 
@@ -60,7 +64,15 @@ pub(crate) fn parse_rules(text: &str) -> Vec<Rule> {
         let Some((prop, value)) = set.split_once('=') else {
             continue;
         };
-        let chain: Option<Vec<Part>> = sel.split(" > ").map(parse_part).collect();
+        let chain: Option<Vec<Part>> = sel
+            .split(" > ")
+            .flat_map(|piece| {
+                piece
+                    .split(" >> ")
+                    .enumerate()
+                    .map(|(i, part)| parse_part(part).map(|p| Part { direct: i > 0, ..p }))
+            })
+            .collect();
         let Some(chain) = chain.filter(|c| !c.is_empty()) else {
             continue;
         };
@@ -105,6 +117,9 @@ mod tests {
                 "StartButton".into()
             ))
         );
+        let r = parse_rules("A > Grid#L1Grid >> Border | Background=#FF000000\n");
+        let direct: Vec<bool> = r[0].chain.iter().map(|p| p.direct).collect();
+        assert_eq!(direct, [false, false, true]);
         assert!(type_matches("Taskbar.TaskListButton", "TaskListButton"));
         assert!(!type_matches("Taskbar.TaskListButtonX", "TaskListButton"));
     }

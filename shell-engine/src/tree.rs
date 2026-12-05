@@ -217,6 +217,8 @@ fn rule_matches(
     let mut next = want.next();
     let mut at = node.parent;
     let mut steps = 0;
+    // Whether the part being looked for must be the very next one up.
+    let mut very_next = last.direct;
     while let Some(p) = next {
         if at == 0 || steps > 200 {
             return false;
@@ -225,7 +227,10 @@ fn rule_matches(
             return false;
         };
         if part_matches(vts, at, n, p) {
+            very_next = p.direct;
             next = want.next();
+        } else if very_next {
+            return false;
         }
         at = n.parent;
         steps += 1;

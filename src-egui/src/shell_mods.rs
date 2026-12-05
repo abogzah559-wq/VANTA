@@ -30,6 +30,8 @@ pub struct Mods {
     pub dock_hover: bool,
     /// The Start menu's look: "" (Windows' own) or a theme's id.
     pub start_theme: String,
+    /// Quick settings' look: "" (Windows' own) or a theme's id.
+    pub panel_theme: String,
 }
 
 impl Mods {
@@ -289,6 +291,33 @@ pub fn start_menu_rules(theme: &str) -> &'static str {
     }
 }
 
+/// Quick settings' themes: id and name.
+pub const PANEL_THEMES: &[(&str, &str)] = &[
+    ("", "Windows"),
+    ("glass", "Glass"),
+    ("midnight", "Midnight"),
+];
+
+/// The rules of a quick settings theme, for the engine in that panel's own
+/// process (`shell_hosts`): the three layers the panel is laid on. (Under
+/// them is the window's own dark acrylic, which no rule reaches: nothing
+/// lighter than Windows' look can be had.)
+pub fn panel_rules(theme: &str) -> &'static str {
+    match theme {
+        "glass" => concat!(
+            "Grid#L1Grid >> Border | Background=Transparent\n",
+            "Grid#FooterGrid | Background=Transparent\n",
+            "Border#RootGridBorder | Background=#A0101014\n",
+        ),
+        "midnight" => concat!(
+            "Grid#L1Grid >> Border | Background=Transparent\n",
+            "Grid#FooterGrid | Background=Transparent\n",
+            "Border#RootGridBorder | Background=#FF000000\n",
+        ),
+        _ => "",
+    }
+}
+
 fn start_rules(m: &Mods) -> &'static str {
     if m.hide_start {
         "Taskbar.ExperienceToggleButton#LaunchListButton | Width=0\n"
@@ -525,11 +554,11 @@ pub fn start() {
     #[cfg(windows)]
     crate::shell_guard::start(vanta_shell::host::explorer_pid());
     let m = load();
-    if m.any() || !m.start_theme.is_empty() {
+    if m.any() || !m.start_theme.is_empty() || !m.panel_theme.is_empty() {
         push(&m);
     } else {
-        // A look an earlier run left on the Start menu goes.
-        crate::shell_hosts::set_rules(crate::shell_hosts::Host::Start, "");
+        // A look an earlier run left on the Start menu or the panel goes.
+        crate::shell_hosts::clear();
     }
 }
 
@@ -561,6 +590,7 @@ fn push(m: &Mods) {
         crate::shell_hosts::Host::Start,
         start_menu_rules(&m.start_theme),
     );
+    crate::shell_hosts::set_rules(crate::shell_hosts::Host::Panel, panel_rules(&m.panel_theme));
     std::thread::spawn(move || apply(&rules, any));
 }
 
@@ -733,6 +763,7 @@ mod tests {
                             spacing: "wide".into(),
                             dock_hover: true,
                             start_theme: String::new(),
+                            panel_theme: String::new(),
                         };
                         let mut seen = std::collections::BTreeSet::new();
                         for line in rules(&m).lines() {
@@ -753,6 +784,9 @@ mod tests {
     fn every_start_theme_has_rules_but_windows() {
         for (id, _) in START_THEMES {
             assert_eq!(start_menu_rules(id).is_empty(), id.is_empty(), "{id}");
+        }
+        for (id, _) in PANEL_THEMES {
+            assert_eq!(panel_rules(id).is_empty(), id.is_empty(), "{id}");
         }
     }
 

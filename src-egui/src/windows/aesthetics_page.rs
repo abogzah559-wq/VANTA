@@ -1296,6 +1296,39 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                 }
             },
         );
+        live_block(
+            ui,
+            dc,
+            "Quick settings",
+            "The panel that opens from the network and sound icons",
+            |ui| {
+                let pictures: Vec<String> = shell_mods::PANEL_THEMES
+                    .iter()
+                    .map(|(id, _)| format!("panel-{id}"))
+                    .collect();
+                let options: Vec<(String, &str, &str)> = shell_mods::PANEL_THEMES
+                    .iter()
+                    .zip(&pictures)
+                    .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                    .collect();
+                if let Some(v) =
+                    picture_options(ui, dc, "panel-theme", &mut m.panel_theme, &options)
+                {
+                    over = Some(shell_mods::Mods {
+                        panel_theme: v,
+                        ..m.clone()
+                    });
+                }
+                if !m.panel_theme.is_empty()
+                    && crate::shell_hosts::stopped(crate::shell_hosts::Host::Panel)
+                {
+                    no_effect(
+                        ui,
+                        "Quick settings closed twice with this look on, so it is left as Windows draws it until VANTA starts again.",
+                    );
+                }
+            },
+        );
         // The clock and the date.
         live_block(
             ui,

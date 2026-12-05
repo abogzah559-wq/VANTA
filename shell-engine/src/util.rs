@@ -42,7 +42,8 @@ pub(crate) enum Home {
     Explorer,
     /// The Start menu's (`StartMenuExperienceHost.exe`).
     Start,
-    /// The notification centre's and quick settings' (`ShellExperienceHost.exe`).
+    /// The notification centre's and quick settings' (`ShellHost.exe` on
+    /// newer builds of Windows 11, `ShellExperienceHost.exe` before).
     Panel,
 }
 
@@ -55,7 +56,7 @@ pub(crate) fn home() -> Home {
             .unwrap_or_default();
         match exe.as_str() {
             "startmenuexperiencehost" => Home::Start,
-            "shellexperiencehost" => Home::Panel,
+            "shellhost" | "shellexperiencehost" => Home::Panel,
             _ => Home::Explorer,
         }
     })

@@ -25,10 +25,12 @@ pub enum Host {
 }
 
 impl Host {
-    fn exe(self) -> &'static str {
+    /// The processes it may be, the likeliest first: newer builds of
+    /// Windows 11 draw the panels in `ShellHost.exe`.
+    fn exes(self) -> &'static [&'static str] {
         match self {
-            Host::Start => "StartMenuExperienceHost.exe",
-            Host::Panel => "ShellExperienceHost.exe",
+            Host::Start => &["StartMenuExperienceHost.exe"],
+            Host::Panel => &["ShellHost.exe", "ShellExperienceHost.exe"],
         }
     }
 
@@ -193,7 +195,11 @@ pub fn stopped(host: Host) -> bool {
 fn tend(host: Host) {
     #[cfg(windows)]
     {
-        let now = vanta_shell::host::pid_of(host.exe()).unwrap_or(0);
+        let (exe, now) = host
+            .exes()
+            .iter()
+            .find_map(|exe| vanta_shell::host::pid_of(exe).map(|pid| (*exe, pid)))
+            .unwrap_or((host.exes()[0], 0));
         {
             let mut states = STATES.lock_safe();
             let state = &mut states[host.index()];
@@ -202,8 +208,7 @@ fn tend(host: Host) {
                 if state.loaded_at.is_some_and(|t| t.elapsed() < SOON) {
                     state.strikes += 1;
                     log(&format!(
-                        "{} ended soon after the engine was loaded ({} of {LIMIT})",
-                        host.exe(),
+                        "{exe} ended soon after the engine was loaded ({} of {LIMIT})",
                         state.strikes
                     ));
                 }
@@ -216,14 +221,14 @@ fn tend(host: Host) {
         let Some(dll) = engine_copy() else {
             return;
         };
-        match vanta_shell::host::inject_into(&dll, host.exe()) {
+        match vanta_shell::host::inject_into(&dll, exe) {
             Ok(pid) => {
                 let mut states = STATES.lock_safe();
                 let state = &mut states[host.index()];
                 state.loaded_in = pid;
                 state.loaded_at = Some(Instant::now());
             }
-            Err(e) => log(&format!("{}: {e}", host.exe())),
+            Err(e) => log(&format!("{exe}: {e}")),
         }
     }
     #[cfg(not(windows))]
