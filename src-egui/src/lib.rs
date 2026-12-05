@@ -58,6 +58,7 @@ pub mod ring;
 pub mod runtime;
 pub mod screen_color;
 pub mod screen_fx;
+pub mod screen_results;
 pub mod shell_guard;
 pub mod shell_hosts;
 pub mod shell_mods;

@@ -526,6 +526,10 @@ pub fn keep(monitor_id: &str, adjust: &ColorAdjust) -> Result<(), String> {
         forget(monitor_id);
         return Ok(());
     }
+    // Windows keeps an installed profile of the same name as it is, so the
+    // one from last time goes first; otherwise its old curve comes back a
+    // moment later.
+    forget(monitor_id);
     let name = profile_name(monitor_id);
     let tmp = std::env::temp_dir().join(&name);
     std::fs::write(&tmp, icc_with_curve("VANTA screen colour", &adjust.ramp()))

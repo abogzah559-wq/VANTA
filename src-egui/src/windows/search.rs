@@ -159,6 +159,11 @@ pub const INDEX: &[Entry] = &[
         "brightness contrast gamma night warm سطوع",
     ),
     e("Calibrate this screen", Page::Display, "test colours"),
+    e(
+        "Last calibration",
+        Page::Display,
+        "before after compare result معايرة",
+    ),
     e("HDR", Page::Display, ""),
     // Alerts
     e("Alerts", Page::Alerts, "notifications warnings تنبيهات"),

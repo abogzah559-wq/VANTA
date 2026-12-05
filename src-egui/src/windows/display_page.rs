@@ -31,6 +31,8 @@ struct State {
     test: Option<(usize, usize)>,
     /// The guided calibration, while it runs.
     wizard: Option<Wizard>,
+    /// Each screen's last calibration (read from its file once).
+    outcomes: Option<crate::screen_results::Outcomes>,
 }
 
 /// One step of the guided calibration: what it shows and what its slider
@@ -99,6 +101,8 @@ impl Step {
 struct Wizard {
     rect: [i32; 4],
     device: String,
+    /// The name the screen gives itself, for the outcome kept at the end.
+    name: String,
     monitor_id: String,
     hmonitor: isize,
     steps: Vec<Step>,
@@ -158,6 +162,7 @@ impl Wizard {
         Self {
             rect: m.rect,
             device: m.device.clone(),
+            name: m.name.clone(),
             monitor_id: m.monitor_id.clone(),
             hmonitor: m.hmonitor,
             steps,
@@ -219,11 +224,57 @@ fn save(adjust: &BTreeMap<String, ColorAdjust>) {
     }
 }
 
+/// The screen's settings as they are now.
+fn setting_now(st: &State, m: &Monitor) -> crate::screen_results::Setting {
+    crate::screen_results::Setting {
+        colour: st.adjust.get(&m.monitor_id).copied().unwrap_or_default(),
+        brightness: m.brightness.map(|b| b.1),
+        contrast: m.contrast.map(|c| c.1),
+    }
+}
+
+/// Puts a kept setting on the screen: the colour at once (and kept a
+/// moment later, like a slider let go), the screen's own brightness and
+/// contrast over DDC/CI.
+fn put(st: &mut State, m: &Monitor, s: &crate::screen_results::Setting) {
+    st.adjust.insert(m.monitor_id.clone(), s.colour);
+    let _ = dcx::apply_ramp(&m.device, &s.colour.ramp());
+    st.unsaved = Some((m.monitor_id.clone(), Instant::now()));
+    let brightness = s
+        .brightness
+        .filter(|b| m.brightness.is_some_and(|n| n.1 != *b));
+    let contrast = s.contrast.filter(|c| m.contrast.is_some_and(|n| n.1 != *c));
+    // What the page shows follows at once; the screen takes a moment.
+    if let Some(list) = st.monitors.as_mut() {
+        for shown in list.iter_mut().filter(|x| x.monitor_id == m.monitor_id) {
+            if let (Some(b), Some(n)) = (brightness, shown.brightness.as_mut()) {
+                n.1 = b;
+            }
+            if let (Some(c), Some(n)) = (contrast, shown.contrast.as_mut()) {
+                n.1 = c;
+            }
+        }
+    }
+    let h = m.hmonitor;
+    if brightness.is_some() || contrast.is_some() {
+        std::thread::spawn(move || {
+            if let Some(b) = brightness {
+                let _ = dcx::set_brightness(h, b);
+            }
+            if let Some(c) = contrast {
+                let _ = dcx::set_contrast(h, c);
+            }
+        });
+    }
+}
+
 /// Forgets the saved adjustments (the reset of everything).
 pub fn forget_all() {
     let mut st = state().lock_safe();
     st.adjust.clear();
     st.unsaved = None;
+    st.outcomes = Some(Default::default());
+    crate::screen_results::forget_all();
     if let Some(f) = file() {
         let _ = std::fs::remove_file(f);
     }
@@ -450,6 +501,39 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
             });
         }
     }
+    // Debug builds: `TZT_RIG_RESULT=after|before` presses that side of the
+    // last calibration once the page shows; `after` makes one up (a little
+    // more gamma) for a screen that has none.
+    if cfg!(debug_assertions) {
+        if let Ok(side) = std::env::var("TZT_RIG_RESULT") {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| {
+                let now = setting_now(&st, &m);
+                let all = st.outcomes.get_or_insert_with(crate::screen_results::load);
+                if side == "after" && !all.contains_key(&m.monitor_id) {
+                    let mut after = now;
+                    after.colour.gamma += 0.08;
+                    all.insert(
+                        m.monitor_id.clone(),
+                        crate::screen_results::Outcome {
+                            name: m.name.clone(),
+                            date: crate::screen_results::today(),
+                            before: now,
+                            after,
+                        },
+                    );
+                    crate::screen_results::save(all);
+                }
+                if let Some(o) = all.get(&m.monitor_id).cloned() {
+                    put(
+                        &mut st,
+                        &m,
+                        if side == "after" { &o.after } else { &o.before },
+                    );
+                }
+            });
+        }
+    }
     // ── Guided calibration ───────────────────────────────────────────
     ui_kit::group(
         ui,
@@ -463,6 +547,32 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                     st.wizard = Some(Wizard::new(&m, start));
                 }
             });
+            // This screen's last calibration: before and after, one press
+            // apart. (An HDR calibration is a profile of its own.)
+            let outcome = st
+                .outcomes
+                .get_or_insert_with(crate::screen_results::load)
+                .get(&m.monitor_id)
+                .cloned();
+            if let Some(o) = outcome.filter(|o| o.before != o.after) {
+                let now = setting_now(&st, &m);
+                let on = crate::screen_results::showing(&o, &now);
+                let mut pick = on;
+                let sub = format!("{} · {}", o.name, o.date);
+                g.row("Last calibration", Some(&sub), |ui| {
+                    ui_kit::segmented(
+                        ui,
+                        dc,
+                        &mut pick,
+                        &[(Some(false), "Before"), (Some(true), "After")],
+                    );
+                });
+                if pick != on {
+                    if let Some(after) = pick {
+                        put(&mut st, &m, if after { &o.after } else { &o.before });
+                    }
+                }
+            }
         },
     );
     ui.add_space(14.0);
@@ -1076,6 +1186,25 @@ fn wizard_window(ctx: &egui::Context) {
                             });
                         }
                     } else if keep {
+                        // The outcome, by the screen's name: before and after.
+                        use crate::screen_results::{Outcome, Setting};
+                        let outcome = Outcome {
+                            name: w.name.clone(),
+                            date: crate::screen_results::today(),
+                            before: Setting {
+                                colour: w.start,
+                                brightness: w.start_ddc.0,
+                                contrast: w.start_ddc.1,
+                            },
+                            after: Setting {
+                                colour: w.adj,
+                                brightness: w.brightness.map(|b| b.1),
+                                contrast: w.contrast.map(|c| c.1),
+                            },
+                        };
+                        let all = st.outcomes.get_or_insert_with(crate::screen_results::load);
+                        all.insert(w.monitor_id.clone(), outcome);
+                        crate::screen_results::save(all);
                         st.adjust.insert(w.monitor_id.clone(), w.adj);
                         save(&st.adjust);
                         let id = w.monitor_id.clone();

@@ -1747,3 +1747,4 @@ Applied	مطبّق
 Not applied	غير مطبّق
 Waiting	بانتظار التطبيق
 Can't tell	تعذّرت القراءة
+Last calibration	آخر معايرة
