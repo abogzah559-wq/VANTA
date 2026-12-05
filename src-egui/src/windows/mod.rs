@@ -8,6 +8,7 @@ pub mod clock_ui;
 pub mod control;
 pub mod display_page;
 pub mod history;
+pub mod kits_ui;
 pub mod previews;
 pub mod profile_look;
 pub mod settings;

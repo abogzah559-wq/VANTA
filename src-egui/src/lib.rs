@@ -37,6 +37,7 @@ pub mod icon_looks;
 pub mod icon_pack;
 pub mod iconify;
 pub mod island;
+pub mod kits;
 pub mod lock_ext;
 pub mod media_player;
 pub mod menu_icons;

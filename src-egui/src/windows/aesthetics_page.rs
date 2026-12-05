@@ -750,6 +750,13 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
             );
         }
         if win11 {
+            live_block(
+                ui,
+                dc,
+                "Kits",
+                "A taskbar theme, a clock and a look for your apps, together with one click",
+                |ui| super::kits_ui::cards(ui, dc),
+            );
             shell_mods_ui(ui, dc);
         }
         if win11 {

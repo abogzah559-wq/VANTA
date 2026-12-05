@@ -40,6 +40,14 @@ struct State {
     note: Option<String>,
 }
 
+/// The choices were changed from outside the page (a kit was put on): they
+/// are read again.
+pub fn reread() {
+    let mut st = state().lock_safe();
+    st.saved = Saved::load();
+    st.applied = desktop_icons::applied().unwrap_or_else(|| st.saved.clone());
+}
+
 fn state() -> &'static Mutex<State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
     S.get_or_init(|| {

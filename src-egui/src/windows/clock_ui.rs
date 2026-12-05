@@ -52,6 +52,30 @@ fn picture(ctx: &egui::Context, clock: &Clock) -> Option<(egui::TextureHandle, b
     })
 }
 
+/// The picture of `clock` as it is set, kept under `slot` (one per place
+/// it is shown).
+pub(super) fn clock_picture_in(
+    ctx: &egui::Context,
+    slot: &str,
+    clock: &Clock,
+) -> Option<(egui::TextureHandle, bool)> {
+    let scale = ctx.pixels_per_point();
+    let now = taskbar_clock::now();
+    let of = format!(
+        "{clock:?}|{scale}|{}:{}|{}|{}",
+        now.hour,
+        now.minute,
+        now.day,
+        crate::i18n::is_arabic()
+    );
+    // Seconds would have every card drawn again each second: left out.
+    let still = Clock {
+        seconds: false,
+        ..clock.clone()
+    };
+    kept_picture(ctx, slot, of, || taskbar_clock::preview(&still, scale))
+}
+
 /// The picture of the weather in `style` beside `clock`.
 fn weather_picture(
     ctx: &egui::Context,

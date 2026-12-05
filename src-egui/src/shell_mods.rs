@@ -360,7 +360,13 @@ pub fn set(m: &Mods) {
 /// Counts every reset, so a page showing the add-ons reads them again.
 static EPOCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Changes with every [`reset`].
+/// The add-ons were set from somewhere other than their page: it reads
+/// them again.
+pub fn touch() {
+    EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Changes with every [`reset`] and [`touch`].
 pub fn epoch() -> u32 {
     EPOCH.load(std::sync::atomic::Ordering::Relaxed)
 }

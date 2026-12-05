@@ -1622,3 +1622,14 @@ Heavy showers	زخّات غزيرة
 Snow showers	زخّات ثلج
 Thunderstorm	عاصفة رعدية
 Thunderstorm, hail	عاصفة رعدية وبَرَد
+Kits	الأطقم
+A taskbar theme, a clock and a look for your apps, together with one click	ثيم لشريط المهام وساعة وشكل لأيقونات تطبيقاتك، معاً بضغطة واحدة
+Frost	صقيع
+Candy	حلوى
+Mono	أحادي
+Save my kit	احفظ طقمي
+My kit	طقمي
+Remove this kit	احذف هذا الطقم
+Making the apps' icons…	جارٍ تجهيز أيقونات التطبيقات…
+Remove one of your kits to save another.	احذف أحد أطقمك لتحفظ طقماً آخر.
+What is on now isn't one of the kits.	الشكل الحالي ليس من الأطقم المحفوظة.
