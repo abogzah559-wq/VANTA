@@ -610,6 +610,10 @@ pub struct Settings {
     /// The taskbar slides away only while a window fills its screen.
     #[serde(default)]
     pub tweak_hide_filled: bool,
+    /// A double click on an empty spot of the desktop hides or shows its
+    /// icons.
+    #[serde(default)]
+    pub tweak_desktop_double: bool,
     /// Instant replay: the last `capture_seconds` are kept, ready to save.
     #[serde(default)]
     pub capture_replay: bool,
@@ -939,6 +943,7 @@ impl Default for Settings {
             tweak_hide_start: false,
             tweak_middle_close: false,
             tweak_hide_filled: false,
+            tweak_desktop_double: false,
             capture_replay: false,
             capture_seconds: default_capture_seconds(),
             capture_fps: default_capture_fps(),

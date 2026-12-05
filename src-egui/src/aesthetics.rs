@@ -151,6 +151,12 @@ mod sys {
     }
 }
 
+/// Shows or hides the desktop's icons the way its own menu does.
+pub fn toggle_desktop_icons() {
+    #[cfg(windows)]
+    shell::toggle_desktop_icons();
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod shell {

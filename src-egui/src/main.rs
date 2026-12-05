@@ -612,6 +612,7 @@ impl eframe::App for TztRigApp {
             wheel_opacity,
             middle_close,
             hide_filled,
+            desktop_double,
             taskbar,
             hide_start,
             picture,
@@ -623,6 +624,7 @@ impl eframe::App for TztRigApp {
                 s.tweak_wheel_opacity,
                 s.tweak_middle_close,
                 s.tweak_hide_filled,
+                s.tweak_desktop_double,
                 s.taskbar_style.clone(),
                 s.tweak_hide_start,
                 PictureWant {
@@ -640,7 +642,7 @@ impl eframe::App for TztRigApp {
                 },
             )
         };
-        tzt_rig::tweaks::set_mouse(wheel, alt_drag, wheel_opacity, middle_close);
+        tzt_rig::tweaks::set_mouse(wheel, alt_drag, wheel_opacity, middle_close, desktop_double);
         tzt_rig::taskbar_extras::set_hide_when_filled(hide_filled);
         tzt_rig::tweaks::set_taskbar(&taskbar);
         {

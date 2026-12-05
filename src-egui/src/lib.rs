@@ -16,6 +16,7 @@ pub mod clock_draw;
 pub mod clock_face;
 pub mod conflicts;
 pub mod dcomp_burst;
+pub mod desktop_click;
 pub mod desktop_icons;
 pub mod dialog_reveal;
 pub mod display_control;

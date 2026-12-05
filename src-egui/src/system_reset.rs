@@ -112,6 +112,7 @@ pub fn reset_settings(s: &mut Settings) {
     s.tweak_hide_start = d.tweak_hide_start;
     s.tweak_middle_close = d.tweak_middle_close;
     s.tweak_hide_filled = d.tweak_hide_filled;
+    s.tweak_desktop_double = d.tweak_desktop_double;
     s.taskbar_style = d.taskbar_style;
 }
 

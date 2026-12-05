@@ -940,6 +940,13 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
             g.row("Icons on the desktop", None, |ui| {
                 ui_kit::toggle(ui, dc, &mut want.desktop_icons);
             });
+            g.row(
+                "Double-click hides the icons",
+                Some("Double-click an empty spot of the desktop to clear it, and again to bring the icons back (while VANTA runs)"),
+                |ui| {
+                    ui_kit::toggle(ui, dc, &mut draft.tweak_desktop_double);
+                },
+            );
         });
     }
 

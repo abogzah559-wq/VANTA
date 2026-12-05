@@ -13,7 +13,7 @@ mod win {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_SHIFT,
+        GetAsyncKeyState, GetDoubleClickTime, VK_CONTROL, VK_MENU, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -22,6 +22,9 @@ mod win {
     static ALT_DRAG: AtomicBool = AtomicBool::new(false);
     static WHEEL_OPACITY: AtomicBool = AtomicBool::new(false);
     static MIDDLE_CLOSE: AtomicBool = AtomicBool::new(false);
+    static DESKTOP_DOUBLE: AtomicBool = AtomicBool::new(false);
+    /// The last press on the desktop: when (the hook's clock) and where.
+    static DESKTOP_PRESS: Mutex<(u32, POINT)> = Mutex::new((0, POINT { x: 0, y: 0 }));
     /// The middle button went down on the taskbar and was swallowed: its
     /// release is swallowed too.
     static MIDDLE_HELD: AtomicBool = AtomicBool::new(false);
@@ -115,6 +118,24 @@ mod win {
                 *DRAG_FROM.lock().unwrap_or_else(|e| e.into_inner()) = (info.pt, rect);
                 DRAGGING.store(root.0 as isize, Ordering::Relaxed);
                 swallow
+            }
+            WM_LBUTTONDOWN if DESKTOP_DOUBLE.load(Ordering::Relaxed) => {
+                if matches!(class_of(root_at(info.pt)).as_str(), "Progman" | "WorkerW") {
+                    let mut press = DESKTOP_PRESS.lock().unwrap_or_else(|e| e.into_inner());
+                    let (at, was) = *press;
+                    // SAFETY: no arguments.
+                    let within = unsafe { GetDoubleClickTime() };
+                    let near = (info.pt.x - was.x).abs() <= 4 && (info.pt.y - was.y).abs() <= 4;
+                    if at != 0 && near && info.time.wrapping_sub(at) <= within {
+                        *press = (0, info.pt);
+                        // Answered off the hook's thread; the click itself
+                        // goes on to Windows (on an icon it opens it).
+                        crate::desktop_click::double_click(info.pt.x, info.pt.y);
+                    } else {
+                        *press = (info.time.max(1), info.pt);
+                    }
+                }
+                None
             }
             WM_MOUSEMOVE => {
                 let h = DRAGGING.load(Ordering::Relaxed);
@@ -268,7 +289,14 @@ mod win {
             });
     }
 
-    pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool, middle_close: bool) {
+    pub fn set_mouse(
+        volume_wheel: bool,
+        alt_drag: bool,
+        wheel_opacity: bool,
+        middle_close: bool,
+        desktop_double: bool,
+    ) {
+        DESKTOP_DOUBLE.store(desktop_double, Ordering::Relaxed);
         VOLUME_WHEEL.store(volume_wheel, Ordering::Relaxed);
         MIDDLE_CLOSE.store(middle_close, Ordering::Relaxed);
         ALT_DRAG.store(alt_drag, Ordering::Relaxed);
@@ -276,7 +304,7 @@ mod win {
         if WHEEL_OPACITY.swap(wheel_opacity, Ordering::Relaxed) && !wheel_opacity {
             restore_opacity();
         }
-        if volume_wheel || alt_drag || wheel_opacity || middle_close {
+        if volume_wheel || alt_drag || wheel_opacity || middle_close || desktop_double {
             ensure_hook();
         }
     }
@@ -473,11 +501,29 @@ mod win {
 }
 
 /// Sets what the mouse hook does (it starts once anything needs it).
-pub fn set_mouse(volume_wheel: bool, alt_drag: bool, wheel_opacity: bool, middle_close: bool) {
+pub fn set_mouse(
+    volume_wheel: bool,
+    alt_drag: bool,
+    wheel_opacity: bool,
+    middle_close: bool,
+    desktop_double: bool,
+) {
     #[cfg(windows)]
-    win::set_mouse(volume_wheel, alt_drag, wheel_opacity, middle_close);
+    win::set_mouse(
+        volume_wheel,
+        alt_drag,
+        wheel_opacity,
+        middle_close,
+        desktop_double,
+    );
     #[cfg(not(windows))]
-    let _ = (volume_wheel, alt_drag, wheel_opacity, middle_close);
+    let _ = (
+        volume_wheel,
+        alt_drag,
+        wheel_opacity,
+        middle_close,
+        desktop_double,
+    );
 }
 
 /// Hides the Start button from the taskbar (Windows 10), or shows it.
