@@ -164,6 +164,13 @@ pub const INDEX: &[Entry] = &[
     e("Language", Page::General, "arabic english لغة"),
     e("Welcome tour", Page::General, "first run intro guide"),
     e("Font", Page::General, "typeface"),
+    e(
+        "Backup",
+        Page::General,
+        "export import restore save settings another pc نسخ",
+    ),
+    e("Save a backup", Page::General, "export"),
+    e("Restore from a backup", Page::General, "import"),
     e("Updates", Page::General, "version"),
     e(
         "Reset everything VANTA changed",

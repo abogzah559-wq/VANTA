@@ -9,6 +9,7 @@ pub mod alerts;
 pub mod app_icons;
 #[cfg(windows)]
 pub mod authenticode;
+pub mod backup;
 pub mod banner;
 pub mod brand;
 pub mod capture_link;

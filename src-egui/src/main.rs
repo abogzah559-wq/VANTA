@@ -827,12 +827,16 @@ fn main() {
     if let tzt_rig::elevation::Start::Exit = tzt_rig::elevation::start(&app_data_dir(), args) {
         return;
     }
+    // Started again by a restore: the VANTA before this one ends first.
+    tzt_rig::backup::wait_for_the_one_before();
     // If another instance is already running, focus it and exit instead of
     // starting a second one.
     #[cfg(windows)]
     if tzt_rig::single_instance::ensure_single_instance() {
         return;
     }
+    // A restored backup goes in before anything reads its file.
+    tzt_rig::backup::at_start();
     // Earlier versions hid shortcut arrows with an icon newer Windows 11
     // draws as a black square: swapped for VANTA's see-through one.
     std::thread::spawn(tzt_rig::aesthetics::fix_old_arrow);

@@ -192,6 +192,7 @@ pub fn page(
     match page {
         Page::General => {
             general_page(ui, dc, draft, &microphones, mic, saved_at);
+            crate::windows::backup_ui::group(ui, dc);
             if reset_group(ui, dc, dir) {
                 for s in [&mut *draft, &mut *last_preview, &mut *original] {
                     crate::system_reset::reset_settings(s);

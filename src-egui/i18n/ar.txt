@@ -1697,3 +1697,17 @@ Save the last moments	حفظ اللحظات الأخيرة
 Start or stop a recording	بدء التسجيل أو إيقافه
 Take a screenshot	التقاط صورة للشاشة
 Mute or unmute the microphone	كتم الميكروفون أو تشغيله
+Backup	النسخ الاحتياطي
+Everything chosen in VANTA in one file: the settings, the looks, the kits and the app icons. Keep it, or take it to another PC. Background pictures and videos stay where they are.	كل ما اخترته في VANTA في ملف واحد: الإعدادات والمظاهر والأطقم وأيقونات التطبيقات. احتفظ به أو انقله إلى جهاز آخر. صور وفيديوهات الخلفية تبقى في مكانها.
+Save a backup	حفظ نسخة احتياطية
+Save…	حفظ…
+Restore from a backup	الاستعادة من نسخة
+Choose a file…	اختر ملفاً…
+Restore and restart	استعد وأعد التشغيل
+VANTA backup	نسخة VANTA الاحتياطية
+Saved:	تم الحفظ:
+A backup from	نسخة بتاريخ
+VANTA takes its settings and starts again. What is chosen now is replaced.	سيأخذ VANTA إعداداتها ويعيد تشغيل نفسه، وتُستبدل اختياراتك الحالية.
+This file is not a VANTA backup.	هذا الملف ليس نسخة احتياطية من VANTA.
+This backup was made by a newer VANTA. Update VANTA first.	هذه النسخة من إصدار أحدث من VANTA. حدّث VANTA أولاً.
+The file could not be read or written.	تعذّرت قراءة الملف أو كتابته.
