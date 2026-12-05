@@ -45,6 +45,24 @@ pub(crate) enum Home {
     /// The notification centre's and quick settings' (`ShellHost.exe` on
     /// newer builds of Windows 11, `ShellExperienceHost.exe` before).
     Panel,
+    /// An Explorer that only has folder windows (the taskbar is another's).
+    Files,
+}
+
+/// Whether the taskbar is this process's own.
+fn taskbar_is_here() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    let class = wide("Shell_TrayWnd");
+    // SAFETY: a NUL-terminated class name; the window is only asked whose
+    // it is.
+    unsafe {
+        let Ok(taskbar) = FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null()) else {
+            return false;
+        };
+        let mut owner = 0u32;
+        GetWindowThreadProcessId(taskbar, Some(&mut owner));
+        owner == windows::Win32::System::Threading::GetCurrentProcessId()
+    }
 }
 
 pub(crate) fn home() -> Home {
@@ -57,6 +75,7 @@ pub(crate) fn home() -> Home {
         match exe.as_str() {
             "startmenuexperiencehost" => Home::Start,
             "shellhost" | "shellexperiencehost" => Home::Panel,
+            "explorer" if !taskbar_is_here() => Home::Files,
             _ => Home::Explorer,
         }
     })
@@ -94,7 +113,7 @@ pub(crate) fn own_dir() -> Option<std::path::PathBuf> {
 /// containers write there).
 pub(crate) fn notes_dir() -> std::path::PathBuf {
     match home() {
-        Home::Explorer => std::env::temp_dir(),
+        Home::Explorer | Home::Files => std::env::temp_dir(),
         _ => own_dir().map_or_else(std::env::temp_dir, |d| d.join("log")),
     }
 }
@@ -104,7 +123,7 @@ pub(crate) fn notes_dir() -> std::path::PathBuf {
 /// can't read VANTA's registry key but can read the library's folder.
 pub(crate) fn rules_file(home: Home) -> &'static str {
     match home {
-        Home::Explorer => "",
+        Home::Explorer | Home::Files => "",
         Home::Start => "start-rules.txt",
         Home::Panel => "panel-rules.txt",
     }
@@ -113,7 +132,14 @@ pub(crate) fn rules_file(home: Home) -> &'static str {
 /// The rules for the process the engine is in.
 pub(crate) fn rules_text() -> String {
     match home() {
-        Home::Explorer => reg_text("Rules").unwrap_or_default(),
+        // The taskbar's rules and File Explorer's: a folder window can be
+        // in the taskbar's process or in one of its own.
+        Home::Explorer => format!(
+            "{}\n{}",
+            reg_text("Rules").unwrap_or_default(),
+            reg_text("FileRules").unwrap_or_default()
+        ),
+        Home::Files => reg_text("FileRules").unwrap_or_default(),
         other => own_dir()
             .and_then(|d| std::fs::read_to_string(d.join(rules_file(other))).ok())
             .unwrap_or_default(),

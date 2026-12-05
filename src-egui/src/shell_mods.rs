@@ -32,6 +32,8 @@ pub struct Mods {
     pub start_theme: String,
     /// Quick settings' look: "" (Windows' own) or a theme's id.
     pub panel_theme: String,
+    /// File Explorer's bars: "" (Windows' own) or a look's id.
+    pub files_theme: String,
 }
 
 impl Mods {
@@ -45,6 +47,7 @@ impl Mods {
             || !self.icon_size.is_empty()
             || !self.spacing.is_empty()
             || self.dock_hover
+            || !self.files_theme.is_empty()
     }
 }
 
@@ -318,6 +321,34 @@ pub fn panel_rules(theme: &str) -> &'static str {
     }
 }
 
+/// File Explorer's looks: id and name.
+pub const FILES_THEMES: &[(&str, &str)] = &[
+    ("", "Windows"),
+    ("seamless", "Seamless"),
+    ("accent", "Accent colour"),
+];
+
+/// The rules of a File Explorer look: its three bars (tabs, address,
+/// commands) as one surface with the window's own material showing through,
+/// or the same with a wash of the accent colour.
+pub fn files_rules(theme: &str) -> String {
+    let wash = match theme {
+        "seamless" => "Transparent".to_owned(),
+        "accent" => {
+            let [r, g, b] = crate::window_look::accent_colour();
+            format!("#38{r:02X}{g:02X}{b:02X}")
+        }
+        _ => return String::new(),
+    };
+    format!(
+        "Grid#TabContainerGrid | Background={wash}\n\
+         Grid#NavigationBarControlGrid | Background={wash}\n\
+         FileExplorerExtensions.CommandBarControl_Wave1 >> Grid | Background={wash}\n\
+         CommandBar#FileExplorerCommandBar | Background=Transparent\n\
+         CommandBar#FileExplorerSecondaryCommandBar | Background=Transparent\n"
+    )
+}
+
 fn start_rules(m: &Mods) -> &'static str {
     if m.hide_start {
         "Taskbar.ExperienceToggleButton#LaunchListButton | Width=0\n"
@@ -344,11 +375,18 @@ pub fn cover_clock(width: Option<u32>) {
 /// On VANTA's way out: Windows' own clock shows again, since VANTA's goes
 /// with it. Done before this returns.
 pub fn leave() {
+    // File Explorer's look goes with VANTA: a window opened afterwards
+    // couldn't be given it, and some with it beside some without is worse
+    // than none.
+    #[cfg(windows)]
+    if !load().files_theme.is_empty() && crate::shell_guard::allowed().is_ok() {
+        live::files_off();
+    }
     if COVER.swap(0, std::sync::atomic::Ordering::Relaxed) > 0
         && crate::shell_guard::allowed().is_ok()
     {
         let m = load();
-        apply(&rules(&m), m.any());
+        apply(&rules(&m), &files_rules(&m.files_theme), m.any());
     }
 }
 
@@ -572,14 +610,15 @@ pub fn retry() {
 /// (a Windows build it wasn't tried on, or the breaker tripped): the choice
 /// itself stays saved for when it may.
 fn push(m: &Mods) {
-    let (rules, any, effect) = if crate::shell_guard::allowed().is_ok() {
+    let (rules, files, any, effect) = if crate::shell_guard::allowed().is_ok() {
         (
             rules(m),
+            files_rules(&m.files_theme),
             m.any() || COVER.load(std::sync::atomic::Ordering::Relaxed) > 0,
             window_effect(&m.taskbar_theme),
         )
     } else {
-        (String::new(), false, "normal")
+        (String::new(), String::new(), false, "normal")
     };
     #[cfg(windows)]
     vanta_shell::host::set_style(effect);
@@ -591,14 +630,17 @@ fn push(m: &Mods) {
         start_menu_rules(&m.start_theme),
     );
     crate::shell_hosts::set_rules(crate::shell_hosts::Host::Panel, panel_rules(&m.panel_theme));
-    std::thread::spawn(move || apply(&rules, any));
+    std::thread::spawn(move || apply(&rules, &files, any));
 }
 
 #[cfg(windows)]
-fn write_rules(rules: &str) {
+fn write_rules(rules: &str, files: &str) {
     use winreg::enums::HKEY_CURRENT_USER;
     if let Ok((k, _)) = winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(vanta_shell::KEY) {
         let _ = k.set_value("Rules", &rules.to_owned());
+        // File Explorer's, apart: its windows can be in an Explorer of
+        // their own, which reads only these.
+        let _ = k.set_value("FileRules", &files.to_owned());
         // What the engine said of the rules before no longer holds.
         let _ = k.delete_value("Unmatched");
     }
@@ -625,6 +667,44 @@ mod live {
     /// Something is chosen, so the engine is wanted.
     static ON: AtomicBool = AtomicBool::new(false);
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// File Explorer has a look, so its windows are given the engine.
+    static FILES_ON: AtomicBool = AtomicBool::new(false);
+    static FILES_WATCH: AtomicBool = AtomicBool::new(false);
+
+    /// Every File Explorer window gets the engine on its own thread (each
+    /// has its own XAML), once, as it appears: looked for every two seconds
+    /// while File Explorer has a look.
+    fn watch_folder_windows() {
+        if FILES_WATCH.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        std::thread::spawn(|| {
+            let mut seen: Vec<isize> = Vec::new();
+            loop {
+                if !FILES_ON.load(Ordering::Relaxed) || shell_guard::allowed().is_err() {
+                    // A look chosen again later reaches the open windows
+                    // through the engine already in them.
+                    std::thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
+                let open = vanta_shell::host::folder_windows();
+                seen.retain(|w| open.contains(w));
+                for window in open {
+                    if seen.contains(&window) {
+                        continue;
+                    }
+                    let Some(dll) = engine_copy() else {
+                        break;
+                    };
+                    match vanta_shell::host::inject_window(&dll, window) {
+                        Ok(()) => seen.push(window),
+                        Err(e) => log(&format!("a folder window: {e}")),
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
+    }
 
     fn load_now() {
         let _one = ONE
@@ -658,7 +738,8 @@ mod live {
     /// and the user is told once.
     fn trip() {
         ON.store(false, Ordering::Relaxed);
-        write_rules("");
+        FILES_ON.store(false, Ordering::Relaxed);
+        write_rules("", "");
         vanta_shell::host::set_style("normal");
         log(&format!(
             "stopped: Explorer ended within {} seconds of the engine being loaded, {} times in a row",
@@ -672,9 +753,26 @@ mod live {
         );
     }
 
-    pub(super) fn apply(rules: &str, any: bool) {
-        write_rules(rules);
+    /// File Explorer's windows as Windows draws them (the choice stays
+    /// saved).
+    pub(super) fn files_off() {
+        use winreg::enums::HKEY_CURRENT_USER;
+        FILES_ON.store(false, Ordering::Relaxed);
+        if let Ok((k, _)) =
+            winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(vanta_shell::KEY)
+        {
+            let _ = k.set_value("FileRules", &String::new());
+        }
+        vanta_shell::host::refresh();
+    }
+
+    pub(super) fn apply(rules: &str, files: &str, any: bool) {
+        write_rules(rules, files);
         ON.store(any, Ordering::Relaxed);
+        FILES_ON.store(!files.is_empty(), Ordering::Relaxed);
+        if !files.is_empty() {
+            watch_folder_windows();
+        }
         if any || LOADED_IN.load(Ordering::Relaxed) != 0 {
             load_now();
         }
@@ -714,7 +812,7 @@ mod live {
 use live::apply;
 
 #[cfg(not(windows))]
-fn apply(_rules: &str, _any: bool) {}
+fn apply(_rules: &str, _files: &str, _any: bool) {}
 /// The engine as Explorer loads it: a copy of the installed one, named by
 /// its size and date (Explorer keeps a loaded copy open for its life, so
 /// an update of VANTA writes a new copy instead).
@@ -734,6 +832,9 @@ fn engine_copy() -> Option<std::path::PathBuf> {
         .join("shell");
     std::fs::create_dir_all(&dir).ok()?;
     let dst = dir.join(format!("vanta_shell-{}-{stamp}.dll", meta.len()));
+    // One copy at a time: two threads may ask for it at VANTA's start.
+    static COPYING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = COPYING.lock_safe();
     if !dst.exists() {
         std::fs::copy(&src, &dst).ok()?;
     }
@@ -764,6 +865,7 @@ mod tests {
                             dock_hover: true,
                             start_theme: String::new(),
                             panel_theme: String::new(),
+                            files_theme: String::new(),
                         };
                         let mut seen = std::collections::BTreeSet::new();
                         for line in rules(&m).lines() {
@@ -784,6 +886,9 @@ mod tests {
     fn every_start_theme_has_rules_but_windows() {
         for (id, _) in START_THEMES {
             assert_eq!(start_menu_rules(id).is_empty(), id.is_empty(), "{id}");
+        }
+        for (id, _) in FILES_THEMES {
+            assert_eq!(files_rules(id).is_empty(), id.is_empty(), "{id}");
         }
         for (id, _) in PANEL_THEMES {
             assert_eq!(panel_rules(id).is_empty(), id.is_empty(), "{id}");

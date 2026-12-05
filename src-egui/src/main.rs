@@ -847,6 +847,7 @@ fn main() {
             }
         }
     }
+
     // A development build can be told to quit by itself after some seconds,
     // the way "Quit" in the tray menu does, to check what quitting leaves.
     if cfg!(debug_assertions) {

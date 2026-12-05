@@ -112,6 +112,15 @@ const PICTURES: &[(&str, &[u8])] = &[
     ),
     ("theme-", include_bytes!("../../assets/previews/theme-.png")),
     ("dock-0", include_bytes!("../../assets/previews/dock-0.png")),
+    ("files-", include_bytes!("../../assets/previews/files-.png")),
+    (
+        "files-seamless",
+        include_bytes!("../../assets/previews/files-seamless.png"),
+    ),
+    (
+        "files-accent",
+        include_bytes!("../../assets/previews/files-accent.png"),
+    ),
     ("panel-", include_bytes!("../../assets/previews/panel-.png")),
     (
         "panel-glass",

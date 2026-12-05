@@ -240,6 +240,18 @@ pub fn start() {
     }
 }
 
+/// Windows' accent colour (its usual blue where it can't be read).
+pub fn accent_colour() -> [u8; 3] {
+    #[cfg(windows)]
+    {
+        win::accent()
+    }
+    #[cfg(not(windows))]
+    {
+        [0, 120, 215]
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use super::{dress, showing, title_bars_here, Dress, PLAIN};
@@ -388,7 +400,7 @@ mod win {
     }
 
     /// Windows' accent colour.
-    fn accent() -> [u8; 3] {
+    pub(crate) fn accent() -> [u8; 3] {
         let (mut argb, mut opaque) = (0u32, BOOL(0));
         // SAFETY: both are live for the call.
         if unsafe { DwmGetColorizationColor(&mut argb, &mut opaque) }.is_err() {

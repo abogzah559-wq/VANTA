@@ -50,11 +50,85 @@ pub(crate) struct Engine {
     queued: bool,
     /// Clear what the rules set before the next run (they changed).
     reset: bool,
+    /// The engine's own window on this XAML thread, when the thread's
+    /// dispatcher isn't one the engine can use (File Explorer's newer
+    /// XAML): a message to it runs the styling there. 0: none.
+    post: isize,
+}
+
+/// The message that asks [`post_window`]'s window to style an engine's
+/// queued elements (its index in `wparam`).
+const STYLE_MESSAGE: u32 = 0x8000 + 7;
+
+/// A window of the engine's own on the calling thread, seen by nobody,
+/// through which styling is run on that thread. 0 if it can't be made.
+pub(crate) fn post_window() -> isize {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, RegisterClassW, HWND_MESSAGE, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WNDCLASSW,
+    };
+    unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if msg == STYLE_MESSAGE {
+            style_now(w.0);
+            return LRESULT(0);
+        }
+        // SAFETY: every other message goes to Windows' own handling.
+        unsafe { DefWindowProcW(h, msg, w, l) }
+    }
+    let class = wide("VantaShellPost");
+    // SAFETY: a class of our own (registering it again just fails) and a
+    // message-only window of it on this thread; the names are alive for
+    // the calls.
+    unsafe {
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            lpszClassName: PCWSTR(class.as_ptr()),
+            ..Default::default()
+        };
+        RegisterClassW(&wc);
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            PCWSTR(class.as_ptr()),
+            PCWSTR::null(),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            None,
+            None,
+        )
+        .map_or(0, |h| h.0 as isize)
+    }
+}
+
+/// The XAML thread's own dispatcher, when it is the kind the engine can
+/// hand work to.
+fn core_dispatcher(diag: Option<&IXamlDiagnostics>) -> Option<windows::UI::Core::CoreDispatcher> {
+    let mut p = std::ptr::null_mut();
+    // SAFETY: an out pointer; the result is owned (wrapped below).
+    let hr = unsafe { diag?.GetDispatcher(&mut p) };
+    if hr.is_err() || p.is_null() {
+        return None;
+    }
+    // SAFETY: an owned interface pointer from the call above.
+    let insp = unsafe { windows::core::IInspectable::from_raw(p) };
+    insp.cast().ok()
 }
 
 impl Engine {
+    /// Called on the XAML thread the engine is for.
     pub(crate) fn new(vts: IVisualTreeService, diag: Option<IXamlDiagnostics>) -> Self {
+        let post = if core_dispatcher(diag.as_ref()).is_some() {
+            0
+        } else {
+            post_window()
+        };
         Self {
+            post,
             vts,
             diag,
             roots: Vec::new(),
@@ -361,27 +435,42 @@ fn style_element(
 /// Styles the queued elements of engine `idx` on its XAML thread, through
 /// that thread's own dispatcher (after the tree change has finished).
 fn schedule_styling(idx: usize) {
-    let dispatcher = {
+    let (post, diag) = {
         let guard = ENGINES
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(d) = guard.get(idx).and_then(|e| e.diag.clone()) else {
+        let Some(e) = guard.get(idx) else {
             return;
         };
-        let mut p = std::ptr::null_mut();
-        // SAFETY: an out pointer; the result is owned (wrapped below).
-        let hr = unsafe { d.GetDispatcher(&mut p) };
-        if hr.is_err() || p.is_null() {
-            return;
-        }
-        // SAFETY: an owned interface pointer from the call above.
-        let insp = unsafe { windows::core::IInspectable::from_raw(p) };
-        let Ok(dispatcher) = insp.cast::<windows::UI::Core::CoreDispatcher>() else {
-            return;
+        (e.post, e.diag.clone())
+    };
+    if post != 0 {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        // SAFETY: the engine's own window on that thread; if it is gone
+        // the message goes nowhere.
+        let _ = unsafe {
+            windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                Some(HWND(post as *mut std::ffi::c_void)),
+                STYLE_MESSAGE,
+                WPARAM(idx),
+                LPARAM(0),
+            )
         };
-        dispatcher
+        return;
+    }
+    let Some(dispatcher) = core_dispatcher(diag.as_ref()) else {
+        return;
     };
     let handler = windows::UI::Core::DispatchedHandler::new(move || {
+        style_now(idx);
+        Ok(())
+    });
+    let _ = dispatcher.RunAsync(windows::UI::Core::CoreDispatcherPriority::Low, &handler);
+}
+
+/// Styles the queued elements of engine `idx`: called on its XAML thread.
+fn style_now(idx: usize) {
+    {
         let _ = std::panic::catch_unwind(|| {
             let rules = RULES
                 .lock()
@@ -464,9 +553,7 @@ fn schedule_styling(idx: usize) {
                 }
             }
         });
-        Ok(())
-    });
-    let _ = dispatcher.RunAsync(windows::UI::Core::CoreDispatcherPriority::Low, &handler);
+    }
 }
 
 /// Clears everything set by rules and applies the current rules again

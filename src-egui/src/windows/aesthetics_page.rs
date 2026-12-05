@@ -1329,6 +1329,31 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
                 }
             },
         );
+        live_block(
+            ui,
+            dc,
+            "File Explorer",
+            "The tabs, the address bar and the buttons under it, as one surface",
+            |ui| {
+                let pictures: Vec<String> = shell_mods::FILES_THEMES
+                    .iter()
+                    .map(|(id, _)| format!("files-{id}"))
+                    .collect();
+                let options: Vec<(String, &str, &str)> = shell_mods::FILES_THEMES
+                    .iter()
+                    .zip(&pictures)
+                    .map(|((id, name), pic)| ((*id).to_owned(), *name, pic.as_str()))
+                    .collect();
+                if let Some(v) =
+                    picture_options(ui, dc, "files-theme", &mut m.files_theme, &options)
+                {
+                    over = Some(shell_mods::Mods {
+                        files_theme: v,
+                        ..m.clone()
+                    });
+                }
+            },
+        );
         // The clock and the date.
         live_block(
             ui,

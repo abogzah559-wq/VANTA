@@ -1654,5 +1654,7 @@ The Start menu closed twice with this look on, so it is left as Windows draws it
 Quick settings	الإعدادات السريعة
 The panel that opens from the network and sound icons	اللوحة التي تفتح من أيقونتَي الشبكة والصوت
 Quick settings closed twice with this look on, so it is left as Windows draws it until VANTA starts again.	أُغلقت الإعدادات السريعة مرتين مع هذا المظهر، فتُركت بشكل ويندوز الأصلي إلى أن يُعاد تشغيل VANTA.
+Seamless	موحّد
+The tabs, the address bar and the buttons under it, as one surface	الألسنة وشريط العنوان والأزرار تحته كسطح واحد
 Icons grow under the pointer	تكبير الأيقونة تحت المؤشر
 As on a dock: the app under the pointer lifts a little	كما في الـDock: أيقونة البرنامج الذي تحت المؤشر ترتفع قليلاً

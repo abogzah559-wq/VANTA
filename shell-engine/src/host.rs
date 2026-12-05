@@ -203,12 +203,82 @@ pub fn pid_of(exe: &str) -> Option<u32> {
 /// top-level window is asked for, one after the other. Returns the
 /// process it was loaded into.
 pub fn inject_into(dll: &std::path::Path, exe: &str) -> Result<u32, String> {
+    let pid = pid_of(exe).ok_or("it isn't running")?;
+    inject_into_pid(dll, pid).map(|()| pid)
+}
+
+/// Every File Explorer window that is open, as a number that names it.
+pub fn folder_windows() -> Vec<isize> {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    let class = wide("CabinetWClass");
+    let mut found = Vec::new();
+    let mut at = None;
+    for _ in 0..2_000 {
+        // SAFETY: walks the top-level windows of that class; `at` is the
+        // one before.
+        let Ok(h) = (unsafe { FindWindowExW(None, at, PCWSTR(class.as_ptr()), PCWSTR::null()) })
+        else {
+            break;
+        };
+        found.push(h.0 as isize);
+        at = Some(h);
+    }
+    found
+}
+
+/// Loads the engine (`dll`) on the thread of one File Explorer window (from
+/// [`folder_windows`]): each such window has a thread, and XAML, of its
+/// own. The engine starts there once, however often this is asked.
+pub fn inject_window(dll: &std::path::Path, window: isize) -> Result<(), String> {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        RegisterWindowMessageW, SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx,
+        HOOKPROC, SMTO_ABORTIFHUNG, WH_CALLWNDPROC,
+    };
+    let window = HWND(window as *mut std::ffi::c_void);
+    // SAFETY: only asks whose the window is (0 if it is gone).
+    let thread = unsafe { GetWindowThreadProcessId(window, None) };
+    if thread == 0 {
+        return Err("the window is gone".into());
+    }
+    let path = wide(&dll.to_string_lossy());
+    let msg_name = wide(crate::LOAD_MESSAGE);
+    // SAFETY: as in `inject_into_pid`: our own library, loaded here only to
+    // hand Windows its hook, which is taken away once the thread has run it.
+    unsafe {
+        let module = LoadLibraryW(PCWSTR(path.as_ptr()))
+            .map_err(|e| format!("can't open the engine ({e})"))?;
+        let proc = GetProcAddress(module, windows::core::s!("VantaCallWndHook"))
+            .ok_or("the engine has no hook")?;
+        let proc: HOOKPROC = Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            unsafe extern "system" fn(i32, WPARAM, LPARAM) -> windows::Win32::Foundation::LRESULT,
+        >(proc));
+        let msg = RegisterWindowMessageW(PCWSTR(msg_name.as_ptr()));
+        let hook = SetWindowsHookExW(WH_CALLWNDPROC, proc, Some(module.into()), thread)
+            .map_err(|e| format!("its thread couldn't be reached ({e})"))?;
+        let mut out = 0usize;
+        SendMessageTimeoutW(
+            window,
+            msg,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            5_000,
+            Some(&mut out),
+        );
+        let _ = UnhookWindowsHookEx(hook);
+    }
+    Ok(())
+}
+
+/// [`inject_into`], for a process known by its id.
+pub fn inject_into_pid(dll: &std::path::Path, pid: u32) -> Result<(), String> {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, RegisterWindowMessageW, SendMessageTimeoutW, SetWindowsHookExW,
         UnhookWindowsHookEx, HOOKPROC, SMTO_ABORTIFHUNG, WH_CALLWNDPROC,
     };
-    let pid = pid_of(exe).ok_or("it isn't running")?;
     let mut targets: Vec<(u32, HWND)> = Vec::new();
     let mut at: Option<HWND> = None;
     for _ in 0..20_000 {
@@ -264,7 +334,7 @@ pub fn inject_into(dll: &std::path::Path, exe: &str) -> Result<u32, String> {
             return Err("no thread of it could be reached".into());
         }
     }
-    Ok(pid)
+    Ok(())
 }
 
 /// True once a loaded engine has found the taskbar's background.

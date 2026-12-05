@@ -75,6 +75,21 @@ impl IObjectWithSite_Impl for Tap_Impl {
             if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
                 return;
             }
+            // Outside the taskbar's Explorer VANTA's signal can't be
+            // heard (an app container) or isn't this process's to take (an
+            // Explorer of folder windows only): the rules are looked at a
+            // few times a second instead.
+            if crate::util::home() != crate::util::Home::Explorer {
+                let mut read = crate::util::rules_text();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    let now = crate::util::rules_text();
+                    if now != read {
+                        read = now;
+                        let _ = std::panic::catch_unwind(restyle_all);
+                    }
+                }
+            }
             // Then: read the look again whenever VANTA asks.
             let name = wide(STYLE_EVENT);
             // SAFETY: a named auto-reset event of our own.
@@ -85,21 +100,9 @@ impl IObjectWithSite_Impl for Tap_Impl {
             // Explorer puts its own window effect back now and then
             // (Start opening, a theme change), so it is laid again a
             // few times a second as well as when asked.
-            let explorer = crate::util::home() == crate::util::Home::Explorer;
-            let mut read = crate::util::rules_text();
             loop {
                 // SAFETY: our event handle.
                 let r = unsafe { WaitForSingleObject(ev, 250) };
-                if r == WAIT_TIMEOUT && !explorer {
-                    // VANTA can't reach an event inside an app container:
-                    // the rules' file is looked at instead.
-                    let now = crate::util::rules_text();
-                    if now != read {
-                        read = now;
-                        let _ = std::panic::catch_unwind(restyle_all);
-                    }
-                    continue;
-                }
                 if r == WAIT_TIMEOUT {
                     let _ = std::panic::catch_unwind(report_unmatched);
                     let s = style();
@@ -111,9 +114,7 @@ impl IObjectWithSite_Impl for Tap_Impl {
                 if r.0 != 0 {
                     break;
                 }
-                if explorer {
-                    let _ = std::panic::catch_unwind(apply_chosen);
-                }
+                let _ = std::panic::catch_unwind(apply_chosen);
                 let _ = std::panic::catch_unwind(restyle_all);
             }
         });
@@ -287,6 +288,113 @@ fn start_here() -> bool {
     }
 }
 
+/// The newer XAML (WinUI 3) that File Explorer's windows are drawn with,
+/// if this process has it loaded: the library of the Windows App Runtime
+/// that has its diagnostics' way in.
+fn winui_library() -> Option<windows::Win32::Foundation::HMODULE> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, MODULEENTRY32W, TH32CS_SNAPMODULE,
+    };
+    // SAFETY: a snapshot of this process's own modules, walked and closed
+    // here.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0).ok()?;
+        let mut entry = MODULEENTRY32W {
+            dwSize: std::mem::size_of::<MODULEENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = None;
+        if Module32FirstW(snap, &mut entry).is_ok() {
+            loop {
+                let len = entry
+                    .szExePath
+                    .iter()
+                    .position(|c| *c == 0)
+                    .unwrap_or(entry.szExePath.len());
+                let path = String::from_utf16_lossy(&entry.szExePath[..len]).to_lowercase();
+                if path.ends_with("\\microsoft.internal.frameworkudk.dll")
+                    && path.contains("windowsappruntime")
+                {
+                    found = Some(entry.hModule);
+                    break;
+                }
+                if Module32NextW(snap, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = windows::Win32::Foundation::CloseHandle(snap);
+        found
+    }
+}
+
+/// Starts the newer XAML's diagnostics from this thread, with this library
+/// as the tool: a File Explorer window's own thread, through the hook.
+fn start_winui_here() {
+    thread_local! {
+        static TRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    static NAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if TRIED.with(std::cell::Cell::get) || !first_engine_here() {
+        return;
+    }
+    let Some(lib) = winui_library() else {
+        return;
+    };
+    use windows::Win32::System::LibraryLoader::{
+        GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+        GET_MODULE_HANDLE_EX_FLAG_PIN,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+    // SAFETY: as in `start_here`: our own module pinned and named, the
+    // export looked up by name and only called if present.
+    unsafe {
+        let mut me = windows::Win32::Foundation::HMODULE::default();
+        if GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            PCWSTR(start_winui_here as *const () as *const u16),
+            &mut me,
+        )
+        .is_err()
+        {
+            return;
+        }
+        let mut path = [0u16; 1024];
+        let n = GetModuleFileNameW(Some(me), &mut path) as usize;
+        if n == 0 {
+            return;
+        }
+        let path: Vec<u16> = path[..n].iter().copied().chain(Some(0)).collect();
+        let Some(f) = GetProcAddress(lib, windows::core::s!("InitializeXamlDiagnosticsEx")) else {
+            log("hook: the newer XAML has no diagnostics export");
+            TRIED.with(|t| t.set(true));
+            return;
+        };
+        let init: InitXamlDiag = std::mem::transmute(f);
+        let k = NAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let name = wide(&format!("WinUIVisualDiagConnection{k}"));
+        let empty = wide("");
+        let r = init(
+            PCWSTR(name.as_ptr()),
+            GetCurrentProcessId(),
+            PCWSTR(empty.as_ptr()),
+            PCWSTR(path.as_ptr()),
+            GUID::from_u128(CLSID_TAP),
+            PCWSTR::null(),
+        );
+        log(&format!(
+            "hook: newer XAML start {k} on os thread {}: 0x{:08x}",
+            GetCurrentThreadId(),
+            r.0
+        ));
+        // ERROR_NOT_FOUND: this thread has none of it (asked again when
+        // the hook comes back to it).
+        if r.0 as u32 != 0x8007_0490 {
+            TRIED.with(|t| t.set(true));
+        }
+    }
+}
+
 /// The hook VANTA sets on the taskbar's thread: on VANTA's message it
 /// starts the engine there, once.
 ///
@@ -310,9 +418,17 @@ pub unsafe extern "system" fn VantaCallWndHook(
         let name = wide(super::LOAD_MESSAGE);
         // SAFETY: a NUL-terminated name.
         let ours = unsafe { RegisterWindowMessageW(PCWSTR(name.as_ptr())) };
-        if msg == ours && !DONE.with(std::cell::Cell::get) {
-            let started = std::panic::catch_unwind(start_here).unwrap_or(true);
-            DONE.with(|d| d.set(started));
+        if msg == ours {
+            if !DONE.with(std::cell::Cell::get) {
+                let started = std::panic::catch_unwind(start_here).unwrap_or(true);
+                DONE.with(|d| d.set(started));
+            }
+            if matches!(
+                crate::util::home(),
+                crate::util::Home::Explorer | crate::util::Home::Files
+            ) {
+                let _ = std::panic::catch_unwind(start_winui_here);
+            }
         }
     }
     // SAFETY: passes the call on, as every hook must.
