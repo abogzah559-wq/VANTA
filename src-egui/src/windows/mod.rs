@@ -12,6 +12,7 @@ pub mod kits_ui;
 pub mod live_preview;
 pub mod previews;
 pub mod profile_look;
+pub mod search;
 pub mod settings;
 pub mod status;
 pub mod tweaks_page;

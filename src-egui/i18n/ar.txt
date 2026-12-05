@@ -1677,3 +1677,5 @@ Teal	فيروزي
 Grey	رمادي
 Double-click hides the icons	نقرة مزدوجة تخفي الأيقونات
 Double-click an empty spot of the desktop to clear it, and again to bring the icons back (while VANTA runs)	انقر مرتين على مكان فارغ في سطح المكتب لإخلائه، ومرة أخرى لإرجاع الأيقونات (ما دام VANTA يعمل)
+Search settings	ابحث في الإعدادات
+Nothing found	لا نتائج

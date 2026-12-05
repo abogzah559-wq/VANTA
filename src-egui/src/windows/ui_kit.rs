@@ -1323,6 +1323,98 @@ pub fn nav_item(
     resp
 }
 
+/// The sidebar's search box: a quiet field with a magnifier, lit while
+/// typed in.
+pub fn search_field(
+    ui: &mut Ui,
+    dc: &DialogColors,
+    id: egui::Id,
+    text: &mut String,
+    hint: &str,
+) -> Response {
+    let focused = ui.memory(|m| m.has_focus(id));
+    let lit = ui
+        .ctx()
+        .animate_bool_with_time(id.with("lit"), focused, 0.18);
+    let border = dc.card_border.lerp_to_gamma(dc.tab_active, lit * 0.8);
+    egui::Frame::new()
+        .fill(dc.inset)
+        .stroke(Stroke::new(1.0, border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            row(ui, |ui| {
+                let (glass, _) = ui.allocate_exact_size(vec2(14.0, 16.0), Sense::hover());
+                let p = ui.painter();
+                let c = glass.center() + vec2(-1.0, -1.0);
+                p.circle_stroke(c, 4.5, Stroke::new(1.5, dc.muted));
+                p.line_segment(
+                    [c + vec2(3.3, 3.3), c + vec2(6.5, 6.5)],
+                    Stroke::new(1.5, dc.muted),
+                );
+                ui.add_space(6.0);
+                ui.add(
+                    egui::TextEdit::singleline(text)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .hint_text(crate::i18n::tr(hint))
+                        .text_color(dc.text)
+                        .desired_width(f32::INFINITY),
+                )
+            })
+        })
+        .inner
+}
+
+/// A search result in the sidebar: the option's name, and under it the
+/// page it is on.
+pub fn result_item(ui: &mut Ui, dc: &DialogColors, title: &str, page: &str) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let over = motion::hover(ui.ctx(), resp.id, resp.hovered());
+        let p = ui.painter();
+        if over > 0.0 {
+            p.rect_filled(rect, CornerRadius::same(8), dc.inner.gamma_multiply(over));
+        }
+        let (x, anchor) = if rtl() {
+            (rect.right() - 12.0, egui::Align2::RIGHT_CENTER)
+        } else {
+            (rect.left() + 12.0, egui::Align2::LEFT_CENTER)
+        };
+        // A long name ends in "…" instead of running out of the sidebar.
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            crate::i18n::tr(title).to_owned(),
+            crate::fonts::medium(13.5),
+            dc.title,
+        );
+        job.wrap = egui::text::TextWrapping {
+            max_width: rect.width() - 24.0,
+            max_rows: 1,
+            break_anywhere: true,
+            overflow_character: Some('…'),
+        };
+        let name = p.layout_job(job);
+        let left = if rtl() { x - name.size().x } else { x };
+        p.galley(
+            pos2(left, rect.center().y - 8.0 - name.size().y / 2.0),
+            name,
+            dc.title,
+        );
+        p.text(
+            pos2(x, rect.center().y + 10.0),
+            anchor,
+            crate::i18n::tr(page),
+            FontId::proportional(11.0),
+            dc.muted,
+        );
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    ui.add_space(2.0);
+    resp
+}
+
 /// Good / attention / bad, for [`status`].
 pub const C_GOOD: Color32 = Color32::from_rgb(48, 209, 88);
 pub const C_ATTENTION: Color32 = Color32::from_rgb(255, 179, 71);

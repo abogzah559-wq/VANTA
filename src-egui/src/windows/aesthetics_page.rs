@@ -601,6 +601,12 @@ fn block_of(
     ui.add_space(16.0);
 }
 
+/// Opens the page at one of its sections the next time it shows (0 Taskbar,
+/// 1 Desktop, 2 Windows and colours, 3 Handy extras): a search result.
+pub fn open_section(section: usize) {
+    state().lock_safe().category = section;
+}
+
 pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings) {
     ui_kit::page_header(
         ui,

@@ -44,6 +44,8 @@ pub struct SettingsLink<'a> {
 pub struct ControlUi {
     tab: Page,
     look: LookEditor,
+    /// What is typed in the sidebar's search box.
+    search: String,
 }
 
 impl ControlUi {
@@ -84,7 +86,55 @@ pub fn show(
         .exact_size(ui_kit::SIDEBAR_W)
         .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin::same(10)))
         .show(ui, |ui| {
+            // Search: Ctrl+F goes to the box, Enter opens the first
+            // result, Esc clears it.
+            let box_id = egui::Id::unique("control_search");
+            // A development build can open with something typed:
+            // TZT_RIG_SEARCH=<text>.
+            if cfg!(debug_assertions) {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| {
+                    if let Ok(text) = std::env::var("TZT_RIG_SEARCH") {
+                        ui_state.search = text;
+                    }
+                });
+            }
+            let field =
+                ui_kit::search_field(ui, dc, box_id, &mut ui_state.search, "Search settings");
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+                field.request_focus();
+            }
+            if field.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                ui_state.search.clear();
+            }
+            let hits = crate::windows::search::find(&ui_state.search, 14);
+            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let mut go: Option<crate::windows::search::Hit> =
+                entered.then(|| hits.first().cloned()).flatten();
+            // A development build can open the first result by itself
+            // (TZT_RIG_SEARCH_GO=1), as Enter does.
+            if cfg!(debug_assertions) && !hits.is_empty() {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| {
+                    if std::env::var_os("TZT_RIG_SEARCH_GO").is_some() {
+                        go = hits.first().cloned();
+                    }
+                });
+            }
+            ui.add_space(6.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
+                if !ui_state.search.trim().is_empty() {
+                    if hits.is_empty() {
+                        ui_kit::nav_header(ui, dc, "Nothing found");
+                    }
+                    for hit in &hits {
+                        let page = crate::windows::search::page_name(hit.page);
+                        if ui_kit::result_item(ui, dc, &hit.title, page).clicked() {
+                            go = Some(hit.clone());
+                        }
+                    }
+                    return;
+                }
                 ui.add_space(4.0);
                 for &(page, icon, label) in PAGES {
                     if let Some(header) = nav_section(page) {
@@ -95,6 +145,13 @@ pub fn show(
                     }
                 }
             });
+            if let Some(hit) = go {
+                ui_state.tab = hit.page;
+                if let Some(section) = hit.section {
+                    crate::windows::aesthetics_page::open_section(section);
+                }
+                ui_state.search.clear();
+            }
         });
 
     // ── The page ─────────────────────────────────────────────────────────
