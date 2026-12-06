@@ -278,15 +278,62 @@ mod win {
             .name("mouse-tweaks".into())
             .spawn(|| {
                 // SAFETY: a low-level hook needs this thread's message loop,
-                // which runs below for the life of the app.
+                // which runs below for the life of the app. The hook is in
+                // place only while one of the mouse choices is on and no
+                // game is in front: in a game the pointer goes straight to
+                // the game, with nothing of VANTA's on its way.
                 unsafe {
-                    if SetWindowsHookExW(WH_MOUSE_LL, Some(hook), None, 0).is_err() {
-                        return;
-                    }
+                    HOOK_THREAD.store(
+                        windows::Win32::System::Threading::GetCurrentThreadId(),
+                        Ordering::Relaxed,
+                    );
+                    crate::hub::on_front(|_| reconsider());
+                    let mut held = None;
                     let mut msg = MSG::default();
-                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                    loop {
+                        let want =
+                            hook_wanted(WANTED.load(Ordering::Relaxed), crate::hub::front().game);
+                        if want && held.is_none() {
+                            held = SetWindowsHookExW(WH_MOUSE_LL, Some(hook), None, 0).ok();
+                        } else if !want {
+                            if let Some(h) = held.take() {
+                                let _ =
+                                    windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(h);
+                            }
+                        }
+                        if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                            return;
+                        }
+                    }
                 }
             });
+    }
+
+    /// One of the mouse choices is on.
+    static WANTED: AtomicBool = AtomicBool::new(false);
+    /// The thread that holds the hook (0: not started).
+    static HOOK_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    /// The hook is in place only when a choice needs it and no game is in
+    /// front.
+    pub(super) fn hook_wanted(any_choice_on: bool, game_in_front: bool) -> bool {
+        any_choice_on && !game_in_front
+    }
+
+    /// Has the hook's thread decide again whether the hook should be there.
+    fn reconsider() {
+        let thread = HOOK_THREAD.load(Ordering::Relaxed);
+        if thread != 0 {
+            // SAFETY: an empty message posted to a thread of this process.
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+                    thread,
+                    windows::Win32::UI::WindowsAndMessaging::WM_NULL,
+                    windows::Win32::Foundation::WPARAM(0),
+                    windows::Win32::Foundation::LPARAM(0),
+                );
+            }
+        }
     }
 
     pub fn set_mouse(
@@ -304,8 +351,13 @@ mod win {
         if WHEEL_OPACITY.swap(wheel_opacity, Ordering::Relaxed) && !wheel_opacity {
             restore_opacity();
         }
-        if volume_wheel || alt_drag || wheel_opacity || middle_close || desktop_double {
-            ensure_hook();
+        let any = volume_wheel || alt_drag || wheel_opacity || middle_close || desktop_double;
+        // Called each frame: only a change is news.
+        if WANTED.swap(any, Ordering::Relaxed) != any {
+            if any {
+                ensure_hook();
+            }
+            reconsider();
         }
     }
 
@@ -636,4 +688,15 @@ pub fn toggle_on_top() -> Option<bool> {
     return win::toggle_on_top();
     #[cfg(not(windows))]
     None
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn the_mouse_hook_is_never_there_while_a_game_is_in_front() {
+        assert!(super::win::hook_wanted(true, false));
+        assert!(!super::win::hook_wanted(true, true));
+        assert!(!super::win::hook_wanted(false, false));
+        assert!(!super::win::hook_wanted(false, true));
+    }
 }

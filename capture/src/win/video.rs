@@ -4,7 +4,7 @@
 //! NVENC, AMF or Quick Sync). Frames never leave the graphics card until
 //! they are encoded.
 
-use super::{fail, qpc_100ns};
+use super::{clock, fail};
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -44,7 +44,18 @@ pub enum VideoRequest {
     Screenshot(std::sync::mpsc::Sender<(u32, u32, Vec<u8>)>),
     /// The next frame is a key frame (a recording starts on it).
     KeyFrame,
+    /// Stop capturing and encoding and keep what there is (the game is no
+    /// longer in front).
+    Pause,
+    /// Carry on after a pause, from a key frame.
+    Resume,
+    /// Nothing to do: wakes a paused video side so it sees `stop`.
+    Wake,
 }
+
+/// With nothing changing on the screen a frame is still encoded this often,
+/// so a clip saved then ends where it was asked.
+const STILL: i64 = 10_000_000;
 
 struct Screen {
     device: ID3D11Device,
@@ -61,6 +72,8 @@ struct Screen {
     origin: (i32, i32),
     /// The last pointer's hot spot (the pointer, then its offset).
     hotspot: Option<(isize, i32, i32)>,
+    /// The pointer was on this screen at the last look.
+    pointer_shown: bool,
 }
 
 impl Screen {
@@ -162,6 +175,7 @@ impl Screen {
                 composed,
                 origin: (left, top),
                 hotspot: None,
+                pointer_shown: false,
             };
             screen.duplicate()?;
             Ok(screen)
@@ -176,8 +190,9 @@ impl Screen {
     }
 
     /// Waits up to `ms` for a new picture and keeps it in `latest`.
-    /// Returns false when nothing new came.
-    fn grab(&mut self, ms: u32) -> Result<bool> {
+    /// Returns false when nothing a frame would show came: no new picture
+    /// and, with `pointer`, no move of a pointer that is drawn.
+    fn grab(&mut self, ms: u32, pointer: bool) -> Result<bool> {
         if self.dup.is_none() {
             // Lost (a UAC prompt, a mode change): try again.
             if self.duplicate().is_err() {
@@ -204,7 +219,14 @@ impl Screen {
                 unsafe {
                     let _ = dup.ReleaseFrame();
                 }
-                Ok(new)
+                let mut moved = false;
+                if pointer && info.LastMouseUpdateTime != 0 {
+                    let shown = info.PointerPosition.Visible.as_bool();
+                    // Shown and moved, or just hidden.
+                    moved = shown || self.pointer_shown;
+                    self.pointer_shown = shown;
+                }
+                Ok(new || moved)
             }
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => Ok(false),
             Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
@@ -215,8 +237,11 @@ impl Screen {
         }
     }
 
-    /// The picture to encode: the latest one, with the pointer when asked.
-    fn compose(&mut self, cursor: bool) {
+    /// The picture to encode. True when it is in `composed` (the latest
+    /// one with the pointer drawn on it); false when there is no pointer to
+    /// draw (not asked for, hidden as games do, or off this screen) and the
+    /// latest picture is encoded as it is, with no copy made.
+    fn compose(&mut self, cursor: bool) -> bool {
         use windows::Win32::Graphics::Gdi::DeleteObject;
         use windows::Win32::UI::WindowsAndMessaging::{
             DrawIconEx, GetCursorInfo, GetIconInfo, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, ICONINFO,
@@ -225,16 +250,15 @@ impl Screen {
         // before the texture is used again; GDI bitmaps from GetIconInfo
         // are deleted.
         unsafe {
-            self.ctx.CopyResource(&self.composed, &self.latest);
             if !cursor {
-                return;
+                return false;
             }
             let mut info = CURSORINFO {
                 cbSize: std::mem::size_of::<CURSORINFO>() as u32,
                 ..Default::default()
             };
             if GetCursorInfo(&mut info).is_err() || info.flags.0 & CURSOR_SHOWING.0 == 0 {
-                return;
+                return false;
             }
             let id = info.hCursor.0 as isize;
             let (hx, hy) = match self.hotspot {
@@ -259,15 +283,17 @@ impl Screen {
             let x = info.ptScreenPos.x - self.origin.0 - hx;
             let y = info.ptScreenPos.y - self.origin.1 - hy;
             if x < -64 || y < -64 || x > self.width as i32 || y > self.height as i32 {
-                return;
+                return false;
             }
             let Ok(surface) = self.composed.cast::<IDXGISurface1>() else {
-                return;
+                return false;
             };
+            self.ctx.CopyResource(&self.composed, &self.latest);
             if let Ok(hdc) = surface.GetDC(false) {
                 let _ = DrawIconEx(hdc, x, y, info.hCursor.into(), 0, 0, 0, None, DI_NORMAL);
                 let _ = surface.ReleaseDC(None);
             }
+            true
         }
     }
 
@@ -351,6 +377,9 @@ struct Converter {
     vctx: ID3D11VideoContext,
     processor: ID3D11VideoProcessor,
     input: ID3D11VideoProcessorInputView,
+    /// The view of the screen's latest picture, used when there is no
+    /// pointer to draw.
+    plain: ID3D11VideoProcessorInputView,
     /// Encoder input textures, used in turn (the encoder may still hold
     /// the last few).
     pool: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
@@ -399,6 +428,15 @@ impl Converter {
                 Some(&mut input),
             )?;
             let input = input.ok_or_else(|| fail("no input view"))?;
+            // The latest picture itself, for frames with no pointer to draw.
+            let mut plain = None;
+            vdev.CreateVideoProcessorInputView(
+                &screen.latest,
+                &enumerator,
+                &in_desc,
+                Some(&mut plain),
+            )?;
+            let plain = plain.ok_or_else(|| fail("no input view"))?;
             let out_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
                 ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
                 Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
@@ -438,14 +476,17 @@ impl Converter {
                 vctx,
                 processor,
                 input,
+                plain,
                 pool,
                 next: 0,
             })
         }
     }
 
-    /// Converts the screen's latest picture into the next pool texture.
-    fn convert(&mut self) -> Result<ID3D11Texture2D> {
+    /// Converts the screen's picture into the next pool texture: the one
+    /// with the pointer drawn (`composed`), or the latest one as it is.
+    fn convert(&mut self, composed: bool) -> Result<ID3D11Texture2D> {
+        let input = if composed { &self.input } else { &self.plain };
         let (tex, view) = &self.pool[self.next];
         self.next = (self.next + 1) % self.pool.len();
         let stream = D3D11_VIDEO_PROCESSOR_STREAM {
@@ -455,7 +496,7 @@ impl Converter {
             PastFrames: 0,
             FutureFrames: 0,
             ppPastSurfaces: std::ptr::null_mut(),
-            pInputSurface: ManuallyDrop::new(Some(self.input.clone())),
+            pInputSurface: ManuallyDrop::new(Some(input.clone())),
             ppFutureSurfaces: std::ptr::null_mut(),
             ppPastSurfacesRight: std::ptr::null_mut(),
             pInputSurfaceRight: ManuallyDrop::new(None),
@@ -685,23 +726,7 @@ impl Encoder {
     }
 }
 
-/// The size the video is encoded at: the screen's, scaled down to
-/// `max_height` if taller, both even (NV12 needs it).
-pub fn output_size(w: u32, h: u32, max_height: u32) -> (u32, u32) {
-    let (w, h) = if max_height > 0 && h > max_height {
-        let nw = (u64::from(w) * u64::from(max_height) / u64::from(h)) as u32;
-        (nw, max_height)
-    } else {
-        (w, h)
-    };
-    (w & !1, h & !1)
-}
-
-/// The bitrate for a size, frame rate and quality (bits per pixel per frame).
-pub fn bitrate(w: u32, h: u32, fps: u32, bpp: f64) -> u32 {
-    let b = f64::from(w) * f64::from(h) * f64::from(fps) * bpp;
-    b.clamp(2_000_000.0, 120_000_000.0) as u32
-}
+pub use crate::protocol::{bitrate, output_size};
 
 /// Runs the video side until `stop`: frames go to `sink`, requests are
 /// served between frames. Returns the encoded size once started (through
@@ -721,11 +746,16 @@ pub fn run(
     let enc = Encoder::new(&screen.device, w, h, fps, rate)?;
     ready(w, h, rate);
     // A first picture, so the first frames are not black.
-    let _ = screen.grab(100)?;
+    let _ = screen.grab(100, false)?;
 
     let period = 10_000_000 / i64::from(fps);
-    let mut next = qpc_100ns();
-    while !stop.load(Ordering::Relaxed) {
+    let mut next = clock::now();
+    let mut paused = false;
+    // Something a frame would show changed since the last one encoded.
+    let mut changed = true;
+    let mut key = false;
+    let mut last = next - STILL;
+    'run: while !stop.load(Ordering::Relaxed) {
         // SAFETY: a live event generator; blocks until the encoder asks.
         let event = unsafe {
             enc.events
@@ -734,33 +764,90 @@ pub fn run(
         // SAFETY: a live event.
         let kind = unsafe { event.GetType()? };
         if kind == METransformNeedInput.0 as u32 {
-            // Keep the latest picture fresh until this frame's time.
+            // The encoder waits for this frame for as long as it takes:
+            // through a pause, and while nothing on the screen changes.
             loop {
-                let wait = (next - qpc_100ns()) / 10_000;
-                if wait <= 0 {
+                loop {
+                    // Paused, the only thing to wait for is a request.
+                    let req = if paused {
+                        match requests.recv() {
+                            Ok(r) => r,
+                            Err(_) => break 'run,
+                        }
+                    } else {
+                        match requests.try_recv() {
+                            Ok(r) => r,
+                            Err(_) => break,
+                        }
+                    };
+                    match req {
+                        VideoRequest::Screenshot(reply) => {
+                            if paused {
+                                // The screen is not being read: one look.
+                                let _ = screen.grab(100, false);
+                            }
+                            if let Ok(px) = screen.pixels() {
+                                let _ = reply.send((screen.width, screen.height, px));
+                            }
+                            if paused {
+                                screen.dup = None;
+                            }
+                        }
+                        VideoRequest::KeyFrame => key = true,
+                        VideoRequest::Pause => {
+                            if !paused {
+                                paused = true;
+                                clock::pause();
+                                // Windows stops keeping frames for us.
+                                screen.dup = None;
+                            }
+                        }
+                        VideoRequest::Resume => {
+                            if paused {
+                                paused = false;
+                                clock::resume();
+                                next = clock::now();
+                                changed = true;
+                                key = true;
+                            }
+                        }
+                        VideoRequest::Wake => {}
+                    }
+                    if stop.load(Ordering::Relaxed) {
+                        break 'run;
+                    }
+                }
+                if stop.load(Ordering::Relaxed) {
+                    break 'run;
+                }
+                let wait = next - clock::now();
+                if wait > 0 {
+                    std::thread::sleep(Duration::from_micros(wait as u64 / 10));
+                }
+                // One look a frame: Windows hands over the newest picture,
+                // however many the game drew since.
+                changed |= screen.grab(0, opts.cursor)?;
+                if changed || clock::now() - last >= STILL {
                     break;
                 }
-                screen.grab(wait as u32)?;
+                // Nothing to show: sleep until the screen changes.
+                changed |= screen.grab(250, opts.cursor)?;
             }
-            // Behind by more than a frame (a hitch): skip ahead, don't burst.
-            let now = qpc_100ns();
+            // Behind by more than a frame (a hitch, a still screen): skip
+            // ahead, don't burst.
+            let now = clock::now();
             if now - next > period * 2 {
                 next = now;
             }
-            while let Ok(req) = requests.try_recv() {
-                match req {
-                    VideoRequest::Screenshot(reply) => {
-                        if let Ok(px) = screen.pixels() {
-                            let _ = reply.send((screen.width, screen.height, px));
-                        }
-                    }
-                    VideoRequest::KeyFrame => enc.force_key(),
-                }
+            if std::mem::take(&mut key) {
+                enc.force_key();
             }
-            screen.compose(opts.cursor);
-            let tex = conv.convert()?;
+            let composed = screen.compose(opts.cursor);
+            let tex = conv.convert(composed)?;
             enc.input(&tex, next, period)?;
+            last = next;
             next += period;
+            changed = false;
         } else if kind == METransformHaveOutput.0 as u32 {
             if let Some(p) = enc.output()? {
                 sink(p);
@@ -775,22 +862,4 @@ pub fn run(
         let _ = enc.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sizes_are_even_and_scaled() {
-        assert_eq!(output_size(2560, 1440, 0), (2560, 1440));
-        assert_eq!(output_size(2560, 1440, 1080), (1920, 1080));
-        assert_eq!(output_size(1365, 767, 0), (1364, 766));
-    }
-
-    #[test]
-    fn bitrate_follows_size_and_is_bounded() {
-        assert_eq!(bitrate(1920, 1080, 60, 0.1), 12_441_600);
-        assert_eq!(bitrate(10, 10, 15, 0.1), 2_000_000);
-    }
 }

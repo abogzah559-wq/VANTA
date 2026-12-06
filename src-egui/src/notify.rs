@@ -114,12 +114,22 @@ pub fn send_as(kind: Kind, title: &str, message: &str) -> Result<(), String> {
     show().map_err(|e| e.to_string())
 }
 
-/// Windows' notification setting for VANTA, as last read by
-/// [`watch_setting`], stored with [`to_code`]: 0 on (or not read yet).
+/// Windows' notification setting for VANTA, as last read, stored with
+/// [`to_code`]: 0 on (or not read yet).
 static SETTING: AtomicU8 = AtomicU8::new(0);
+/// A read is under way.
+static READING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Why Windows doesn't show VANTA' notifications, if it doesn't.
+/// Why Windows doesn't show VANTA' notifications, if it doesn't: what was
+/// last read, and a new read started for the next call (a WinRT call, on a
+/// thread of its own). Nothing is read while nobody asks.
 pub fn off() -> Option<NotificationsOff> {
+    if !READING.swap(true, Ordering::Relaxed) {
+        std::thread::spawn(|| {
+            SETTING.store(to_code(read_setting()), Ordering::Relaxed);
+            READING.store(false, Ordering::Relaxed);
+        });
+    }
     from_code(SETTING.load(Ordering::Relaxed))
 }
 
@@ -139,16 +149,6 @@ fn from_code(code: u8) -> Option<NotificationsOff> {
         3 => Some(NotificationsOff::ByPolicy),
         _ => None,
     }
-}
-
-/// Reads Windows' notification setting for VANTA every few seconds on a
-/// thread of its own (a WinRT call; the setting changes in Windows' own
-/// window). Start once.
-pub fn watch_setting() {
-    std::thread::spawn(|| loop {
-        SETTING.store(to_code(read_setting()), Ordering::Relaxed);
-        std::thread::sleep(std::time::Duration::from_secs(3));
-    });
 }
 
 /// `None` when notifications show, or when the setting can't be read

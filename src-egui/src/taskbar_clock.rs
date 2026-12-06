@@ -52,7 +52,45 @@ pub fn preview_show(clock: Option<&Clock>) {
     *tried = clock.map(|c| (c.clone(), std::time::Instant::now()));
     if before.map(|(c, _)| c) != clock.cloned() {
         CHANGED.fetch_add(1, Ordering::Relaxed);
+        wake();
     }
+}
+
+/// A clock is being tried by its page.
+fn trying() -> bool {
+    TRIED.lock_safe().is_some()
+}
+
+/// The clock's thread (0: not started), to wake it from its sleep.
+static THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Windows said something that may have moved the taskbar or its buttons.
+static MOVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Wakes the clock's thread now, whatever it was waiting for.
+fn wake() {
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    {
+        let thread = THREAD.load(Ordering::Relaxed);
+        if thread != 0 {
+            // SAFETY: an empty message posted to a thread of this process.
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+                    thread,
+                    windows::Win32::UI::WindowsAndMessaging::WM_NULL,
+                    windows::Win32::Foundation::WPARAM(0),
+                    windows::Win32::Foundation::LPARAM(0),
+                );
+            }
+        }
+    }
+}
+
+/// How long the clock's thread sleeps when nothing is moving: to the next
+/// second with the seconds showing, to the next minute without.
+fn until_next(seconds: bool, unix_ms: i64) -> std::time::Duration {
+    let unit = if seconds { 1000 } else { 60_000 };
+    std::time::Duration::from_millis((unit - unix_ms.rem_euclid(unit)) as u64 + 15)
 }
 
 /// The page trying a clock is still showing.
@@ -96,6 +134,7 @@ pub fn set(saved: &Saved) {
     *NOW.lock_safe() = Some(saved.clone());
     *TRIED.lock_safe() = None;
     CHANGED.fetch_add(1, Ordering::Relaxed);
+    wake();
     start();
 }
 
@@ -171,6 +210,7 @@ fn drawn(
 /// the clock changed).
 pub fn nudge() {
     CHANGED.fetch_add(1, Ordering::Relaxed);
+    wake();
 }
 
 /// The weather's drawing for the clock as it is set, when it shows.
@@ -505,6 +545,19 @@ mod win {
     }
 
     const FLIP_TIME: Duration = Duration::from_millis(320);
+    /// A sleep with no end: only a message wakes the thread.
+    const FOREVER: Duration = Duration::from_millis(u32::MAX as u64);
+
+    /// Windows itself hides the taskbar until the pointer reaches it.
+    fn taskbar_hides_itself() -> bool {
+        use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_GETSTATE, APPBARDATA};
+        let mut data = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: a query with a structure of the stated size.
+        (unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data) } & 1) != 0
+    }
 
     /// A picture for a see-through window: width, height, pixels.
     type Layer = (u32, u32, Vec<u8>);
@@ -552,7 +605,27 @@ mod win {
         let mut weather_made: Option<(String, Layer)> = None;
         let mut front_before = 0isize;
         let mut raised = Instant::now();
+        // The taskbar slides (Windows hides it, or VANTA does when a window
+        // fills the screen): the clock has to follow it, by looking often.
+        let mut slides = false;
+        // What wakes this thread from its sleep: another window in front
+        // or one filling the screen, Explorer making its taskbar again, a
+        // setting of Windows changing (the taskbar's size, side or colour).
+        // SAFETY: no arguments.
+        super::THREAD.store(
+            unsafe { windows::Win32::System::Threading::GetCurrentThreadId() },
+            Ordering::Relaxed,
+        );
+        crate::hub::on_window_change(super::wake);
+        crate::hub::on_news(|_| {
+            super::MOVED.store(true, Ordering::Relaxed);
+            super::wake();
+        });
         loop {
+            if super::MOVED.swap(false, Ordering::Relaxed) {
+                located = Instant::now() - Duration::from_secs(60);
+                settling = Instant::now() + Duration::from_secs(8);
+            }
             let change = CHANGED.load(Ordering::Relaxed);
             // The chosen clock, or one being tried (which goes away by
             // itself when its page does).
@@ -575,7 +648,8 @@ mod win {
                 if cover.take().is_some() {
                     crate::shell_mods::cover_clock(None);
                 }
-                crate::layered::rest(Duration::from_millis(500));
+                // Off: asleep until it is turned on.
+                crate::layered::rest(FOREVER);
                 continue;
             }
 
@@ -650,6 +724,7 @@ mod win {
             };
             if located.elapsed() >= every {
                 located = Instant::now();
+                slides = taskbar_hides_itself() || crate::taskbar_extras::hides_when_filled();
                 light = light_taskbar();
                 if let Some(uia) = &uia {
                     for bar in &mut bars {
@@ -797,11 +872,19 @@ mod win {
                 // a third of one. With the seconds showing a card turns
                 // every second, on every taskbar: twenty, to stay light.
                 Duration::from_millis(if saved.clock.seconds { 50 } else { 33 })
-            } else {
+            } else if Instant::now() < settling || slides || super::trying() {
                 let ms = chrono::Local::now().timestamp_subsec_millis() as u64;
-                // The next second, but never longer than the next look at
-                // the taskbars.
+                // The taskbar is still making room, slides, or a clock is
+                // being tried: the next second, but never longer than the
+                // next look at the taskbars.
                 Duration::from_millis((1000 - ms.min(999)).min(250))
+            } else if crate::hub::front().game {
+                // A game is in front: nothing is drawn until it leaves.
+                FOREVER
+            } else {
+                // At rest: until the clock's next change. Anything else
+                // that matters wakes this thread (see above).
+                super::until_next(saved.clock.seconds, chrono::Local::now().timestamp_millis())
             };
             crate::layered::rest(wait);
         }

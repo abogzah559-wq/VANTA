@@ -259,6 +259,8 @@ pub fn apply_live(
         st.last_preview = st.draft.clone();
         let live = live_preview(&st.draft, &saved.lock_safe());
         *saved.lock_safe() = live;
+        // Live before it is written: whoever follows the settings hears now.
+        settings::changed();
         reload.store(true, Ordering::Relaxed);
         st.changed_at = Some(std::time::Instant::now());
         main_ctx.request_repaint_of(egui::ViewportId::ROOT);
@@ -308,6 +310,8 @@ pub fn update_live(
     change(&mut live);
     if write {
         persist(dir, &mut st, &live);
+    } else {
+        settings::changed();
     }
 }
 

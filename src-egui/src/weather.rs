@@ -147,6 +147,9 @@ pub fn reading() -> Option<Reading> {
 
 /// On VANTA's start and whenever the weather is turned on: the thread that
 /// keeps the reading fresh, once.
+/// Between two looks at whether the reading has gone stale.
+const LOOK_EVERY: Duration = Duration::from_secs(300);
+
 pub fn start() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     if current().style == Style::Hidden {
@@ -163,6 +166,8 @@ pub fn start() {
                     let saved = current();
                     let showing =
                         saved.style != Style::Hidden && crate::taskbar_clock::current().on;
+                    // Nothing goes over the network while a game is in front.
+                    let showing = showing && !crate::hub::front().game;
                     if let (true, Some(city)) = (showing, &saved.city) {
                         let fresh = last().is_some_and(|r| serves(&r, city, FRESH, unix_now()));
                         let may_try = failed_at.is_none_or(|t| t.elapsed() >= RETRY);
@@ -179,8 +184,8 @@ pub fn start() {
                         }
                     }
                     // A change of city or style wakes it; otherwise a look
-                    // a minute.
-                    if rx.recv_timeout(Duration::from_secs(60)).is_ok() {
+                    // every few minutes (a reading stays good far longer).
+                    if rx.recv_timeout(LOOK_EVERY).is_ok() {
                         failed_at = None;
                         while rx.try_recv().is_ok() {}
                     }

@@ -145,9 +145,16 @@ pub fn follow_windows_mode() {
     let _ = std::thread::Builder::new()
         .name("icons-follow-mode".into())
         .spawn(|| {
+            // Asleep until Windows says its colours changed.
+            let (tx, rx) = std::sync::mpsc::channel();
+            crate::hub::on_news(move |n| {
+                if matches!(n, crate::hub::News::Setting { name, .. } if name == "ImmersiveColorSet")
+                {
+                    let _ = tx.send(());
+                }
+            });
             let mut dark = crate::win32_dark_mode::is_system_dark_mode();
-            loop {
-                std::thread::sleep(std::time::Duration::from_secs(3));
+            while rx.recv().is_ok() {
                 let now = crate::win32_dark_mode::is_system_dark_mode();
                 if now == dark {
                     continue;

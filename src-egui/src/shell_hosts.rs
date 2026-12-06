@@ -258,19 +258,47 @@ fn tend(host: Host) {
     let _ = host;
 }
 
-/// The thread that looks at each of them every second, once.
+/// The thread that looks at each of them, started once. It sleeps until
+/// there is a reason to look: another window came to the front (Start, the
+/// panel and Settings all do when opened), Explorer restarted, or a look
+/// was just asked for. With a game in front it does nothing.
 fn watch() {
     static STARTED: std::sync::Once = std::sync::Once::new();
+    static POKE: Mutex<Option<std::sync::mpsc::Sender<()>>> = Mutex::new(None);
     STARTED.call_once(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        *POKE.lock_safe() = Some(tx.clone());
+        {
+            let tx = tx.clone();
+            crate::hub::on_window_change(move || {
+                let _ = tx.send(());
+            });
+        }
+        crate::hub::on_news(move |n| {
+            if *n == crate::hub::News::Taskbar {
+                let _ = tx.send(());
+            }
+        });
         let _ = std::thread::Builder::new()
             .name("shell-hosts".into())
-            .spawn(|| loop {
-                tend(Host::Start);
-                tend(Host::Panel);
-                tend(Host::Settings);
-                std::thread::sleep(Duration::from_secs(1));
+            .spawn(move || loop {
+                if !crate::hub::front().game {
+                    tend(Host::Start);
+                    tend(Host::Panel);
+                    tend(Host::Settings);
+                }
+                if rx.recv().is_err() {
+                    return;
+                }
+                // The window is in front a moment before its process is
+                // ready, and news comes in bursts: one look for all of it.
+                std::thread::sleep(Duration::from_millis(500));
+                while rx.try_recv().is_ok() {}
             });
     });
+    if let Some(tx) = POKE.lock_safe().as_ref() {
+        let _ = tx.send(());
+    }
 }
 
 /// How a process ended: by itself (closed) or by a fault.

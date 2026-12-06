@@ -428,26 +428,69 @@ mod win {
 
     pub fn set_hide(on: bool) {
         static STARTED: AtomicBool = AtomicBool::new(false);
-        if HIDE.swap(on, Ordering::Relaxed) && !on {
+        let was = HIDE.swap(on, Ordering::Relaxed);
+        if was && !on {
             show_again();
+        }
+        // Called each frame: only the turning on is news.
+        if on && !was {
+            if let Some(tx) = POKE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = tx.send(());
+            }
         }
         if !on || STARTED.swap(true, Ordering::AcqRel) {
             return;
         }
+        // Asleep until the windows on screen change (one made, closed,
+        // brought forward, made small or large), or this is turned on.
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        *POKE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tx.clone());
+        crate::hub::on_window_change(move || {
+            if HIDE.load(Ordering::Relaxed) {
+                let _ = tx.send(());
+            }
+        });
         let _ = std::thread::Builder::new()
             .name("taskbar-hide".into())
-            .spawn(|| loop {
-                if HIDE.load(Ordering::Relaxed) {
-                    let filled = a_window_fills_a_screen();
-                    let ours = SWITCHED.load(Ordering::Relaxed);
-                    if filled && !ours && !auto_hide() {
-                        switch(true);
-                    } else if !filled && ours {
-                        switch(false);
+            .spawn(move || {
+                let look = || {
+                    if HIDE.load(Ordering::Relaxed) {
+                        let filled = a_window_fills_a_screen();
+                        let ours = SWITCHED.load(Ordering::Relaxed);
+                        if filled && !ours && !auto_hide() {
+                            switch(true);
+                        } else if !filled && ours {
+                            switch(false);
+                        }
                     }
+                };
+                loop {
+                    look();
+                    if rx.recv().is_err() {
+                        return;
+                    }
+                    // The notice comes as the window starts to change: a
+                    // look once it has, and one more after its animation.
+                    std::thread::sleep(Duration::from_millis(120));
+                    look();
+                    std::thread::sleep(Duration::from_millis(350));
+                    while rx.try_recv().is_ok() {}
                 }
-                std::thread::sleep(Duration::from_millis(300));
             });
+    }
+
+    /// Wakes the watch (the choice was just turned on).
+    static POKE: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>> =
+        std::sync::Mutex::new(None);
+
+    pub fn hides() -> bool {
+        HIDE.load(Ordering::Relaxed)
     }
 }
 
@@ -470,6 +513,18 @@ pub fn middle_click(bar: isize, x: i32, y: i32) {
 
 /// The taskbar hidden only while a window fills its screen, or as Windows
 /// keeps it.
+/// The taskbar is hidden by VANTA while a window fills the screen.
+pub fn hides_when_filled() -> bool {
+    #[cfg(windows)]
+    {
+        win::hides()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 pub fn set_hide_when_filled(on: bool) {
     #[cfg(windows)]
     win::set_hide(on);

@@ -11,7 +11,7 @@ use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// A new segment is started at the first key frame after this long.
-const SEGMENT: i64 = 30 * 10_000_000;
+const SEGMENT: i64 = crate::protocol::SEGMENT_SECS as i64 * 10_000_000;
 
 #[derive(Debug, Clone, Copy)]
 struct Entry {
@@ -101,6 +101,8 @@ pub struct Ring {
     dir: Option<PathBuf>,
     /// How far back a clip reaches, 100 ns units.
     keep: i64,
+    /// The most it may hold, bytes (a replay kept in memory).
+    limit: Option<u64>,
     segments: VecDeque<Segment>,
     newest: i64,
     seq: u64,
@@ -131,10 +133,20 @@ impl Ring {
         Ok(Self {
             dir: dir.map(Path::to_path_buf),
             keep: i64::from(keep_secs.max(5)) * 10_000_000,
+            limit: None,
             segments: VecDeque::new(),
             newest: 0,
             seq: 0,
         })
+    }
+
+    /// Never holds more than `bytes`: the oldest segments go first, so a
+    /// busier picture than the bitrate allows for shortens the replay
+    /// rather than taking more memory.
+    #[must_use]
+    pub fn limited(mut self, bytes: u64) -> Self {
+        self.limit = Some(bytes);
+        self
     }
 
     fn open_segment(&mut self, start: i64) -> io::Result<Segment> {
@@ -151,7 +163,7 @@ impl Ring {
                     .open(&path)?;
                 Store::Disk {
                     path,
-                    file: BufWriter::with_capacity(1 << 20, file),
+                    file: BufWriter::with_capacity(4 << 20, file),
                     len: 0,
                 }
             }
@@ -190,6 +202,11 @@ impl Ring {
             len: data.len() as u32,
         });
         self.newest = self.newest.max(time);
+        if let Some(limit) = self.limit {
+            while self.segments.len() > 1 && self.bytes() > limit {
+                self.segments.pop_front();
+            }
+        }
         Ok(())
     }
 
@@ -379,6 +396,20 @@ mod tests {
         ring.save(600, &mut w).unwrap();
         let secs = w.video_duration() as f64 / 1e7;
         assert!((20.0..52.0).contains(&secs), "{secs}");
+    }
+
+    #[test]
+    fn a_limited_ring_drops_its_oldest_segments() {
+        // 30 fps of 7- and 21-byte frames plus sound: about 280 bytes a
+        // second, so 40 KB hold a little over two minutes.
+        let mut ring = Ring::new(None, 1200).unwrap().limited(40_000);
+        fill(&mut ring, 900);
+        assert!(ring.bytes() <= 40_000, "{}", ring.bytes());
+        assert!(ring.span() >= 60 * 10_000_000, "{}", ring.span());
+        // What is left still starts on a key frame.
+        let mut w = writer();
+        ring.save(1200, &mut w).unwrap();
+        assert!(w.finish().is_ok());
     }
 
     #[test]

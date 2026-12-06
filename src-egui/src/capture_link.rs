@@ -3,6 +3,7 @@
 //! shortcuts' and the panel's commands and keeps what it reports for the
 //! Capture page and the panel.
 
+use crate::hub::Front;
 use crate::lock_ext::LockSafe;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -10,7 +11,7 @@ use std::process::{Child, ChildStdin, Command as Process, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tzt_capture::protocol::{Command, Event, Options};
+use tzt_capture::protocol::{Command, Event, Keep, Options};
 use tzt_core::{debug, settings};
 
 /// What the user asked for.
@@ -42,15 +43,90 @@ pub struct Status {
     pub last: Option<Saved>,
     /// The last error, and when.
     pub error: Option<(String, Instant)>,
-    /// When the replay started filling (how far back it reaches yet).
-    pub replay_since: Option<Instant>,
+    /// How much the replay holds: what it had when it last paused, and
+    /// since when it has been filling again.
+    pub kept_before: Duration,
+    pub filling_since: Option<Instant>,
+    /// The replay is on but only for games, and none is in front or was
+    /// lately: nothing runs.
+    pub waiting: bool,
+    /// The game left the front: the replay keeps what it has and captures
+    /// nothing until the game is back.
+    pub paused: bool,
+    /// The replay is kept in memory (not on a drive), once running.
+    pub memory: bool,
+    /// How many seconds the replay keeps (fewer than asked when the memory
+    /// limit is short), once running.
+    pub seconds: u32,
     /// Windows Security's controlled folder access refused a save: the
     /// capture page offers to allow the capture program.
     pub blocked_by_security: bool,
 }
 
+/// What the tray says about the capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mark {
+    /// Nothing runs and nothing is waited for.
+    #[default]
+    Off,
+    /// The replay is on and waits for a game.
+    Waiting,
+    /// The screen is being captured.
+    Capturing,
+    /// The replay keeps what it has; the game is not in front.
+    Paused,
+}
+
+/// Set when what the capture is doing changed; the app's window takes it
+/// (`state_changed`) and brings the tray up to date.
+static CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True once after each change of what the capture is doing.
+pub fn state_changed() -> bool {
+    CHANGED.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
+impl Status {
+    pub fn mark(&self) -> Mark {
+        if self.paused {
+            Mark::Paused
+        } else if self.capturing() {
+            Mark::Capturing
+        } else if self.waiting {
+            Mark::Waiting
+        } else {
+            Mark::Off
+        }
+    }
+
+    /// How far back the replay reaches now.
+    pub fn kept(&self) -> Duration {
+        self.kept_before + self.filling_since.map_or(Duration::ZERO, |t| t.elapsed())
+    }
+
+    /// The screen is being captured for the replay right now.
+    pub fn capturing(&self) -> bool {
+        self.running && self.filling_since.is_some()
+    }
+}
+
+/// What the link's thread sleeps on.
+enum Msg {
+    Request(Request),
+    /// From the capture process.
+    Event(Event),
+    /// The capture process started as number `.0` closed its output.
+    Ended(u32),
+    /// The settings changed.
+    Settings,
+    /// A game came to the front or left it.
+    Front(Front),
+    /// The game with this process id ended.
+    GameGone(u32),
+}
+
 pub struct CaptureLink {
-    tx: Sender<Request>,
+    tx: Sender<Msg>,
     status: Arc<Mutex<Status>>,
 }
 
@@ -63,7 +139,7 @@ pub fn get() -> Option<&'static CaptureLink> {
 
 impl CaptureLink {
     pub fn request(&self, r: Request) {
-        let _ = self.tx.send(r);
+        let _ = self.tx.send(Msg::Request(r));
     }
 
     pub fn status(&self) -> Status {
@@ -162,6 +238,10 @@ pub fn toast(e: &Event) {
             tr("Instant replay is off"),
             tr("Turn it on in VANTA → Capture to save clips").to_owned(),
         ),
+        Event::Error(msg) if msg == REPLAY_IDLE => (
+            tr("Nothing to save yet"),
+            tr("Instant replay starts when a game is in front").to_owned(),
+        ),
         Event::Error(msg) => (tr("Capture"), msg.clone()),
         Event::Ready { .. } => return,
     };
@@ -176,6 +256,9 @@ pub fn toast(e: &Event) {
 /// The error a save gets while Windows Security's controlled folder access
 /// keeps the capture out of its folder.
 pub const SECURITY_BLOCK: &str = "security-block";
+
+/// The error a save gets while the replay waits for a game.
+pub const REPLAY_IDLE: &str = "replay-idle";
 
 /// What kind of on-screen notice: its colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +312,13 @@ pub fn options(s: &settings::Settings, dir: &Path) -> Options {
     } else {
         PathBuf::from(s.capture_folder.trim())
     };
+    let keep = Keep::parse(&s.capture_keep);
+    // The drive folder: the one chosen, or VANTA's own.
+    let buffer = if s.capture_buffer_folder.trim().is_empty() {
+        dir.join("replay")
+    } else {
+        PathBuf::from(s.capture_buffer_folder.trim()).join("VANTA replay")
+    };
     Options {
         monitor: usize::from(s.capture_monitor),
         fps: s.capture_fps.clamp(30, 144),
@@ -243,7 +333,133 @@ pub fn options(s: &settings::Settings, dir: &Path) -> Options {
         },
         cursor: s.capture_cursor,
         folder,
-        buffer: (!s.capture_in_memory).then(|| dir.join("replay")),
+        buffer: (keep != Keep::Memory).then_some(buffer),
+        keep,
+        memory_mb: s.capture_memory_mb.clamp(128, 8192),
+    }
+}
+
+/// The drive folder the replay was last told to use (the chosen one, when
+/// one is chosen), for [`clear_buffers`].
+static BUFFER: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Removes what a replay kept on the drive left behind: the pieces in
+/// VANTA's own folder and in the folder chosen for it, and that folder
+/// once it is empty. Pieces of a capture still running are in use and
+/// stay. Part of "Reset everything".
+pub fn clear_buffers(dir: &Path) {
+    let chosen = BUFFER.lock_safe().clone();
+    for folder in [Some(dir.join("replay")), chosen].into_iter().flatten() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("replay-") && name.ends_with(".bin") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        // Only when nothing else is in it.
+        let _ = std::fs::remove_dir(&folder);
+    }
+}
+
+/// What the link reads from the settings.
+struct Config {
+    /// The instant replay is switched on.
+    replay: bool,
+    /// It captures only while a game is in front.
+    games_only: bool,
+    opts: Options,
+}
+
+impl Config {
+    fn read(settings: &Arc<Mutex<settings::Settings>>, dir: &Path) -> Self {
+        let s = settings.lock_safe();
+        let opts = options(&s, dir);
+        BUFFER.lock_safe().clone_from(&opts.buffer);
+        Self {
+            replay: s.capture_replay,
+            games_only: s.capture_when != "always",
+            opts,
+        }
+    }
+}
+
+/// The game left the front for this long before the replay pauses (a
+/// glance at another window, VANTA's own panel, does not stop it).
+const PAUSE_AFTER: Duration = Duration::from_secs(2);
+/// Paused this long with the game still not back, the replay is let go
+/// (and its memory with it).
+const END_AFTER_LEFT: Duration = Duration::from_secs(600);
+/// After the game ended there is this long to save its last moments.
+const END_AFTER_GONE: Duration = Duration::from_secs(60);
+
+/// The game the replay runs for, when it captures only games.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Session {
+    /// There is one: the replay runs (or is paused) for it.
+    active: bool,
+    pid: u32,
+    /// When it left the front; `None` while it is in front.
+    left: Option<Instant>,
+    /// When its process ended.
+    gone: Option<Instant>,
+}
+
+impl Session {
+    /// What is in front changed. True when a game not seen yet took the
+    /// front (its process is then watched for its end).
+    fn front(&mut self, front: &Front, now: Instant) -> bool {
+        if front.game {
+            let new = !self.active || self.pid != front.pid;
+            *self = Self {
+                active: true,
+                pid: front.pid,
+                left: None,
+                gone: None,
+            };
+            new
+        } else {
+            if self.active && self.left.is_none() {
+                self.left = Some(now);
+            }
+            false
+        }
+    }
+
+    /// The process `pid` ended.
+    fn ended(&mut self, pid: u32, now: Instant) {
+        if self.active && self.pid == pid {
+            self.left.get_or_insert(now);
+            self.gone = Some(now);
+        }
+    }
+
+    /// When the replay pauses, if the game stays away.
+    fn pause_at(&self) -> Option<Instant> {
+        self.left.map(|t| t + PAUSE_AFTER)
+    }
+
+    /// When the replay is let go, if the game stays away.
+    fn end_at(&self) -> Option<Instant> {
+        let left = self.left.map(|t| t + END_AFTER_LEFT);
+        let gone = self.gone.map(|t| t + END_AFTER_GONE);
+        match (left, gone) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn paused(&self, now: Instant) -> bool {
+        self.pause_at().is_some_and(|t| now >= t)
+    }
+
+    /// Lets the session go once its time is up.
+    fn tick(&mut self, now: Instant) {
+        if self.end_at().is_some_and(|t| now >= t) {
+            *self = Self::default();
+        }
     }
 }
 
@@ -273,7 +489,7 @@ impl Running {
     }
 }
 
-fn spawn(opts: &Options, dir: &Path, events: &Sender<Event>) -> std::io::Result<Running> {
+fn spawn(opts: &Options, dir: &Path, link: &Sender<Msg>, number: u32) -> std::io::Result<Running> {
     let exe = std::env::current_exe()?
         .parent()
         .map(|d| d.join("vanta-capture.exe"))
@@ -298,20 +514,22 @@ fn spawn(opts: &Options, dir: &Path, events: &Sender<Event>) -> std::io::Result<
         .stdout
         .take()
         .ok_or_else(|| std::io::Error::other("no output"))?;
-    let tx = events.clone();
+    let tx = link.clone();
     let dir = dir.to_path_buf();
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
             match Event::parse(&line) {
                 Some(e) => {
-                    if tx.send(e).is_err() {
-                        break;
+                    if tx.send(Msg::Event(e)).is_err() {
+                        return;
                     }
                 }
                 None => debug::append_debug_log(&dir, &format!("capture: {line}")),
             }
         }
+        // Its output closed: it has ended, or is about to.
+        let _ = tx.send(Msg::Ended(number));
     });
     Ok(Running {
         child,
@@ -321,27 +539,70 @@ fn spawn(opts: &Options, dir: &Path, events: &Sender<Event>) -> std::io::Result<
     })
 }
 
+/// Tells the link when the game `pid` ends: a thread asleep on the process
+/// until then.
+fn watch_exit(pid: u32, link: &Sender<Msg>) {
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+        };
+        let tx = link.clone();
+        let _ = std::thread::Builder::new()
+            .name("game-exit".into())
+            .spawn(move || {
+                // SAFETY: a handle opened here, waited on and closed.
+                unsafe {
+                    if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                        WaitForSingleObject(h, INFINITE);
+                        let _ = CloseHandle(h);
+                        let _ = tx.send(Msg::GameGone(pid));
+                    }
+                }
+            });
+    }
+    #[cfg(not(windows))]
+    let _ = (pid, link);
+}
+
 /// Starts the link's thread. `on_event` runs for each event (a toast, a
-/// repaint).
+/// repaint), `on_state` when what the capture is doing changed (the tray's
+/// mark).
 pub fn start(
     settings: Arc<Mutex<settings::Settings>>,
     dir: PathBuf,
     on_event: impl Fn(&Event) + Send + 'static,
+    on_state: impl Fn() + Send + 'static,
 ) {
     let (tx, rx) = mpsc::channel();
     let status = Arc::new(Mutex::new(Status::default()));
     if LINK
         .set(CaptureLink {
-            tx,
+            tx: tx.clone(),
             status: Arc::clone(&status),
         })
         .is_err()
     {
         return;
     }
+    // The link sleeps until one of these has news for it.
+    {
+        let tx = tx.clone();
+        settings::on_change(move || {
+            let _ = tx.send(Msg::Settings);
+        });
+    }
+    {
+        let tx = tx.clone();
+        crate::hub::on_front(move |f| {
+            let _ = tx.send(Msg::Front(f.clone()));
+        });
+    }
     let _ = std::thread::Builder::new()
         .name("capture".into())
-        .spawn(move || run(&settings, &dir, &rx, &status, &on_event));
+        .spawn(move || run(&settings, &dir, &rx, &tx, &status, &on_event, &on_state));
 }
 
 fn command(r: Request) -> Command {
@@ -352,16 +613,26 @@ fn command(r: Request) -> Command {
     }
 }
 
+/// The link's thread: asleep until a request, an event from the capture,
+/// a change of settings, a game coming or going, or the next thing due.
+#[allow(clippy::too_many_lines)]
 fn run(
     settings: &Arc<Mutex<settings::Settings>>,
     dir: &Path,
-    rx: &Receiver<Request>,
+    rx: &Receiver<Msg>,
+    tx: &Sender<Msg>,
     status: &Arc<Mutex<Status>>,
     on_event: &dyn Fn(&Event),
+    on_state: &dyn Fn(),
 ) {
-    let (ev_tx, ev_rx) = mpsc::channel::<Event>();
     let mut running: Option<Running> = None;
+    // Counts the capture processes started, to tell whose end a late
+    // `Ended` reports.
+    let mut number = 0u32;
     let mut ready = false;
+    let mut paused = false;
+    // A recording was asked for and the capture has not answered yet.
+    let mut record_asked = false;
     // Commands waiting for the capture to be ready.
     let mut pending: Vec<Request> = Vec::new();
     // Quick failures in a row (a missing encoder): stop retrying after 3.
@@ -370,166 +641,237 @@ fn run(
     // Started only for a recording or screenshot (since when): ends once
     // that is done.
     let mut one_off: Option<Instant> = None;
+    let mut cfg = Config::read(settings, dir);
+    let mut front = crate::hub::front();
+    let mut session = Session::default();
+    let mut shown = (false, false, false, false);
+    let mut msg: Option<Msg> = None;
     loop {
-        let (want_replay, opts) = {
-            let s = settings.lock_safe();
-            (s.capture_replay, options(&s, dir))
-        };
-        let recording = status.lock_safe().recording.is_some();
-
-        match rx.recv_timeout(Duration::from_millis(300)) {
-            Ok(r) => {
-                if r == Request::SaveReplay && !want_replay {
-                    let e = Event::Error("replay-off".into());
-                    status.lock_safe().error = Some(("replay-off".into(), Instant::now()));
-                    on_event(&e);
+        let now = Instant::now();
+        // The replay is meant to be running (or paused) now.
+        let replay_now =
+            |cfg: &Config, session: &Session| cfg.replay && (!cfg.games_only || session.active);
+        match msg.take() {
+            None => {}
+            Some(Msg::Request(r)) => {
+                if r == Request::SaveReplay && !replay_now(&cfg, &session) {
+                    let why = if cfg.replay {
+                        REPLAY_IDLE
+                    } else {
+                        "replay-off"
+                    };
+                    status.lock_safe().error = Some((why.into(), now));
+                    on_event(&Event::Error(why.into()));
                 } else {
                     pending.push(r);
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
-        }
-
-        // Events from the capture.
-        while let Ok(e) = ev_rx.try_recv() {
-            let mut st = status.lock_safe();
-            match &e {
-                Event::Ready {
-                    width,
-                    height,
-                    bitrate,
-                    sound,
-                } => {
-                    ready = true;
-                    fails = 0;
-                    st.running = true;
-                    st.video = Some((*width, *height, *bitrate));
-                    st.sound = *sound;
-                    st.replay_since = want_replay.then(Instant::now);
+            Some(Msg::Settings) => {
+                cfg = Config::read(settings, dir);
+                fails = 0;
+            }
+            Some(Msg::Front(f)) => front = f,
+            Some(Msg::GameGone(pid)) => {
+                session.ended(pid, now);
+                // Until Windows says what is in front now, it is not that.
+                if front.pid == pid {
+                    front = Front::default();
                 }
-                Event::Saved(p) => {
-                    st.last = Some(Saved {
-                        kind: Request::SaveReplay,
-                        path: p.clone(),
-                        at: Instant::now(),
-                    });
-                }
-                Event::Screenshot(p) => {
-                    st.last = Some(Saved {
-                        kind: Request::Screenshot,
-                        path: p.clone(),
-                        at: Instant::now(),
-                    });
-                }
-                Event::RecordingStarted(p) => {
-                    st.recording = Some((p.clone(), Instant::now()));
-                    crate::alerts::set_recording(true);
-                }
-                Event::RecordingSaved(p) => {
-                    st.recording = None;
-                    crate::alerts::set_recording(false);
-                    st.last = Some(Saved {
-                        kind: Request::Record,
-                        path: p.clone(),
-                        at: Instant::now(),
-                    });
-                }
-                Event::Error(msg) => {
-                    debug::log_warn(dir, &format!("capture: {msg}"));
-                    st.error = Some((msg.clone(), Instant::now()));
-                    if crate::folder_guard::blocked(msg) {
-                        st.blocked_by_security = true;
+            }
+            Some(Msg::Ended(n)) => {
+                if n == number {
+                    if let Some(mut r) = running.take() {
+                        let code = r.child.wait().ok();
+                        let quick = r.started.elapsed() < Duration::from_secs(10);
+                        debug::log_warn(dir, &format!("capture ended ({code:?})"));
+                        ready = false;
+                        paused = false;
+                        record_asked = false;
+                        let mut st = status.lock_safe();
+                        st.running = false;
+                        st.recording = None;
+                        st.paused = false;
+                        st.kept_before = Duration::ZERO;
+                        st.filling_since = None;
+                        crate::alerts::set_recording(false);
+                        if quick {
+                            fails += 1;
+                            retry_at = now + Duration::from_secs(5 * u64::from(fails));
+                        }
                     }
                 }
             }
-            if matches!(
-                e,
-                Event::Saved(_) | Event::RecordingSaved(_) | Event::Screenshot(_)
-            ) {
-                st.blocked_by_security = false;
-            }
-            let blocked = st.blocked_by_security;
-            drop(st);
-            let e = match e {
-                Event::Error(_) if blocked => Event::Error(SECURITY_BLOCK.to_owned()),
-                other => other,
-            };
-            on_event(&e);
-        }
-
-        // Has it ended on its own?
-        if let Some(r) = &mut running {
-            if let Ok(Some(code)) = r.child.try_wait() {
-                let quick = r.started.elapsed() < Duration::from_secs(10);
-                debug::log_warn(dir, &format!("capture ended ({code})"));
-                running = None;
-                ready = false;
+            Some(Msg::Event(e)) => {
                 let mut st = status.lock_safe();
-                st.running = false;
-                st.recording = None;
-                crate::alerts::set_recording(false);
-                st.replay_since = None;
-                if quick {
-                    fails += 1;
-                    retry_at = Instant::now() + Duration::from_secs(5 * u64::from(fails));
+                match &e {
+                    Event::Ready {
+                        width,
+                        height,
+                        bitrate,
+                        sound,
+                        memory,
+                        seconds,
+                    } => {
+                        ready = true;
+                        paused = false;
+                        fails = 0;
+                        st.running = true;
+                        st.paused = false;
+                        st.video = Some((*width, *height, *bitrate));
+                        st.sound = *sound;
+                        st.memory = *memory;
+                        st.seconds = *seconds;
+                        st.kept_before = Duration::ZERO;
+                        st.filling_since = Some(now);
+                    }
+                    Event::Saved(p) => {
+                        st.last = Some(Saved {
+                            kind: Request::SaveReplay,
+                            path: p.clone(),
+                            at: now,
+                        });
+                    }
+                    Event::Screenshot(p) => {
+                        st.last = Some(Saved {
+                            kind: Request::Screenshot,
+                            path: p.clone(),
+                            at: now,
+                        });
+                    }
+                    Event::RecordingStarted(p) => {
+                        record_asked = false;
+                        // The capture came out of its pause by itself.
+                        if std::mem::take(&mut paused) {
+                            st.paused = false;
+                            st.filling_since = Some(now);
+                        }
+                        st.recording = Some((p.clone(), now));
+                        crate::alerts::set_recording(true);
+                    }
+                    Event::RecordingSaved(p) => {
+                        record_asked = false;
+                        st.recording = None;
+                        crate::alerts::set_recording(false);
+                        st.last = Some(Saved {
+                            kind: Request::Record,
+                            path: p.clone(),
+                            at: now,
+                        });
+                    }
+                    Event::Error(msg) => {
+                        record_asked = false;
+                        debug::log_warn(dir, &format!("capture: {msg}"));
+                        st.error = Some((msg.clone(), now));
+                        if crate::folder_guard::blocked(msg) {
+                            st.blocked_by_security = true;
+                        }
+                    }
                 }
+                if matches!(
+                    e,
+                    Event::Saved(_) | Event::RecordingSaved(_) | Event::Screenshot(_)
+                ) {
+                    st.blocked_by_security = false;
+                }
+                let blocked = st.blocked_by_security;
+                drop(st);
+                let e = match e {
+                    Event::Error(_) if blocked => Event::Error(SECURITY_BLOCK.to_owned()),
+                    other => other,
+                };
+                on_event(&e);
             }
         }
 
-        let wanted = want_replay || recording || !pending.is_empty();
+        // The game the replay runs for.
+        if cfg.replay && cfg.games_only {
+            if (front.game || session.active) && session.front(&front, now) {
+                watch_exit(front.pid, tx);
+                fails = 0;
+            }
+            session.tick(now);
+        } else {
+            session = Session::default();
+        }
+        let recording = status.lock_safe().recording.is_some();
+        let replay = replay_now(&cfg, &session);
+        let wanted = replay || recording || !pending.is_empty();
+
         // Changed settings: start again with them (not mid-recording).
-        if let Some(r) = &running {
-            if r.opts != opts && !recording {
-                if let Some(r) = running.take() {
-                    r.stop();
-                }
-                ready = false;
-                status.lock_safe().running = false;
+        if running.as_ref().is_some_and(|r| r.opts != cfg.opts) && !recording {
+            if let Some(r) = running.take() {
+                r.stop();
             }
         }
         if !wanted {
             if let Some(r) = running.take() {
                 r.stop();
-                ready = false;
-                let mut st = status.lock_safe();
-                st.running = false;
-                st.replay_since = None;
             }
             one_off = None;
-            continue;
         }
         if running.is_none() {
-            if fails >= 3 || Instant::now() < retry_at {
-                if fails >= 3 && !pending.is_empty() {
-                    pending.clear();
-                    let msg = "the capture could not start".to_string();
-                    status.lock_safe().error = Some((msg.clone(), Instant::now()));
-                    on_event(&Event::Error(msg));
-                }
-                continue;
+            if ready || paused {
+                ready = false;
+                paused = false;
+                record_asked = false;
+                let mut st = status.lock_safe();
+                st.running = false;
+                st.paused = false;
+                st.kept_before = Duration::ZERO;
+                st.filling_since = None;
             }
-            match spawn(&opts, dir, &ev_tx) {
-                Ok(r) => {
-                    one_off = (!want_replay).then(Instant::now);
-                    running = Some(r);
-                }
-                Err(e) => {
-                    fails += 1;
-                    retry_at = Instant::now() + Duration::from_secs(5);
-                    debug::log_warn(dir, &format!("capture: start failed: {e}"));
+            if wanted {
+                if fails >= 3 {
+                    if !pending.is_empty() {
+                        pending.clear();
+                        let msg = "the capture could not start".to_string();
+                        status.lock_safe().error = Some((msg.clone(), now));
+                        on_event(&Event::Error(msg));
+                    }
+                } else if now >= retry_at {
+                    number += 1;
+                    match spawn(&cfg.opts, dir, tx, number) {
+                        Ok(r) => {
+                            one_off = (!replay).then_some(now);
+                            running = Some(r);
+                        }
+                        Err(e) => {
+                            fails += 1;
+                            retry_at = now + Duration::from_secs(5);
+                            debug::log_warn(dir, &format!("capture: start failed: {e}"));
+                        }
+                    }
                 }
             }
-            continue;
-        }
-        if ready {
+        } else if ready {
             if let Some(r) = &mut running {
                 for p in pending.drain(..) {
+                    record_asked |= p == Request::Record;
                     r.send(&command(p));
+                }
+                // The game is not in front: keep what there is, capture
+                // nothing. Never during a recording or a one-off run.
+                let pause =
+                    replay && cfg.games_only && session.paused(now) && !recording && !record_asked;
+                if pause != paused {
+                    paused = pause;
+                    r.send(if pause {
+                        &Command::Pause
+                    } else {
+                        &Command::Resume
+                    });
+                    let mut st = status.lock_safe();
+                    st.paused = pause;
+                    if pause {
+                        st.kept_before = st.kept();
+                        st.filling_since = None;
+                    } else {
+                        st.filling_since = Some(now);
+                    }
                 }
             }
             // A one-off run ends once its recording or screenshot is done.
-            if let (Some(since), false, false) = (one_off, want_replay, recording) {
+            if let (Some(since), false, false) = (one_off, replay, recording) {
                 let idle = pending.is_empty() && {
                     let st = status.lock_safe();
                     let done = st.last.as_ref().is_some_and(|l| l.at > since);
@@ -551,12 +893,53 @@ fn run(
                 }
             }
         }
+
+        // What the tray and the page show.
+        let now_shown = {
+            let mut st = status.lock_safe();
+            st.waiting = cfg.replay && cfg.games_only && !session.active;
+            (st.capturing(), st.paused, st.waiting, recording)
+        };
+        if now_shown != shown {
+            shown = now_shown;
+            CHANGED.store(true, std::sync::atomic::Ordering::Release);
+            on_state();
+        }
+
+        // Asleep until there is news, or until the next thing is due.
+        let mut due: Option<Instant> = None;
+        let mut by = |t: Option<Instant>| {
+            if let Some(t) = t.filter(|t| *t > now) {
+                due = Some(due.map_or(t, |d| d.min(t)));
+            }
+        };
+        if wanted && running.is_none() && fails < 3 {
+            by(Some(retry_at));
+        }
+        if session.active {
+            by(session.pause_at());
+            by(session.end_at());
+        }
+        if running.is_some() {
+            by(one_off.map(|t| t + Duration::from_millis(3100)));
+        }
+        let next = match due {
+            Some(t) => match rx.recv_timeout(t.saturating_duration_since(Instant::now())) {
+                Ok(m) => Some(m),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(m) => Some(m),
+                Err(_) => break,
+            },
+        };
+        msg = next;
     }
     if let Some(r) = running.take() {
         r.stop();
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -574,8 +957,104 @@ mod tests {
         assert_eq!(o.quality, 0.16);
         assert_eq!(o.folder, PathBuf::from(r"D:\Clips"));
         assert_eq!(o.buffer, Some(Path::new("app").join("replay")));
-        s.capture_in_memory = true;
+        assert_eq!(o.keep, Keep::Auto);
+        s.capture_keep = "memory".into();
         assert_eq!(options(&s, Path::new("app")).buffer, None);
+        s.capture_keep = "drive".into();
+        s.capture_buffer_folder = r"E:\Scratch".into();
+        let o = options(&s, Path::new("app"));
+        assert_eq!(o.keep, Keep::Drive);
+        assert_eq!(o.buffer, Some(PathBuf::from(r"E:\Scratch\VANTA replay")));
+    }
+
+    fn game(pid: u32) -> Front {
+        Front {
+            game: true,
+            pid,
+            exe: "game.exe".into(),
+        }
+    }
+
+    #[test]
+    fn clearing_the_buffers_removes_replay_pieces_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("vanta-buffers-{}", std::process::id()));
+        let replay = dir.join("replay");
+        std::fs::create_dir_all(&replay).unwrap();
+        std::fs::write(replay.join("replay-123-1.bin"), b"x").unwrap();
+        std::fs::write(replay.join("replay-123-2.bin"), b"x").unwrap();
+        clear_buffers(&dir);
+        assert!(!replay.exists(), "an emptied folder goes too");
+
+        // Something that is not a replay piece stays, and so does its folder.
+        std::fs::create_dir_all(&replay).unwrap();
+        std::fs::write(replay.join("replay-9-1.bin"), b"x").unwrap();
+        std::fs::write(replay.join("notes.txt"), b"x").unwrap();
+        clear_buffers(&dir);
+        assert!(!replay.join("replay-9-1.bin").exists());
+        assert!(replay.join("notes.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_tray_mark_follows_what_the_capture_does() {
+        let mut st = Status::default();
+        assert_eq!(st.mark(), Mark::Off);
+        st.waiting = true;
+        assert_eq!(st.mark(), Mark::Waiting);
+        st.waiting = false;
+        st.running = true;
+        st.filling_since = Some(Instant::now());
+        assert_eq!(st.mark(), Mark::Capturing);
+        // Paused: what was kept stays, nothing is added.
+        st.kept_before = Duration::from_secs(40);
+        st.filling_since = None;
+        st.paused = true;
+        assert_eq!(st.mark(), Mark::Paused);
+        assert_eq!(st.kept(), Duration::from_secs(40));
+    }
+
+    #[test]
+    fn a_session_starts_with_a_game_and_pauses_when_it_leaves_the_front() {
+        let t0 = Instant::now();
+        let mut s = Session::default();
+        assert!(!s.front(&Front::default(), t0));
+        assert!(!s.active);
+        assert!(s.front(&game(7), t0), "a new game is watched");
+        assert!(!s.front(&game(7), t0), "the same game is not watched twice");
+        assert!(s.active && !s.paused(t0));
+
+        // A glance away does not pause; two seconds do.
+        s.front(&Front::default(), t0);
+        assert!(!s.paused(t0 + Duration::from_secs(1)));
+        assert!(s.paused(t0 + PAUSE_AFTER));
+        // Back in front: running again, nothing due.
+        s.front(&game(7), t0 + Duration::from_secs(30));
+        assert!(!s.paused(t0 + Duration::from_secs(40)));
+        assert_eq!(s.end_at(), None);
+    }
+
+    #[test]
+    fn a_session_ends_a_while_after_the_game_left_or_soon_after_it_closed() {
+        let t0 = Instant::now();
+        let mut s = Session::default();
+        s.front(&game(7), t0);
+        s.front(&Front::default(), t0);
+        s.tick(t0 + END_AFTER_LEFT - Duration::from_secs(1));
+        assert!(s.active);
+        s.tick(t0 + END_AFTER_LEFT);
+        assert!(!s.active);
+
+        // The game closing leaves a minute to save its last moments.
+        let mut s = Session::default();
+        s.front(&game(7), t0);
+        s.ended(8, t0);
+        assert_eq!(s.end_at(), None, "another program ending changes nothing");
+        s.ended(7, t0);
+        assert!(s.paused(t0 + PAUSE_AFTER));
+        s.tick(t0 + END_AFTER_GONE - Duration::from_secs(1));
+        assert!(s.active);
+        s.tick(t0 + END_AFTER_GONE);
+        assert_eq!(s, Session::default());
     }
 
     #[test]

@@ -19,6 +19,9 @@ fn wide(s: &str) -> Vec<u16> {
 pub struct Reader {
     view: Option<(HANDLE, MEMORY_MAPPED_VIEW_ADDRESS)>,
     next_try_ms: u64,
+    /// The service's "someone wants frame rates" event, once opened.
+    wanted: Option<HANDLE>,
+    wanted_try_ms: u64,
 }
 
 // SAFETY: the handle and the read-only view are only used through `&mut
@@ -36,6 +39,39 @@ impl Reader {
         Self {
             view: None,
             next_try_ms: 0,
+            wanted: None,
+            wanted_try_ms: 0,
+        }
+    }
+
+    /// Tells the service frame rates are wanted now. It measures (a trace
+    /// of every program's frames) only while it is told so about once a
+    /// second, and rests otherwise: call this each time the rates will be
+    /// shown or kept, and not at all when nobody looks at them.
+    pub fn want(&mut self) {
+        use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+        if self.wanted.is_none() {
+            // SAFETY: no arguments.
+            let now = unsafe { GetTickCount64() };
+            if now < self.wanted_try_ms {
+                return;
+            }
+            self.wanted_try_ms = now + 5_000;
+            let name = wide(crate::WANTED_NAME);
+            // SAFETY: `name` is NUL-terminated and outlives the call.
+            self.wanted =
+                unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(name.as_ptr())) }.ok();
+        }
+        if let Some(event) = self.wanted {
+            // SAFETY: the event opened above.
+            if unsafe { SetEvent(event) }.is_err() {
+                // The service went away: open its event again later.
+                // SAFETY: closing the handle opened above, once.
+                unsafe {
+                    let _ = CloseHandle(event);
+                }
+                self.wanted = None;
+            }
         }
     }
 

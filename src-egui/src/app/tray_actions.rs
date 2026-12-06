@@ -44,6 +44,7 @@ impl TztRigApp {
             TrayCmd::ToggleOverlay => self.toggle_overlay_mode(),
             TrayCmd::ToggleOverlayLock => self.toggle_overlay_lock(),
             TrayCmd::ToggleRecording => self.tray_toggle_recording(ctx),
+            TrayCmd::OpenCapture => self.open_app(windows::control::Page::Capture),
             TrayCmd::ToggleMicMute => self.toggle_microphone(),
             TrayCmd::ToggleNotifications => self.toggle_notifications(),
             TrayCmd::SelectGpu(pref) => self.select_gpu(pref),

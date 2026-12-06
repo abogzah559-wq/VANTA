@@ -761,7 +761,6 @@ Capture	التسجيل
 Capture settings	إعدادات التسجيل
 Clip saved	حُفظ المقطع
 Each game gets a folder of its own, named after it.	لكل لعبة مجلد خاص باسمها.
-Faster to save and spares the drive, but uses about 1 GB of memory for 5 minutes	أسرع في الحفظ ويريح القرص، لكنه يستهلك نحو 1 جيجابايت من الذاكرة لكل 5 دقائق
 Folder	المجلد
 Frame rate	معدل الإطارات
 High	عالية
@@ -771,7 +770,6 @@ Instant replay is off	الإعادة الفورية متوقفة
 Instant replay is on	الإعادة الفورية تعمل
 Instant replay is on · {} of {} kept	الإعادة الفورية تعمل · محفوظ {} من {}
 Instant replay is starting…	الإعادة الفورية تبدأ…
-Keep it in memory	احفظها في الذاكرة
 Keep the last minutes of a game and save them with one key, record, or take a screenshot. Everything is recorded on the graphics card, so games keep their frame rate.	احتفظ بآخر دقائق من اللعب واحفظها بزر واحد، أو سجّل، أو التقط صورة للشاشة. التسجيل كله على بطاقة الرسومات، فلا تتأثر سرعة الألعاب.
 Keeps the last minutes, ready to save	تحتفظ بآخر الدقائق جاهزة للحفظ
 Last saved: {}	آخر ما حُفظ: {}
@@ -798,7 +796,6 @@ The whole screen	الشاشة كاملة
 Turn it on in VANTA → Capture to save clips	فعّلها من VANTA ← التسجيل لحفظ المقاطع
 Turn the replay on first	شغّل الإعادة أولاً
 What the PC plays	ما يشغّله الجهاز من صوت
-While it's on, the last minutes are kept on the drive (or in memory) and nothing is saved until you ask.	وهي تعمل تُحفظ آخر الدقائق على القرص (أو في الذاكرة)، ولا يُحفظ أي مقطع إلا إذا طلبت.
 with sound	مع الصوت
 without sound	بدون صوت
 {} opens these over a game	{} يفتح هذه فوق اللعبة
@@ -1234,7 +1231,6 @@ Hidden from recordings	مخفية من التسجيلات
 In full-screen games	في الألعاب بملء الشاشة
 In recordings and clips	في التسجيلات والمقاطع
 Instant replay length	مدة الإعادة الفورية
-Keep the replay in memory	الإعادة الفورية في الذاكرة
 Keeps the last moments, ready to save	تحتفظ بآخر اللحظات جاهزة للحفظ
 Lock the overlay	قفل طبقة الأداء
 Night	ليلي
@@ -1252,7 +1248,6 @@ Saved clips, recordings and screenshots	المقاطع والتسجيلات ول
 Screen size	حجم الشاشة
 Show notifications	إظهار الإشعارات
 Show the overlay	إظهار طبقة الأداء
-Spares the drive; uses more memory	يريح القرص ويستهلك ذاكرة أكثر
 Temperature	حرارة اللون
 The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in VANTA.	تطبيق NVIDIA يستخدم Alt+F9 وAlt+F10 وAlt+F1 أيضاً. أطفئ اختصاراته، أو غيّر هذه من VANTA.
 Unknown	غير معروف
@@ -1748,3 +1743,32 @@ Not applied	غير مطبّق
 Waiting	بانتظار التطبيق
 Can't tell	تعذّرت القراءة
 Last calibration	آخر معايرة
+{} MB	{} ميغابايت
+{} GB	{} غيغابايت
+Instant replay is paused · {} kept	الإعادة الفورية متوقفة مؤقتًا · المحفوظ {}
+Instant replay is waiting for a game	الإعادة الفورية بانتظار لعبة
+Nothing is captured or written until a game is in front.	لا يُلتقط شيء ولا يُكتب شيء حتى تكون لعبة في الواجهة.
+The game is not in front. It carries on when the game is back.	اللعبة ليست في الواجهة، ويُستكمل الالتقاط عند عودتها.
+kept in memory	محفوظة في الذاكرة
+kept on the drive	محفوظة على القرص
+The last minutes are kept ready and nothing is saved until you ask. A tray mark shows while the screen is being captured.	تبقى آخر الدقائق جاهزة، ولا يُحفظ أي مقطع إلا إذا طلبت. وتظهر علامة على أيقونة VANTA بجانب الساعة ما دام التقاط الشاشة جاريًا.
+When	متى تعمل
+In games only, nothing is captured or written on the desktop	في وضع «الألعاب فقط» لا يُلتقط شيء ولا يُكتب شيء وأنت على سطح المكتب
+Only in games	في الألعاب فقط
+Where it is kept	أين تُحفظ مؤقتًا
+Automatic uses memory while the replay fits under the limit, and the drive beyond it	«تلقائي» يستعمل الذاكرة ما دامت الإعادة ضمن الحد، والقرص إذا تجاوزته
+Drive	القرص
+Memory limit	حد الذاكرة
+The replay never takes more; in Memory, a longer one is kept shorter	لا تتجاوزه الإعادة أبدًا، وفي وضع «الذاكرة» تُقصَّر الإعادة الأطول لتلائمه
+Drive folder	مجلد القرص
+Where a replay kept on the drive is written; pick a drive other than Windows' to spare it	حيث تُكتب الإعادة المحفوظة على القرص. اختر قرصًا غير قرص ويندوز لتخفّف عنه
+VANTA's own folder	مجلد VANTA نفسه
+What a replay takes at {}×{}, {} fps	حجم الإعادة عند {}×{} و{} إطارًا في الثانية
+Nothing to save yet	لا شيء للحفظ بعد
+Instant replay starts when a game is in front	تبدأ الإعادة الفورية حين تكون لعبة في الواجهة
+Instant replay: off	الإعادة الفورية: متوقفة
+Instant replay: waiting for a game	الإعادة الفورية: بانتظار لعبة
+Instant replay: capturing the screen	الإعادة الفورية: تلتقط الشاشة الآن
+Instant replay: paused	الإعادة الفورية: متوقفة مؤقتًا
+Instant replay only in games	الإعادة الفورية في الألعاب فقط
+Nothing is captured on the desktop	لا يُلتقط شيء على سطح المكتب

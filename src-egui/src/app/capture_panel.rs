@@ -897,7 +897,7 @@ struct Asks {
 }
 
 /// The replay lengths offered, seconds.
-const LENGTHS: [u32; 8] = [15, 30, 60, 120, 300, 600, 900, 1200];
+const LENGTHS: [u32; 9] = [15, 30, 60, 120, 180, 300, 600, 900, 1200];
 
 fn length_text(secs: u32) -> String {
     if secs < 60 {
@@ -2264,7 +2264,7 @@ fn video_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
         let at = looks
             .iter()
             .position(|(k, _)| *k == s.capture_quality)
-            .unwrap_or(1);
+            .unwrap_or(0);
         let names: Vec<&str> = looks.iter().map(|(_, n)| *n).collect();
         if let Some(n) = choice(ui, None, "Quality", "", &names, at) {
             let q = looks[n].0.to_owned();
@@ -2300,19 +2300,21 @@ fn video_page(ui: &mut egui::Ui, s: &Settings, edits: &mut Vec<Edit>) {
                 Box::new(move |s: &mut Settings| s.capture_cursor = !cursor),
             ));
         }
-        let memory = s.capture_in_memory;
+        let games = s.capture_when != "always";
         if row(
             ui,
             None,
-            "Keep the replay in memory",
-            tr("Spares the drive; uses more memory"),
-            End::Switch(memory),
+            "Instant replay only in games",
+            tr("Nothing is captured on the desktop"),
+            End::Switch(games),
         )
         .clicked()
         {
             edits.push((
                 true,
-                Box::new(move |s: &mut Settings| s.capture_in_memory = !memory),
+                Box::new(move |s: &mut Settings| {
+                    s.capture_when = if games { "always" } else { "games" }.to_owned();
+                }),
             ));
         }
         note(

@@ -135,6 +135,20 @@ pub fn record_dot(alpha: u8) -> Icon {
     rasterize(move |x, y| (dist(x, y, CENTER, CENTER) <= 7.0).then_some(color))
 }
 
+/// The instant replay's row: a green dot while the screen is captured, an
+/// amber one while paused, a hollow ring while it waits or is off.
+pub fn replay(mark: crate::capture_link::Mark) -> Icon {
+    use crate::capture_link::Mark;
+    rasterize(move |x, y| {
+        let d = dist(x, y, CENTER, CENTER);
+        match mark {
+            Mark::Capturing => (d <= 7.0).then_some(theme::C_GRN),
+            Mark::Paused => (d <= 7.0).then_some(Color32::from_rgb(255, 159, 10)),
+            Mark::Waiting | Mark::Off => (5.0..=7.0).contains(&d).then_some(NEUTRAL),
+        }
+    })
+}
+
 /// Clock face — Session History.
 pub fn history() -> Icon {
     rasterize(|x, y| {

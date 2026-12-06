@@ -707,6 +707,9 @@ mod live {
     /// File Explorer has a look, so its windows are given the engine.
     static FILES_ON: AtomicBool = AtomicBool::new(false);
     static FILES_WATCH: AtomicBool = AtomicBool::new(false);
+    /// Wakes the folder-window watch (a look was just chosen).
+    static FILES_POKE: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>> =
+        std::sync::Mutex::new(None);
 
     /// Every File Explorer window gets the engine on its own thread (each
     /// has its own XAML), once, as it appears: looked for every two seconds
@@ -715,13 +718,25 @@ mod live {
         if FILES_WATCH.swap(true, Ordering::AcqRel) {
             return;
         }
-        std::thread::spawn(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        *FILES_POKE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tx.clone());
+        // A folder window comes to the front when it opens.
+        crate::hub::on_window_change(move || {
+            if FILES_ON.load(Ordering::Relaxed) {
+                let _ = tx.send(());
+            }
+        });
+        std::thread::spawn(move || {
             let mut seen: Vec<isize> = Vec::new();
             loop {
                 if !FILES_ON.load(Ordering::Relaxed) || shell_guard::allowed().is_err() {
                     // A look chosen again later reaches the open windows
                     // through the engine already in them.
-                    std::thread::sleep(Duration::from_secs(2));
+                    if rx.recv().is_err() {
+                        return;
+                    }
                     continue;
                 }
                 let open = vanta_shell::host::folder_windows();
@@ -738,7 +753,12 @@ mod live {
                         Err(e) => log(&format!("a folder window: {e}")),
                     }
                 }
-                std::thread::sleep(Duration::from_secs(2));
+                if rx.recv().is_err() {
+                    return;
+                }
+                // The window is in front a moment before it is built.
+                std::thread::sleep(Duration::from_millis(300));
+                while rx.try_recv().is_ok() {}
             }
         });
     }
@@ -766,6 +786,7 @@ mod live {
                 LOADED_IN.store(p, Ordering::Relaxed);
                 shell_guard::loaded(p);
                 vanta_shell::host::refresh();
+                wait_on(p);
             }
             Err(e) => log(&e),
         }
@@ -809,6 +830,13 @@ mod live {
         FILES_ON.store(!files.is_empty(), Ordering::Relaxed);
         if !files.is_empty() {
             watch_folder_windows();
+            if let Some(tx) = FILES_POKE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+            {
+                let _ = tx.send(());
+            }
         }
         if any || LOADED_IN.load(Ordering::Relaxed) != 0 {
             load_now();
@@ -816,32 +844,110 @@ mod live {
         // A new Explorer (restarted, or after a crash) gets the engine
         // again, unless it keeps dying with it.
         if any && !WATCH.swap(true, Ordering::AcqRel) {
-            std::thread::spawn(|| loop {
-                std::thread::sleep(Duration::from_secs(3));
+            watch_explorer();
+        }
+    }
+
+    /// What the Explorer watch is woken by.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Woke {
+        /// The Explorer with the engine ended.
+        Gone,
+        /// Windows says a taskbar was made: a new Explorer is up.
+        Taskbar,
+        /// The engine was just loaded.
+        Loaded,
+    }
+
+    static WOKE: std::sync::Mutex<Option<std::sync::mpsc::Sender<Woke>>> =
+        std::sync::Mutex::new(None);
+
+    fn wake(with: Woke) {
+        if let Some(tx) = WOKE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            let _ = tx.send(with);
+        }
+    }
+
+    /// The Explorer the engine was loaded into is waited on: its end wakes
+    /// the watch.
+    fn wait_on(pid: u32) {
+        crate::hub::when_gone(pid, move || {
+            if LOADED_IN.load(Ordering::Relaxed) == pid {
+                wake(Woke::Gone);
+            }
+        });
+        wake(Woke::Loaded);
+    }
+
+    /// The watch: asleep until the Explorer with the engine ends or a new
+    /// one has made its taskbar. Nothing is looked up on a timer.
+    fn watch_explorer() {
+        let (tx, rx) = std::sync::mpsc::channel::<Woke>();
+        *WOKE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tx);
+        crate::hub::on_news(|n| {
+            if *n == crate::hub::News::Taskbar {
+                wake(Woke::Taskbar);
+            }
+        });
+        let loaded = LOADED_IN.load(Ordering::Relaxed);
+        if loaded != 0 {
+            wait_on(loaded);
+        }
+        std::thread::spawn(move || {
+            // Once, a while after the engine was loaded: Explorer lived
+            // through it, which clears the breaker's count.
+            let mut confirm = false;
+            loop {
+                let woke = if confirm {
+                    rx.recv_timeout(Duration::from_secs(shell_guard::WINDOW_SECS + 5))
+                        .ok()
+                } else {
+                    rx.recv().ok()
+                };
                 let now = vanta_shell::host::explorer_pid().unwrap_or(0);
                 let loaded = LOADED_IN.load(Ordering::Relaxed);
-                if loaded != 0 {
-                    if now == loaded {
-                        shell_guard::alive();
-                    } else {
-                        // The Explorer with the engine is gone.
-                        LOADED_IN.store(0, Ordering::Relaxed);
-                        if shell_guard::gone() {
-                            trip();
-                            continue;
+                match woke {
+                    None => {
+                        confirm = false;
+                        if loaded != 0 && now == loaded {
+                            shell_guard::alive();
                         }
+                        continue;
+                    }
+                    Some(Woke::Loaded) => {
+                        confirm = true;
+                        continue;
+                    }
+                    Some(Woke::Gone | Woke::Taskbar) => {}
+                }
+                if loaded != 0 && now != loaded {
+                    // The Explorer with the engine is gone.
+                    LOADED_IN.store(0, Ordering::Relaxed);
+                    confirm = false;
+                    if shell_guard::gone() {
+                        trip();
+                        continue;
                     }
                 }
                 if !ON.load(Ordering::Relaxed) {
                     continue;
                 }
-                if now != 0 && now != LOADED_IN.load(Ordering::Relaxed) {
-                    // Its taskbar is built a moment after it starts.
-                    std::thread::sleep(Duration::from_secs(4));
+                if woke == Some(Woke::Taskbar)
+                    && now != 0
+                    && now != LOADED_IN.load(Ordering::Relaxed)
+                {
+                    // The taskbar's contents are built a moment after it.
+                    std::thread::sleep(Duration::from_secs(2));
                     load_now();
                 }
-            });
-        }
+            }
+        });
     }
 }
 

@@ -3,7 +3,7 @@
 //! Loopback gives nothing while nothing plays, so silence is filled in to
 //! keep the sound in step with the video.
 
-use super::{fail, qpc_100ns};
+use super::{clock, fail};
 use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +30,11 @@ fn encoder_rate(device: u32) -> u32 {
 }
 
 /// AAC bitrate, bits a second.
-const AAC_BITRATE: u32 = 160_000;
+pub const AAC_BITRATE: u32 = 160_000;
+
+/// How often the sound waiting in Windows' buffer (200 ms long) is taken:
+/// two AAC frames at a time, a quarter of the wake-ups a 10 ms round costs.
+const ROUND: Duration = Duration::from_millis(40);
 
 /// One encoded AAC frame (1024 samples a channel).
 pub struct Packet {
@@ -236,7 +240,15 @@ fn start_mic(stop: Arc<AtomicBool>, rate: u32) -> Option<MicQueue> {
                     let mut raw = Vec::new();
                     let mut conv = Vec::new();
                     while !stop.load(Ordering::Relaxed) {
-                        std::thread::sleep(Duration::from_millis(10));
+                        if clock::paused() {
+                            // Nothing is captured: the microphone is let go.
+                            let _ = client.Stop();
+                            clock::wait_while_paused();
+                            let _ = client.Reset();
+                            q.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                            client.Start()?;
+                        }
+                        std::thread::sleep(ROUND);
                         while capture.GetNextPacketSize()? > 0 {
                             let mut data = std::ptr::null_mut();
                             let mut frames = 0u32;
@@ -343,14 +355,22 @@ pub fn run(
 
         let rate = i64::from(enc);
         let mut raw: Vec<i16> = Vec::new();
-        let start = qpc_100ns();
+        let start = clock::now();
         // Samples (a channel) handed to the encoder so far.
         let mut fed: i64 = 0;
         let mut frames_out: i64 = 0;
         let mut pcm: Vec<i16> = Vec::with_capacity(48_000);
         let block = 1024usize;
         while !stop.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(10));
+            if clock::paused() {
+                // The capture's clock stands still: no sound is taken, and
+                // what Windows still holds from before is dropped.
+                let _ = client.Stop();
+                clock::wait_while_paused();
+                let _ = client.Reset();
+                client.Start()?;
+            }
+            std::thread::sleep(ROUND);
             loop {
                 let n = capture.GetNextPacketSize()?;
                 if n == 0 {
@@ -362,8 +382,15 @@ pub fn run(
                 let mut qpc = 0u64;
                 capture.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))?;
                 // Where this packet belongs on the shared clock.
-                let at = ((qpc as i64 - start).max(0) * rate) / 10_000_000;
+                let at = ((clock::of(qpc as i64) - start).max(0) * rate) / 10_000_000;
                 let queued = fed + (pcm.len() / 2) as i64;
+                // Sound from a pause that began a moment ago, or from
+                // before one that just ended: not part of the capture
+                // (kept, it would push the sound late a little each time).
+                if clock::paused() || at + rate / 25 < queued {
+                    capture.ReleaseBuffer(frames)?;
+                    continue;
+                }
                 if at > queued + rate / 50 {
                     // A gap (nothing played): silence up to here.
                     pcm.resize(pcm.len() + 2 * (at - queued) as usize, 0);
@@ -387,7 +414,7 @@ pub fn run(
             }
             // Nothing playing: keep the clock moving with silence, a little
             // behind real time so late packets still fit.
-            let due = ((qpc_100ns() - start) * rate) / 10_000_000 - rate / 10;
+            let due = ((clock::now() - start) * rate) / 10_000_000 - rate / 10;
             let queued = fed + (pcm.len() / 2) as i64;
             if due > queued {
                 pcm.resize(pcm.len() + 2 * (due - queued) as usize, 0);

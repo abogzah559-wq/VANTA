@@ -220,6 +220,12 @@ fn run(settings: &Arc<Mutex<settings::Settings>>, dir: &Path) {
     let mut slots: std::collections::HashMap<Option<String>, Slot> =
         std::collections::HashMap::new();
     let mut quality: Option<bool> = None;
+    // Asleep until the settings change; with a video playing, a look at
+    // its player each second as well (it is started again if it ended).
+    let (tx, changed) = std::sync::mpsc::channel();
+    settings::on_change(move || {
+        let _ = tx.send(());
+    });
     loop {
         let (videos, full_quality, background) = {
             let s = settings.lock_safe();
@@ -262,7 +268,12 @@ fn run(settings: &Arc<Mutex<settings::Settings>>, dir: &Path) {
             });
             slot.step(dir, screen.as_deref(), true);
         }
-        std::thread::sleep(Duration::from_secs(1));
+        if slots.is_empty() {
+            let _ = changed.recv();
+        } else {
+            let _ = changed.recv_timeout(Duration::from_secs(1));
+        }
+        while changed.try_recv().is_ok() {}
     }
 }
 

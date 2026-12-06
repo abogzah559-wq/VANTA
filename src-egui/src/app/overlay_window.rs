@@ -36,6 +36,10 @@ impl TztRigApp {
         #[cfg(not(windows))]
         let in_front = !fullscreen_only;
         let want = self.overlay.enabled && in_front;
+        if want {
+            tzt_rig::counters::count("overlay wanted");
+            tzt_rig::poll::looked();
+        }
         if want && !self.overlay.active {
             self.overlay.active = true;
             self.overlay.positioned = false;

@@ -435,6 +435,21 @@ pub fn monitor_rect_at(pos: [f32; 2]) -> Option<[f32; 4]> {
     }
 }
 
+/// The main screen's size in pixels.
+pub fn main_screen_pixels() -> (u32, u32) {
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+        // SAFETY: plain value arguments.
+        let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+        if w > 0 && h > 0 {
+            return (w as u32, h as u32);
+        }
+    }
+    (1920, 1080)
+}
+
 /// How many screens are connected (at least 1).
 pub fn screen_count() -> usize {
     #[cfg(windows)]

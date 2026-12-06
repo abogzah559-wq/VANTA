@@ -471,13 +471,45 @@ mod win {
         Some(super::dominant(small.pixels().map(|p| p.0)))
     }
 
+    /// Sleeps until Windows writes its copy of the background again (it
+    /// does for every new background, a slide show's next picture too),
+    /// then a moment more for the writing to end.
+    #[allow(unsafe_code)]
+    fn wait_for_a_new_background() {
+        use windows::core::HSTRING;
+        use windows::Win32::Storage::FileSystem::{
+            FindCloseChangeNotification, FindFirstChangeNotificationW,
+            FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+        };
+        use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+        let waited = std::env::var_os("APPDATA").is_some_and(|appdata| {
+            let dir = std::path::PathBuf::from(appdata).join(r"Microsoft\Windows\Themes");
+            // SAFETY: a change notice opened on a folder, waited on once
+            // and closed.
+            unsafe {
+                FindFirstChangeNotificationW(
+                    &HSTRING::from(dir.as_os_str()),
+                    true,
+                    FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE,
+                )
+                .is_ok_and(|h| {
+                    WaitForSingleObject(h, INFINITE);
+                    let _ = FindCloseChangeNotification(h);
+                    true
+                })
+            }
+        });
+        // No folder to wait on: a slow look instead of a busy loop.
+        std::thread::sleep(Duration::from_secs(if waited { 1 } else { 300 }));
+    }
+
     pub fn run() {
         // A choice from an earlier run, applied again (Windows may have
         // been given another colour meanwhile).
         super::apply(&current());
         let mut seen = background_stamp();
         loop {
-            std::thread::sleep(Duration::from_secs(4));
+            wait_for_a_new_background();
             if current().mode != Mode::Background {
                 seen = None;
                 continue;

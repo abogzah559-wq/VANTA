@@ -155,6 +155,36 @@ pub(crate) fn wide(s: &str) -> Vec<u16> {
 }
 
 /// The text VANTA keeps as `name` under `HKCU\Software\VANTA\Shell`.
+/// Sleeps until something under VANTA's key in the registry changes. False
+/// when the key cannot be waited on (the caller looks on a timer then).
+pub(crate) fn wait_for_rules_change() -> bool {
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, KEY_NOTIFY,
+        REG_NOTIFY_CHANGE_LAST_SET,
+    };
+    let key = wide(KEY);
+    let mut opened = HKEY::default();
+    // SAFETY: a key opened for notices only, waited on once (the call
+    // returns when a value under it is written) and closed.
+    unsafe {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            None,
+            KEY_NOTIFY,
+            &mut opened,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        let waited =
+            RegNotifyChangeKeyValue(opened, false, REG_NOTIFY_CHANGE_LAST_SET, None, false).is_ok();
+        let _ = RegCloseKey(opened);
+        waited
+    }
+}
+
 pub(crate) fn reg_text(name: &str) -> Option<String> {
     let key = wide(KEY);
     let name = wide(name);

@@ -147,15 +147,30 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     busy: false,
 });
 
-/// Called often (each frame is fine): checks again every few seconds, on a
-/// thread, with what is on now.
+/// Notes what is on now (each frame is fine: nothing is looked up).
 pub fn refresh(using: Using) {
     let mut s = SHARED.lock_safe();
-    let due = s.last.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) || s.using != using;
-    s.using = using.clone();
+    if s.using != using {
+        s.using = using;
+        s.last = None;
+    }
+}
+
+/// What the last check found. A page showing it calls this each frame;
+/// the running programs are looked at again every few seconds, on a
+/// thread, only while it does.
+pub fn current() -> Vec<Conflict> {
+    check_if_due();
+    SHARED.lock_safe().found.clone()
+}
+
+fn check_if_due() {
+    let mut s = SHARED.lock_safe();
+    let due = s.last.is_none_or(|t| t.elapsed() > Duration::from_secs(5));
     if !due || s.busy {
         return;
     }
+    let using = s.using.clone();
     s.busy = true;
     s.last = Some(Instant::now());
     drop(s);
@@ -175,11 +190,6 @@ pub fn refresh(using: Using) {
             s.found = found;
             s.busy = false;
         });
-}
-
-/// What the last check found.
-pub fn current() -> Vec<Conflict> {
-    SHARED.lock_safe().found.clone()
 }
 
 fn running_names() -> Vec<String> {

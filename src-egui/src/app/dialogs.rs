@@ -83,6 +83,10 @@ impl TztRigApp {
             || self.dialogs.updater_open.load(Ordering::Relaxed)
             || self.dialogs.history_open.load(Ordering::Relaxed)
             || self.dialogs.control_open.load(Ordering::Relaxed);
+        if any_dialog_open {
+
+            tzt_rig::poll::looked();
+        }
         if !any_dialog_open && self.dialogs.any_dialog_open_prev {
             let mut vis = egui::Visuals::dark();
             vis.panel_fill = egui::Color32::TRANSPARENT;
@@ -99,6 +103,9 @@ impl TztRigApp {
             ("updater", &self.dialogs.updater_open),
             ("control", &self.dialogs.control_open),
         ] {
+            if open.load(Ordering::Relaxed) {
+                tzt_rig::counters::count(id);
+            }
             self.dialogs
                 .dialog_reveal
                 .track(id, open.load(Ordering::Relaxed));

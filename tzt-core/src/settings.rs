@@ -435,7 +435,8 @@ pub struct Settings {
     #[serde(default)]
     pub profile_panel_layouts: HashMap<String, HashMap<String, PanelLayout>>,
     /// Schema version used to detect and apply one-time migrations.
-    /// 0 = legacy flat threshold fields (pre-map), 1 = current map format.
+    /// 0 = legacy flat threshold fields (pre-map), 1 = the thresholds map,
+    /// 2 = the instant replay's lighter defaults (`migrate_v1_capture`).
     #[serde(default)]
     pub settings_version: u8,
     /// User's preferred GPU device name for stable display when multiple GPUs are available.
@@ -660,9 +661,25 @@ pub struct Settings {
     /// Where clips and screenshots go; empty = Videos\VANTA.
     #[serde(default)]
     pub capture_folder: String,
-    /// The replay kept in memory instead of on the drive.
-    #[serde(default)]
+    /// Before `capture_keep`: the replay kept in memory instead of on the
+    /// drive. Read once by `migrate_v1_capture`.
+    #[serde(default, skip_serializing)]
     pub capture_in_memory: bool,
+    /// When the instant replay captures: "games" (only while a game is in
+    /// front; nothing runs on the desktop) or "always".
+    #[serde(default = "default_capture_when")]
+    pub capture_when: String,
+    /// Where the replay is kept: "auto" (memory while it fits under
+    /// `capture_memory_mb`, the drive otherwise), "memory" or "drive".
+    #[serde(default = "default_capture_keep")]
+    pub capture_keep: String,
+    /// The most memory the replay may use, MB.
+    #[serde(default = "default_capture_memory_mb")]
+    pub capture_memory_mb: u32,
+    /// The folder a replay kept on the drive is written to; empty = VANTA's
+    /// own data folder.
+    #[serde(default)]
+    pub capture_buffer_folder: String,
     /// Which screen is captured: 0 = the main one.
     #[serde(default)]
     pub capture_monitor: u8,
@@ -812,7 +829,19 @@ fn default_one() -> f32 {
 }
 
 fn default_capture_seconds() -> u32 {
-    300
+    180
+}
+
+fn default_capture_when() -> String {
+    "games".to_string()
+}
+
+fn default_capture_keep() -> String {
+    "auto".to_string()
+}
+
+fn default_capture_memory_mb() -> u32 {
+    512
 }
 
 fn default_capture_fps() -> u32 {
@@ -820,7 +849,7 @@ fn default_capture_fps() -> u32 {
 }
 
 fn default_capture_quality() -> String {
-    "high".to_string()
+    "standard".to_string()
 }
 
 fn default_video_fit() -> String {
@@ -910,7 +939,7 @@ impl Default for Settings {
             floating_panel_scale: default_floating_panel_scale(),
             panel_layouts: HashMap::new(),
             profile_panel_layouts: HashMap::new(),
-            settings_version: 1, // New installs start at current version — no migration needed.
+            settings_version: 2, // New installs start at current version — no migration needed.
             preferred_gpu: None,
             window_layer: default_window_layer(),
             floating_panels_locked: false,
@@ -977,6 +1006,10 @@ impl Default for Settings {
             capture_mic_volume: 1.0,
             capture_folder: String::new(),
             capture_in_memory: false,
+            capture_when: default_capture_when(),
+            capture_keep: default_capture_keep(),
+            capture_memory_mb: default_capture_memory_mb(),
+            capture_buffer_folder: String::new(),
             capture_monitor: 0,
             capture_notices: true,
             screen_filter: ScreenFilter::default(),
@@ -1328,9 +1361,12 @@ pub fn load_settings(dir: &Path) -> Settings {
 
     // One-time migration from schema version 0 (flat threshold fields) to
     // version 1 (thresholds map). Runs once, then persists the new format.
-    if settings.settings_version == 0 {
-        migrate_v0_thresholds(&mut settings);
-        settings.settings_version = 1;
+    if settings.settings_version < 2 {
+        if settings.settings_version == 0 {
+            migrate_v0_thresholds(&mut settings);
+        }
+        migrate_v1_capture(&mut settings);
+        settings.settings_version = 2;
         // Persist immediately so the migration is not repeated on the next launch.
         // Failures are non-fatal: the migrated settings are held in memory and
         // will be written again the next time the user saves settings — but log it
@@ -1373,6 +1409,52 @@ fn parse_field_by_field(raw: &str) -> (Settings, Option<Vec<String>>) {
 /// If all flat fields are `None` (either never configured or explicitly cleared),
 /// default thresholds are applied so the dashboard starts with sensible alert
 /// levels rather than all alerts silently disabled.
+/// The instant replay as it was before version 2 wrote to the system drive
+/// all day, at up to twenty minutes of high quality. Once: a replay longer
+/// than five minutes becomes the new default length, the old default
+/// quality becomes the new one ("best", chosen on purpose, stays), and
+/// "keep it in memory" carries over to where the replay is kept. The
+/// Capture page shows what each length and quality costs, to choose again.
+fn migrate_v1_capture(s: &mut Settings) {
+    if s.capture_seconds > 300 {
+        s.capture_seconds = default_capture_seconds();
+    }
+    if s.capture_quality == "high" {
+        s.capture_quality = default_capture_quality();
+    }
+    if s.capture_in_memory {
+        s.capture_keep = "memory".to_string();
+        s.capture_in_memory = false;
+    }
+}
+
+type Listener = Box<dyn Fn() + Send + Sync>;
+
+static LISTENERS: std::sync::Mutex<Vec<Listener>> = std::sync::Mutex::new(Vec::new());
+
+/// Has `f` called each time the settings the app runs on change
+/// ([`changed`]). It may run on any thread, with the settings held: it
+/// should do no more than wake whoever acts on them.
+pub fn on_change(f: impl Fn() + Send + Sync + 'static) {
+    LISTENERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(Box::new(f));
+}
+
+/// Tells the listeners the running settings changed. [`persist_settings`]
+/// does it by itself; a change that is live before it is written (a
+/// preview) calls this.
+pub fn changed() {
+    for f in LISTENERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+    {
+        f();
+    }
+}
+
 fn migrate_v0_thresholds(s: &mut Settings) {
     let candidates = [
         ("cpu", s.warning_cpu_temp, s.critical_cpu_temp),
@@ -1416,7 +1498,9 @@ pub fn persist_settings(dir: &Path, settings: &Settings) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    atomic_write(&path, &json)
+    atomic_write(&path, &json)?;
+    changed();
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1672,8 +1756,8 @@ mod tests {
 
         let first = super::load_settings(dir.path());
         assert_eq!(
-            first.settings_version, 1,
-            "migration must bump version to 1"
+            first.settings_version, 2,
+            "migration must bump version to the current one"
         );
         assert_eq!(
             first.thresholds.get("cpu").and_then(|t| t.warn),
@@ -1681,11 +1765,67 @@ mod tests {
             "flat value must be copied into the thresholds map"
         );
 
-        // The migration must have been persisted, so a second load sees version 1
-        // and the same value without re-running the migration.
+        // The migration must have been persisted, so a second load sees the
+        // current version and the same value without re-running the migration.
         let second = super::load_settings(dir.path());
-        assert_eq!(second.settings_version, 1);
+        assert_eq!(second.settings_version, 2);
         assert_eq!(second.thresholds.get("cpu").and_then(|t| t.warn), Some(81));
+    }
+
+    #[test]
+    fn a_heavy_replay_from_before_version_2_becomes_the_light_default_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::settings_path(dir.path());
+        std::fs::write(
+            &path,
+            r#"{"settingsVersion":1,"captureReplay":true,"captureSeconds":1200,"captureQuality":"high","captureInMemory":true}"#,
+        )
+        .unwrap();
+        let s = super::load_settings(dir.path());
+        assert!(s.capture_replay);
+        assert_eq!(s.capture_seconds, 180);
+        assert_eq!(s.capture_quality, "standard");
+        assert_eq!(s.capture_keep, "memory");
+        assert_eq!(s.capture_when, "games");
+
+        // Chosen again afterwards, it stays as chosen.
+        let mut again = s;
+        again.capture_seconds = 1200;
+        again.capture_quality = "high".into();
+        super::persist_settings(dir.path(), &again).unwrap();
+        let s = super::load_settings(dir.path());
+        assert_eq!(
+            (s.capture_seconds, s.capture_quality.as_str()),
+            (1200, "high")
+        );
+    }
+
+    #[test]
+    fn a_short_replay_and_the_best_quality_are_left_as_chosen() {
+        let mut s = super::Settings {
+            capture_seconds: 120,
+            capture_quality: "best".into(),
+            ..super::Settings::default()
+        };
+        super::migrate_v1_capture(&mut s);
+        assert_eq!(
+            (s.capture_seconds, s.capture_quality.as_str()),
+            (120, "best")
+        );
+        assert_eq!(s.capture_keep, "auto");
+    }
+
+    #[test]
+    fn saving_the_settings_tells_the_listeners() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static CALLS: AtomicU32 = AtomicU32::new(0);
+        super::on_change(|| {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let before = CALLS.load(Ordering::Relaxed);
+        super::persist_settings(dir.path(), &super::Settings::default()).unwrap();
+        assert!(CALLS.load(Ordering::Relaxed) > before);
     }
 
     #[test]

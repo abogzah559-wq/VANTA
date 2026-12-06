@@ -50,7 +50,7 @@ mod etw {
 
     use windows::core::{GUID, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, LocalFree, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE, HLOCAL,
+        CloseHandle, LocalFree, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE, HLOCAL, WAIT_OBJECT_0,
     };
     use windows::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -67,6 +67,7 @@ mod etw {
         CreateFileMappingW, MapViewOfFile, UnmapViewOfFile, FILE_MAP_ALL_ACCESS, PAGE_READWRITE,
     };
     use windows::Win32::System::SystemInformation::GetTickCount64;
+    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
     use tzt_fps::stats::FrameLog;
     use tzt_fps::{Block, MAPPING_NAME, MAX_APPS};
@@ -259,7 +260,73 @@ mod etw {
     /// console.
     pub fn run(stop: &Arc<AtomicBool>, print: bool) -> Result<(), String> {
         let mut shared = Shared::create()?;
+        let wanted = wanted_event()?;
+        // SAFETY: the event created above, for each wait and at the end.
+        let asked = |wait_ms: u32| unsafe { WaitForSingleObject(wanted, wait_ms) == WAIT_OBJECT_0 };
+        let mut result = Ok(());
+        while !stop.load(Ordering::Relaxed) {
+            // At rest: nothing is traced until a reader says it wants
+            // frame rates (the wait ends now and then only to see `stop`).
+            if !asked(2_000) {
+                continue;
+            }
+            result = measure(stop, print, &mut shared, &asked);
+            if result.is_err() {
+                break;
+            }
+            // Nobody reads any more: the block says so by going stale, and
+            // the frames seen are forgotten.
+            if let Ok(mut log) = log().lock() {
+                *log = FrameLog::default();
+            }
+        }
+        // SAFETY: closing the event created above, once.
+        unsafe {
+            let _ = CloseHandle(wanted);
+        }
+        result
+    }
 
+    /// The event readers set while they want frame rates: any signed-in
+    /// user may set it, nothing more.
+    fn wanted_event() -> Result<HANDLE, String> {
+        let sddl = wide("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x100002;;;AU)");
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: `sddl` is NUL-terminated; `sd` receives an allocation
+        // freed below.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(sddl.as_ptr()),
+                SDDL_REVISION_1,
+                &mut sd,
+                None,
+            )
+        }
+        .map_err(|e| format!("security descriptor: {e}"))?;
+        let sa = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: sd.0,
+            bInheritHandle: false.into(),
+        };
+        let name = wide(tzt_fps::WANTED_NAME);
+        // SAFETY: an auto-reset event, not set; `sa` and `name` outlive
+        // the call.
+        let event = unsafe { CreateEventW(Some(&sa), false, false, PCWSTR(name.as_ptr())) };
+        // SAFETY: freeing the descriptor allocated above, once.
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(sd.0)));
+        }
+        event.map_err(|e| format!("the readers' event: {e}"))
+    }
+
+    /// Traces and publishes for as long as readers keep asking, or until
+    /// `stop`.
+    fn measure(
+        stop: &Arc<AtomicBool>,
+        print: bool,
+        shared: &mut Shared,
+        asked: &dyn Fn(u32) -> bool,
+    ) -> Result<(), String> {
         // A session left over from a crash keeps its name; stop it first.
         stop_session();
         let name = wide(SESSION);
@@ -320,10 +387,17 @@ mod etw {
         // Event times are system time; the block uses GetTickCount64. The
         // offset between the two is taken once per publish.
         let mut printed = 0u64;
+        // SAFETY: no arguments.
+        let mut asked_at = unsafe { GetTickCount64() };
         while !stop.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(250));
             // SAFETY: no arguments.
             let tick = unsafe { GetTickCount64() };
+            if asked(0) {
+                asked_at = tick;
+            } else if tick.saturating_sub(asked_at) > tzt_fps::WANTED_FOR_MS {
+                break;
+            }
             let now_ft = now_filetime_ms();
             let offset = tick as f64 - now_ft;
             let apps = match log().lock() {

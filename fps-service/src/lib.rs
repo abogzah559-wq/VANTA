@@ -11,6 +11,11 @@ pub mod stats;
 
 /// Name of the shared memory block.
 pub const MAPPING_NAME: &str = "Global\\VANTA-FPS";
+/// The event a reader sets, about once a second, for as long as it wants
+/// frame rates: the service measures only while it is being set.
+pub const WANTED_NAME: &str = "Global\\VANTA-FPS-Wanted";
+/// The service stops measuring this long after the event was last set.
+pub const WANTED_FOR_MS: u64 = 4_000;
 /// Marks a block written by this layout.
 pub const MAGIC: u32 = 0x3354_4650; // "PFT3"
 /// How many programs the block holds (the most recently active ones).

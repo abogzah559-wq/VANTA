@@ -1,0 +1,466 @@
+//! What Windows announces, heard in one place: one thread with one hidden
+//! window sleeps until Windows has something to say, and tells whoever
+//! asked. Nothing here looks on a timer.
+//!
+//! It knows whether a game is in front: Windows says when another window
+//! comes to the front (a WinEvent, delivered here, with nothing loaded into
+//! any other program) and when a window takes or leaves the whole screen
+//! (the notice app bars get). It also passes on the two broadcasts every
+//! top-level window gets: a setting of Windows changed, and the taskbar was
+//! made again (Explorer restarted).
+
+#![allow(unsafe_code)]
+
+use crate::lock_ext::LockSafe;
+use std::sync::{Arc, Mutex};
+use tzt_core::settings::Settings;
+
+/// The program in front, when it is a game.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Front {
+    /// A game is in front: a program filling the screen (not a browser or
+    /// a video player), or one that has a game profile.
+    pub game: bool,
+    /// Its process, 0 when no game is in front.
+    pub pid: u32,
+    /// Its file name, lower case.
+    pub exe: String,
+}
+
+/// Programs that fill the screen without being games: browsers and video
+/// players (a film watched full screen is not a game to capture).
+const NOT_GAMES: [&str; 22] = [
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "opera_gx.exe",
+    "vivaldi.exe",
+    "arc.exe",
+    "zen.exe",
+    "vlc.exe",
+    "mpc-hc64.exe",
+    "mpc-hc.exe",
+    "mpc-be64.exe",
+    "mpv.exe",
+    "potplayermini64.exe",
+    "wmplayer.exe",
+    "video.ui.exe",
+    "microsoft.media.player.exe",
+    "applicationframehost.exe",
+    "powerpnt.exe",
+    "explorer.exe",
+    "mstsc.exe",
+];
+
+/// Whether the program in front counts as a game.
+pub fn is_game(exe: &str, fills_the_screen: bool, has_profile: bool) -> bool {
+    has_profile || (fills_the_screen && !NOT_GAMES.contains(&exe))
+}
+
+/// A broadcast from Windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum News {
+    /// A setting of Windows changed: the number Windows gave it (0 when it
+    /// has none) and its name ("ImmersiveColorSet" for light / dark and the
+    /// accent; empty when Windows gave none).
+    Setting { code: u32, name: String },
+    /// The taskbar was made again: Explorer restarted.
+    Taskbar,
+}
+
+type Listener = Box<dyn Fn(&Front) + Send + Sync>;
+type NewsListener = Box<dyn Fn(&News) + Send + Sync>;
+
+static NEWS: Mutex<Vec<NewsListener>> = Mutex::new(Vec::new());
+
+/// Has `f` called, on the hub's thread, for each broadcast from Windows.
+/// It should only pass the news on.
+pub fn on_news(f: impl Fn(&News) + Send + Sync + 'static) {
+    NEWS.lock_safe().push(Box::new(f));
+}
+
+type Plain = Box<dyn Fn() + Send + Sync>;
+static MOVES: Mutex<Vec<Plain>> = Mutex::new(Vec::new());
+
+/// Has `f` called, on the hub's thread, each time the windows on screen
+/// change: one is made or closed, comes to the front, is made small or
+/// large, or takes or leaves the whole screen (game or not).
+/// It should only pass the news on.
+pub fn on_window_change(f: impl Fn() + Send + Sync + 'static) {
+    MOVES.lock_safe().push(Box::new(f));
+}
+
+fn window_changed() {
+    crate::counters::count("hub: window change");
+    for f in MOVES.lock_safe().iter() {
+        f();
+    }
+}
+
+/// Whether a notice from the shell is news: a window made (1), closed (2),
+/// brought forward (4) or made small or large (5), and not one of VANTA's
+/// own. A title redrawn (6), a flashing button and the rest are not.
+pub fn shell_notice_is_news(kind: u32, ours: bool) -> bool {
+    matches!(kind, 1 | 2 | 4 | 5) && !ours
+}
+
+fn announce(news: &News) {
+    crate::counters::count("hub: news from Windows");
+    for f in NEWS.lock_safe().iter() {
+        f(news);
+    }
+}
+
+/// Has `f` called once, when the process ends (at once when it is not
+/// there, or cannot be waited on). A thread of its own sleeps on the
+/// process until then.
+pub fn when_gone(pid: u32, f: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("when-gone".into())
+        .spawn(move || {
+            #[cfg(windows)]
+            {
+                use windows::Win32::Foundation::CloseHandle;
+                use windows::Win32::System::Threading::{
+                    OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+                };
+                // SAFETY: a handle opened here, waited on and closed.
+                unsafe {
+                    if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                        WaitForSingleObject(h, INFINITE);
+                        let _ = CloseHandle(h);
+                    }
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = pid;
+            f();
+        });
+}
+
+static FRONT: Mutex<Option<Front>> = Mutex::new(None);
+static LISTENERS: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
+
+/// What is in front now, as last heard.
+pub fn front() -> Front {
+    FRONT.lock_safe().clone().unwrap_or_default()
+}
+
+/// Has `f` called, on the hub's thread, each time a game comes to the
+/// front or leaves it. It should only pass the news on.
+pub fn on_front(f: impl Fn(&Front) + Send + Sync + 'static) {
+    LISTENERS.lock_safe().push(Box::new(f));
+}
+
+fn publish(now: Front) {
+    {
+        let mut front = FRONT.lock_safe();
+        if front.as_ref() == Some(&now) {
+            return;
+        }
+        *front = Some(now.clone());
+        crate::counters::count("hub: game in front changed");
+    }
+    for f in LISTENERS.lock_safe().iter() {
+        f(&now);
+    }
+}
+
+/// Starts the hub's thread.
+pub fn start(settings: Arc<Mutex<Settings>>) {
+    #[cfg(windows)]
+    {
+        let _ = std::thread::Builder::new()
+            .name("hub".into())
+            .spawn(move || win::run(settings));
+    }
+    #[cfg(not(windows))]
+    let _ = settings;
+}
+
+#[cfg(windows)]
+mod win {
+    use super::{announce, is_game, publish, Front, News};
+    use crate::lock_ext::LockSafe;
+    use std::sync::{Arc, Mutex, OnceLock};
+    use tzt_core::settings::Settings;
+    use windows::core::{w, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_NEW, ABN_FULLSCREENAPP, APPBARDATA};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
+        GetWindowThreadProcessId, KillTimer, RegisterClassW, RegisterShellHookWindow,
+        RegisterWindowMessageW, SetTimer, EVENT_SYSTEM_FOREGROUND, MSG, WINEVENT_OUTOFCONTEXT,
+        WM_APP, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    };
+
+    /// The app bar notice's message.
+    const APPBAR: u32 = WM_APP + 1;
+    /// The one timer: a second look a moment after a window came to the
+    /// front (a game often takes the whole screen just after).
+    const LOOK_AGAIN: usize = 1;
+
+    static SETTINGS: OnceLock<Arc<Mutex<Settings>>> = OnceLock::new();
+    static WINDOW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+    /// The number Windows gave the shell's notices (a window made, closed,
+    /// brought forward, made small or large).
+    static SHELL_NOTICE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    /// The number Windows gave the "taskbar made again" broadcast.
+    static TASKBAR_MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    /// The name that came with a changed setting (none: empty).
+    fn setting_name(lp: LPARAM) -> String {
+        if lp.0 == 0 {
+            return String::new();
+        }
+        // SAFETY: with this message Windows passes a NUL-terminated string
+        // (copied into this process) or null, checked above; the read stops
+        // at the NUL or at 128 characters.
+        unsafe {
+            let p = lp.0 as *const u16;
+            let len = (0..128).take_while(|&i| *p.add(i) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
+        }
+    }
+
+    /// The file name (lower case) of a process.
+    fn exe_of(pid: u32) -> String {
+        // SAFETY: a handle opened here, read once and closed; the buffer is
+        // of the length passed.
+        unsafe {
+            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return String::new();
+            };
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok();
+            let _ = CloseHandle(process);
+            if !ok {
+                return String::new();
+            }
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            tzt_core::game_profiles::exe_name(&path)
+        }
+    }
+
+    /// Looks at the window in front and passes on what changed.
+    fn look() {
+        super::window_changed();
+        // SAFETY: no arguments; a null window is checked.
+        let hwnd = unsafe { GetForegroundWindow() };
+        let mut pid = 0u32;
+        if !hwnd.is_invalid() {
+            // SAFETY: a window from the system and a valid out-pointer.
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        }
+        // SAFETY: no arguments.
+        if pid == 0 || pid == unsafe { GetCurrentProcessId() } {
+            publish(Front::default());
+            return;
+        }
+        let exe = exe_of(pid);
+        let fills = crate::game_window::foreground_is_fullscreen();
+        let profile = !exe.is_empty()
+            && SETTINGS
+                .get()
+                .is_some_and(|s| s.lock_safe().game_profiles.iter().any(|g| g.exe == exe));
+        publish(if is_game(&exe, fills, profile) {
+            Front {
+                game: true,
+                pid,
+                exe,
+            }
+        } else {
+            Front::default()
+        });
+    }
+
+    fn window() -> HWND {
+        HWND(WINDOW.load(std::sync::atomic::Ordering::Relaxed) as *mut _)
+    }
+
+    unsafe extern "system" fn on_foreground(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        _hwnd: HWND,
+        _object: i32,
+        _child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        look();
+        // SAFETY: our own window; setting the same timer again restarts it.
+        unsafe {
+            SetTimer(Some(window()), LOOK_AGAIN, 1500, None);
+        }
+    }
+
+    extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        match msg {
+            APPBAR if wp.0 as u32 == ABN_FULLSCREENAPP => {
+                look();
+                LRESULT(0)
+            }
+            WM_SETTINGCHANGE => {
+                announce(&News::Setting {
+                    code: wp.0 as u32,
+                    name: setting_name(lp),
+                });
+                LRESULT(0)
+            }
+            m if m != 0 && m == SHELL_NOTICE.load(std::sync::atomic::Ordering::Relaxed) => {
+                // Only a window made, closed, brought forward, or made
+                // small or large is news; a title redrawn or a button
+                // flashing is not. VANTA's own windows are never news (or
+                // each of its frames would wake it for another).
+                let kind = wp.0 as u32 & 0x7fff;
+                let about_a_window = matches!(kind, 1 | 2 | 4);
+                let ours = about_a_window && {
+                    let mut pid = 0u32;
+                    // SAFETY: for these notices the value is a window (it
+                    // may be gone: then no process is given); a valid
+                    // out-pointer.
+                    unsafe {
+                        GetWindowThreadProcessId(HWND(lp.0 as *mut _), Some(&mut pid));
+                        pid == GetCurrentProcessId()
+                    }
+                };
+                if super::shell_notice_is_news(kind, ours) {
+                    super::window_changed();
+                }
+                LRESULT(0)
+            }
+            m if m != 0 && m == TASKBAR_MADE.load(std::sync::atomic::Ordering::Relaxed) => {
+                announce(&News::Taskbar);
+                LRESULT(0)
+            }
+            WM_TIMER if wp.0 == LOOK_AGAIN => {
+                // SAFETY: our own window and timer.
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), LOOK_AGAIN);
+                }
+                look();
+                LRESULT(0)
+            }
+            // SAFETY: the default handling of a message for our window.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+        }
+    }
+
+    pub fn run(settings: Arc<Mutex<Settings>>) {
+        let _ = SETTINGS.set(settings);
+        // SAFETY: a window class and a hidden window of this thread, an
+        // app bar registered for its notices only (it takes no space: no
+        // position is ever set), an out-of-context WinEvent hook (nothing
+        // is loaded into other programs), and this thread's message loop.
+        unsafe {
+            let Ok(instance) = GetModuleHandleW(None) else {
+                return;
+            };
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(proc),
+                hInstance: instance.into(),
+                lpszClassName: w!("VantaHub"),
+                ..Default::default()
+            };
+            RegisterClassW(&class);
+            let Ok(hwnd) = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                w!("VantaHub"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            ) else {
+                return;
+            };
+            WINDOW.store(hwnd.0 as isize, std::sync::atomic::Ordering::Relaxed);
+            TASKBAR_MADE.store(
+                RegisterWindowMessageW(w!("TaskbarCreated")),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            // The shell's notices come to this window as messages: nothing
+            // is loaded into any program for them.
+            SHELL_NOTICE.store(
+                RegisterWindowMessageW(w!("SHELLHOOK")),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            let _ = RegisterShellHookWindow(hwnd);
+            let mut bar = APPBARDATA {
+                cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                hWnd: hwnd,
+                uCallbackMessage: APPBAR,
+                ..Default::default()
+            };
+            SHAppBarMessage(ABM_NEW, &mut bar);
+            let _hook = SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(on_foreground),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+            look();
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_filling_the_screen_is_a_game_unless_it_is_a_browser_or_player() {
+        assert!(is_game("eldenring.exe", true, false));
+        assert!(!is_game("eldenring.exe", false, false));
+        assert!(!is_game("chrome.exe", true, false));
+        assert!(!is_game("vlc.exe", true, false));
+        // A program that will not give its name (a protected game) counts.
+        assert!(is_game("", true, false));
+    }
+
+    #[test]
+    fn only_other_programs_windows_coming_and_going_are_news() {
+        for kind in [1, 2, 4, 5] {
+            assert!(shell_notice_is_news(kind, false), "{kind}");
+        }
+        // VANTA's own windows: or each frame it draws would wake it again.
+        assert!(!shell_notice_is_news(1, true));
+        assert!(!shell_notice_is_news(4, true));
+        // A title redrawn, a flashing taskbar button.
+        assert!(!shell_notice_is_news(6, false));
+        assert!(!shell_notice_is_news(0x8006 & 0x7fff, false));
+    }
+
+    #[test]
+    fn a_program_with_a_game_profile_is_a_game_in_a_window_too() {
+        assert!(is_game("factorio.exe", false, true));
+        assert!(is_game("chrome.exe", true, true));
+    }
+}

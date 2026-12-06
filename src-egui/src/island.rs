@@ -797,12 +797,47 @@ fn square_middle(img: image::DynamicImage) -> image::DynamicImage {
     img.crop_imm(left + (cw - side) / 2, top + (ch - side) / 2, side, side)
 }
 
+/// While a game is in front: sleeps until the windows on screen change,
+/// and says it did. False at once when no game is in front.
+#[cfg(windows)]
+fn rest_in_game() -> bool {
+    use std::sync::{Condvar, Mutex, OnceLock};
+    static NEWS: OnceLock<(Mutex<u64>, Condvar)> = OnceLock::new();
+    let (count, bell) = NEWS.get_or_init(|| {
+        crate::hub::on_window_change(|| {
+            if let Some((count, bell)) = NEWS.get() {
+                *count.lock_safe() += 1;
+                bell.notify_all();
+            }
+        });
+        (Mutex::new(0), Condvar::new())
+    });
+    // Counted before the look, so a change in between is not missed.
+    let seen = *count.lock_safe();
+    if !crate::hub::front().game {
+        return false;
+    }
+    let guard = count.lock_safe();
+    let _woken = bell
+        .wait_while(guard, |now| *now == seen)
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    true
+}
+
 /// Watches the pointer: sets `hover` when it is in the zone.
 #[cfg(windows)]
 fn spawn_pointer(shared: Arc<Shared>, ctx: egui::Context) {
     let _ = std::thread::Builder::new()
         .name("island-pointer".into())
         .spawn(move || loop {
+            // With a game in front the island stays away: nothing is
+            // looked at until the game leaves.
+            if rest_in_game() {
+                if shared.hover.swap(false, Ordering::Relaxed) {
+                    ctx.request_repaint();
+                }
+                continue;
+            }
             let zone = *shared.zone.lock_safe();
             let inside = match (zone, crate::win_opacity::cursor_position()) {
                 (Some([l, t, r, b]), Some([x, y])) => x >= l && x < r && y >= t && y < b,
@@ -811,38 +846,141 @@ fn spawn_pointer(shared: Arc<Shared>, ctx: egui::Context) {
             if shared.hover.swap(inside, Ordering::Relaxed) != inside {
                 ctx.request_repaint();
             }
-            // Quicker while the island could open, slower when it can't.
-            std::thread::sleep(Duration::from_millis(if zone.is_some() { 60 } else { 400 }));
+            // Quick while the island could open and the pointer is in use
+            // (or on it); slow while nobody touches the PC or it can't open.
+            let quick = zone.is_some() && (inside || crate::win_opacity::input_idle_ms() < 1000);
+            std::thread::sleep(Duration::from_millis(if quick { 60 } else { 400 }));
         });
 }
 
 /// Watches the speakers' volume: a change is stamped with its time.
+/// Windows tells of each change (and of another device becoming the
+/// default one); nothing is asked on a timer.
 #[cfg(windows)]
 fn spawn_volume(shared: Arc<Shared>, ctx: egui::Context) {
     let _ = std::thread::Builder::new()
         .name("island-volume".into())
-        .spawn(move || {
-            let mut before: Option<(f32, bool)> = None;
-            loop {
-                if shared.zone.lock_safe().is_some() {
-                    if let Some(now) = tzt_core::microphone::speakers() {
-                        let changed =
-                            before.is_some_and(|(l, m)| (l - now.0).abs() > 0.004 || m != now.1);
-                        let first = before.is_none();
-                        before = Some(now);
-                        if changed || first {
-                            *shared.volume.lock_safe() = Some((now.0, now.1, Instant::now()));
-                            if changed {
-                                ctx.request_repaint();
-                            }
-                        }
-                    }
-                }
-                std::thread::sleep(Duration::from_millis(200));
-            }
-        });
+        .spawn(move || volume_watch::run(&shared, &ctx));
 }
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod volume_watch {
+    use super::Shared;
+    use crate::lock_ext::LockSafe;
+    use eframe::egui;
+    use std::sync::mpsc::Sender;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+    use windows::core::{implement, Result, PCWSTR};
+    use windows::Win32::Media::Audio::Endpoints::{
+        IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
+    };
+    use windows::Win32::Media::Audio::{
+        eMultimedia, eRender, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient,
+        IMMNotificationClient_Impl, MMDeviceEnumerator, AUDIO_VOLUME_NOTIFICATION_DATA,
+        DEVICE_STATE,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+    };
+
+    /// Called by Windows on each change of the volume or the mute.
+    #[implement(IAudioEndpointVolumeCallback)]
+    struct Heard {
+        shared: Arc<Shared>,
+        ctx: egui::Context,
+    }
+
+    impl IAudioEndpointVolumeCallback_Impl for Heard_Impl {
+        fn OnNotify(&self, data: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
+            // SAFETY: Windows passes a valid structure for the call (null
+            // is checked).
+            let Some(d) = (unsafe { data.as_ref() }) else {
+                return Ok(());
+            };
+            if self.shared.zone.lock_safe().is_some() {
+                *self.shared.volume.lock_safe() =
+                    Some((d.fMasterVolume, d.bMuted.as_bool(), Instant::now()));
+                self.ctx.request_repaint();
+            }
+            Ok(())
+        }
+    }
+
+    /// Called by Windows when another device becomes the default one.
+    #[implement(IMMNotificationClient)]
+    struct Devices(Mutex<Sender<()>>);
+
+    impl IMMNotificationClient_Impl for Devices_Impl {
+        fn OnDeviceStateChanged(&self, _id: &PCWSTR, _state: DEVICE_STATE) -> Result<()> {
+            Ok(())
+        }
+        fn OnDeviceAdded(&self, _id: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn OnDeviceRemoved(&self, _id: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _id: &PCWSTR) -> Result<()> {
+            if flow == eRender && role == eMultimedia {
+                let _ = self.0.lock_safe().send(());
+            }
+            Ok(())
+        }
+        fn OnPropertyValueChanged(
+            &self,
+            _id: &PCWSTR,
+            _key: &windows::Win32::Foundation::PROPERTYKEY,
+        ) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    pub(super) fn run(shared: &Arc<Shared>, ctx: &egui::Context) {
+        // SAFETY: COM for this thread, for its whole life; plain COM calls
+        // on objects made here; the callbacks are registered and taken
+        // away on the same objects.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let Ok(devices) =
+                CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            else {
+                return;
+            };
+            let (tx, another_device) = std::sync::mpsc::channel::<()>();
+            let watch: IMMNotificationClient = Devices(Mutex::new(tx)).into();
+            let _ = devices.RegisterEndpointNotificationCallback(&watch);
+            loop {
+                let heard: IAudioEndpointVolumeCallback = Heard {
+                    shared: Arc::clone(shared),
+                    ctx: ctx.clone(),
+                }
+                .into();
+                let volume = devices
+                    .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                    .and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None))
+                    .ok();
+                if let Some(v) = &volume {
+                    // Where it stands now, so the first change is a change.
+                    if let (Ok(level), Ok(muted)) = (v.GetMasterVolumeLevelScalar(), v.GetMute()) {
+                        *shared.volume.lock_safe() = Some((level, muted.as_bool(), Instant::now()));
+                    }
+                    let _ = v.RegisterControlChangeNotify(&heard);
+                }
+                // Asleep until another device becomes the default one.
+                let go_on = another_device.recv().is_ok();
+                if let Some(v) = &volume {
+                    let _ = v.UnregisterControlChangeNotify(&heard);
+                }
+                if !go_on {
+                    return;
+                }
+                while another_device.try_recv().is_ok() {}
+            }
+        }
+    }
+}
 /// A frosted button: a soft light fill, a brighter rim on top, a thin
 /// edge — like glass over the island.
 fn glass(p: &egui::Painter, r: egui::Rect, radius: f32, hover: f32, fade: f32) {

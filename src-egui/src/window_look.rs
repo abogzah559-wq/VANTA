@@ -175,6 +175,31 @@ pub fn preview(look: Option<&Saved>) {
     if look.is_some() {
         start();
     }
+    wake();
+}
+
+/// The thread that dresses the windows (0: not started), to wake it.
+static THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Wakes that thread now: a look was chosen or tried, or the windows on
+/// screen changed.
+fn wake() {
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    {
+        let thread = THREAD.load(Ordering::Relaxed);
+        if thread != 0 {
+            // SAFETY: an empty message posted to a thread of this process.
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+                    thread,
+                    windows::Win32::UI::WindowsAndMessaging::WM_NULL,
+                    windows::Win32::Foundation::WPARAM(0),
+                    windows::Win32::Foundation::LPARAM(0),
+                );
+            }
+        }
+    }
 }
 
 /// The page trying a look is still showing.
@@ -237,6 +262,7 @@ pub fn start() {
                 .name("window-look".into())
                 .spawn(win::run);
         });
+        wake();
     }
 }
 
@@ -259,7 +285,7 @@ mod win {
     use std::collections::HashSet;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::Graphics::Dwm::{
@@ -424,7 +450,20 @@ mod win {
     pub(super) fn run() {
         let mut hook: Option<HWINEVENTHOOK> = None;
         let mut last: Option<Dress> = None;
-        let mut swept = Instant::now();
+        // Asleep until a look is chosen or tried, the windows on screen
+        // change (one may have opened without coming to the front), or
+        // Windows' colours do.
+        static SWEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        // SAFETY: no arguments.
+        super::THREAD.store(
+            unsafe { windows::Win32::System::Threading::GetCurrentThreadId() },
+            Ordering::Relaxed,
+        );
+        crate::hub::on_window_change(|| {
+            SWEEP.store(true, Ordering::Relaxed);
+            super::wake();
+        });
+        crate::hub::on_news(|_| super::wake());
         loop {
             if LEFT.load(Ordering::Relaxed) {
                 return;
@@ -433,7 +472,6 @@ mod win {
             if last != Some(want) {
                 dress_all(want);
                 last = Some(want);
-                swept = Instant::now();
                 if want == PLAIN {
                     if let Some(h) = hook.take() {
                         // SAFETY: the hook this thread set.
@@ -458,12 +496,11 @@ mod win {
                     };
                     hook = (!h.is_invalid()).then_some(h);
                 }
-            } else if want != PLAIN && swept.elapsed() >= Duration::from_secs(2) {
+            } else if want != PLAIN && SWEEP.swap(false, Ordering::Relaxed) {
                 // Windows that opened without coming to the front.
                 for h in top_windows() {
                     dress_one(h);
                 }
-                swept = Instant::now();
                 // Closed windows' handles aren't kept for ever.
                 if let Some(worn) = WORN.lock_safe().as_mut() {
                     if worn.on.len() > 4000 {
@@ -471,7 +508,14 @@ mod win {
                     }
                 }
             }
-            crate::layered::rest(Duration::from_millis(250));
+            // A look being tried goes away by itself when its page does:
+            // only then is there a reason to look again without news.
+            let trying = super::TRIED.lock_safe().is_some();
+            crate::layered::rest(Duration::from_millis(if trying {
+                250
+            } else {
+                u32::MAX as u64
+            }));
         }
     }
 }

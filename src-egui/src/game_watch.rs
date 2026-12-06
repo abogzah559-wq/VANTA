@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tzt_core::settings::{self, Settings};
 
-/// How often the running programs are looked at.
-const EVERY: Duration = Duration::from_secs(3);
+/// News often comes in a burst (a game taking the screen, a page saving
+/// twice): this long is waited so that one look answers all of it.
+const SETTLE: Duration = Duration::from_millis(400);
 
 /// The file names of every running program, lower case.
 fn running() -> HashSet<String> {
@@ -49,8 +50,27 @@ pub fn candidates() -> Vec<String> {
     names
 }
 
-/// Starts the watch. It does nothing while no game has a profile.
+/// Starts the watch. It sleeps until a game with a profile comes to the
+/// front, one that was seen ends, or the settings change (a profile added
+/// or taken away); only then are the running programs looked at.
 pub fn start(settings: Arc<Mutex<Settings>>, reload: Arc<AtomicBool>, dir: PathBuf) {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    {
+        let tx = tx.clone();
+        settings::on_change(move || {
+            let _ = tx.send(());
+        });
+    }
+    crate::hub::on_front(move |front| {
+        if front.game {
+            let _ = tx.send(());
+            // Its end is news too: what was there comes back then.
+            let tx = tx.clone();
+            crate::hub::when_gone(front.pid, move || {
+                let _ = tx.send(());
+            });
+        }
+    });
     let _ = std::thread::Builder::new()
         .name("game-profiles".into())
         .spawn(move || loop {
@@ -78,6 +98,11 @@ pub fn start(settings: Arc<Mutex<Settings>>, reload: Arc<AtomicBool>, dir: PathB
                     );
                 }
             }
-            std::thread::sleep(EVERY);
+            if rx.recv().is_err() {
+                return;
+            }
+            // Several pieces of news at once are one look.
+            std::thread::sleep(SETTLE);
+            while rx.try_recv().is_ok() {}
         });
 }

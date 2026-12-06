@@ -184,6 +184,8 @@ impl TztRigApp {
             self.tray_card.shown_frames = 0;
             return;
         };
+        tzt_rig::counters::count("tray card open");
+        tzt_rig::poll::looked();
 
         let visible = self.tray_card.reveal.visible(ID);
         self.tray_card.shown_frames = if visible {

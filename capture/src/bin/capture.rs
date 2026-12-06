@@ -26,15 +26,21 @@ mod app {
     use std::time::Duration;
     use tzt_capture::mp4::{AudioParams, Mp4Writer, VideoParams};
     use tzt_capture::names;
-    use tzt_capture::protocol::{Command, Event, Options};
+    use tzt_capture::protocol::{self, Command, Event, Options};
     use tzt_capture::ring::Ring;
     use tzt_capture::win::{self, audio, video};
     use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_FULL, MF_VERSION};
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
     use windows::Win32::System::SystemInformation::GetLocalTime;
-    use windows::Win32::System::Threading::{
-        GetCurrentProcess, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS,
-    };
+
+    /// What the main thread waits for.
+    enum Msg {
+        Command(Command),
+        /// The app closed our input: it is gone, or done with us.
+        InputClosed,
+        /// The video side ended on its own (an error).
+        VideoEnded,
+    }
 
     type Recording = (Mp4Writer<BufWriter<File>>, PathBuf);
 
@@ -107,7 +113,10 @@ mod app {
         }
     }
 
-    fn record(state: &Arc<Mutex<State>>, opts: &Options) {
+    /// Starts a recording, or ends the one running. `lead_in` starts it at
+    /// the last key frame kept (now, rather than at the next one); without
+    /// it the recording waits for the next key frame.
+    fn record(state: &Arc<Mutex<State>>, opts: &Options, lead_in: bool) {
         let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((w, path)) = s.recording.take() {
             drop(s);
@@ -122,7 +131,9 @@ mod app {
         // From the last key frame: the recording starts now, not at the
         // next one.
         let started = new_writer(&s, &path).and_then(|mut w| {
-            s.ring.snapshot(0)?.write(&mut w)?;
+            if lead_in {
+                s.ring.snapshot(0)?.write(&mut w)?;
+            }
             Ok(w)
         });
         match started {
@@ -170,11 +181,15 @@ mod app {
                 emit(&Event::Error("Media Foundation is not available".into()));
                 return 2;
             }
-            // Frames on time while a game takes the processor.
-            let _ = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
         }
-        let ring = match Ring::new(opts.buffer.as_deref(), opts.seconds) {
-            Ok(r) => r,
+        // The process stays at normal priority: the game and the sound of
+        // other programs come first, a late frame of ours is only skipped.
+        //
+        // In memory until the video's bitrate is known: where the replay
+        // is kept is settled then (`protocol::place`).
+        let limit = u64::from(opts.memory_mb.max(64)) << 20;
+        let ring = match Ring::new(None, opts.seconds) {
+            Ok(r) => r.limited(limit),
             Err(e) => {
                 emit(&Event::Error(format!("replay buffer: {e}")));
                 return 2;
@@ -232,9 +247,12 @@ mod app {
             .recv_timeout(Duration::from_secs(5))
             .unwrap_or(false);
 
+        let (cmd_tx, cmd_rx) = mpsc::channel::<Msg>();
         let video_thread = {
             let state = Arc::clone(&state);
             let stop = Arc::clone(&stop);
+            let ended = cmd_tx.clone();
+            let ropts = opts.clone();
             let vopts = video::VideoOptions {
                 monitor: opts.monitor,
                 fps: opts.fps,
@@ -250,13 +268,37 @@ mod app {
                     &stop,
                     &req_rx,
                     move |width, height, bitrate| {
-                        s2.lock().unwrap_or_else(|e| e.into_inner()).video =
-                            Some(VideoParams { width, height });
+                        let (mut memory, seconds) = protocol::place(
+                            ropts.keep,
+                            ropts.buffer.is_some(),
+                            ropts.seconds,
+                            protocol::bytes_per_sec(bitrate, sound),
+                            ropts.memory_mb,
+                        );
+                        let ring = if memory {
+                            Ring::new(None, seconds).map(|r| r.limited(limit))
+                        } else {
+                            Ring::new(ropts.buffer.as_deref(), seconds)
+                        };
+                        let mut s = s2.lock().unwrap_or_else(|e| e.into_inner());
+                        match ring {
+                            Ok(r) => s.ring = r,
+                            Err(e) => {
+                                // The folder cannot be used: memory, as far
+                                // as the limit goes.
+                                memory = true;
+                                emit(&Event::Error(format!("replay buffer: {e}")));
+                            }
+                        }
+                        s.video = Some(VideoParams { width, height });
+                        drop(s);
                         emit(&Event::Ready {
                             width,
                             height,
                             bitrate,
                             sound,
+                            memory,
+                            seconds,
                         });
                     },
                     |p| {
@@ -271,39 +313,68 @@ mod app {
                     emit(&Event::Error(format!("video: {e}")));
                 }
                 stop.store(true, Ordering::Relaxed);
+                let _ = ended.send(Msg::VideoEnded);
             })
         };
 
         // Commands until the app closes our input (or quits).
-        let (cmd_tx, cmd_rx) = mpsc::channel::<Option<Command>>();
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines() {
                 let Ok(line) = line else { break };
                 if let Some(c) = Command::parse(line.trim()) {
-                    let _ = cmd_tx.send(Some(c));
+                    let _ = cmd_tx.send(Msg::Command(c));
                 }
             }
-            let _ = cmd_tx.send(None);
+            let _ = cmd_tx.send(Msg::InputClosed);
         });
         let mut code = 0;
-        loop {
-            if stop.load(Ordering::Relaxed) {
-                code = 3;
-                break;
-            }
-            match cmd_rx.recv_timeout(Duration::from_millis(250)) {
-                Ok(Some(Command::Save(secs))) => {
+        let mut paused = false;
+        // Asleep until there is something to do.
+        while let Ok(msg) = cmd_rx.recv() {
+            let command = match msg {
+                Msg::Command(c) => c,
+                Msg::InputClosed => break,
+                Msg::VideoEnded => {
+                    code = 3;
+                    break;
+                }
+            };
+            match command {
+                Command::Save(secs) => {
                     let (state, opts) = (Arc::clone(&state), opts.clone());
                     std::thread::spawn(move || save(&state, &opts, secs));
                 }
-                Ok(Some(Command::Record)) => record(&state, &opts),
-                Ok(Some(Command::Screenshot)) => screenshot(&req_tx, &opts),
-                Ok(Some(Command::Quit)) | Ok(None) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Command::Record => {
+                    // A recording never waits for the game to come back.
+                    let resumed = std::mem::take(&mut paused);
+                    if resumed {
+                        let _ = req_tx.send(video::VideoRequest::Resume);
+                    }
+                    record(&state, &opts, !resumed);
+                }
+                Command::Screenshot => screenshot(&req_tx, &opts),
+                Command::Pause => {
+                    let recording = state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .recording
+                        .is_some();
+                    if !recording && !paused {
+                        paused = true;
+                        let _ = req_tx.send(video::VideoRequest::Pause);
+                    }
+                }
+                Command::Resume => {
+                    if std::mem::take(&mut paused) {
+                        let _ = req_tx.send(video::VideoRequest::Resume);
+                    }
+                }
+                Command::Quit => break,
             }
         }
         stop.store(true, Ordering::Relaxed);
+        // A paused video side sleeps on its requests.
+        let _ = req_tx.send(video::VideoRequest::Wake);
         // A recording running is kept.
         let rec = state
             .lock()

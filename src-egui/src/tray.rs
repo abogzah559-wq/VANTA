@@ -1,6 +1,7 @@
 //! System tray icon, menu, and tray-command channel, plus small panel-label
 //! helpers. Extracted from `main.rs`.
 
+use crate::capture_link::Mark;
 use crate::menu_icons;
 use eframe::egui;
 use std::sync::mpsc;
@@ -21,6 +22,8 @@ pub enum TrayCmd {
     OpenHistory,
     OpenControlCenter,
     ToggleRecording,
+    /// The instant replay's row: opens the Capture page.
+    OpenCapture,
     ToggleOverlay,
     ToggleOverlayLock,
     /// Mute or unmute the microphone (#425).
@@ -132,12 +135,18 @@ pub struct Tray {
     pub control_id: tray_icon::menu::MenuId,
     pub quit_id: tray_icon::menu::MenuId,
     pub recording_id: tray_icon::menu::MenuId,
+    pub replay_id: tray_icon::menu::MenuId,
     pub overlay_id: tray_icon::menu::MenuId,
     pub overlay_lock_id: tray_icon::menu::MenuId,
     pub mic_id: tray_icon::menu::MenuId,
     pub notifications_id: tray_icon::menu::MenuId,
     pub gpu_menu: GpuMenu,
     recording_item: IconMenuItem,
+    /// What the instant replay is doing ([`Tray::set_replay`]).
+    replay_item: IconMenuItem,
+    replay: std::cell::Cell<Mark>,
+    /// The session recording's red dot is on the icon.
+    recording_dot: std::cell::Cell<bool>,
     overlay_lock_item: IconMenuItem,
     /// "Mute/Unmute Microphone", or "No microphone" greyed out
     /// ([`Tray::set_microphone`], #425).
@@ -155,11 +164,52 @@ fn notifications_label(on: bool) -> &'static str {
     }
 }
 
+fn replay_label(mark: Mark) -> &'static str {
+    crate::i18n::tr(match mark {
+        Mark::Off => "Instant replay: off",
+        Mark::Waiting => "Instant replay: waiting for a game",
+        Mark::Capturing => "Instant replay: capturing the screen",
+        Mark::Paused => "Instant replay: paused",
+    })
+}
+
 fn load_tray_icon() -> Icon {
     let bytes = include_bytes!("../../assets/tray.png");
     let img = image::load_from_memory(bytes).expect("tray.png").to_rgba8();
     let (w, h) = img.dimensions();
     Icon::from_rgba(img.into_raw(), w, h).expect("tray icon rgba")
+}
+
+/// Draws the "the screen is being captured" mark onto a tray picture: a
+/// green dot in the bottom corner with a dark rim, so it reads on a light
+/// and on a dark taskbar. `rgba` is `w`×`h`, straight alpha.
+pub fn draw_capture_mark(rgba: &mut [u8], w: u32, h: u32) {
+    let r = w.min(h) as f32 * 0.24;
+    let rim = (r * 0.28).max(1.0);
+    let (cx, cy) = (w as f32 - r - 0.5, h as f32 - r - 0.5);
+    for y in 0..h {
+        for x in 0..w {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            // Coverage of the whole mark, and of the dot inside its rim.
+            let whole = (r - d + 0.5).clamp(0.0, 1.0);
+            if whole <= 0.0 {
+                continue;
+            }
+            let dot = (r - rim - d + 0.5).clamp(0.0, 1.0);
+            let color = [
+                52.0 * dot + 18.0 * (1.0 - dot),
+                199.0 * dot + 18.0 * (1.0 - dot),
+                89.0 * dot + 20.0 * (1.0 - dot),
+            ];
+            let i = ((y * w + x) * 4) as usize;
+            let under = f32::from(rgba[i + 3]) / 255.0;
+            for c in 0..3 {
+                let below = f32::from(rgba[i + c]) * under;
+                rgba[i + c] = (color[c] * whole + below * (1.0 - whole)).round() as u8;
+            }
+            rgba[i + 3] = ((whole + under * (1.0 - whole)) * 255.0).round() as u8;
+        }
+    }
 }
 
 /// The app icon as egui IconData, for the title bar and taskbar of the
@@ -194,6 +244,12 @@ pub fn build_tray(
         menu_icons::record_start()
     };
     let recording_item = IconMenuItem::new(recording_label, true, Some(recording_icon), None);
+    let replay_item = IconMenuItem::new(
+        replay_label(Mark::Off),
+        true,
+        Some(menu_icons::replay(Mark::Off)),
+        None,
+    );
     let overlay_item = IconMenuItem::new(
         crate::i18n::tr("Toggle Overlay Mode"),
         true,
@@ -291,6 +347,7 @@ pub fn build_tray(
     let _ = gpu_menu.submenu.append(&gpu_menu.auto_item);
 
     let recording_id = recording_item.id().clone();
+    let replay_id = replay_item.id().clone();
     let overlay_id = overlay_item.id().clone();
     let overlay_lock_id = overlay_lock_item.id().clone();
     let settings_id = settings_item.id().clone();
@@ -309,6 +366,7 @@ pub fn build_tray(
     let _ = menu.append(&overlay_lock_item);
     let _ = menu.append(&recording_item);
     let _ = menu.append(&history_item);
+    let _ = menu.append(&replay_item);
     let _ = menu.append(&gpu_menu.submenu);
     let _ = menu.append(&control_item);
     let _ = menu.append(&mic_item);
@@ -361,12 +419,16 @@ pub fn build_tray(
         control_id,
         quit_id,
         recording_id,
+        replay_id,
         overlay_id,
         overlay_lock_id,
         mic_id,
         notifications_id,
         gpu_menu,
         recording_item,
+        replay_item,
+        replay: std::cell::Cell::new(Mark::Off),
+        recording_dot: std::cell::Cell::new(logging_enabled),
         overlay_lock_item,
         mic_item,
         notifications_item,
@@ -392,6 +454,18 @@ impl Tray {
     pub fn set_notifications(&self, on: bool) {
         self.notifications_item.set_text(notifications_label(on));
         self.notifications_item.set_icon(Some(menu_icons::bell(on)));
+    }
+
+    /// What the instant replay is doing: its row in the menu says it, and
+    /// the icon carries a green mark for as long as the screen is being
+    /// captured.
+    pub fn set_replay(&self, mark: Mark) {
+        if self.replay.replace(mark) == mark {
+            return;
+        }
+        self.replay_item.set_text(replay_label(mark));
+        self.replay_item.set_icon(Some(menu_icons::replay(mark)));
+        self.set_icon_variant(self.recording_dot.get());
     }
 
     pub fn set_recording(&self, enabled: bool) {
@@ -438,6 +512,7 @@ impl Tray {
     }
 
     fn set_icon_variant(&self, dot: bool) {
+        self.recording_dot.set(dot);
         let bytes: &[u8] = if dot {
             include_bytes!("../../assets/tray-recording.png")
         } else {
@@ -446,7 +521,11 @@ impl Tray {
         if let Ok(img) = image::load_from_memory(bytes) {
             let rgba = img.to_rgba8();
             let (w, h) = rgba.dimensions();
-            if let Ok(icon) = Icon::from_rgba(rgba.into_raw(), w, h) {
+            let mut rgba = rgba.into_raw();
+            if self.replay.get() == Mark::Capturing {
+                draw_capture_mark(&mut rgba, w, h);
+            }
+            if let Ok(icon) = Icon::from_rgba(rgba, w, h) {
                 let _ = self.icon.set_icon(Some(icon));
             }
         }
@@ -519,6 +598,23 @@ mod tests {
             "AMD Radeon(TM) 890M Graphics".to_string(),
             "NVIDIA GeForce RTX 5070 Ti Laptop GPU".to_string(),
         ]
+    }
+
+    #[test]
+    fn the_capture_mark_sits_in_the_bottom_corner_only() {
+        let (w, h) = (32u32, 32u32);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        draw_capture_mark(&mut px, w, h);
+        let at = |x: u32, y: u32| {
+            let i = ((y * w + x) * 4) as usize;
+            [px[i], px[i + 1], px[i + 2], px[i + 3]]
+        };
+        // The dot's middle is the green of "capturing", fully opaque.
+        assert_eq!(at(24, 24), [52, 199, 89, 255]);
+        // The rest of the icon is untouched.
+        assert_eq!(at(0, 0), [0, 0, 0, 0]);
+        assert_eq!(at(8, 24), [0, 0, 0, 0]);
+        assert_eq!(at(24, 8), [0, 0, 0, 0]);
     }
 
     #[test]

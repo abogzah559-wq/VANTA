@@ -559,6 +559,9 @@ impl TztRigApp {
     }
 }
 
+/// The app's own frame when nothing has news: a safety net only.
+const IDLE_FRAME: Duration = Duration::from_secs(30);
+
 impl eframe::App for TztRigApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         // The host window draws nothing (and sits off-screen).
@@ -758,6 +761,14 @@ impl eframe::App for TztRigApp {
 
         self.handle_tray_commands(ui.ctx());
 
+        // The tray says what the capture is doing: looked at only when the
+        // capture said it changed.
+        if tzt_rig::capture_link::state_changed() {
+            if let Some(link) = tzt_rig::capture_link::get() {
+                self.tray.set_replay(link.status().mark());
+            }
+        }
+
         self.render_dialogs(ui);
 
         // The host window stays off-screen; it only keeps the app ticking.
@@ -774,14 +785,19 @@ impl eframe::App for TztRigApp {
             }
             ui.ctx().request_repaint_after(BLINK_PERIOD);
         } else {
-            // Idle repaint rate: 1 fps regardless of whether a dialog is open.
-            // Interaction responsiveness (hover, click, drag) is driven by OS input
-            // events which wake eframe immediately — request_repaint_after only
-            // matters when idle. All dialogs call main_ctx.request_repaint_of(ROOT)
-            // on close, so the show_viewport_immediate cleanup on the next frame is
-            // already fast.
-            ui.ctx().request_repaint_after(Duration::from_secs(1));
+            // At rest nothing is drawn: a frame comes when something has
+            // news (input, a hotkey, the tray, new readings, a change of
+            // settings, a game in front, the capture). This slow one is
+            // only a safety net behind those.
+            ui.ctx().request_repaint_after(IDLE_FRAME);
         }
+        // The sensors are read only as often as someone needs them.
+        let alerts = {
+            let s = self.current_settings.lock_safe();
+            s.notify_on_warn || s.notify_on_crit
+        };
+        tzt_rig::poll::set_needs(self.recording.active, alerts);
+        tzt_rig::counters::count("frame");
     }
 }
 
@@ -972,7 +988,6 @@ fn main() {
     if let Err(e) = tzt_rig::notify::register(&dir) {
         debug::log_warn(&dir, &format!("notifications: app id not registered: {e}"));
     }
-    tzt_rig::notify::watch_setting();
 
     // First time here (no settings yet): the welcome tour shows once.
     tzt_rig::windows::tour::at_start(!tzt_core::settings::settings_path(&dir).exists());
@@ -1070,7 +1085,23 @@ fn main() {
             // Instant replay, recording and screenshots (Alt+X, Alt+F10,
             // Alt+F9, Alt+F1): its own process, run while needed.
             {
+                // What Windows announces (a game in front), heard once for
+                // everyone who acts on it.
+                tzt_rig::hub::start(current_settings_shared.clone());
+            tzt_rig::counters::start(dir.clone());
+                // What wakes the app's own loop, which otherwise rests: new
+                // readings, a change of settings, another window in front or
+                // one taking the whole screen.
+                {
+                    let ctx = cc.egui_ctx.clone();
+                    tzt_rig::poll::on_sample(move || ctx.request_repaint());
+                    let ctx = cc.egui_ctx.clone();
+                    settings::on_change(move || ctx.request_repaint());
+                    let ctx = cc.egui_ctx.clone();
+                    tzt_rig::hub::on_window_change(move || ctx.request_repaint());
+                }
                 let ctx = cc.egui_ctx.clone();
+                let state_ctx = cc.egui_ctx.clone();
                 let notices = current_settings_shared.clone();
                 tzt_rig::capture_link::start(
                     current_settings_shared.clone(),
@@ -1084,6 +1115,8 @@ fn main() {
                         }
                         ctx.request_repaint();
                     },
+                    // The tray's mark follows what the capture does.
+                    move || state_ctx.request_repaint(),
                 );
             }
 

@@ -38,6 +38,8 @@ pub mod gpu_process;
 pub mod hdr_cal;
 #[cfg(windows)]
 pub mod hotkey;
+pub mod counters;
+pub mod hub;
 pub mod i18n;
 pub mod icon_looks;
 pub mod icon_pack;

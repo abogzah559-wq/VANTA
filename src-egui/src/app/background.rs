@@ -49,6 +49,7 @@ struct TrayMenuIds {
     mic: MenuId,
     notifications: MenuId,
     recording: MenuId,
+    replay: MenuId,
     overlay: MenuId,
     overlay_lock: MenuId,
 }
@@ -67,6 +68,7 @@ impl TrayMenuIds {
             mic: tray.mic_id.clone(),
             notifications: tray.notifications_id.clone(),
             recording: tray.recording_id.clone(),
+            replay: tray.replay_id.clone(),
             overlay: tray.overlay_id.clone(),
             overlay_lock: tray.overlay_lock_id.clone(),
         }
@@ -77,6 +79,8 @@ impl TrayMenuIds {
     fn command(&self, id: &MenuId) -> Option<TrayCmd> {
         if *id == self.recording {
             Some(TrayCmd::ToggleRecording)
+        } else if *id == self.replay {
+            Some(TrayCmd::OpenCapture)
         } else if *id == self.overlay {
             Some(TrayCmd::ToggleOverlay)
         } else if *id == self.overlay_lock {
@@ -105,8 +109,9 @@ impl TrayMenuIds {
     }
 }
 
-/// Waits for tray menu events on its own thread (250 ms ticks, 50 ms while
-/// the icon is hovered, for the hover card's watchdog) and hands
+/// Waits for tray menu events on its own thread (asleep until one comes;
+/// ticking only while the icon is hovered, for the hover card's watchdog,
+/// or a session is recorded) and hands
 /// the commands to the UI thread, waking it with `request_repaint()`. Quit
 /// is handled here directly with `process::exit`, so it is never delayed
 /// by a missed repaint. `recording_active` mirrors
@@ -162,16 +167,36 @@ pub(crate) fn spawn_tray_event_thread(
     // the menu is open.
     let card_watch = tray_anchor.clone();
     let open_tx = tray_tx.clone();
+    // What wakes the tray's thread: a menu row pressed, or the pointer
+    // coming onto the icon. It sleeps otherwise.
+    enum Wake {
+        Menu(MenuEvent),
+        Hover,
+    }
+    let (wake_tx, wake_rx) = mpsc::channel::<Wake>();
+    {
+        let tx = wake_tx.clone();
+        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+            let _ = tx.send(Wake::Menu(e));
+        }));
+    }
     tray_icon::TrayIconEvent::set_event_handler(Some(move |event: tray_icon::TrayIconEvent| {
         use tray_icon::TrayIconEvent as E;
         match &event {
             E::Enter { rect, .. } | E::Move { rect, .. } => {
-                tray_anchor.lock_safe().icon = Some([
-                    rect.position.x as i32,
-                    rect.position.y as i32,
-                    rect.size.width as i32,
-                    rect.size.height as i32,
-                ]);
+                let came = tray_anchor
+                    .lock_safe()
+                    .icon
+                    .replace([
+                        rect.position.x as i32,
+                        rect.position.y as i32,
+                        rect.size.width as i32,
+                        rect.size.height as i32,
+                    ])
+                    .is_none();
+                if came {
+                    let _ = wake_tx.send(Wake::Hover);
+                }
             }
             E::Click {
                 button,
@@ -202,15 +227,22 @@ pub(crate) fn spawn_tray_event_thread(
     let dir_tray = dir.to_path_buf();
     let ctx = ctx.clone();
     std::thread::spawn(move || loop {
-        // Wakes on a menu event at once, otherwise every 250 ms — every 50 ms
-        // while the icon is hovered, when the hover card's watchdog needs
-        // it. It used to wake 20 times a second all the time (#468).
-        let tick = if card_watch.lock_safe().icon.is_some() {
-            Duration::from_millis(50)
+        // Asleep until a menu row is pressed or the pointer comes onto the
+        // icon. Only while the icon is hovered does it tick (every 50 ms,
+        // for the hover card's watchdog), and while a session is recorded
+        // (every 250 ms, for the blinking dot).
+        let hovered = card_watch.lock_safe().icon.is_some();
+        let woke = if hovered {
+            wake_rx.recv_timeout(Duration::from_millis(50)).ok()
+        } else if recording_active.load(Ordering::Relaxed) {
+            wake_rx.recv_timeout(Duration::from_millis(250)).ok()
         } else {
-            Duration::from_millis(250)
+            wake_rx.recv().ok()
         };
-        let event = MenuEvent::receiver().recv_timeout(tick).ok();
+        let event = match woke {
+            Some(Wake::Menu(e)) => Some(e),
+            _ => None,
+        };
         // Guard each iteration: a panic in a tray/Win32 call must not
         // silently kill this thread, or tray clicks would stop working
         // for the rest of the session. Recover and log instead.
@@ -381,6 +413,7 @@ mod tests {
             mic: id("mic"),
             notifications: id("notifications"),
             recording: id("recording"),
+            replay: id("replay"),
             overlay: id("overlay"),
             overlay_lock: id("overlay_lock"),
         }
@@ -400,6 +433,7 @@ mod tests {
             ("mic", TrayCmd::ToggleMicMute),
             ("notifications", TrayCmd::ToggleNotifications),
             ("recording", TrayCmd::ToggleRecording),
+            ("replay", TrayCmd::OpenCapture),
             ("overlay", TrayCmd::ToggleOverlay),
             ("overlay_lock", TrayCmd::ToggleOverlayLock),
         ];

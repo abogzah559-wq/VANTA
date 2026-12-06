@@ -53,6 +53,97 @@ impl PollModeHandle {
     }
 }
 
+// ── Who is looking ────────────────────────────────────────────────────────────
+
+/// How often the sensors are read: only as often as someone needs them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    /// Nobody shows a reading and nothing checks one: nothing is read.
+    Asleep,
+    /// Only the alerts check the readings.
+    Slow,
+    /// A reading is on screen (the overlay, a window, the tray's card) or a
+    /// session is being recorded: every second.
+    Full,
+}
+
+/// How long after the last look the readings still count as shown.
+const LOOK_LASTS_MS: u64 = 2500;
+/// Between two reads when only the alerts need them.
+const SLOW_EVERY: Duration = Duration::from_secs(5);
+
+/// The pace for what is going on.
+pub fn pace_for(ms_since_look: Option<u64>, recording: bool, alerts: bool) -> Pace {
+    if recording || ms_since_look.is_some_and(|ms| ms <= LOOK_LASTS_MS) {
+        Pace::Full
+    } else if alerts {
+        Pace::Slow
+    } else {
+        Pace::Asleep
+    }
+}
+
+/// When a reading was last drawn, in milliseconds since the first call
+/// plus one (0: never).
+static LOOKED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ALERTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+/// Whether anything has set a pace: a program that never says who is
+/// looking (the wallpaper host) reads every second, as it always has.
+static PACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+fn pace() -> Pace {
+    if !PACED.load(Ordering::Relaxed) {
+        return Pace::Full;
+    }
+    let at = LOOKED_AT.load(Ordering::Relaxed);
+    pace_for(
+        (at != 0).then(|| now_ms().saturating_sub(at)),
+        RECORDING.load(Ordering::Relaxed),
+        ALERTS.load(Ordering::Relaxed),
+    )
+}
+
+/// Says a reading is being drawn now (the overlay, a window with readings,
+/// the tray's card): called each frame that draws one. The first call after
+/// a rest wakes the sensors at once.
+pub fn looked() {
+    crate::counters::count("readings drawn");
+    let before = pace();
+    LOOKED_AT.store(now_ms(), Ordering::Relaxed);
+    PACED.store(true, Ordering::Relaxed);
+    if before != Pace::Full {
+        WAKE.notify_one();
+    }
+}
+
+/// Says what needs the readings with nothing on screen: a session being
+/// recorded, the alerts.
+pub fn set_needs(recording: bool, alerts: bool) {
+    let before = pace();
+    RECORDING.store(recording, Ordering::Relaxed);
+    ALERTS.store(alerts, Ordering::Relaxed);
+    PACED.store(true, Ordering::Relaxed);
+    if pace() != before {
+        WAKE.notify_one();
+    }
+}
+
+type SampleListener = Box<dyn Fn() + Send + Sync>;
+static ON_SAMPLE: Mutex<Vec<SampleListener>> = Mutex::new(Vec::new());
+
+/// Has `f` called after each new set of readings (to wake whoever draws
+/// or checks them).
+pub fn on_sample(f: impl Fn() + Send + Sync + 'static) {
+    ON_SAMPLE.lock_safe().push(Box::new(f));
+}
+
 // ── Data types exchanged between poll thread and UI thread ────────────────────
 
 #[derive(Clone, Debug, Default)]
@@ -809,6 +900,11 @@ pub async fn poll_loop(
         };
 
         #[cfg(windows)]
+        // The frame-rate service measures only while it is asked to: asked
+        // here only while a reading is on screen or being recorded.
+        if pace() == Pace::Full {
+            fps_reader.want();
+        }
         let frames = fps_reader.foreground();
         // A development build can make up a game's frames, to look at the
         // overlay without one: TZT_RIG_FAKE_FPS.
@@ -914,6 +1010,10 @@ pub async fn poll_loop(
         // service dropped it for not reading (#299). A skipped sample is
         // replaced by the next one a second later.
         let _ = tx.try_send(stats.clone());
+        crate::counters::count("sensors read");
+        for f in ON_SAMPLE.lock_safe().iter() {
+            f();
+        }
         if !first_tick_logged {
             debug::append_debug_log(
                 &dir,
@@ -950,13 +1050,35 @@ pub async fn poll_loop(
             }
         }
 
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        // As often as someone needs the readings, and not at all while
+        // nobody does.
+        match pace() {
+            Pace::Full => tokio::time::sleep(Duration::from_secs(1)).await,
+            Pace::Slow => {
+                tokio::select! {
+                    () = tokio::time::sleep(SLOW_EVERY) => {}
+                    () = WAKE.notified() => {}
+                }
+            }
+            Pace::Asleep => WAKE.notified().await,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_sensors_rest_unless_someone_needs_them() {
+        // Nothing on screen, no alerts, no recording: nothing is read.
+        assert_eq!(pace_for(None, false, false), Pace::Asleep);
+        assert_eq!(pace_for(Some(60_000), false, false), Pace::Asleep);
+        // Only the alerts: slowly.
+        assert_eq!(pace_for(Some(60_000), false, true), Pace::Slow);
+        // A reading drawn a moment ago, or a session recorded: every second.
+        assert_eq!(pace_for(Some(900), false, false), Pace::Full);
+        assert_eq!(pace_for(None, true, false), Pace::Full);
+    }
 
     const READING: BatteryCache = (80, true, Some(90), Some(12.5));
 

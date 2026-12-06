@@ -82,7 +82,11 @@ impl IObjectWithSite_Impl for Tap_Impl {
             if crate::util::home() != crate::util::Home::Explorer {
                 let mut read = crate::util::rules_text();
                 loop {
-                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    // Asleep until VANTA's key in the registry changes
+                    // (where that cannot be waited on: a look now and then).
+                    if !crate::util::wait_for_rules_change() {
+                        std::thread::sleep(std::time::Duration::from_millis(1000));
+                    }
                     let now = crate::util::rules_text();
                     if now != read {
                         read = now;
@@ -100,10 +104,22 @@ impl IObjectWithSite_Impl for Tap_Impl {
             // Explorer puts its own window effect back now and then
             // (Start opening, a theme change), so it is laid again a
             // few times a second as well as when asked.
+            // With Windows' own taskbar look there is nothing to lay again:
+            // the thread sleeps until VANTA asks, after a few quick looks
+            // that follow each change (what the rules did not match is
+            // reported once the taskbar has settled).
+            let mut quick = 8u32;
             loop {
+                let lay_again = see_through(&style());
+                let wait = if lay_again || quick > 0 {
+                    250
+                } else {
+                    u32::MAX
+                };
                 // SAFETY: our event handle.
-                let r = unsafe { WaitForSingleObject(ev, 250) };
+                let r = unsafe { WaitForSingleObject(ev, wait) };
                 if r == WAIT_TIMEOUT {
+                    quick = quick.saturating_sub(1);
                     let _ = std::panic::catch_unwind(report_unmatched);
                     let s = style();
                     if see_through(&s) {
@@ -114,6 +130,7 @@ impl IObjectWithSite_Impl for Tap_Impl {
                 if r.0 != 0 {
                     break;
                 }
+                quick = 8;
                 let _ = std::panic::catch_unwind(apply_chosen);
                 let _ = std::panic::catch_unwind(restyle_all);
             }

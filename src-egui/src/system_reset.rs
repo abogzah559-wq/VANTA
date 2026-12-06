@@ -169,5 +169,7 @@ pub fn reset_windows(dir: &Path) -> Report {
     // Every screen's colour back to plain.
     crate::display_control::reset_all();
     crate::windows::display_page::forget_all();
+    // What a replay kept on a drive left there.
+    crate::capture_link::clear_buffers(dir);
     report
 }

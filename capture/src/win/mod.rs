@@ -34,6 +34,62 @@ pub fn qpc_100ns() -> i64 {
     (count / freq) * 10_000_000 + (count % freq) * 10_000_000 / freq
 }
 
+/// The capture's own clock: the performance counter with the time spent
+/// paused taken out, so what was captured before a pause and after it join
+/// with no hole in a clip.
+pub mod clock {
+    use super::qpc_100ns;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Condvar, Mutex};
+
+    /// When the pause running now began (0 = not paused).
+    static PAUSED_AT: AtomicI64 = AtomicI64::new(0);
+    /// All the finished pauses, added up.
+    static PAUSED_TOTAL: AtomicI64 = AtomicI64::new(0);
+    static GATE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+
+    /// The capture's time for a performance counter reading.
+    pub fn of(qpc: i64) -> i64 {
+        qpc - PAUSED_TOTAL.load(Ordering::Acquire)
+    }
+
+    /// The capture's time now; it stands still while paused.
+    pub fn now() -> i64 {
+        let at = PAUSED_AT.load(Ordering::Acquire);
+        of(if at == 0 { qpc_100ns() } else { at })
+    }
+
+    pub fn paused() -> bool {
+        PAUSED_AT.load(Ordering::Acquire) != 0
+    }
+
+    pub fn pause() {
+        let _ = PAUSED_AT.compare_exchange(0, qpc_100ns(), Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    pub fn resume() {
+        let _held = GATE.0.lock().unwrap_or_else(|e| e.into_inner());
+        let at = PAUSED_AT.load(Ordering::Acquire);
+        if at != 0 {
+            PAUSED_TOTAL.fetch_add(qpc_100ns() - at, Ordering::AcqRel);
+            PAUSED_AT.store(0, Ordering::Release);
+        }
+        GATE.1.notify_all();
+    }
+
+    /// Sleeps for as long as the capture is paused. True when it was.
+    pub fn wait_while_paused() -> bool {
+        if !paused() {
+            return false;
+        }
+        let mut held = GATE.0.lock().unwrap_or_else(|e| e.into_inner());
+        while paused() {
+            held = GATE.1.wait(held).unwrap_or_else(|e| e.into_inner());
+        }
+        true
+    }
+}
+
 /// Writes BGRA rows as a PNG.
 pub fn write_png(path: &Path, w: u32, h: u32, bgra: &[u8]) -> windows::core::Result<()> {
     // SAFETY: WIC objects created and used here; the pixel slice is

@@ -9,10 +9,11 @@ use std::time::Duration;
 use tzt_core::settings;
 use tzt_core::shortcut::Action;
 
-const LENGTHS: [(u32, &str); 7] = [
+const LENGTHS: [(u32, &str); 8] = [
     (30, "30 seconds"),
     (60, "1 minute"),
     (120, "2 minutes"),
+    (180, "3 minutes"),
     (300, "5 minutes"),
     (600, "10 minutes"),
     (900, "15 minutes"),
@@ -25,6 +26,149 @@ const HEIGHTS: [(u32, &str); 4] = [
     (1080, "1080p"),
     (720, "720p"),
 ];
+
+/// The memory limits offered, MB.
+const LIMITS: [u32; 5] = [256, 512, 1024, 2048, 4096];
+
+/// "512 MB", "1.3 GB".
+fn size_label(bytes: u64) -> String {
+    let mb = bytes as f64 / f64::from(1u32 << 20);
+    if mb < 1000.0 {
+        trf("{} MB", &[&format!("{mb:.0}")])
+    } else {
+        trf("{} GB", &[&format!("{:.1}", mb / 1024.0)])
+    }
+}
+
+/// What a second of replay takes with these settings on a screen of
+/// `screen` pixels, bytes.
+fn bytes_per_sec(draft: &settings::Settings, screen: (u32, u32)) -> [u64; 3] {
+    use tzt_capture::protocol;
+    let (w, h) = protocol::output_size(screen.0, screen.1, draft.capture_max_height);
+    let sound = draft.capture_sound || draft.capture_mic;
+    ["standard", "high", "best"].map(|q| {
+        let rate = protocol::bitrate(
+            w,
+            h,
+            draft.capture_fps.clamp(30, 144),
+            capture_link::quality_bpp(q),
+        );
+        protocol::bytes_per_sec(rate, sound)
+    })
+}
+
+/// Length × quality = size: what each choice takes, the one chosen marked,
+/// and a press on another chooses it. Sizes over the memory limit are
+/// greyed.
+fn size_table(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    draft: &mut settings::Settings,
+    screen: (u32, u32),
+) {
+    const ROWS: [u32; 5] = [60, 180, 300, 600, 1200];
+    const QUALITIES: [(&str, &str); 3] =
+        [("standard", "Standard"), ("high", "High"), ("best", "Best")];
+    let per = bytes_per_sec(draft, screen);
+    let limit = u64::from(draft.capture_memory_mb) << 20;
+    let row_h = 30.0;
+    let side = 14.0;
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), row_h * (ROWS.len() + 1) as f32),
+        egui::Sense::hover(),
+    );
+    let first = (rect.width() - 2.0 * side).min(150.0);
+    let col = ((rect.width() - 2.0 * side - first) / 3.0).floor();
+    // Column 0 is the length, 1–3 the qualities; mirrored right to left.
+    let cell = |c: usize, r: usize| {
+        let (x, w) = if c == 0 {
+            (side, first)
+        } else {
+            (side + first + (c - 1) as f32 * col, col)
+        };
+        let left = if ui_kit::rtl() {
+            rect.right() - x - w
+        } else {
+            rect.left() + x
+        };
+        egui::Rect::from_min_size(
+            egui::pos2(left, rect.top() + r as f32 * row_h),
+            egui::vec2(w, row_h),
+        )
+    };
+    let lead = |r: egui::Rect| {
+        if ui_kit::rtl() {
+            (r.right_center(), egui::Align2::RIGHT_CENTER)
+        } else {
+            (r.left_center(), egui::Align2::LEFT_CENTER)
+        }
+    };
+    let small = egui::FontId::proportional(11.5);
+    let body = egui::FontId::proportional(12.5);
+    let (at, align) = lead(cell(0, 0));
+    ui.painter()
+        .text(at, align, tr("Length"), small.clone(), dc.muted);
+    for (c, (_, name)) in QUALITIES.iter().enumerate() {
+        ui.painter().text(
+            cell(c + 1, 0).center(),
+            egui::Align2::CENTER_CENTER,
+            tr(name),
+            small.clone(),
+            dc.muted,
+        );
+    }
+    for (r, secs) in ROWS.iter().enumerate() {
+        let line = cell(0, r + 1);
+        ui.painter().hline(
+            rect.x_range().shrink(side),
+            line.top(),
+            egui::Stroke::new(1.0, dc.card_border.gamma_multiply(0.6)),
+        );
+        let (at, align) = lead(line);
+        ui.painter()
+            .text(at, align, length_label(*secs), body.clone(), dc.text);
+        for (c, (key, _)) in QUALITIES.iter().enumerate() {
+            let area = cell(c + 1, r + 1);
+            let id = ui.scope_id().with(("replay-size", r, c));
+            let resp = ui
+                .interact(area, id, egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let chosen = draft.capture_seconds == *secs && draft.capture_quality == *key;
+            let over = ui_kit::motion::hover(ui.ctx(), id.with("hover"), resp.hovered());
+            let mark = ui_kit::motion::hover(ui.ctx(), id.with("chosen"), chosen);
+            let pill = area.shrink2(egui::vec2(6.0, 4.0));
+            if mark > 0.0 || over > 0.0 {
+                ui.painter().rect_filled(
+                    pill,
+                    egui::CornerRadius::same(8),
+                    dc.inner
+                        .gamma_multiply(over.max(mark))
+                        .lerp_to_gamma(dc.toggle_on, 0.28 * mark),
+                );
+            }
+            let bytes = per[c] * u64::from(*secs);
+            let fits = per[c] * u64::from(*secs + tzt_capture::protocol::SEGMENT_SECS) <= limit;
+            let color = if chosen {
+                dc.title
+            } else if fits {
+                dc.text
+            } else {
+                dc.muted
+            };
+            ui.painter().text(
+                area.center(),
+                egui::Align2::CENTER_CENTER,
+                size_label(bytes),
+                body.clone(),
+                color,
+            );
+            if resp.clicked() {
+                draft.capture_seconds = *secs;
+                draft.capture_quality = (*key).to_owned();
+            }
+        }
+    }
+}
 
 fn length_label(secs: u32) -> String {
     LENGTHS
@@ -119,19 +263,35 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                             trf("Recording · {}", &[&clock(since.elapsed())]),
                         )
                     } else if draft.capture_replay && status.running {
-                        let filled = status
-                            .replay_since
-                            .map_or(0, |t| t.elapsed().as_secs())
-                            .min(u64::from(draft.capture_seconds));
+                        // Fewer seconds than asked when the memory limit
+                        // is short.
+                        let keeps = if status.seconds > 0 {
+                            status.seconds.min(draft.capture_seconds)
+                        } else {
+                            draft.capture_seconds
+                        };
+                        let filled = status.kept().as_secs().min(u64::from(keeps));
+                        if status.paused {
+                            (
+                                egui::Color32::from_rgb(255, 159, 10),
+                                trf(
+                                    "Instant replay is paused · {} kept",
+                                    &[&clock(Duration::from_secs(filled))],
+                                ),
+                            )
+                        } else {
+                            (
+                                egui::Color32::from_rgb(52, 199, 89),
+                                trf(
+                                    "Instant replay is on · {} of {} kept",
+                                    &[&clock(Duration::from_secs(filled)), &length_label(keeps)],
+                                ),
+                            )
+                        }
+                    } else if draft.capture_replay && status.waiting {
                         (
-                            egui::Color32::from_rgb(52, 199, 89),
-                            trf(
-                                "Instant replay is on · {} of {} kept",
-                                &[
-                                    &clock(Duration::from_secs(filled)),
-                                    &length_label(draft.capture_seconds),
-                                ],
-                            ),
+                            dc.muted,
+                            tr("Instant replay is waiting for a game").to_owned(),
                         )
                     } else if draft.capture_replay {
                         (
@@ -152,20 +312,40 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                                 .color(dc.title),
                         );
                     });
-                    if let Some((w, h, rate)) = status.video {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{w}×{h} · {} fps · {:.0} Mb/s · {}",
+                    let hint = |ui: &mut egui::Ui, text: String| {
+                        ui.label(egui::RichText::new(text).size(11.5).color(dc.muted));
+                    };
+                    if !status.running && draft.capture_replay && status.waiting {
+                        hint(
+                            ui,
+                            tr("Nothing is captured or written until a game is in front.")
+                                .to_owned(),
+                        );
+                    } else if status.running && status.paused {
+                        hint(
+                            ui,
+                            tr("The game is not in front. It carries on when the game is back.")
+                                .to_owned(),
+                        );
+                    }
+                    if let (true, Some((w, h, rate))) = (status.running, status.video) {
+                        hint(
+                            ui,
+                            format!(
+                                "{w}×{h} · {} fps · {:.0} Mb/s · {} · {}",
                                 draft.capture_fps,
                                 f64::from(rate) / 1e6,
                                 if status.sound {
                                     tr("with sound")
                                 } else {
                                     tr("without sound")
+                                },
+                                if status.memory {
+                                    tr("kept in memory")
+                                } else {
+                                    tr("kept on the drive")
                                 }
-                            ))
-                            .size(11.5)
-                            .color(dc.muted),
+                            ),
                         );
                     }
                     if let Some(last) = &status.last {
@@ -285,15 +465,43 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
         });
     });
 
+    // The screen the sizes are worked out for: the one being captured, or
+    // the main one.
+    let screen = status
+        .video
+        .filter(|_| status.running && draft.capture_max_height == 0)
+        .map_or_else(crate::geometry::main_screen_pixels, |(w, h, _)| (w, h));
     ui_kit::group(
         ui,
         dc,
         Some("Instant replay"),
-        Some("While it's on, the last minutes are kept on the drive (or in memory) and nothing is saved until you ask."),
+        Some("The last minutes are kept ready and nothing is saved until you ask. A tray mark shows while the screen is being captured."),
         |g| {
             g.row("Instant replay", Some("Keeps the last minutes, ready to save"), |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.capture_replay);
             });
+            g.row(
+                "When",
+                Some("In games only, nothing is captured or written on the desktop"),
+                |ui| {
+                    let mut when = if draft.capture_when == "always" {
+                        "always".to_owned()
+                    } else {
+                        "games".to_owned()
+                    };
+                    if ui_kit::segmented(
+                        ui,
+                        dc,
+                        &mut when,
+                        &[
+                            ("games".to_owned(), "Only in games"),
+                            ("always".to_owned(), "Always"),
+                        ],
+                    ) {
+                        draft.capture_when = when;
+                    }
+                },
+            );
             g.row("Length", Some("How far back a saved clip reaches"), |ui| {
                 ui_kit::dropdown(ui, "capture_seconds", length_label(draft.capture_seconds), |ui| {
                     for (secs, label) in LENGTHS {
@@ -302,12 +510,75 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                 });
             });
             g.row(
-                "Keep it in memory",
-                Some("Faster to save and spares the drive, but uses about 1 GB of memory for 5 minutes"),
+                "Where it is kept",
+                Some("Automatic uses memory while the replay fits under the limit, and the drive beyond it"),
                 |ui| {
-                    ui_kit::toggle(ui, dc, &mut draft.capture_in_memory);
+                    let mut keep = match draft.capture_keep.as_str() {
+                        "memory" | "drive" => draft.capture_keep.clone(),
+                        _ => "auto".to_owned(),
+                    };
+                    if ui_kit::segmented(
+                        ui,
+                        dc,
+                        &mut keep,
+                        &[
+                            ("auto".to_owned(), "Automatic"),
+                            ("memory".to_owned(), "Memory"),
+                            ("drive".to_owned(), "Drive"),
+                        ],
+                    ) {
+                        draft.capture_keep = keep;
+                    }
                 },
             );
+            if draft.capture_keep != "drive" {
+                g.row(
+                    "Memory limit",
+                    Some("The replay never takes more; in Memory, a longer one is kept shorter"),
+                    |ui| {
+                        let label = |mb: u32| size_label(u64::from(mb) << 20);
+                        ui_kit::dropdown(
+                            ui,
+                            "capture_memory",
+                            label(draft.capture_memory_mb),
+                            |ui| {
+                                for mb in LIMITS {
+                                    ui.selectable_value(&mut draft.capture_memory_mb, mb, label(mb));
+                                }
+                            },
+                        );
+                    },
+                );
+            }
+            if draft.capture_keep != "memory" {
+                g.row(
+                    "Drive folder",
+                    Some("Where a replay kept on the drive is written; pick a drive other than Windows' to spare it"),
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut draft.capture_buffer_folder)
+                                .hint_text(tr("VANTA's own folder"))
+                                .desired_width(260.0),
+                        );
+                    },
+                );
+            }
+            g.block(|ui| {
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(14, 0))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(trf(
+                                "What a replay takes at {}×{}, {} fps",
+                                &[&screen.0, &screen.1, &draft.capture_fps],
+                            ))
+                            .size(12.0)
+                            .color(dc.muted),
+                        );
+                    });
+                ui.add_space(4.0);
+                size_table(ui, dc, draft, screen);
+            });
         },
     );
 
@@ -479,6 +750,19 @@ mod tests {
         assert_eq!(clock(Duration::from_secs(5)), "0:05");
         assert_eq!(clock(Duration::from_secs(125)), "2:05");
         assert_eq!(clock(Duration::from_secs(3725)), "1:02:05");
+    }
+
+    #[test]
+    fn a_longer_or_better_replay_takes_more() {
+        let s = settings::Settings::default();
+        let per = bytes_per_sec(&s, (2560, 1440));
+        assert!(per[0] < per[1] && per[1] < per[2]);
+        // 1440p60 at the standard quality: 13.3 Mbit/s and sound, 1.7 MB/s.
+        assert_eq!(per[0], (13_271_040 + 160_000) / 8);
+        // A smaller picture takes less.
+        let mut small = settings::Settings::default();
+        small.capture_max_height = 720;
+        assert!(bytes_per_sec(&small, (2560, 1440))[0] < per[0]);
     }
 
     #[test]
