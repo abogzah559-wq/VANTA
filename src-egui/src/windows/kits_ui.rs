@@ -1,5 +1,5 @@
-//! Kits in Aesthetics: a card for each, with the taskbar theme's own
-//! picture and the kit's clock on it; a click puts the kit on.
+//! Kits in Aesthetics: a card for each, with a drawing of the kit's
+//! taskbar and the kit's clock on it; a click puts the kit on.
 
 use super::ui_kit;
 use crate::i18n::tr;
@@ -109,22 +109,23 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
             p.rect_filled(rect, 12.0, dc.card.lerp_to_gamma(dc.inset, hover));
             // The taskbar theme's own picture, with the kit's clock on it.
             let picture = Rect::from_min_size(rect.min, vec2(card_w, PICTURE_H)).shrink(6.0);
-            p.rect_filled(picture, 8.0, Color32::from_rgb(20, 20, 24));
-            if let Some(t) = super::previews::texture(ui.ctx(), &format!("theme-{}", kit.theme)) {
-                let size = t.size_vec2();
-                // Filled edge to edge, the middle kept.
-                let (img, frame) = (size.x / size.y.max(1.0), picture.width() / picture.height());
-                let uv = if img > frame {
-                    let w = frame / img;
-                    Rect::from_min_max(pos2(0.5 - w / 2.0, 0.0), pos2(0.5 + w / 2.0, 1.0))
-                } else {
-                    let h = img / frame;
-                    Rect::from_min_max(pos2(0.0, 0.5 - h / 2.0), pos2(1.0, 0.5 + h / 2.0))
-                };
-                egui::Image::new(&t)
-                    .uv(uv)
-                    .corner_radius(8)
-                    .paint_at(ui, picture);
+            if ui.is_rect_visible(picture) {
+                let drawn = super::preview_draw::named(
+                    &p,
+                    picture,
+                    &format!("theme-{}", kit.theme),
+                    &super::preview_draw::Desk::default(),
+                );
+                if !drawn {
+                    p.rect_filled(picture, 0.0, Color32::from_rgb(20, 20, 24));
+                }
+                super::preview_draw::round_off(
+                    &p,
+                    picture,
+                    8.0,
+                    dc.card.lerp_to_gamma(dc.inset, hover),
+                    Stroke::new(1.0, Color32::from_white_alpha(20)),
+                );
             }
             if kit.clock_on {
                 if let Some((t, _)) = super::clock_ui::clock_picture_in(
@@ -224,10 +225,9 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
         if let Some(change) = super::live_preview::settle(ui.ctx(), id, over) {
             match &change {
                 Some(kit) => {
-                    crate::shell_mods::preview(Some(&crate::shell_mods::Mods {
-                        taskbar_theme: kit.theme.clone(),
-                        ..crate::shell_mods::load()
-                    }));
+                    let mut tried = crate::shell_mods::load();
+                    tried.set_theme(&kit.theme);
+                    crate::shell_mods::preview(Some(&tried));
                     // The clock only where it is on both now and in the
                     // kit: turning it on makes room on the taskbar, which
                     // isn't a thing to try in passing.

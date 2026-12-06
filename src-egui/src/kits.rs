@@ -220,7 +220,7 @@ pub fn busy() -> bool {
 pub fn put_on(kit: &Kit, done: impl FnOnce() + Send + 'static) {
     let mut mods = crate::shell_mods::load();
     if mods.taskbar_theme != kit.theme {
-        mods.taskbar_theme.clone_from(&kit.theme);
+        mods.set_theme(&kit.theme);
         crate::shell_mods::set(&mods);
         crate::shell_mods::touch();
     }

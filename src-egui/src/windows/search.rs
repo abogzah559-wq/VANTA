@@ -10,8 +10,7 @@ use crate::i18n::tr;
 pub struct Entry {
     pub title: &'static str,
     pub page: Page,
-    /// The section of Aesthetics it is in (0 Taskbar, 1 Desktop, 2 Windows
-    /// and colours, 3 Handy extras).
+    /// The section of Aesthetics it is in (`aesthetics_page::sec`).
     pub section: Option<usize>,
     pub also: &'static str,
 }
@@ -94,28 +93,28 @@ pub const INDEX: &[Entry] = &[
     e("Mouse pointer", Page::Capture, "cursor recording"),
     e("Folder", Page::Capture, "recordings saving path"),
     // Aesthetics: taskbar
-    a("Kits", 0, "themes ready looks"),
+    a("Kits", 7, "themes ready looks"),
     a("Taskbar theme", 0, "taskbar look pills glass clear"),
     a("Taskbar alignment", 0, "center left"),
     a("Taskbar buttons", 0, "combine labels"),
     a("Search on the taskbar", 0, "search box"),
     a("Task view button", 0, ""),
-    a("Seconds on the clock", 0, ""),
+    a("Seconds on the clock", 4, ""),
     a("Hide the taskbar by itself", 0, "auto hide"),
     a("Start button", 0, "hide start"),
     a("Icon size", 0, "taskbar icons"),
     a("Space between icons", 0, "taskbar spacing"),
     a("Icons grow under the pointer", 0, "dock magnify hover"),
-    a("Start menu", 0, "start look"),
-    a("Quick settings", 0, "panel wifi volume"),
-    a("File Explorer", 0, "folders tabs"),
-    a("Settings app", 0, "windows settings look"),
-    a("Clock and date", 0, "taskbar clock time"),
-    a("Weather", 0, "taskbar temperature city"),
+    a("Start menu", 1, "start look"),
+    a("Quick settings", 1, "panel wifi volume"),
+    a("File Explorer", 3, "folders tabs"),
+    a("Settings app", 3, "windows settings look"),
+    a("Clock and date", 4, "taskbar clock time"),
+    a("Weather", 5, "taskbar temperature city"),
     // Aesthetics: desktop
-    a("Shortcut arrows", 1, "icons"),
-    a("Icons on the desktop", 1, "hide icons"),
-    a("Double-click hides the icons", 1, "clean desktop"),
+    a("Shortcut arrows", 6, "icons"),
+    a("Icons on the desktop", 6, "hide icons"),
+    a("Double-click hides the icons", 6, "clean desktop"),
     // Aesthetics: windows and colours
     a("Apps", 2, "dark light mode"),
     a("Taskbar and Start", 2, "dark light mode"),
@@ -127,21 +126,21 @@ pub const INDEX: &[Entry] = &[
     a("Title bars", 2, "dark mica"),
     a("Windows that stick", 2, "snap edges magnet"),
     // Aesthetics: handy extras
-    a("Dock", 3, "launcher"),
-    a("Volume on the taskbar", 3, "wheel scroll sound"),
+    a("Dock", 8, "launcher"),
+    a("Volume on the taskbar", 8, "wheel scroll sound"),
     a(
         "Middle click closes the app",
-        3,
+        8,
         "taskbar wheel click close",
     ),
-    a("Taskbar hides for full windows", 3, "auto hide maximized"),
-    a("Alt + drag moves windows", 3, "move window"),
+    a("Taskbar hides for full windows", 8, "auto hide maximized"),
+    a("Alt + drag moves windows", 8, "move window"),
     a(
         "Ctrl + Shift + wheel: see-through windows",
-        3,
+        8,
         "transparent opacity",
     ),
-    a("Keep a window on top", 3, "pin always"),
+    a("Keep a window on top", 8, "pin always"),
     // Apps
     e("Apps", Page::Apps, "icons shortcuts change icon أيقونات"),
     // Tweaks
@@ -382,7 +381,11 @@ mod tests {
             match en.section {
                 Some(s) => {
                     assert_eq!(en.page, Page::Aesthetics, "{}", en.title);
-                    assert!(s < 4, "{}", en.title);
+                    assert!(
+                        s <= crate::windows::aesthetics_page::sec::EXTRAS,
+                        "{}",
+                        en.title
+                    );
                 }
                 None => assert_ne!(en.page, Page::Aesthetics, "{}", en.title),
             }

@@ -1,5 +1,6 @@
 pub mod about;
 pub mod aesthetics_page;
+pub mod aesthetics_shell;
 pub mod apps_editor;
 pub mod apps_page;
 pub mod apps_store;
@@ -11,7 +12,7 @@ pub mod display_page;
 pub mod history;
 pub mod kits_ui;
 pub mod live_preview;
-pub mod previews;
+pub mod preview_draw;
 pub mod profile_look;
 pub mod search;
 pub mod settings;

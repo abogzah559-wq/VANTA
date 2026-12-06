@@ -396,6 +396,17 @@ fn style_element(
         let Some(v) = make_value(vts, diag, &value_type, &rule.value) else {
             continue;
         };
+        // Glass takes the place of a material of Windows' own: what that
+        // was is said once, to compare the two when they differ on screen.
+        if let (Source::LocalObject(object), true) =
+            (source, crate::values::compound(&rule.value).is_some())
+        {
+            log(&format!(
+                "styler: {} was ({})",
+                rule.prop,
+                crate::values::describe_brush(vts, object)
+            ));
+        }
         // What Windows had put there itself, if it is an object: held
         // before the rule's value takes its place.
         let before_object = match (source, diag) {

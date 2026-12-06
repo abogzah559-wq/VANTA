@@ -123,6 +123,17 @@ pub(crate) unsafe trait IVisualTreeService: windows::core::IUnknown {
         property_index: u32,
     ) -> HRESULT;
     pub(crate) unsafe fn ClearProperty(&self, instance: u64, property_index: u32) -> HRESULT;
+    pub(crate) unsafe fn GetCollectionCount(&self, instance: u64, count: *mut u32) -> HRESULT;
+    pub(crate) unsafe fn GetCollectionElements(
+        &self,
+        instance: u64,
+        start: u32,
+        count: *mut u32,
+        values: *mut *mut c_void,
+    ) -> HRESULT;
+    pub(crate) unsafe fn AddChild(&self, parent: u64, child: u64, index: u32) -> HRESULT;
+    pub(crate) unsafe fn RemoveChild(&self, parent: u64, index: u32) -> HRESULT;
+    pub(crate) unsafe fn ClearChildren(&self, parent: u64) -> HRESULT;
 }
 
 #[interface("18C9E2B6-3F43-4116-9F2B-FF935D7770D2")]

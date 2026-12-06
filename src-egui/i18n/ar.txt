@@ -1428,3 +1428,38 @@ Windows did not let a shortcut to {} be made.	لم يسمح ويندوز بإن�
 On the desktop	على سطح المكتب
 Add	إضافة
 An open app keeps its look on the taskbar. Games started from Steam and Store apps show their own icon while open: Windows takes it from the app itself.	التطبيق المفتوح يحتفظ بشكله على شريط المهام. ألعاب Steam وتطبيقات المتجر تظهر بأيقونتها الأصلية وهي مفتوحة؛ ويندوز يأخذها من التطبيق نفسه.
+Start and panels	قائمة ابدأ واللوحات
+Explorer and Settings	المستكشف والإعدادات
+How the taskbar, the menus, the windows and the desktop look. The preview follows every choice.	مظهر شريط المهام والقوائم والنوافذ وسطح المكتب. المعاينة تتغيّر مع كل اختيار.
+Restyles Windows' own taskbar, live. A theme is a starting point: every part of it can be changed below.	يغيّر مظهر شريط مهام ويندوز نفسه مباشرةً. الثيم نقطة بداية، وكل جزء منه يمكن تعديله بالأسفل.
+Yours: a theme with parts you changed. Picking a theme above replaces them.	ثيمك الخاص: ثيم عدّلت بعض أجزائه. اختيار ثيم من الأعلى يستبدلها.
+The bar	الشريط
+What the taskbar is laid on	ما يظهر خلف شريط المهام
+Gradient	تدرّج
+Second colour	اللون الثاني
+Strength	الشدة
+How much of the colour shows over the desktop	مقدار ظهور اللون فوق سطح المكتب
+Keeps words readable over a bright desktop	يُبقي الكتابة واضحة فوق خلفية فاتحة
+Line along the edge	خط على حافة الشريط
+Round corners	استدارة الزوايا
+Distance from the screen's edges	البعد عن حواف الشاشة
+Above zero the bar floats	فوق الصفر يصبح الشريط عائماً
+App buttons	أزرار التطبيقات
+What lies behind each app	ما يظهر خلف كل تطبيق
+Corners	الزوايا
+Line round it	الإطار حوله
+Running mark	مؤشّر التشغيل
+The line under an open app	الخط تحت التطبيق المفتوح
+Mark colour	لون المؤشّر
+Dusk	غسق
+Drawn by Windows itself, so it costs nothing while it shows. One glass for the Start menu, quick settings, File Explorer and Settings.	يرسمه ويندوز نفسه، فلا يكلّف شيئاً وهو ظاهر. زجاج واحد لقائمة ابدأ والإعدادات السريعة ومستكشف الملفات والإعدادات.
+Tint strength	شدة اللون
+How much of the glass's own colour shows	مقدار ظهور لون الزجاج نفسه
+Bright edge	حافة مضيئة
+A thin line of light round the glass	خط ضوء رفيع حول الزجاج
+Graphite	غرافيت
+Silver	فضي
+Night blue	أزرق ليلي
+Plum	برقوقي
+Forest	أخضر غابة
+Black	أسود

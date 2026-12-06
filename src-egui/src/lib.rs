@@ -79,6 +79,8 @@ pub mod steam_icons;
 pub mod store_apps;
 pub mod system_reset;
 pub mod taskbar_clock;
+pub mod glass;
+pub mod taskbar_look;
 pub mod taskbar_extras;
 pub mod tempcolor;
 #[cfg(all(test, windows))]

@@ -4,14 +4,20 @@
 //! engine, which applies them live (and clears them when turned off).
 
 use crate::lock_ext::LockSafe;
+use crate::glass::Glass;
+use crate::taskbar_look::{self, TaskbarLook};
 use serde::{Deserialize, Serialize};
 
 /// What is turned on.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mods {
-    /// The taskbar's theme: "" (Windows' own) or a theme's id.
+    /// The taskbar's theme: "" (Windows' own), a ready-made theme's id, or
+    /// "custom" once its parts were changed. Only a name: what is applied
+    /// is `taskbar`.
     pub taskbar_theme: String,
+    /// The taskbar's parts (`taskbar_look`).
+    pub taskbar: TaskbarLook,
     /// The Start button is gone from the taskbar.
     pub hide_start: bool,
     /// The clock's look: "" (Windows' own) or a style's id.
@@ -36,11 +42,39 @@ pub struct Mods {
     pub files_theme: String,
     /// The Settings app's background: "" (Windows' own) or a look's id.
     pub settings_theme: String,
+    /// The glass the "glass" looks of the four above are made of.
+    pub glass: Glass,
 }
 
 impl Mods {
+    /// Takes a ready-made taskbar theme: its parts and its name. An id that
+    /// is no theme changes nothing.
+    pub fn set_theme(&mut self, id: &str) {
+        if let Some(parts) = taskbar_look::theme(id) {
+            self.taskbar = parts;
+            self.taskbar_theme = id.to_owned();
+        }
+    }
+
+    /// After the taskbar's parts were changed by hand: the name follows
+    /// (a theme's own id when they are its parts again, else "custom").
+    pub fn name_theme(&mut self) {
+        self.taskbar_theme = taskbar_look::theme_of(&self.taskbar).to_owned();
+    }
+
+    /// What a file from before the parts existed held: only a theme's name.
+    fn with_parts(mut self) -> Mods {
+        if !self.taskbar.any() && !self.taskbar_theme.is_empty() {
+            match taskbar_look::theme(&self.taskbar_theme) {
+                Some(parts) => self.taskbar = parts,
+                None => self.taskbar_theme.clear(),
+            }
+        }
+        self
+    }
+
     pub fn any(&self) -> bool {
-        !self.taskbar_theme.is_empty()
+        self.taskbar.any()
             || self.hide_start
             || !self.clock_style.is_empty()
             || !self.time_color.is_empty()
@@ -159,68 +193,13 @@ fn weather_rules(m: &Mods) -> String {
 }
 
 /// The taskbar themes: id and name.
-pub const TASKBAR_THEMES: &[(&str, &str)] = &[
-    ("", "Windows"),
-    ("clear", "Clear"),
-    ("pills", "Pills"),
-    ("midnight", "Midnight"),
-    ("frosted", "Frosted"),
-    ("outline", "Outline"),
-];
+pub use crate::taskbar_look::THEMES as TASKBAR_THEMES;
 
-/// The rules of a taskbar theme.
-fn taskbar_rules(theme: &str) -> &'static str {
-    match theme {
-        "clear" => concat!(
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=Transparent\n",
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Visibility=Collapsed\n",
-        ),
-        "pills" => concat!(
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=Transparent\n",
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Visibility=Collapsed\n",
-            "TaskListButton > Border#BackgroundElement | CornerRadius=12\n",
-            "TaskListButton > Border#BackgroundElement | Background=#26FFFFFF\n",
-            "TaskListButton > Border#BackgroundElement | Margin=2,4,2,4\n",
-            "TaskListButton > Rectangle#RunningIndicator | Fill=#FF60CDFF\n",
-            "ExperienceToggleButton > Border#BackgroundElement | CornerRadius=12\n",
-        ),
-        "midnight" => concat!(
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=#FF000000\n",
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Visibility=Collapsed\n",
-            "TaskListButton > Rectangle#RunningIndicator | Fill=#FFFFFFFF\n",
-        ),
-        "frosted" => concat!(
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=#40FFFFFF\n",
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Fill=#30FFFFFF\n",
-            "TaskListButton > Border#BackgroundElement | CornerRadius=8\n",
-        ),
-        "outline" => concat!(
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundFill | Fill=#E0101014\n",
-            "Taskbar.TaskbarBackground > Rectangle#BackgroundStroke | Fill=#FF60CDFF\n",
-            "TaskListButton > Border#BackgroundElement | CornerRadius=6\n",
-            "TaskListButton > Border#BackgroundElement | BorderThickness=1\n",
-            "TaskListButton > Border#BackgroundElement | BorderBrush=#40FFFFFF\n",
-            "TaskListButton > Rectangle#RunningIndicator | Fill=#FF60CDFF\n",
-        ),
-        _ => "",
-    }
-}
-
-/// What shows behind the taskbar's XAML for a theme: the desktop (clear),
-/// frosted glass (acrylic), or Windows' own.
-fn window_effect(theme: &str) -> &'static str {
-    match theme {
-        "clear" | "pills" => "clear",
-        "frosted" => "acrylic",
-        _ => "normal",
-    }
-}
-
-/// The rules of the chosen taskbar theme. A debug build can add one that
-/// matches nothing (`TZT_RIG_FAKE_RULE`), to see how that is shown.
+/// The rules of the taskbar's parts. A debug build can add one that matches
+/// nothing (`TZT_RIG_FAKE_RULE`), to see how that is shown.
 fn theme_rules(m: &Mods) -> String {
     #[cfg_attr(not(debug_assertions), allow(unused_mut))]
-    let mut r = taskbar_rules(&m.taskbar_theme).to_owned();
+    let mut r = m.taskbar.rules();
     #[cfg(debug_assertions)]
     if !r.is_empty() && std::env::var_os("TZT_RIG_FAKE_RULE").is_some() {
         r.push_str("Taskbar.NoSuchElement#Nope | Opacity=0.5\n");
@@ -278,22 +257,29 @@ pub const START_THEMES: &[(&str, &str)] = &[
 /// The rules of a Start menu theme, for the engine in the Start menu's own
 /// process (`shell_hosts`): what the menu is laid on, from see-through to
 /// solid black.
-pub fn start_menu_rules(theme: &str) -> &'static str {
-    match theme {
-        "clear" => concat!(
-            "Border#AcrylicBorder | Background=#33000000\n",
-            "Border#AcrylicOverlay | Background=Transparent\n",
-        ),
-        "glass" => concat!(
-            "Border#AcrylicBorder | Background=#A0101014\n",
-            "Border#AcrylicOverlay | Background=Transparent\n",
-        ),
-        "midnight" => concat!(
-            "Border#AcrylicBorder | Background=#FF000000\n",
-            "Border#AcrylicOverlay | Background=Transparent\n",
-        ),
-        _ => "",
+pub fn start_menu_rules(theme: &str, glass: Glass) -> String {
+    let under = match theme {
+        "clear" => "#33000000".to_owned(),
+        "glass" => glass.brush(),
+        "midnight" => "#FF000000".to_owned(),
+        _ => return String::new(),
+    };
+    let mut out = format!(
+        "Border#AcrylicBorder | Background={under}\n\
+         Border#AcrylicOverlay | Background=Transparent\n"
+    );
+    if theme == "glass" && glass.edge {
+        out.push_str(&edge_rules("Border#AcrylicBorder", glass));
     }
+    out
+}
+
+/// The thin bright line round a pane of glass.
+fn edge_rules(selector: &str, glass: Glass) -> String {
+    format!(
+        "{selector} | BorderBrush={}\n{selector} | BorderThickness=1\n",
+        glass.edge_brush()
+    )
 }
 
 /// Quick settings' themes: id and name.
@@ -307,25 +293,27 @@ pub const PANEL_THEMES: &[(&str, &str)] = &[
 /// process (`shell_hosts`): the three layers the panel is laid on. (Under
 /// them is the window's own dark acrylic, which no rule reaches: nothing
 /// lighter than Windows' look can be had.)
-pub fn panel_rules(theme: &str) -> &'static str {
-    match theme {
-        "glass" => concat!(
-            "Grid#L1Grid >> Border | Background=Transparent\n",
-            "Grid#FooterGrid | Background=Transparent\n",
-            "Border#RootGridBorder | Background=#A0101014\n",
-        ),
-        "midnight" => concat!(
-            "Grid#L1Grid >> Border | Background=Transparent\n",
-            "Grid#FooterGrid | Background=Transparent\n",
-            "Border#RootGridBorder | Background=#FF000000\n",
-        ),
-        _ => "",
+pub fn panel_rules(theme: &str, glass: Glass) -> String {
+    let under = match theme {
+        "glass" => glass.brush(),
+        "midnight" => "#FF000000".to_owned(),
+        _ => return String::new(),
+    };
+    let mut out = format!(
+        "Grid#L1Grid >> Border | Background=Transparent\n\
+         Grid#FooterGrid | Background=Transparent\n\
+         Border#RootGridBorder | Background={under}\n"
+    );
+    if theme == "glass" && glass.edge {
+        out.push_str(&edge_rules("Border#RootGridBorder", glass));
     }
+    out
 }
 
 /// The Settings app's looks: id and name.
 pub const SETTINGS_THEMES: &[(&str, &str)] = &[
     ("", "Windows"),
+    ("glass", "Glass"),
     ("midnight", "Midnight"),
     ("accent", "Accent colour"),
 ];
@@ -333,8 +321,9 @@ pub const SETTINGS_THEMES: &[(&str, &str)] = &[
 /// The rules of a Settings look, for the engine in the Settings app's own
 /// process (`shell_hosts`): what its pages are laid on, solid black or a
 /// wash of the accent colour over the window's own material.
-pub fn settings_rules(theme: &str) -> String {
+pub fn settings_rules(theme: &str, glass: Glass) -> String {
     let under = match theme {
+        "glass" => glass.brush(),
         "midnight" => "#FF000000".to_owned(),
         "accent" => {
             let [r, g, b] = crate::window_look::accent_colour();
@@ -349,15 +338,20 @@ pub fn settings_rules(theme: &str) -> String {
 pub const FILES_THEMES: &[(&str, &str)] = &[
     ("", "Windows"),
     ("seamless", "Seamless"),
+    ("glass", "Glass"),
     ("accent", "Accent colour"),
 ];
 
 /// The rules of a File Explorer look: its three bars (tabs, address,
 /// commands) as one surface with the window's own material showing through,
 /// or the same with a wash of the accent colour.
-pub fn files_rules(theme: &str) -> String {
+pub fn files_rules(theme: &str, glass: Glass) -> String {
     let wash = match theme {
         "seamless" => "Transparent".to_owned(),
+        // The bars lie on the window's own material already (a folder
+        // window's XAML can't reach behind the window): the glass adds its
+        // tint and its dimming to that.
+        "glass" => glass.wash(),
         "accent" => {
             let [r, g, b] = crate::window_look::accent_colour();
             format!("#38{r:02X}{g:02X}{b:02X}")
@@ -415,7 +409,7 @@ pub fn leave() {
         && crate::shell_guard::allowed().is_ok()
     {
         let m = load();
-        apply(&rules(&m), &files_rules(&m.files_theme), m.any());
+        apply(&rules(&m), &files_rules(&m.files_theme, m.glass), m.any());
     }
 }
 
@@ -515,8 +509,9 @@ fn path() -> Option<std::path::PathBuf> {
 pub fn load() -> Mods {
     path()
         .and_then(|p| std::fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
+        .and_then(|b| serde_json::from_slice::<Mods>(&b).ok())
         .unwrap_or_default()
+        .with_parts()
 }
 
 fn save(m: &Mods) {
@@ -659,9 +654,9 @@ fn push(m: &Mods) {
     let (rules, files, any, effect) = if crate::shell_guard::allowed().is_ok() {
         (
             rules(m),
-            files_rules(&m.files_theme),
+            files_rules(&m.files_theme, m.glass),
             m.any() || COVER.load(std::sync::atomic::Ordering::Relaxed) > 0,
-            window_effect(&m.taskbar_theme),
+            m.taskbar.effect(),
         )
     } else {
         (String::new(), String::new(), false, "normal")
@@ -673,12 +668,15 @@ fn push(m: &Mods) {
     // The Start menu has an engine of its own, in its own process.
     crate::shell_hosts::set_rules(
         crate::shell_hosts::Host::Start,
-        start_menu_rules(&m.start_theme),
+        &start_menu_rules(&m.start_theme, m.glass),
     );
-    crate::shell_hosts::set_rules(crate::shell_hosts::Host::Panel, panel_rules(&m.panel_theme));
+    crate::shell_hosts::set_rules(
+        crate::shell_hosts::Host::Panel,
+        &panel_rules(&m.panel_theme, m.glass),
+    );
     crate::shell_hosts::set_rules(
         crate::shell_hosts::Host::Settings,
-        &settings_rules(&m.settings_theme),
+        &settings_rules(&m.settings_theme, m.glass),
     );
     std::thread::spawn(move || apply(&rules, &files, any));
 }
@@ -1019,6 +1017,7 @@ mod tests {
                     for (weather, _) in WEATHER_STYLES {
                         let m = Mods {
                             taskbar_theme: (*theme).into(),
+                            taskbar: taskbar_look::theme(theme).expect("a theme"),
                             hide_start,
                             clock_style: (*clock).into(),
                             time_color: "#FF60CDFF".into(),
@@ -1029,6 +1028,7 @@ mod tests {
                             dock_hover: true,
                             start_theme: String::new(),
                             panel_theme: String::new(),
+                            glass: Glass::default(),
                             files_theme: String::new(),
                             settings_theme: String::new(),
                         };
@@ -1050,32 +1050,35 @@ mod tests {
     #[test]
     fn every_start_theme_has_rules_but_windows() {
         for (id, _) in START_THEMES {
-            assert_eq!(start_menu_rules(id).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(start_menu_rules(id, Glass::default()).is_empty(), id.is_empty(), "{id}");
         }
         for (id, _) in FILES_THEMES {
-            assert_eq!(files_rules(id).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(files_rules(id, Glass::default()).is_empty(), id.is_empty(), "{id}");
         }
         for (id, _) in PANEL_THEMES {
-            assert_eq!(panel_rules(id).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(panel_rules(id, Glass::default()).is_empty(), id.is_empty(), "{id}");
         }
         for (id, _) in SETTINGS_THEMES {
-            assert_eq!(settings_rules(id).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(settings_rules(id, Glass::default()).is_empty(), id.is_empty(), "{id}");
         }
     }
 
     #[test]
     fn every_theme_has_rules_but_windows() {
         for (id, _) in TASKBAR_THEMES {
-            assert_eq!(taskbar_rules(id).is_empty(), id.is_empty(), "{id}");
+            let mut m = Mods::default();
+            m.set_theme(id);
+            assert_eq!(theme_rules(&m).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(m.taskbar_theme, *id);
         }
-        let m = Mods {
-            taskbar_theme: "pills".into(),
+        let mut m = Mods {
             hide_start: true,
             clock_style: "big".into(),
             time_color: "#FF60CDFF".into(),
             weather_style: "icon".into(),
             ..Mods::default()
         };
+        m.set_theme("pills");
         let r = rules(&m);
         assert!(r.contains("LaunchListButton | Width=0"));
         assert!(r.lines().all(|l| l.contains(" | ")));
@@ -1084,14 +1087,39 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_before_the_parts_takes_its_themes_parts() {
+        // Only a theme's name was kept: its parts come with it.
+        let old: Mods = serde_json::from_str(r#"{"taskbar_theme":"pills","hide_start":true}"#).unwrap();
+        assert!(!old.taskbar.any());
+        let read = old.with_parts();
+        assert_eq!(read.taskbar, taskbar_look::theme("pills").unwrap());
+        assert!(read.hide_start && read.any());
+        // A name that is no longer a theme: Windows' own, not a crash.
+        let odd: Mods = serde_json::from_str(r#"{"taskbar_theme":"gone"}"#).unwrap();
+        let read = odd.with_parts();
+        assert!(read.taskbar_theme.is_empty() && !read.taskbar.any());
+        // Parts changed by hand are kept as they are, and named so.
+        let mut m = Mods::default();
+        m.set_theme("glass");
+        m.taskbar.back_strength = 80;
+        m.name_theme();
+        assert_eq!(m.taskbar_theme, taskbar_look::CUSTOM);
+        let text = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<Mods>(&text).unwrap().with_parts(), m);
+        m.taskbar.back_strength = 35;
+        m.name_theme();
+        assert_eq!(m.taskbar_theme, "glass");
+    }
+
+    #[test]
     fn an_add_on_whose_rule_matched_nothing_is_the_broken_one() {
-        let m = Mods {
-            taskbar_theme: "pills".into(),
+        let mut m = Mods {
             hide_start: true,
             clock_style: "bold".into(),
             weather_style: "soft".into(),
             ..Mods::default()
         };
+        m.set_theme("pills");
         assert_eq!(broken_among(&m, &[]), Broken::default());
         let weather = vec!["AugmentedEntryPointButton > TextBlock | Opacity=0.55".to_owned()];
         assert_eq!(
