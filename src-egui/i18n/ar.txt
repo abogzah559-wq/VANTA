@@ -1492,3 +1492,23 @@ Temperature colour	لون درجة الحرارة
 Description colour	لون الوصف
 Waiting for the first reading. It shows on the taskbar as soon as it arrives.	بانتظار أول قراءة. تظهر على شريط المهام فور وصولها.
 No free place on the taskbar: Windows shows no weather there, and the end across from the clock is taken.	لا مكان خالٍ على شريط المهام: ويندوز لا يعرض الطقس هناك، والطرف المقابل للساعة مشغول.
+Terminal	طرفية
+Aurora	شفق
+Everything as Windows comes	كل شيء كما يأتي به Windows
+Deep and dark, a violet accent	داكن عميق بلمسة بنفسجية
+Nothing but your desktop behind	لا شيء خلفه سوى سطح مكتبك
+Frosted glass on the bar and the menus	زجاج مصنفر للشريط والقوائم
+Soft pills and a pink flip clock	أزرار ناعمة مستديرة وساعة وردية قلّابة
+Thin outlines, black and white	خطوط رفيعة بالأبيض والأسود
+A warm gradient, like the last light	تدرّج دافئ كآخر ضوء النهار
+A glass bar that floats off the edges	شريط زجاجي عائم بعيداً عن الحواف
+Green on black, fixed-width figures	أخضر على أسود بأرقام ثابتة العرض
+Violet to teal, floating, bold figures	من البنفسجي إلى الفيروزي، عائم بأرقام عريضة
+Saved from this PC	محفوظ من هذا الجهاز
+VANTA kit	طقم VANTA
+Kit saved to a file.	حُفظ الطقم في ملف.
+The file couldn't be written.	تعذّرت كتابة الملف.
+Kit added. Click it to put it on.	أُضيف الطقم. انقر عليه لتطبيقه.
+That file isn't a kit you don't have yet.	هذا الملف ليس طقماً، أو أنه عندك من قبل.
+Import a kit…	استيراد طقم…
+Save this kit as a file	احفظ هذا الطقم في ملف

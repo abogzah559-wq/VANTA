@@ -1,5 +1,7 @@
-//! Kits in Aesthetics: a card for each, with a drawing of the kit's
-//! taskbar and the kit's clock on it; a click puts the kit on.
+//! Kits in Aesthetics: a large card for each, with a drawing of a desktop
+//! wearing the kit (its taskbar, and its clock in the clock's own place at
+//! the taskbar's end), its name and a few words on it; a click puts the kit
+//! on. The user's own are saved to a file and read from one.
 
 use super::ui_kit;
 use crate::i18n::tr;
@@ -12,9 +14,60 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const ACCENT: Color32 = Color32::from_rgb(124, 108, 255);
-const CARD_H: f32 = 132.0;
-const PICTURE_H: f32 = 76.0;
+const TEXT_H: f32 = 76.0;
 const GAP: f32 = 12.0;
+/// How wide the screen drawn on a card is, in the taskbar's own units: the
+/// narrower, the larger the taskbar comes out.
+const SCREEN: f32 = 660.0;
+
+/// What the last saving or reading of a file came to, shown for a moment.
+static TOLD: Mutex<Option<(Instant, &'static str)>> = Mutex::new(None);
+
+fn tell(what: &'static str) {
+    *TOLD.lock_safe() = Some((Instant::now(), what));
+}
+
+/// A file name for a kit: its name, without what a file name can't hold.
+fn file_name(kit: &Kit) -> String {
+    let name: String = kit
+        .name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .collect();
+    let name = name.trim();
+    let name = if name.is_empty() { "kit" } else { name };
+    format!("{name}.{}", kits::EXTENSION)
+}
+
+fn dialog() -> rfd::FileDialog {
+    rfd::FileDialog::new().add_filter(tr("VANTA kit"), &[kits::EXTENSION])
+}
+
+/// Asks where, and saves the kit there.
+fn export(kit: Kit, ctx: egui::Context) {
+    std::thread::spawn(move || {
+        if let Some(to) = dialog().set_file_name(file_name(&kit)).save_file() {
+            tell(match kits::export(&kit, &to) {
+                Ok(()) => "Kit saved to a file.",
+                Err(_) => "The file couldn't be written.",
+            });
+            ctx.request_repaint();
+        }
+    });
+}
+
+/// Asks which file, and keeps the kit in it among the user's own.
+fn import(ctx: egui::Context) {
+    std::thread::spawn(move || {
+        if let Some(from) = dialog().pick_file() {
+            tell(match kits::import(&from) {
+                Some(_) => "Kit added. Click it to put it on.",
+                None => "That file isn't a kit you don't have yet.",
+            });
+            ctx.request_repaint();
+        }
+    });
+}
 
 /// What is on now, read again twice a second at most (it is three files).
 fn on_now() -> Kit {
@@ -32,10 +85,14 @@ fn on_now() -> Kit {
 
 /// A line saying what a kit is made of.
 fn made_of(kit: &Kit) -> String {
-    let theme = crate::shell_mods::TASKBAR_THEMES
-        .iter()
-        .find(|(id, _)| *id == kit.theme)
-        .map_or("Windows", |(_, name)| name);
+    let theme = if kit.theme == crate::taskbar_look::CUSTOM {
+        "Custom"
+    } else {
+        crate::shell_mods::TASKBAR_THEMES
+            .iter()
+            .find(|(id, _)| *id == kit.theme)
+            .map_or("Windows", |(_, name)| name)
+    };
     let icons = if kit.icons_auto {
         "Auto"
     } else {
@@ -62,8 +119,11 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
         .chain(mine.iter().map(|k| (k, true)))
         .collect();
     let width = ui.available_width() - 32.0;
-    let per_row = if width >= 660.0 { 3 } else { 2 };
+    let per_row = if width >= 520.0 { 2 } else { 1 };
     let card_w = ((width - GAP * (per_row as f32 - 1.0)) / per_row as f32).floor();
+    let picture_h = (card_w * 0.4).round();
+    let card_h = picture_h + TEXT_H;
+    let mut save: Option<Kit> = None;
     let rtl = ui_kit::rtl();
     let mut put_on: Option<Kit> = None;
     // A development build can be started with a kit to put on, to look at
@@ -85,7 +145,7 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
     ui.spacing_mut().item_spacing.y = GAP;
     for row in all.chunks(per_row) {
         let (strip, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), CARD_H), egui::Sense::hover());
+            ui.allocate_exact_size(vec2(ui.available_width(), card_h), egui::Sense::hover());
         for (i, (kit, own)) in row.iter().enumerate() {
             let offset = 16.0 + i as f32 * (card_w + GAP);
             let x = if rtl {
@@ -93,7 +153,7 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
             } else {
                 strip.left() + offset
             };
-            let rect = Rect::from_min_size(pos2(x, strip.top()), vec2(card_w, CARD_H));
+            let rect = Rect::from_min_size(pos2(x, strip.top()), vec2(card_w, card_h));
             let id = ui.scope_id().with(("kit", &kit.name, *own));
             let resp = ui
                 .interact(rect, id, egui::Sense::click())
@@ -107,74 +167,83 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
                 .animate_bool_with_time(id.with("ring"), chosen, 0.18);
             let p = ui.painter().clone();
             p.rect_filled(rect, 12.0, dc.card.lerp_to_gamma(dc.inset, hover));
-            // The taskbar theme's own picture, with the kit's clock on it.
-            let picture = Rect::from_min_size(rect.min, vec2(card_w, PICTURE_H)).shrink(6.0);
+            // A desktop wearing the kit: its taskbar, and its clock where
+            // a clock stands, so it lies on nothing else.
+            let picture = Rect::from_min_size(rect.min, vec2(card_w, picture_h)).shrink(8.0);
             if ui.is_rect_visible(picture) {
-                let drawn = super::preview_draw::named(
-                    &p,
-                    picture,
-                    &format!("theme-{}", kit.theme),
-                    &super::preview_draw::Desk::default(),
-                );
-                if !drawn {
-                    p.rect_filled(picture, 0.0, Color32::from_rgb(20, 20, 24));
+                let around = dc.card.lerp_to_gamma(dc.inset, hover);
+                let mut desk = super::preview_draw::Desk {
+                    zoom: picture.width() / SCREEN,
+                    open: super::preview_draw::Open::Nothing,
+                    bar: kit.look(),
+                    desktop_icons: false,
+                    // Only what a kit changes: the less else on the bar, the
+                    // larger it can be drawn.
+                    search: 0,
+                    task_view: false,
+                    weather: false,
+                    ..Default::default()
+                };
+                let clock = kit
+                    .clock_on
+                    .then(|| {
+                        super::clock_ui::clock_picture_at_right(
+                            ui.ctx(),
+                            &format!("kit-{}-{own}", kit.name),
+                            &kit.clock,
+                        )
+                    })
+                    .flatten();
+                if let Some((t, _)) = &clock {
+                    desk.own_clock = t.size_vec2().x / ui.ctx().pixels_per_point();
+                }
+                let inside = p.with_clip_rect(picture.intersect(p.clip_rect()));
+                super::preview_draw::scene(&inside, picture, &desk);
+                if let Some((t, _)) = &clock {
+                    inside.image(
+                        t.id(),
+                        super::preview_draw::own_clock_slot(picture, &desk),
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
                 }
                 super::preview_draw::round_off(
                     &p,
                     picture,
                     8.0,
-                    dc.card.lerp_to_gamma(dc.inset, hover),
+                    around,
                     Stroke::new(1.0, Color32::from_white_alpha(20)),
                 );
-            }
-            if kit.clock_on {
-                if let Some((t, _)) = super::clock_ui::clock_picture_in(
-                    ui.ctx(),
-                    &format!("kit-{}-{own}", kit.name),
-                    &kit.clock,
-                ) {
-                    let size = t.size_vec2() / ui.ctx().pixels_per_point();
-                    let k = ((picture.width() - 16.0) / size.x)
-                        .min((picture.height() - 8.0) / size.y)
-                        .min(1.0);
-                    // A soft dark plate keeps the clock readable on any
-                    // theme's picture.
-                    // At the end of the taskbar the clock lives at.
-                    let shown = size * k;
-                    let x = if rtl {
-                        picture.left() + 10.0
-                    } else {
-                        picture.right() - 10.0 - shown.x
-                    };
-                    let at =
-                        Rect::from_min_size(pos2(x, picture.center().y - shown.y / 2.0), shown);
-                    p.rect_filled(
-                        at.expand2(vec2(4.0, 0.0)),
-                        10.0,
-                        Color32::from_black_alpha(150),
-                    );
-                    p.with_clip_rect(picture).image(
-                        t.id(),
-                        at,
-                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                }
             }
             let (tx, align) = if rtl {
                 (rect.right() - 14.0, egui::Align2::RIGHT_CENTER)
             } else {
                 (rect.left() + 14.0, egui::Align2::LEFT_CENTER)
             };
+            let text_top = rect.top() + picture_h;
             p.text(
-                pos2(tx, rect.top() + PICTURE_H + 16.0),
+                pos2(tx, text_top + 12.0),
                 align,
                 tr(&kit.name),
-                crate::fonts::medium(14.0),
+                crate::fonts::medium(15.0),
                 dc.title,
             );
+            // The user's own say what they are made of; VANTA's say what
+            // they are like, and what they are made of beneath.
+            let about = if kit.about.is_empty() {
+                tr("Saved from this PC").to_owned()
+            } else {
+                tr(&kit.about).to_owned()
+            };
             p.text(
-                pos2(tx, rect.top() + PICTURE_H + 37.0),
+                pos2(tx, text_top + 34.0),
+                align,
+                about,
+                egui::FontId::proportional(12.5),
+                dc.text,
+            );
+            p.text(
+                pos2(tx, text_top + 54.0),
                 align,
                 made_of(kit),
                 egui::FontId::proportional(11.5),
@@ -194,7 +263,32 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
                 } else {
                     rect.right() - 20.0
                 };
-                let c = pos2(far, rect.top() + PICTURE_H + 26.0);
+                let c = pos2(far, text_top + 14.0);
+                // Beside the cross: this kit as a file.
+                let e = pos2(if rtl { c.x + 28.0 } else { c.x - 28.0 }, c.y);
+                let e_resp = ui
+                    .interact(
+                        Rect::from_center_size(e, vec2(24.0, 24.0)),
+                        id.with("export"),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(tr("Save this kit as a file"));
+                let colour = if e_resp.hovered() { dc.title } else { dc.muted };
+                if e_resp.hovered() {
+                    p.circle_filled(e, 11.0, Color32::from_white_alpha(16));
+                }
+                let st = Stroke::new(1.5, colour);
+                p.line_segment([e + vec2(0.0, 2.0), e + vec2(0.0, -5.0)], st);
+                p.line_segment([e + vec2(-3.0, -2.0), e + vec2(0.0, -5.0)], st);
+                p.line_segment([e + vec2(3.0, -2.0), e + vec2(0.0, -5.0)], st);
+                p.line_segment([e + vec2(-5.0, 1.0), e + vec2(-5.0, 5.0)], st);
+                p.line_segment([e + vec2(-5.0, 5.0), e + vec2(5.0, 5.0)], st);
+                p.line_segment([e + vec2(5.0, 5.0), e + vec2(5.0, 1.0)], st);
+                if e_resp.clicked() {
+                    save = Some((*kit).clone());
+                    removed = true;
+                }
                 let cross = Rect::from_center_size(c, vec2(24.0, 24.0));
                 let x_resp = ui
                     .interact(cross, id.with("remove"), egui::Sense::click())
@@ -225,8 +319,7 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
         if let Some(change) = super::live_preview::settle(ui.ctx(), id, over) {
             match &change {
                 Some(kit) => {
-                    let mut tried = crate::shell_mods::load();
-                    tried.set_theme(&kit.theme);
+                    let tried = kits::on_mods(kit, crate::shell_mods::load());
                     crate::shell_mods::preview(Some(&tried));
                     // The clock only where it is on both now and in the
                     // kit: turning it on makes room on the taskbar, which
@@ -245,6 +338,9 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
     }
     if let Some(name) = remove {
         kits::remove_mine(&name);
+    }
+    if let Some(kit) = save {
+        export(kit, ui.ctx().clone());
     }
     if let Some(kit) = put_on {
         let ctx = ui.ctx().clone();
@@ -266,8 +362,21 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
             } else if crate::theme::dialog_btn_secondary(ui, tr("Save my kit"), dc).clicked() {
                 kits::save_mine(tr("My kit"));
             }
+            ui.add_space(8.0);
+            if !room {
+                crate::theme::dialog_btn_secondary_disabled(ui, tr("Import a kit…"), dc);
+            } else if crate::theme::dialog_btn_secondary(ui, tr("Import a kit…"), dc).clicked() {
+                import(ui.ctx().clone());
+            }
             ui.add_space(10.0);
-            let note = if kits::busy() {
+            let told = TOLD
+                .lock_safe()
+                .filter(|(at, _)| at.elapsed() < Duration::from_secs(5))
+                .map(|(_, what)| what);
+            let note = if let Some(what) = told {
+                ui.ctx().request_repaint_after(Duration::from_secs(1));
+                what
+            } else if kits::busy() {
                 ui.ctx().request_repaint_after(Duration::from_millis(300));
                 "Making the apps' icons…"
             } else if !room && !known {
@@ -282,4 +391,28 @@ pub fn cards(ui: &mut egui::Ui, dc: &DialogColors) {
             }
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kits_file_is_named_after_it_safely() {
+        let kit = |name: &str| Kit {
+            name: name.into(),
+            ..Kit::default()
+        };
+        assert_eq!(file_name(&kit("My kit 2")), "My kit 2.vantakit");
+        assert_eq!(file_name(&kit(r"..\..\a:b*?")), "ab.vantakit");
+        assert_eq!(file_name(&kit("///")), "kit.vantakit");
+        assert_eq!(file_name(&kit("طقمي")), "طقمي.vantakit");
+    }
+
+    #[test]
+    fn every_kit_says_what_it_is_made_of() {
+        for kit in kits::built_in() {
+            assert_eq!(made_of(&kit).matches('·').count(), 2, "{}", kit.name);
+        }
+    }
 }
