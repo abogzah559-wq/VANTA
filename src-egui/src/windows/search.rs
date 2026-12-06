@@ -193,7 +193,7 @@ pub const INDEX: &[Entry] = &[
     e("Language", Page::General, "arabic english لغة"),
     e("Welcome tour", Page::General, "first run intro guide"),
     e(
-        "CPU temperature and power",
+        "CPU temperature",
         Page::General,
         "pawnio driver kernel anti-cheat sensors watts تعريف حرارة المعالج",
     ),

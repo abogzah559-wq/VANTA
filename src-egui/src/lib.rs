@@ -92,6 +92,7 @@ pub mod win32_wallpaper;
 #[cfg(windows)]
 pub mod win_opacity;
 pub mod window_look;
+pub mod windows_sensors;
 pub mod window_snap;
 pub mod windows;
 

@@ -561,7 +561,34 @@ pub async fn poll_loop(
     // ...at most 10 times an hour, in case a reading flaps (#563).
     let mut gpu_shown_limit = debug::LineLimit::new(10, 3600);
     let media_watcher = tzt_core::media::Watcher::new();
-    let nvml = tzt_core::nvml::Nvml::load();
+    // TZT_RIG_NO_NVML=1 in a development build: as on a PC with no NVIDIA
+    // card, to try what Windows itself says about the card.
+    let nvml = if cfg!(debug_assertions) && std::env::var_os("TZT_RIG_NO_NVML").is_some() {
+        None
+    } else {
+        tzt_core::nvml::Nvml::load()
+    };
+    // What Windows gives with no driver and no vendor library: the
+    // processor's power always, the card's temperature and fan when NVIDIA's
+    // library is not there (AMD and Intel cards).
+    let mut power_meter = crate::windows_sensors::PowerMeter::open();
+    let card_sensors = if nvml.is_none() {
+        crate::windows_sensors::CardSensors::open()
+    } else {
+        None
+    };
+    debug::append_debug_log(
+        &dir,
+        &format!(
+            "windows sensors: power meter {}, card {}",
+            if power_meter.is_some() { "found" } else { "none" },
+            match (&nvml, &card_sensors) {
+                (Some(_), _) => "from NVML",
+                (None, Some(_)) => "from the display driver",
+                (None, None) => "none",
+            }
+        ),
+    );
     // The CPU's temperature and power through the PawnIO driver; tried
     // again now and then if it isn't there yet (installed later, or the app
     // started without admin rights).
@@ -849,8 +876,17 @@ pub async fn poll_loop(
                 d.cpu_power = r.power;
             }
         }
+        // Windows' own meter is the same counter, with no driver: it is
+        // the power shown wherever the PC has one.
+        if let Some(w) = power_meter.as_mut().and_then(|m| m.read()) {
+            lhm_data.get_or_insert_with(Default::default).cpu_power = Some(w);
+        }
         if let Some(reading) = nvml.as_ref().and_then(|n| n.read()) {
             fill_from_nvml(lhm_data.get_or_insert_with(Default::default), &reading);
+        } else if let Some(card) = card_sensors.as_ref().and_then(|c| c.read()) {
+            let d = lhm_data.get_or_insert_with(Default::default);
+            d.gpu_temp = card.temp;
+            d.gpu_fan = card.fan;
         }
         let lhm_connected = lhm_data.is_some();
         if let Some(data) = &lhm_data {

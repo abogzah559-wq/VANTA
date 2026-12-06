@@ -485,8 +485,8 @@ fn general_page(
             },
         );
         g.row(
-            "CPU temperature and power",
-            Some("Read through the PawnIO driver. Off: VANTA never touches the driver and these two readings stay empty"),
+            "CPU temperature",
+            Some("Read through the PawnIO driver. Off: VANTA never touches the driver and the temperature stays empty. Power comes from Windows itself where the PC measures it"),
             |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.cpu_driver);
             },
