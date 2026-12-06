@@ -553,8 +553,9 @@ pub struct Settings {
     /// Draw the overlay's text in a bold cut.
     #[serde(default = "default_true")]
     pub overlay_bold: bool,
-    /// Values past their warning or critical level turn amber or red.
-    #[serde(default = "default_true")]
+    /// Values past their warning or critical level turn amber or red, and
+    /// a critical one edges the overlay in red. Off unless asked for.
+    #[serde(default)]
     pub overlay_state_colors: bool,
     /// A video as the desktop background, played by `vanta-video`
     /// behind the desktop icons (and behind the dashboard in wallpaper mode).
@@ -945,7 +946,7 @@ impl Default for Settings {
             floating_panel_scale: default_floating_panel_scale(),
             panel_layouts: HashMap::new(),
             profile_panel_layouts: HashMap::new(),
-            settings_version: 2, // New installs start at current version — no migration needed.
+            settings_version: 3, // New installs start at current version — no migration needed.
             preferred_gpu: None,
             window_layer: default_window_layer(),
             floating_panels_locked: false,
@@ -975,7 +976,7 @@ impl Default for Settings {
             overlay_monitor: 0,
             overlay_text_color: default_overlay_text_color(),
             overlay_bold: true,
-            overlay_state_colors: true,
+            overlay_state_colors: false,
             video_wallpaper_enabled: false,
             video_wallpaper_path: String::new(),
             video_wallpaper_fit: default_video_fit(),
@@ -1367,12 +1368,17 @@ pub fn load_settings(dir: &Path) -> Settings {
 
     // One-time migration from schema version 0 (flat threshold fields) to
     // version 1 (thresholds map). Runs once, then persists the new format.
-    if settings.settings_version < 2 {
+    if settings.settings_version < 3 {
         if settings.settings_version == 0 {
             migrate_v0_thresholds(&mut settings);
         }
-        migrate_v1_capture(&mut settings);
-        settings.settings_version = 2;
+        if settings.settings_version < 2 {
+            migrate_v1_capture(&mut settings);
+        }
+        // Version 3: the overlay's warning colours start off; they were on
+        // for everyone before, never chosen. Turning them on again stays.
+        settings.overlay_state_colors = false;
+        settings.settings_version = 3;
         // Persist immediately so the migration is not repeated on the next launch.
         // Failures are non-fatal: the migrated settings are held in memory and
         // will be written again the next time the user saves settings — but log it
@@ -1716,6 +1722,20 @@ mod tests {
     }
 
     #[test]
+    fn warning_colours_are_off_on_a_new_install_and_turned_off_once_for_old_files() {
+        assert!(!super::Settings::default().overlay_state_colors);
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::settings_path(dir.path());
+        std::fs::write(&path, r#"{"settingsVersion":2,"overlayStateColors":true}"#).unwrap();
+        let s = super::load_settings(dir.path());
+        assert!(!s.overlay_state_colors);
+        assert_eq!(s.settings_version, 3);
+        // Chosen again after the change, it stays.
+        std::fs::write(&path, r#"{"settingsVersion":3,"overlayStateColors":true}"#).unwrap();
+        assert!(super::load_settings(dir.path()).overlay_state_colors);
+    }
+
+    #[test]
     fn a_first_start_keeps_the_cpu_driver_off_when_the_installer_was_told_no() {
         assert!(super::first_settings(false).cpu_driver);
         assert!(!super::first_settings(true).cpu_driver);
@@ -1795,7 +1815,7 @@ mod tests {
 
         let first = super::load_settings(dir.path());
         assert_eq!(
-            first.settings_version, 2,
+            first.settings_version, 3,
             "migration must bump version to the current one"
         );
         assert_eq!(
@@ -1807,7 +1827,7 @@ mod tests {
         // The migration must have been persisted, so a second load sees the
         // current version and the same value without re-running the migration.
         let second = super::load_settings(dir.path());
-        assert_eq!(second.settings_version, 2);
+        assert_eq!(second.settings_version, 3);
         assert_eq!(second.thresholds.get("cpu").and_then(|t| t.warn), Some(81));
     }
 

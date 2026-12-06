@@ -1154,7 +1154,7 @@ fn overlay_page(
         });
         g.row(
             "Warning colours",
-            Some("Values past their warning or critical level turn amber or red"),
+            Some("Values past their warning or critical level turn amber or red, and a critical one edges the overlay in red"),
             |ui| {
                 ui_kit::toggle(ui, dc, &mut draft.overlay_state_colors);
             },

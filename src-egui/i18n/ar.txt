@@ -722,7 +722,7 @@ Text	النص
 Bold	خط عريض
 Thicker letters, the same size	حروف أعرض بنفس الحجم
 Warning colours	ألوان التنبيه
-Values past their warning or critical level turn amber or red	القيم التي تتجاوز حد التحذير أو الخطر تصير برتقالية أو حمراء
+Values past their warning or critical level turn amber or red, and a critical one edges the overlay in red	القيم التي تتجاوز حد التحذير أو الخطر تصير برتقالية أو حمراء، وعند الخطر يُحاط الشريط بإطار أحمر
 Show the dashboard	إظهار اللوحة
 The panels of live readings on the desktop	لوحات القراءات الحية على سطح المكتب
 Off, VANTA stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى VANTA في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة أخرى.

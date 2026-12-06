@@ -540,6 +540,12 @@ fn value_color(
     look.text
 }
 
+/// Whether the background is edged in red: only with warning colours on,
+/// and then when a value is past its critical level.
+fn frame_alerts(state_colors: bool, any_critical: impl FnOnce() -> bool) -> bool {
+    state_colors && any_critical()
+}
+
 /// The background card's own inner padding around content, in window-local
 /// px at the given `scale` — `[0.0, 0.0]` when `background` is off. Shared
 /// by [`estimate_window_size`] (adds this to the content size to get the
@@ -1177,10 +1183,13 @@ pub fn draw_overlay(
     };
 
     if look.background {
-        // A value past its critical level edges the background in red.
-        let alert = selected.iter().any(|m| {
-            m.color.is_some()
-                && metric_color(th, latest, thresholds, m) == crate::tempcolor::color_hot()
+        // With warning colours on, a value past its critical level edges
+        // the background in red.
+        let alert = frame_alerts(look.state_colors, || {
+            selected.iter().any(|m| {
+                m.color.is_some()
+                    && metric_color(th, latest, thresholds, m) == crate::tempcolor::color_hot()
+            })
         });
         paint_background(ui.painter(), bg, look, alert);
     }
@@ -1266,6 +1275,13 @@ fn charge_color(pct: u8, charging: bool, charge_warn: u8, charge_crit: u8) -> eg
 mod tests {
     use super::*;
     use crate::tempcolor::{color_hot, color_ok, color_warn};
+
+    #[test]
+    fn the_red_frame_shows_only_with_warning_colours_on() {
+        assert!(frame_alerts(true, || true));
+        assert!(!frame_alerts(true, || false));
+        assert!(!frame_alerts(false, || true));
+    }
 
     #[test]
     fn every_metric_extractor_runs_against_default_stats() {
