@@ -94,6 +94,7 @@ pub const INDEX: &[Entry] = &[
     e("Folder", Page::Capture, "recordings saving path"),
     // Aesthetics: taskbar
     a("Kits", 7, "themes ready looks"),
+    a("Widgets panel", 9, "tools clipboard history calendar prayer times world clocks notes timer pomodoro stopwatch usb eject screen time wifi bluetooth search calculator shelf desktops tray"),
     a("Taskbar theme", 0, "taskbar look pills glass clear"),
     a("Taskbar alignment", 0, "center left"),
     a("Taskbar buttons", 0, "combine labels"),
@@ -382,7 +383,7 @@ mod tests {
                 Some(s) => {
                     assert_eq!(en.page, Page::Aesthetics, "{}", en.title);
                     assert!(
-                        s <= crate::windows::aesthetics_page::sec::EXTRAS,
+                        s <= crate::windows::aesthetics_page::sec::WIDGETS,
                         "{}",
                         en.title
                     );

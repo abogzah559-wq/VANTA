@@ -1512,3 +1512,164 @@ Kit added. Click it to put it on.	أُضيف الطقم. انقر عليه لت�
 That file isn't a kit you don't have yet.	هذا الملف ليس طقماً، أو أنه عندك من قبل.
 Import a kit…	استيراد طقم…
 Save this kit as a file	احفظ هذا الطقم في ملف
+Widgets	الأدوات
+Widgets panel	لوحة الأدوات
+Pieces	القطع
+Search and calculator	البحث والآلة الحاسبة
+Wi-Fi and Bluetooth	الواي فاي والبلوتوث
+Screen brightness	سطوع الشاشة
+Prayer times	أوقات الصلاة
+World clocks	ساعات العالم
+Focus timer and stopwatch	مؤقّت التركيز وساعة الإيقاف
+Clipboard history	سجل الحافظة
+Quick notes	ملاحظات سريعة
+File shelf	رف الملفات
+Eject drives	إخراج الأقراص
+Screen time	وقت الشاشة
+Hidden tray icons	أيقونات العلبة المخفية
+Virtual desktops	أسطح المكتب الافتراضية
+Find and open an app, or type a sum for its answer	ابحث عن تطبيق وافتحه، أو اكتب عملية حسابية لترى ناتجها
+Switch the radios on and off	شغّل الشبكة اللاسلكية والبلوتوث وأطفئهما
+A slider for each screen that allows it	منزلق لكل شاشة تسمح بذلك
+What comes next, from a calendar file or link	مواعيدك القادمة من ملف تقويم أو رابطه
+Today's times for the weather's city, worked out on this PC	أوقات اليوم لمدينة الطقس، تُحسب على هذا الجهاز
+The time in the cities you choose	الوقت في المدن التي تختارها
+Work and break rounds, and a stopwatch	جولات عمل واستراحة، وساعة إيقاف
+The last things copied, kept until VANTA closes; password managers are left out	آخر ما نسخته، يبقى حتى إغلاق VANTA؛ ويُستثنى ما تنسخه برامج كلمات المرور
+A page to jot on, saved as you type	صفحة تدوّن فيها، تُحفظ وأنت تكتب
+Hold files here and drag them out where they are wanted	ضع الملفات هنا واسحبها إلى حيث تريدها
+Remove a USB drive safely	أخرج قرص USB بأمان
+How long each app was in front today, kept on this PC	كم بقي كل تطبيق أمامك اليوم، ويُحفظ على هذا الجهاز فقط
+The icons Windows tucks behind the arrow, and which to keep out	الأيقونات التي يخفيها Windows خلف السهم، وأيّها يبقى ظاهراً
+Move between desktops and add one	تنقّل بين أسطح المكتب وأضف واحداً
+Listens while on	يستمع ما دام مفعّلاً
+Needs VANTA running. Off, the panel takes no key and nothing of it runs.	تحتاج VANTA شغّالاً. وهي مطفأة لا تحجز أي اختصار ولا يعمل منها شيء.
+A panel of small tools at the screen's edge. {} opens it (change the key in Shortcuts).	لوحة أدوات صغيرة عند حافة الشاشة. يفتحها {} (غيّر المفتاح من الاختصارات).
+A panel of small tools at the screen's edge. Give it a key in Shortcuts to open it.	لوحة أدوات صغيرة عند حافة الشاشة. خصّص لها مفتاحاً من الاختصارات لفتحها.
+A piece that is off does nothing. The rest work only while the panel is open, but for the two marked as listening: they sleep until Windows tells them something.	القطعة المطفأة لا تفعل شيئاً. والبقية تعمل واللوحة مفتوحة فقط، عدا القطعتين الموسومتين بالاستماع: تنامان حتى يخبرهما Windows بشيء.
+A calendar file (.ics), or the private link your calendar service gives for it (https or webcal). The link is asked for the calendar when the panel opens; nothing else is sent.	ملف تقويم (‎.ics) أو الرابط الخاص الذي تعطيه خدمة تقويمك (https أو webcal). يُطلب التقويم من الرابط عند فتح اللوحة، ولا يُرسل أي شيء آخر.
+Calendar file or link	ملف التقويم أو رابطه
+https://… or a file	https://… أو ملف
+For {}, the weather's city.	لمدينة {}، مدينة الطقس.
+Choose the weather's city (Weather, above): the times are for it.	اختر مدينة الطقس (قسم الطقس أعلاه): الأوقات تُحسب لها.
+Calculation	طريقة الحساب
+Asr	العصر
+Hanafi	الحنفي
+Umm al-Qura	أم القرى
+Muslim World League	رابطة العالم الإسلامي
+Egyptian Authority	الهيئة المصرية العامة للمساحة
+Karachi	جامعة العلوم الإسلامية بكراتشي
+North America (ISNA)	أمريكا الشمالية (ISNA)
+Add a city	أضف مدينة
+Focus timer	مؤقّت التركيز
+Focus	تركيز
+Break	استراحة
+Long break	استراحة طويلة
+min	د
+What was counted	ما تم عدّه
+A week of days, kept on this PC only	أسبوع من الأيام، محفوظ على هذا الجهاز فقط
+Forget it	امسحه
+Open the widgets panel	فتح لوحة الأدوات
+Works while the panel is switched on in Aesthetics	يعمل ما دامت اللوحة مفعّلة من «جمالية»
+Switch pieces on in Settings › Aesthetics › Widgets.	فعّل القطع من الإعدادات ‹ جمالية ‹ الأدوات.
+Search apps, or type a sum	ابحث عن تطبيق، أو اكتب عملية حسابية
+Click to copy	انقر للنسخ
+Copied	تم النسخ
+Nothing by that name.	لا شيء بهذا الاسم.
+Not on this PC	غير موجود في هذا الجهاز
+No screen here lets its brightness be set.	لا شاشة هنا تسمح بضبط سطوعها.
+Choose a calendar in Settings › Aesthetics › Widgets.	اختر تقويماً من الإعدادات ‹ جمالية ‹ الأدوات.
+Reading the calendar…	يُقرأ التقويم…
+The calendar couldn't be read.	تعذّرت قراءة التقويم.
+Nothing coming up.	لا مواعيد قادمة.
+Today	اليوم
+Tomorrow	غداً
+Yesterday	أمس
+In {} days	بعد {} أيام
+Event	موعد
+Choose the weather's city first: the times are for it.	اختر مدينة الطقس أولاً: الأوقات تُحسب لها.
+The times can't be worked out this far north or south.	لا يمكن حساب الأوقات في هذا العرض الشمالي أو الجنوبي البعيد.
+in {} h {} min	بعد {} س {} د
+in {} min	بعد {} د
+Fajr	الفجر
+Sunrise	الشروق
+Dhuhr	الظهر
+Maghrib	المغرب
+Isha	العشاء
+Choose cities in Settings › Aesthetics › Widgets.	اختر المدن من الإعدادات ‹ جمالية ‹ الأدوات.
+Same time	الوقت نفسه
+{} h ahead	متقدّمة {} س
+{} h {} min ahead	متقدّمة {} س {} د
+{} h behind	متأخّرة {} س
+{} h {} min behind	متأخّرة {} س {} د
+Pause	إيقاف مؤقت
+Focus is over	انتهى وقت التركيز
+Time for a break.	حان وقت الاستراحة.
+The break is over	انتهت الاستراحة
+Ready for the next round?	جاهز للجولة التالية؟
+What you copy from now on shows here.	ما تنسخه من الآن يظهر هنا.
+Forget this	امسح هذا
+Forget all	امسح الكل
+Jot something down…	دوّن شيئاً…
+Drop files here; drag them out where they are wanted.	أفلت الملفات هنا، ثم اسحبها إلى حيث تريدها.
+Take off the shelf	أزِله من الرف
+Looking for drives…	يُبحث عن الأقراص…
+No drive to remove.	لا قرص للإخراج.
+{} free of {}	{} متاحة من {}
+Eject	إخراج
+Safe to remove	يمكن نزعه بأمان
+In use: close what is open on it	قيد الاستخدام: أغلق ما هو مفتوح منه
+Counting starts now.	يبدأ العدّ الآن.
+{} min	{} د
+No tray icons to show.	لا أيقونات علبة لعرضها.
+On: kept out on the taskbar.	مفعّل: تبقى ظاهرة على شريط المهام.
+Desktop {}	سطح المكتب {}
+Amman	عمّان
+Amsterdam	أمستردام
+Athens	أثينا
+Auckland	أوكلاند
+Baghdad	بغداد
+Bangkok	بانكوك
+Beijing	بكين
+Beirut	بيروت
+Berlin	برلين
+Buenos Aires	بوينس آيرس
+Cairo	القاهرة
+Casablanca	الدار البيضاء
+Chicago	شيكاغو
+Denver	دنفر
+Dhaka	دكا
+Doha	الدوحة
+Dubai	دبي
+Hong Kong	هونغ كونغ
+Honolulu	هونولولو
+Istanbul	إسطنبول
+Jakarta	جاكرتا
+Johannesburg	جوهانسبرغ
+Kuwait	الكويت
+Lagos	لاغوس
+London	لندن
+Los Angeles	لوس أنجلوس
+Madrid	مدريد
+Makkah	مكة المكرمة
+Mexico City	مكسيكو سيتي
+Moscow	موسكو
+Mumbai	مومباي
+Nairobi	نيروبي
+New York	نيويورك
+Paris	باريس
+Riyadh	الرياض
+Rome	روما
+Seoul	سيول
+Singapore	سنغافورة
+Stockholm	ستوكهولم
+Sydney	سيدني
+São Paulo	ساو باولو
+Tehran	طهران
+Tokyo	طوكيو
+Toronto	تورنتو
+Tunis	تونس
+Vancouver	فانكوفر
+Majority	الجمهور
+Switched on	يعمل
+Switched off	متوقف

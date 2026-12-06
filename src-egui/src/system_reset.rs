@@ -154,6 +154,8 @@ pub fn reset_windows(dir: &Path) -> Report {
     crate::tweaks::set_taskbar("normal");
     crate::weather::reset();
     crate::taskbar_clock::reset();
+    // The panel of small tools off, and the tray icons it moved back.
+    crate::widgets::reset();
     crate::shell_mods::reset();
     // Every window's corners, border and title bar as Windows draws them.
     crate::window_look::reset();

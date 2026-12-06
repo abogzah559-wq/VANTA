@@ -58,6 +58,33 @@ pub fn raise_topmost(hwnd: isize) {
     }
 }
 
+/// The main screen without the taskbar, in pixels: left, top, width, height.
+pub fn work_area() -> Option<[f32; 4]> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut r = RECT::default();
+    // SAFETY: `r` is live for the call and is what this query fills.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&raw mut r).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .ok()?;
+    (r.right > r.left && r.bottom > r.top).then(|| {
+        [
+            r.left as f32,
+            r.top as f32,
+            (r.right - r.left) as f32,
+            (r.bottom - r.top) as f32,
+        ]
+    })
+}
+
 pub fn move_window(hwnd: isize, x: i32, y: i32) {
     if hwnd == 0 {
         return;

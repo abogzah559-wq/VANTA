@@ -195,10 +195,13 @@ pub enum Action {
     Screenshot,
     /// Keeps the window in front on top of the others (Ctrl+Alt+T).
     PinOnTop,
+    /// Opens the panel of small tools (Alt+W); taken only while the panel
+    /// is switched on.
+    Widgets,
 }
 
 /// Every action; each has one chord of its own.
-pub const SINGLE_ACTIONS: [Action; 12] = [
+pub const SINGLE_ACTIONS: [Action; 13] = [
     Action::Overlay,
     Action::Microphone,
     Action::ControlCenter,
@@ -211,6 +214,7 @@ pub const SINGLE_ACTIONS: [Action; 12] = [
     Action::RecordVideo,
     Action::Screenshot,
     Action::PinOnTop,
+    Action::Widgets,
 ];
 
 impl Action {
@@ -229,6 +233,7 @@ impl Action {
             Action::RecordVideo => "starts or stops a video recording",
             Action::Screenshot => "takes a screenshot",
             Action::PinOnTop => "keeps a window on top",
+            Action::Widgets => "opens the widgets panel",
         }
     }
 }
@@ -260,6 +265,7 @@ pub struct Shortcuts {
     pub record_video: Option<Shortcut>,
     pub screenshot: Option<Shortcut>,
     pub pin_on_top: Option<Shortcut>,
+    pub widgets: Option<Shortcut>,
 }
 
 impl Default for Shortcuts {
@@ -281,6 +287,7 @@ impl Default for Shortcuts {
             record_video: Some(Shortcut::new(Mods::ALT, 0x78)),
             screenshot: Some(Shortcut::new(Mods::ALT, 0x70)),
             pin_on_top: Some(Shortcut::new(Mods::CTRL_ALT, 0x54)),
+            widgets: Some(Shortcut::new(Mods::ALT, 0x57)),
         }
     }
 }
@@ -310,6 +317,7 @@ impl<'de> Deserialize<'de> for Shortcuts {
             record_video: chord("recordVideo", defaults.record_video),
             screenshot: chord("screenshot", defaults.screenshot),
             pin_on_top: chord("pinOnTop", defaults.pin_on_top),
+            widgets: chord("widgets", defaults.widgets),
         })
     }
 }
@@ -330,6 +338,7 @@ impl Shortcuts {
             Action::RecordVideo => self.record_video,
             Action::Screenshot => self.screenshot,
             Action::PinOnTop => self.pin_on_top,
+            Action::Widgets => self.widgets,
         }
     }
 
@@ -348,6 +357,7 @@ impl Shortcuts {
             Action::RecordVideo => self.record_video = chord,
             Action::Screenshot => self.screenshot = chord,
             Action::PinOnTop => self.pin_on_top = chord,
+            Action::Widgets => self.widgets = chord,
         }
     }
 
@@ -439,7 +449,7 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(
             json,
-            r#"{"overlay":"Ctrl+Shift+F10","microphone":null,"controlCenter":null,"settings":null,"status":null,"recording":null,"overlayLock":null,"capturePanel":"Alt+X","saveReplay":"Alt+F10","recordVideo":"Alt+F9","screenshot":"Alt+F1","pinOnTop":"Ctrl+Alt+T"}"#
+            r#"{"overlay":"Ctrl+Shift+F10","microphone":null,"controlCenter":null,"settings":null,"status":null,"recording":null,"overlayLock":null,"capturePanel":"Alt+X","saveReplay":"Alt+F10","recordVideo":"Alt+F9","screenshot":"Alt+F1","pinOnTop":"Ctrl+Alt+T","widgets":"Alt+W"}"#
         );
         assert_eq!(serde_json::from_str::<Shortcuts>(&json).unwrap(), s);
     }

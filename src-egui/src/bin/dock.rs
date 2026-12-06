@@ -33,7 +33,12 @@ mod win {
     use std::path::Path;
     use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, SIZE, WPARAM};
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::Graphics::Dwm::{
+        DwmGetWindowAttribute, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
+        DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWMWA_CLOAKED,
+        DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
+        DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
+    };
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetMonitorInfoW, GetObjectW,
         MonitorFromWindow, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
@@ -318,6 +323,60 @@ mod win {
         tzt_rig::win_opacity::set_no_redirection_bitmap(h.0 as isize);
     }
 
+    /// What a window's title bar says.
+    pub fn title(h: isize) -> String {
+        let mut buf = [0u16; 256];
+        // SAFETY: a sized buffer; a dead window gives nothing.
+        let n = unsafe { GetWindowTextW(HWND(h as _), &mut buf) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+
+    /// Asks Windows to draw `source`, live and small, on the dock's window:
+    /// its handle for that picture and the source's size. Windows draws it;
+    /// nothing is copied or read by the dock.
+    pub fn thumbnail(dock: isize, source: isize) -> Option<(isize, (i32, i32))> {
+        // SAFETY: two window handles; the handle given back is released by
+        // `drop_thumbnail`.
+        unsafe {
+            let thumb = DwmRegisterThumbnail(HWND(dock as _), HWND(source as _)).ok()?;
+            match DwmQueryThumbnailSourceSize(thumb) {
+                Ok(size) if size.cx > 0 && size.cy > 0 => Some((thumb, (size.cx, size.cy))),
+                _ => {
+                    let _ = DwmUnregisterThumbnail(thumb);
+                    None
+                }
+            }
+        }
+    }
+
+    /// Where on the dock's window (its own pixels) the picture is drawn, and
+    /// how solid.
+    pub fn place_thumbnail(thumb: isize, [left, top, right, bottom]: [i32; 4], opacity: u8) {
+        let props = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_RECTDESTINATION
+                | DWM_TNP_VISIBLE
+                | DWM_TNP_OPACITY
+                | DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination: RECT {
+                left,
+                top,
+                right,
+                bottom,
+            },
+            opacity,
+            fVisible: true.into(),
+            fSourceClientAreaOnly: false.into(),
+            ..Default::default()
+        };
+        // SAFETY: a handle from `thumbnail` and a filled struct.
+        let _ = unsafe { DwmUpdateThumbnailProperties(thumb, &props) };
+    }
+
+    pub fn drop_thumbnail(thumb: isize) {
+        // SAFETY: a handle from `thumbnail`, released once.
+        let _ = unsafe { DwmUnregisterThumbnail(thumb) };
+    }
+
     /// A program's icon, large and with its own transparency (RGBA,
     /// premultiplied).
     pub fn icon(path: &str, size: i32) -> Option<(Vec<u8>, u32, u32)> {
@@ -400,7 +459,70 @@ struct Slot {
     windows: Vec<isize>,
 }
 
+/// One window's small live picture.
+struct Shot {
+    hwnd: isize,
+    /// Windows' handle for the picture.
+    thumb: isize,
+    /// The picture's size on the dock, in points.
+    size: egui::Vec2,
+    title: String,
+    /// Where it was last put (pixels) and how solid: Windows is told again
+    /// only when that changes.
+    placed: Option<([i32; 4], u8)>,
+}
+
+/// The pictures of one program's windows, above its icon. They exist only
+/// while the pointer rests there.
+struct Preview {
+    exe: String,
+    windows: Vec<isize>,
+    shots: Vec<Shot>,
+    opened: Instant,
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        for shot in &self.shots {
+            win::drop_thumbnail(shot.thumb);
+        }
+    }
+}
+
+/// The largest a picture is drawn, in points.
+const SHOT_BOX: egui::Vec2 = vec2(192.0, 108.0);
+/// Around a picture in its card, and the room for the title under it.
+const SHOT_PAD: f32 = 8.0;
+const SHOT_TITLE: f32 = 22.0;
+const SHOT_GAP: f32 = 8.0;
+/// How many windows of one program are pictured.
+const SHOTS_MOST: usize = 4;
+/// How long the pointer rests on an icon before its windows are pictured.
+const REST: Duration = Duration::from_millis(350);
+
+/// A window's picture fitted into the box, keeping its shape; a very
+/// narrow or flat window still gets a picture wide and tall enough to see.
+fn fitted(source: (i32, i32)) -> egui::Vec2 {
+    let (w, h) = (source.0.max(1) as f32, source.1.max(1) as f32);
+    let k = (SHOT_BOX.x / w).min(SHOT_BOX.y / h);
+    vec2((w * k).clamp(64.0, SHOT_BOX.x), (h * k).clamp(36.0, SHOT_BOX.y))
+}
+
+/// The cards' whole width and height for pictures of these sizes.
+fn cards_size(sizes: &[egui::Vec2]) -> egui::Vec2 {
+    if sizes.is_empty() {
+        return egui::Vec2::ZERO;
+    }
+    let w: f32 = sizes.iter().map(|s| s.x + SHOT_PAD * 2.0).sum::<f32>()
+        + SHOT_GAP * (sizes.len() - 1) as f32;
+    vec2(w, SHOT_BOX.y + SHOT_PAD * 2.0 + SHOT_TITLE)
+}
+
 struct Dock {
+    /// The program the pointer rests on, and since when.
+    rest: Option<(String, Instant)>,
+    preview: Option<Preview>,
     settings: DockSettings,
     settings_seen: Option<SystemTime>,
     slots: Vec<Slot>,
@@ -429,6 +551,8 @@ impl Dock {
         let (icon_tx, icon_rx) = std::sync::mpsc::channel();
         let settings_seen = settings_path().as_deref().and_then(modified);
         Self {
+            rest: None,
+            preview: None,
             settings: read_settings(),
             settings_seen,
             slots: Vec::new(),
@@ -549,6 +673,34 @@ impl Dock {
         }
     }
 
+    /// Pictures the windows of the program at `i`.
+    fn open_preview(&mut self, i: usize) {
+        let Some(slot) = self.slots.get(i) else {
+            return;
+        };
+        #[allow(unused_mut)]
+        let mut shots = Vec::new();
+        #[cfg(windows)]
+        for &hwnd in slot.windows.iter().take(SHOTS_MOST) {
+            if let Some((thumb, source)) = win::thumbnail(self.hwnd, hwnd) {
+                shots.push(Shot {
+                    hwnd,
+                    thumb,
+                    size: fitted(source),
+                    title: win::title(hwnd),
+                    placed: None,
+                });
+            }
+        }
+        self.preview = (!shots.is_empty()).then(|| Preview {
+            exe: slot.exe.clone(),
+            windows: slot.windows.clone(),
+            shots,
+            opened: Instant::now(),
+        });
+        self.size_sent = None;
+    }
+
     fn save(&mut self) {
         write_settings(&self.settings);
         self.settings_seen = settings_path().as_deref().and_then(modified);
@@ -632,8 +784,14 @@ impl eframe::App for Dock {
         let n = self.slots.len().max(1) as f32;
         let bar_w = n * size + (n - 1.0) * gap + pad * 2.0;
         let bar_h = size + pad * 2.0;
-        let win_w = bar_w + grow * 2.0;
-        let win_h = bar_h + grow + 34.0 + if self.menu_open { 240.0 } else { 0.0 };
+        let cards = self.preview.as_ref().map_or(egui::Vec2::ZERO, |pv| {
+            cards_size(&pv.shots.iter().map(|s| s.size).collect::<Vec<_>>())
+        });
+        let win_w = (bar_w + grow * 2.0).max(cards.x + 24.0);
+        let low_h = bar_h + grow + 34.0;
+        let win_h = low_h
+            + if self.menu_open { 240.0 } else { 0.0 }
+            + if cards.y > 0.0 { cards.y + 12.0 } else { 0.0 };
 
         // Where it sits: centred above the taskbar, tucked away when asked.
         #[cfg(windows)]
@@ -647,7 +805,7 @@ impl eframe::App for Dock {
             // stays on the dock (or a menu is open), hidden when it leaves.
             if on_screen && cy >= work.bottom - 3 {
                 self.revealed = true;
-            } else if !pointer_on && !self.menu_open {
+            } else if !pointer_on && !self.menu_open && self.preview.is_none() {
                 let band = work.bottom as f32 - (bar_h + grow + 12.0) * ppp;
                 if (cy as f32) < band || !on_screen {
                     self.revealed = false;
@@ -723,6 +881,7 @@ impl eframe::App for Dock {
         let mut clicked = None;
         let mut menu_open = false;
         let mut tip: Option<(Rect, String)> = None;
+        let mut rested: Option<(usize, Rect)> = None;
         let count = self.slots.len();
         let names: Vec<String> = (0..count)
             .map(|i| {
@@ -783,6 +942,7 @@ impl eframe::App for Dock {
             }
             if resp.hovered() {
                 tip = Some((r, name.clone()));
+                rested = Some((i, r));
             }
             if resp.clicked() {
                 clicked = Some(i);
@@ -853,6 +1013,190 @@ impl eframe::App for Dock {
             self.menu_open = menu_open;
             ctx.request_repaint();
         }
+        // A program's windows, pictured above its icon while the pointer
+        // rests on it. Windows draws the pictures; the dock only says where.
+        let mut bring = None;
+        let mut keep = false;
+        if let Some(pv) = self.preview.as_mut() {
+            let at = self
+                .slots
+                .iter()
+                .position(|s| s.exe.eq_ignore_ascii_case(&pv.exe));
+            let same = at.is_some_and(|i| self.slots[i].windows == pv.windows);
+            // The cards are drawn once the window has grown to hold them.
+            if same && !menu_open && full.height() >= win_h - 1.0 {
+                let i = at.unwrap_or(0);
+                let base_x = bar.left() + pad + i as f32 * (size + gap) + size / 2.0;
+                let left = (base_x - cards.x / 2.0)
+                    .min(full.right() - 6.0 - cards.x)
+                    .max(full.left() + 6.0);
+                let all = Rect::from_min_size(
+                    pos2(left, full.bottom() - low_h - 6.0 - cards.y),
+                    cards,
+                );
+                let icon = Rect::from_center_size(
+                    pos2(base_x, bar.center().y),
+                    vec2(size + gap, bar_h + grow * 2.0),
+                );
+                // Kept while the pointer is on the cards, the icon, or
+                // on its way between them.
+                keep = hover.is_some_and(|h| {
+                    all.expand(8.0).contains(h)
+                        || icon.contains(h)
+                        || Rect::from_min_max(
+                            pos2(all.left().min(icon.left()), all.bottom()),
+                            pos2(all.right().max(icon.right()), icon.top().max(all.bottom())),
+                        )
+                        .contains(h)
+                });
+                let solid = (pv.opened.elapsed().as_secs_f32() / 0.16).min(1.0);
+                let alpha = (solid * 255.0) as u8;
+                let plate = Color32::from_rgba_premultiplied(24, 25, 30, 240).gamma_multiply(solid);
+                let mut x = all.left();
+                for (k, shot) in pv.shots.iter_mut().enumerate() {
+                    let card = Rect::from_min_size(
+                        pos2(x, all.top()),
+                        vec2(shot.size.x + SHOT_PAD * 2.0, all.height()),
+                    );
+                    x = card.right() + SHOT_GAP;
+                    let resp = ui
+                        .interact(card, ui.scope_id().with(("shot", k)), egui::Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let lit = resp.hovered();
+                    let hole = Rect::from_center_size(
+                        pos2(
+                            card.center().x,
+                            card.top() + SHOT_PAD + SHOT_BOX.y / 2.0,
+                        ),
+                        shot.size,
+                    );
+                    // The plate is laid around the picture, never under
+                    // it: Windows' picture and this drawing share the
+                    // window and neither should cover the other.
+                    let fill = if lit {
+                        Color32::from_rgba_premultiplied(40, 42, 50, 244).gamma_multiply(solid)
+                    } else {
+                        plate
+                    };
+                    let top = Rect::from_min_max(card.min, pos2(card.right(), hole.top()));
+                    let bottom = Rect::from_min_max(pos2(card.left(), hole.bottom()), card.max);
+                    let round = egui::CornerRadius::same(9);
+                    p.rect_filled(
+                        top,
+                        egui::CornerRadius {
+                            sw: 0,
+                            se: 0,
+                            ..round
+                        },
+                        fill,
+                    );
+                    p.rect_filled(
+                        bottom,
+                        egui::CornerRadius {
+                            nw: 0,
+                            ne: 0,
+                            ..round
+                        },
+                        fill,
+                    );
+                    p.rect_filled(
+                        Rect::from_min_max(pos2(card.left(), hole.top()), hole.left_bottom()),
+                        0.0,
+                        fill,
+                    );
+                    p.rect_filled(
+                        Rect::from_min_max(hole.right_top(), pos2(card.right(), hole.bottom())),
+                        0.0,
+                        fill,
+                    );
+                    p.rect_stroke(
+                        card,
+                        round,
+                        Stroke::new(1.0, EDGE.gamma_multiply(solid)),
+                        egui::StrokeKind::Inside,
+                    );
+                    let g = p.layout_no_wrap(
+                        shorten(&shot.title, (shot.size.x / 7.5) as usize),
+                        tzt_rig::fonts::medium(11.5),
+                        Color32::from_rgb(236, 238, 244).gamma_multiply(solid),
+                    );
+                    let clip = p.with_clip_rect(card.shrink(SHOT_PAD * 0.75));
+                    clip.galley(
+                        pos2(
+                            card.center().x - g.size().x / 2.0,
+                            card.bottom() - SHOT_TITLE / 2.0 - g.size().y / 2.0 - 2.0,
+                        ),
+                        g,
+                        Color32::WHITE,
+                    );
+                    let px = [
+                        (hole.left() * ppp).round() as i32,
+                        (hole.top() * ppp).round() as i32,
+                        (hole.right() * ppp).round() as i32,
+                        (hole.bottom() * ppp).round() as i32,
+                    ];
+                    if shot.placed != Some((px, alpha)) {
+                        #[cfg(windows)]
+                        win::place_thumbnail(shot.thumb, px, alpha);
+                        shot.placed = Some((px, alpha));
+                    }
+                    if resp.clicked() {
+                        bring = Some(shot.hwnd);
+                    }
+                }
+                if solid < 1.0 {
+                    ctx.request_repaint();
+                }
+            } else if same && !menu_open {
+                // Still growing: wait a frame.
+                keep = true;
+                ctx.request_repaint();
+            }
+        }
+        if let Some(hwnd) = bring {
+            #[cfg(windows)]
+            win::bring(hwnd);
+            let _ = hwnd;
+            keep = false;
+            self.rest = None;
+        }
+        match rested {
+            Some((i, _)) if !menu_open && !self.slots[i].windows.is_empty() => {
+                let exe = self.slots[i].exe.clone();
+                let showing = self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|pv| pv.exe.eq_ignore_ascii_case(&exe));
+                if !showing && bring.is_none() {
+                    let since = match &self.rest {
+                        Some((on, since)) if on.eq_ignore_ascii_case(&exe) => *since,
+                        _ => {
+                            let now = Instant::now();
+                            self.rest = Some((exe, now));
+                            now
+                        }
+                    };
+                    // With pictures already up, moving to the next icon
+                    // changes them at once.
+                    if self.preview.is_some() || since.elapsed() >= REST {
+                        self.open_preview(i);
+                    } else {
+                        ctx.request_repaint_after(REST - since.elapsed());
+                    }
+                }
+            }
+            _ => {
+                self.rest = None;
+                if self.preview.is_some() && !keep {
+                    self.preview = None;
+                    self.size_sent = None;
+                    ctx.request_repaint();
+                }
+            }
+        }
+        if self.preview.is_some() {
+            tip = None;
+        }
         if let Some((r, name)) = tip {
             let font = tzt_rig::fonts::medium(12.5);
             let g = p.layout_no_wrap(name, font, Color32::from_rgb(236, 238, 244));
@@ -881,6 +1225,16 @@ impl eframe::App for Dock {
             ctx.request_repaint();
         }
     }
+}
+
+/// A title cut to `most` letters, with an ellipsis when it was longer.
+fn shorten(title: &str, most: usize) -> String {
+    if title.chars().count() <= most {
+        return title.to_owned();
+    }
+    let mut out: String = title.chars().take(most.saturating_sub(1)).collect();
+    out.push('\u{2026}');
+    out
 }
 
 fn main() -> eframe::Result<()> {
@@ -930,6 +1284,27 @@ fn main() -> eframe::Result<()> {
 #[cfg(test)]
 mod tests {
     use tzt_rig::dock_link::DockSettings;
+
+    #[test]
+    fn a_picture_keeps_its_windows_shape_inside_the_box() {
+        use super::{cards_size, fitted, shorten, SHOT_BOX};
+        // A 16:9 window fills the box.
+        let wide = fitted((1920, 1080));
+        assert!((wide.x - SHOT_BOX.x).abs() < 0.5 && (wide.y - SHOT_BOX.y).abs() < 0.5);
+        // A tall one is as high as the box and narrower.
+        let tall = fitted((600, 1200));
+        assert!((tall.y - SHOT_BOX.y).abs() < 0.5 && tall.x < SHOT_BOX.x);
+        // Nothing is ever larger than the box or too small to see, even
+        // for sizes no window should have.
+        for s in [(0, 0), (1, 5000), (9000, 1), (-4, -4)] {
+            let f = fitted(s);
+            assert!(f.x >= 64.0 && f.x <= SHOT_BOX.x && f.y >= 36.0 && f.y <= SHOT_BOX.y);
+        }
+        assert_eq!(cards_size(&[]), eframe::egui::Vec2::ZERO);
+        assert!(cards_size(&[wide, tall]).x > wide.x + tall.x);
+        assert_eq!(shorten("Notes", 26), "Notes");
+        assert_eq!(shorten("abcdefgh", 4).chars().count(), 4);
+    }
 
     #[test]
     fn settings_read_back_with_defaults_for_missing_fields() {

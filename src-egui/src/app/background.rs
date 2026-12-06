@@ -273,6 +273,7 @@ pub(crate) fn spawn_tray_event_thread(
                     tzt_rig::shell_mods::leave();
                     tzt_rig::taskbar_extras::leave();
                     tzt_rig::window_look::leave();
+                    tzt_rig::widgets::watch::close();
                     debug::append_debug_log(&dir_tray, "shutdown: clean (tray quit)");
                     std::process::exit(0);
                 }

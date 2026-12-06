@@ -31,6 +31,7 @@ pub mod sec {
     pub const DESKTOP: usize = 6;
     pub const KITS: usize = 7;
     pub const EXTRAS: usize = 8;
+    pub const WIDGETS: usize = 9;
 }
 
 /// Each section: its number, its name, and whether it is only for
@@ -44,6 +45,7 @@ const SECTIONS: &[(usize, &str, bool)] = &[
     (sec::WEATHER, "Weather", true),
     (sec::DESKTOP, "Desktop", false),
     (sec::KITS, "Kits", true),
+    (sec::WIDGETS, "Widgets", false),
     (sec::EXTRAS, "Handy extras", false),
 ];
 
@@ -965,6 +967,10 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                     "A taskbar theme, a clock and a look for your apps, together with one click",
                     |ui| super::kits_ui::cards(ui, dc),
                 );
+            }
+
+            if cat == sec::WIDGETS {
+                super::widgets_ui::section(ui, dc, draft);
             }
 
             if cat == sec::EXTRAS {

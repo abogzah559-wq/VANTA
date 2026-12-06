@@ -445,6 +445,7 @@ pub fn restart() -> ! {
     crate::shell_mods::leave();
     crate::taskbar_extras::leave();
     crate::window_look::leave();
+    crate::widgets::watch::close();
     std::process::exit(0);
 }
 

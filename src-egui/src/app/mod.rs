@@ -2,6 +2,7 @@
 
 pub(crate) mod background;
 pub(crate) mod capture_panel;
+pub(crate) mod widgets_panel;
 pub(crate) mod desktop_background;
 mod dialogs;
 mod overlay_window;

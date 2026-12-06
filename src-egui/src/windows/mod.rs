@@ -8,6 +8,7 @@ pub mod apps_suggest;
 pub mod capture_page;
 pub mod clock_ui;
 pub mod weather_ui;
+pub mod widgets_ui;
 pub mod control;
 pub mod display_page;
 pub mod history;

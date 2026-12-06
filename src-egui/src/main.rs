@@ -104,6 +104,7 @@ struct TztRigApp {
     tray_card: app::tray_card::TrayCard,
     /// The capture panel (Alt+X).
     capture_panel: app::capture_panel::CapturePanel,
+    widgets_panel: app::widgets_panel::WidgetsPanel,
     /// The on-screen notice.
     toast: app::toast::Toast,
     /// The picture background's darkening and framing (see `PictureDim`).
@@ -315,6 +316,7 @@ impl TztRigApp {
             },
             tray_card,
             capture_panel: Default::default(),
+            widgets_panel: Default::default(),
             toast: Default::default(),
             picture_dim: PictureDim::default(),
             island: None,
@@ -599,6 +601,15 @@ impl eframe::App for TztRigApp {
         #[cfg(debug_assertions)]
         {
             static ONCE: std::sync::Once = std::sync::Once::new();
+            if std::env::var_os("TZT_RIG_OPEN_WIDGETS").is_some() {
+                static WIDGETS: std::sync::Once = std::sync::Once::new();
+                WIDGETS.call_once(|| {
+                    self.toggle_widgets_panel();
+                    self.widgets_panel.type_in(
+                        &std::env::var("TZT_RIG_OPEN_WIDGETS").unwrap_or_default(),
+                    );
+                });
+            }
             if std::env::var_os("TZT_RIG_OPEN_PANEL").is_some() {
                 ONCE.call_once(|| {
                     self.toggle_capture_panel();
@@ -686,6 +697,7 @@ impl eframe::App for TztRigApp {
                 hotkey::HotkeyEvent::ToggleOverlay => self.toggle_overlay_mode(),
                 hotkey::HotkeyEvent::ToggleMicMute => self.toggle_microphone(),
                 hotkey::HotkeyEvent::CapturePanel => self.toggle_capture_panel(),
+                hotkey::HotkeyEvent::Widgets => self.toggle_widgets_panel(),
                 hotkey::HotkeyEvent::SaveReplay => {
                     capture(tzt_rig::capture_link::Request::SaveReplay)
                 }
@@ -718,6 +730,7 @@ impl eframe::App for TztRigApp {
         // The overlay and the tray's hover card: windows of their own.
         self.render_overlay_viewport(ui.ctx());
         self.render_capture_panel(ui.ctx());
+        self.render_widgets_panel(ui.ctx());
         self.render_toast(ui.ctx());
         // The screen's colour filter, as set (only a change reaches Windows).
         let (filter, [sharpen, details, vignette, grain]) = {
@@ -871,6 +884,7 @@ fn main() {
     // VANTA's clock on the taskbar, when it is on.
     tzt_rig::taskbar_clock::start();
     tzt_rig::weather::start();
+    tzt_rig::widgets::follow(&tzt_rig::widgets::current());
     // The look chosen for every app's window.
     tzt_rig::window_look::start();
     // Windows that stick to edges while dragged, when chosen.
@@ -907,6 +921,7 @@ fn main() {
                 tzt_rig::shell_mods::leave();
                 tzt_rig::taskbar_extras::leave();
                 tzt_rig::window_look::leave();
+                    tzt_rig::widgets::watch::close();
                 std::process::exit(0);
             });
         }
@@ -1239,6 +1254,7 @@ fn main() {
     tzt_rig::shell_mods::leave();
     tzt_rig::taskbar_extras::leave();
     tzt_rig::window_look::leave();
+                    tzt_rig::widgets::watch::close();
     debug::append_debug_log(&dir, "shutdown: clean");
     runtime.shutdown_background();
 }

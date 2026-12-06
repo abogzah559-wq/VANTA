@@ -95,6 +95,7 @@ pub mod video_supervisor;
 pub mod wallpaper_preview;
 pub mod we_link;
 pub mod weather;
+pub mod widgets;
 #[cfg(windows)]
 pub mod win32_dark_mode;
 #[cfg(windows)]

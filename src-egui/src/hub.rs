@@ -168,6 +168,17 @@ fn publish(now: Front) {
     }
 }
 
+/// The file name (lower case) of the program whose window is in front now;
+/// empty when nothing is, or it is VANTA itself. Asked when wanted: nothing
+/// keeps it.
+pub fn front_exe() -> String {
+    #[cfg(windows)]
+    {
+        win::front_exe()
+    }
+    #[cfg(not(windows))]
+    String::new()
+}
 /// Starts the hub's thread.
 pub fn start(settings: Arc<Mutex<Settings>>) {
     #[cfg(windows)]
@@ -257,6 +268,27 @@ mod win {
         }
     }
 
+    pub fn front_exe() -> String {
+        // SAFETY: no arguments; a null window is checked; a valid
+        // out-pointer.
+        let pid = unsafe {
+            let hwnd = GetForegroundWindow();
+            let mut pid = 0u32;
+            if !hwnd.is_invalid() {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            }
+            if pid == GetCurrentProcessId() {
+                0
+            } else {
+                pid
+            }
+        };
+        if pid == 0 {
+            String::new()
+        } else {
+            exe_of(pid)
+        }
+    }
     /// Looks at the window in front and passes on what changed.
     fn look() {
         super::window_changed();

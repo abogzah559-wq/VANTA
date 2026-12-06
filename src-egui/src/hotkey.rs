@@ -58,6 +58,7 @@ pub enum HotkeyEvent {
     RecordVideo,
     Screenshot,
     PinOnTop,
+    Widgets,
 }
 
 impl HotkeyEvent {
@@ -78,7 +79,8 @@ impl HotkeyEvent {
             | HotkeyEvent::SaveReplay
             | HotkeyEvent::RecordVideo
             | HotkeyEvent::Screenshot
-            | HotkeyEvent::PinOnTop => None,
+            | HotkeyEvent::PinOnTop
+            | HotkeyEvent::Widgets => None,
         }
     }
 }
@@ -107,6 +109,7 @@ fn bindings(shortcuts: &Shortcuts) -> Vec<Binding> {
         (21, shortcuts.record_video, HotkeyEvent::RecordVideo),
         (22, shortcuts.screenshot, HotkeyEvent::Screenshot),
         (23, shortcuts.pin_on_top, HotkeyEvent::PinOnTop),
+        (24, shortcuts.widgets, HotkeyEvent::Widgets),
     ]
     .into_iter()
     .filter_map(|(id, chord, event)| chord.map(|chord| Binding { id, chord, event }))
@@ -128,6 +131,7 @@ fn purpose(event: HotkeyEvent) -> String {
         HotkeyEvent::RecordVideo => "start or stop a video recording".to_owned(),
         HotkeyEvent::Screenshot => "take a screenshot".to_owned(),
         HotkeyEvent::PinOnTop => "keep a window on top".to_owned(),
+        HotkeyEvent::Widgets => "open the widgets panel".to_owned(),
     }
 }
 
@@ -364,8 +368,11 @@ fn register_wanted(dir: &Path) -> Vec<Binding> {
         return Vec::new();
     }
     let mut taken = Vec::new();
+    // The panel's chord is taken only while the panel is switched on.
+    let panel = crate::widgets::current().on;
     let registered = bindings(&shortcuts)
         .into_iter()
+        .filter(|binding| panel || binding.event != HotkeyEvent::Widgets)
         .filter(|binding| {
             // SAFETY: plain-value arguments; a null HWND ties the hotkey to
             // this (the hotkey) thread's queue, where it is unregistered.
@@ -538,6 +545,7 @@ mod tests {
             (Action::RecordVideo, HotkeyEvent::RecordVideo, None),
             (Action::Screenshot, HotkeyEvent::Screenshot, None),
             (Action::PinOnTop, HotkeyEvent::PinOnTop, None),
+            (Action::Widgets, HotkeyEvent::Widgets, None),
         ];
         assert_eq!(expected.len(), SINGLE_ACTIONS.len());
         let mut ids = Vec::new();
@@ -577,6 +585,7 @@ mod tests {
                 HotkeyEvent::RecordVideo,
                 HotkeyEvent::Screenshot,
                 HotkeyEvent::PinOnTop,
+                HotkeyEvent::Widgets,
             ]
         );
         shortcuts.overlay = Shortcut::parse("Alt+Shift+F1");

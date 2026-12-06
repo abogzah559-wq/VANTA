@@ -1379,11 +1379,18 @@ const SHORTCUT_GROUPS: &[(&str, &[ShortcutRow])] = &[
     ),
     (
         "Open windows",
-        &[(
-            Action::PinOnTop,
-            "Keep a window on top",
-            "The window in front stays above the others; press again to let it go",
-        )],
+        &[
+            (
+                Action::PinOnTop,
+                "Keep a window on top",
+                "The window in front stays above the others; press again to let it go",
+            ),
+            (
+                Action::Widgets,
+                "Open the widgets panel",
+                "Works while the panel is switched on in Aesthetics",
+            ),
+        ],
     ),
     (
         "Overlay",
