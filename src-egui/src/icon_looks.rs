@@ -171,6 +171,21 @@ fn tile_colour(img: &RgbaImage) -> Option<[f32; 3]> {
     (near as f32 >= 0.7 * band.len() as f32).then_some(m)
 }
 
+/// Whether a tile of colour `tile` carries a symbol: enough of it is in
+/// another colour. A plain shape of one colour (a disc, a square) has
+/// nothing to show on a redrawn tile and would come out blank, so it is
+/// treated as a free-standing symbol instead.
+fn has_symbol(img: &RgbaImage, tile: [f32; 3]) -> bool {
+    let (mut solid, mut other) = (0u32, 0u32);
+    for p in img.pixels().filter(|p| p[3] > 200) {
+        solid += 1;
+        if dist([f32::from(p[0]), f32::from(p[1]), f32::from(p[2])], tile) >= 50.0 {
+            other += 1;
+        }
+    }
+    other * 50 >= solid.max(1)
+}
+
 /// The colour an icon is mostly in: its tile's when it is a tile, else the
 /// average of its coloured parts. `None` for an icon with no colour to
 /// speak of (black, white or grey).
@@ -266,6 +281,131 @@ fn lifted(c: [f32; 3]) -> [f32; 3] {
     scale(hls_to_rgb(h, 0.5, s), 255.0)
 }
 
+/// How much lighter one colour must be than the other to be told from it
+/// at a glance: the least the accessibility guidelines ask of a symbol
+/// against what is behind it (WCAG 2.1, 1.4.11).
+pub const MIN_CONTRAST: f32 = 3.0;
+
+/// The desktop the dark looks (Dark, Smoked, Tinted) are made for: an icon
+/// with no tile of its own must still be seen on it.
+const DARK_DESKTOP: [f32; 3] = [30.0, 30.0, 34.0];
+
+/// Of an icon with no tile, how much must be readable on the desktop for
+/// the whole to be recognised: its outline, not every shadow in it.
+const READABLE_SHARE: f32 = 0.35;
+
+/// How light a colour (0..255 each) looks, 0 black to 1 white, as the eye
+/// weighs red, green and blue (WCAG's relative luminance).
+pub fn luminance(c: [f32; 3]) -> f32 {
+    let lin = |v: f32| {
+        let v = (v / 255.0).clamp(0.0, 1.0);
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+}
+
+/// How far apart two colours are in lightness: 1 (the same) to 21 (black
+/// on white).
+pub fn contrast(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// `fg` made readable on `bg`: when the two are too close it is moved away
+/// from `bg` (lighter on a dark ground, darker on a light one), keeping its
+/// colour, only as far as needed.
+fn readable(fg: [f32; 3], bg: [f32; 3]) -> [f32; 3] {
+    if contrast(fg, bg) >= MIN_CONTRAST {
+        return fg;
+    }
+    let (h, l, s) = rgb_to_hls(scale(fg, 1.0 / 255.0));
+    // The end of the lightness scale that is furthest from the ground.
+    let end = if luminance(bg) < 0.18 { 1.0 } else { 0.0 };
+    let at = |t: f32| scale(hls_to_rgb(h, l + (end - l) * t, s), 255.0);
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..10 {
+        let mid = (lo + hi) / 2.0;
+        if contrast(at(mid), bg) >= MIN_CONTRAST {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    at(hi)
+}
+
+/// Whether enough of a free-standing icon can be read on the dark desktop.
+fn reads_on_dark(colours: &[[f32; 3]]) -> bool {
+    let need = (colours.len() as f32 * READABLE_SHARE).ceil() as usize;
+    colours
+        .iter()
+        .filter(|c| contrast(**c, DARK_DESKTOP) >= MIN_CONTRAST)
+        .count()
+        >= need.max(1)
+}
+
+/// A free-standing icon in a dark look that came out too dark to be seen
+/// on a dark desktop (a black logo made darker still) is lightened as a
+/// whole, keeping its colours and its light and shade, only as far as
+/// needed. One that already reads is not touched.
+fn keep_seen_on_dark(img: &mut RgbaImage) {
+    let solid: Vec<(u32, u32)> = img
+        .enumerate_pixels()
+        .filter(|(_, _, p)| p[3] > 128)
+        .map(|(x, y, _)| (x, y))
+        .collect();
+    if solid.is_empty() {
+        return;
+    }
+    let own: Vec<[f32; 3]> = solid
+        .iter()
+        .map(|&(x, y)| {
+            let p = img.get_pixel(x, y);
+            [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]
+        })
+        .collect();
+    if reads_on_dark(&own) {
+        return;
+    }
+    let hls: Vec<(f32, f32, f32)> = own
+        .iter()
+        .map(|c| rgb_to_hls(scale(*c, 1.0 / 255.0)))
+        .collect();
+    let lifted = |t: f32| -> Vec<[f32; 3]> {
+        hls.iter()
+            .map(|&(h, l, s)| scale(hls_to_rgb(h, l + (1.0 - l) * t, s), 255.0))
+            .collect()
+    };
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..7 {
+        let mid = (lo + hi) / 2.0;
+        if reads_on_dark(&lifted(mid)) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    // Every part takes the same lift, so its light and shade stay.
+    for p in img.pixels_mut() {
+        if p[3] == 0 {
+            continue;
+        }
+        let (h, l, s) = rgb_to_hls([
+            f32::from(p[0]) / 255.0,
+            f32::from(p[1]) / 255.0,
+            f32::from(p[2]) / 255.0,
+        ]);
+        let c = scale(hls_to_rgb(h, l + (1.0 - l) * hi, s), 255.0);
+        for i in 0..3 {
+            p[i] = c[i].round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
 /// The colour of a Tinted look, as the sliders show it.
 pub fn tint_colour(hue: f32, strength: f32) -> [u8; 3] {
     let c = scale(hls_to_rgb(hue, 0.6, strength), 255.0);
@@ -280,10 +420,16 @@ pub fn restyle(img: &RgbaImage, look: &Look) -> RgbaImage {
     let (w, h) = img.dimensions();
     let mut out = RgbaImage::new(w, h);
     let tint = |l: f32| scale(hls_to_rgb(look.hue, l, look.strength), 255.0);
-    if let Some(tile) = tile_colour(img) {
+    if let Some(tile) = tile_colour(img).filter(|t| has_symbol(img, *t)) {
         // A tile: the tile and its symbol are told apart by how far each
         // pixel is from the tile's colour, with a soft edge between them.
-        let symbol_vivid = vivid(tile);
+        // Every symbol colour is kept readable on the lightest part of its
+        // tile (`readable`): a deep blue on the dark tile is lightened just
+        // enough to be seen.
+        const DARK_TOP: [f32; 3] = [44.0, 44.0, 48.0];
+        let symbol_vivid = readable(vivid(tile), DARK_TOP);
+        let tint_tile = scale(hls_to_rgb(look.hue, 0.10, look.strength * 0.7), 255.0);
+        let tint_symbol = readable(tint(0.62), tint_tile);
         for (x, y, p) in img.enumerate_pixels() {
             let c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
             let g = ((dist(c, tile) - 25.0) / 50.0).clamp(0.0, 1.0);
@@ -291,15 +437,21 @@ pub fn restyle(img: &RgbaImage, look: &Look) -> RgbaImage {
             let mut alpha = f32::from(p[3]);
             let (bg, fg) = match look.mode {
                 Mode::Dark => (
-                    ramp([44.0, 44.0, 48.0], [22.0, 22.0, 24.0], y, h),
-                    if neutral { symbol_vivid } else { lifted(c) },
+                    ramp(DARK_TOP, [22.0, 22.0, 24.0], y, h),
+                    if neutral {
+                        symbol_vivid
+                    } else if g > 0.0 {
+                        readable(lifted(c), DARK_TOP)
+                    } else {
+                        c
+                    },
                 ),
                 Mode::Clear => {
                     if g < 0.5 {
                         alpha *= 0.78;
                     }
                     (
-                        ramp([150.0, 150.0, 158.0], [95.0, 95.0, 102.0], y, h),
+                        ramp([136.0, 136.0, 144.0], [95.0, 95.0, 102.0], y, h),
                         [245.0, 245.0, 247.0],
                     )
                 }
@@ -307,10 +459,7 @@ pub fn restyle(img: &RgbaImage, look: &Look) -> RgbaImage {
                     ramp([58.0, 58.0, 62.0], [30.0, 30.0, 33.0], y, h),
                     [212.0, 212.0, 216.0],
                 ),
-                _ => (
-                    scale(hls_to_rgb(look.hue, 0.10, look.strength * 0.7), 255.0),
-                    tint(0.62),
-                ),
+                _ => (tint_tile, tint_symbol),
             };
             let mix = |i: usize| (bg[i] * (1.0 - g) + fg[i] * g).round().clamp(0.0, 255.0) as u8;
             out.put_pixel(x, y, Rgba([mix(0), mix(1), mix(2), alpha.round() as u8]));
@@ -342,6 +491,9 @@ pub fn restyle(img: &RgbaImage, look: &Look) -> RgbaImage {
             };
             let b = |i: usize| c[i].round().clamp(0.0, 255.0) as u8;
             out.put_pixel(x, y, Rgba([b(0), b(1), b(2), p[3]]));
+        }
+        if look.mode != Mode::Clear {
+            keep_seen_on_dark(&mut out);
         }
     }
     out
@@ -780,6 +932,204 @@ mod tests {
             for i in 0..3 {
                 proptest::prop_assert!((c[i] - back[i]).abs() < 2e-3, "{:?} came back {:?}", c, back);
             }
+        }
+    }
+
+    /// A shape on nothing: a disc, `ring` pixels of `edge` round `body`.
+    fn free(body: [u8; 3], edge: [u8; 3], ring: f32, size: u32) -> RgbaImage {
+        let mid = (size as f32 - 1.0) / 2.0;
+        let r = size as f32 * 0.4;
+        RgbaImage::from_fn(size, size, |x, y| {
+            let d = (x as f32 - mid).hypot(y as f32 - mid);
+            let c = if d > r - ring { edge } else { body };
+            Rgba([c[0], c[1], c[2], if d <= r { 255 } else { 0 }])
+        })
+    }
+
+    /// The share of an icon's solid pixels that can be read on the dark
+    /// desktop.
+    fn seen_share(img: &RgbaImage) -> f32 {
+        let solid: Vec<[f32; 3]> = img.pixels().filter(|p| p[3] > 128).map(rgb).collect();
+        let seen = solid
+            .iter()
+            .filter(|c| contrast(**c, DARK_DESKTOP) >= MIN_CONTRAST - 0.05)
+            .count();
+        seen as f32 / solid.len().max(1) as f32
+    }
+
+    const DARK_LOOKS: [Mode; 3] = [Mode::Dark, Mode::ClearDark, Mode::Tinted];
+
+    #[test]
+    fn contrast_is_measured_as_the_guidelines_do() {
+        let (black, white) = ([0.0; 3], [255.0; 3]);
+        assert!((contrast(black, white) - 21.0).abs() < 0.01);
+        assert!((contrast(white, white) - 1.0).abs() < 1e-6);
+        assert!((contrast(white, black) - contrast(black, white)).abs() < 1e-6);
+        // Pure blue is far darker to the eye than pure green.
+        assert!(luminance([0.0, 0.0, 255.0]) < 0.1);
+        assert!(luminance([0.0, 255.0, 0.0]) > 0.7);
+        // #767676 on white is the well-known 4.5 to 1.
+        assert!((contrast([118.0; 3], white) - 4.54).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_colour_is_moved_only_as_far_as_reading_needs() {
+        let dark = [44.0, 44.0, 48.0];
+        // Already readable: untouched.
+        assert_eq!(readable([240.0, 200.0, 40.0], dark), [240.0, 200.0, 40.0]);
+        // A deep blue: lighter, still blue, just past the line.
+        let blue = readable([10.0, 10.0, 160.0], dark);
+        assert!(contrast(blue, dark) >= MIN_CONTRAST);
+        assert!(contrast(blue, dark) < MIN_CONTRAST + 0.3, "no further than needed");
+        assert!(blue[2] > blue[0] + 60.0 && blue[2] > blue[1] + 60.0, "{blue:?}");
+        // On a light ground the same rule darkens.
+        let light = [230.0, 230.0, 235.0];
+        let yellow = readable([250.0, 240.0, 120.0], light);
+        assert!(contrast(yellow, light) >= MIN_CONTRAST);
+        assert!(luminance(yellow) < luminance([250.0, 240.0, 120.0]));
+        // Black on black still ends readable (it has no colour to keep).
+        assert!(contrast(readable([0.0; 3], dark), dark) >= MIN_CONTRAST);
+    }
+
+    /// The icons that used to come out unreadable, and ones that must not
+    /// be touched: a varied set drawn here (no app's own logo is kept in
+    /// the project).
+    #[test]
+    fn hard_icons_stay_readable_in_every_dark_look() {
+        let hard: [(&str, RgbaImage); 6] = [
+            ("a black logo", free([0, 0, 0], [0, 0, 0], 0.0, 64)),
+            ("a dark grey logo", free([38, 38, 40], [38, 38, 40], 0.0, 64)),
+            ("a navy logo", free([8, 12, 70], [8, 12, 70], 0.0, 64)),
+            ("a black logo with a thin white edge", free([0, 0, 0], [255, 255, 255], 2.0, 64)),
+            ("a deep blue symbol on a black tile", tile_of([0, 0, 0], [0, 0, 150], 64)),
+            ("a deep purple symbol on a white tile", tile_of([255, 255, 255], [60, 0, 110], 64)),
+        ];
+        for (name, img) in &hard {
+            for mode in DARK_LOOKS {
+                for (hue, strength) in [(0.0, 1.0), (0.66, 1.0), (0.66, 0.2), (0.3, 0.0)] {
+                    let look = Look { mode, hue, strength };
+                    let out = restyle(img, &look);
+                    if tile_colour(img).is_some() {
+                        let (rim, mid) = (rgb(out.get_pixel(1, 32)), rgb(out.get_pixel(32, 32)));
+                        assert!(
+                            contrast(rim, mid) >= MIN_CONTRAST - 0.05,
+                            "{name} in {look:?}: {mid:?} on {rim:?}"
+                        );
+                    } else {
+                        assert!(
+                            seen_share(&out) >= READABLE_SHARE,
+                            "{name} in {look:?}: only {} can be read",
+                            seen_share(&out)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_icon_that_reads_already_is_only_restyled() {
+        // A bright picture with a dark corner: Dark darkens it and nothing
+        // lifts it back, shadows included.
+        let art = RgbaImage::from_fn(64, 64, |x, y| {
+            if x < 12 && y < 12 {
+                Rgba([10, 10, 10, 255])
+            } else {
+                Rgba([200, (x * 3) as u8, (y * 3) as u8, if (x + y) % 9 == 0 { 0 } else { 255 }])
+            }
+        });
+        assert!(tile_colour(&art).is_none());
+        let out = restyle(
+            &art,
+            &Look {
+                mode: Mode::Dark,
+                ..Look::default()
+            },
+        );
+        for (a, b) in art.pixels().zip(out.pixels()) {
+            assert!(luminance(rgb(b)) <= luminance(rgb(a)) + 0.01, "{a:?} became {b:?}");
+        }
+        // A lift keeps light and shade apart: the white edge of a black
+        // logo stays lighter than its body.
+        let out = restyle(
+            &free([0, 0, 0], [255, 255, 255], 2.0, 64),
+            &Look {
+                mode: Mode::Tinted,
+                hue: 0.6,
+                strength: 0.9,
+            },
+        );
+        let (body, edge) = (rgb(out.get_pixel(32, 32)), rgb(out.get_pixel(32, 7)));
+        assert!(contrast(edge, body) >= 1.5, "{edge:?} against {body:?}");
+    }
+
+    /// Run by hand on a real PC: every icon VANTA has kept from this PC's
+    /// apps, in every dark look. Prints the ones that are hard to read.
+    #[test]
+    #[ignore = "reads the icons kept on this PC"]
+    fn this_pcs_icons_stay_readable() {
+        let dir = std::path::PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA"))
+            .join("com.vanta.app")
+            .join("app-icons-4");
+        let (mut seen, mut weak) = (0, 0);
+        for entry in std::fs::read_dir(dir).expect("the kept icons").flatten() {
+            let Ok(img) = image::open(entry.path()) else {
+                continue;
+            };
+            let img = image::imageops::resize(&img.to_rgba8(), 96, 96, image::imageops::FilterType::Triangle);
+            seen += 1;
+            for mode in DARK_LOOKS {
+                let out = restyle(&img, &Look { mode, hue: 0.66, strength: 0.9 });
+                if tile_colour(&img).is_none() && seen_share(&out) < READABLE_SHARE {
+                    weak += 1;
+                    println!("{} in {mode:?}: {:.2}", entry.path().display(), seen_share(&out));
+                }
+            }
+        }
+        println!("{seen} icons, {weak} hard to read");
+        assert!(seen > 0);
+        assert_eq!(weak, 0);
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(200))]
+
+        /// Whatever the app's colours, in every look VANTA draws the tile
+        /// for, the symbol is at least as far from its tile as the
+        /// guidelines ask.
+        #[test]
+        fn a_symbol_meets_the_contrast_line_on_its_tile(
+            tile in proptest::array::uniform3(0u8..=255),
+            symbol in proptest::array::uniform3(0u8..=255),
+            look in any_look(),
+        ) {
+            proptest::prop_assume!(look.mode != Mode::Original);
+            let t = [f32::from(tile[0]), f32::from(tile[1]), f32::from(tile[2])];
+            let s = [f32::from(symbol[0]), f32::from(symbol[1]), f32::from(symbol[2])];
+            proptest::prop_assume!(dist(t, s) >= 150.0);
+            let out = restyle(&tile_of(tile, symbol, 48), &look);
+            let (rim, mid) = (rgb(out.get_pixel(1, 24)), rgb(out.get_pixel(24, 24)));
+            proptest::prop_assert!(
+                contrast(rim, mid) >= MIN_CONTRAST - 0.05,
+                "{:?}: tile {:?} symbol {:?} came out {:?} on {:?} ({})",
+                look, tile, symbol, mid, rim, contrast(rim, mid)
+            );
+        }
+
+        /// A free-standing symbol of any one colour, however dark, can be
+        /// read on a dark desktop in every dark look.
+        #[test]
+        fn a_flat_symbol_of_any_colour_is_seen_on_a_dark_desktop(
+            colour in proptest::array::uniform3(0u8..=255),
+            mode in proptest::sample::select(DARK_LOOKS.to_vec()),
+            hue in 0.0f32..=1.0,
+            strength in 0.0f32..=1.0,
+        ) {
+            let out = restyle(&free(colour, colour, 0.0, 48), &Look { mode, hue, strength });
+            proptest::prop_assert!(
+                seen_share(&out) >= READABLE_SHARE,
+                "{:?} in {:?}: {}", colour, mode, seen_share(&out)
+            );
         }
     }
 
