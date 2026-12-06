@@ -243,7 +243,8 @@ fn sheet(ui: &mut egui::Ui, dc: &DialogColors, s: &mut Store, apps: &[App]) -> b
                         rect.left() + d
                     }
                 };
-                let spot = Rect::from_center_size(pos2(side(18.0), rect.center().y), vec2(36.0, 36.0));
+                let spot =
+                    Rect::from_center_size(pos2(side(18.0), rect.center().y), vec2(36.0, 36.0));
                 match s.textures.get(&i) {
                     Some(tex) => {
                         p.image(tex.id(), spot, UV, Color32::WHITE);
@@ -293,7 +294,11 @@ fn sheet(ui: &mut egui::Ui, dc: &DialogColors, s: &mut Store, apps: &[App]) -> b
                 if there {
                     p.text(
                         pos2(
-                            if rtl { far.left() + 2.0 } else { far.right() - 2.0 },
+                            if rtl {
+                                far.left() + 2.0
+                            } else {
+                                far.right() - 2.0
+                            },
                             rect.center().y,
                         ),
                         if rtl {

@@ -119,10 +119,14 @@ impl Saved {
         match self.apps.get(&app.key).unwrap_or(&Choice::Follow) {
             Choice::Follow => self.styled(&app.icon, &self.look_now()),
             Choice::Look(l) => self.styled(&app.icon, l),
-            Choice::Picture(p) => icon_looks::load_picture(Path::new(p)),
+            // A picture or a shape takes the room the app's own icon took,
+            // so it is never bigger or smaller than its neighbours.
+            Choice::Picture(p) => icon_looks::load_picture(Path::new(p))
+                .map(|i| icon_looks::same_extent(&i, &app.icon)),
             // A shape that was never fetched leaves the app its own icon.
             Choice::Glyph(g) => crate::iconify::kept_svg(&g.icon)
-                .and_then(|svg| glyph_icon::picture(&svg, g, self.dark(), 256)),
+                .and_then(|svg| glyph_icon::picture(&svg, g, self.dark(), 256))
+                .map(|i| icon_looks::same_extent(&i, &app.icon)),
         }
     }
 
@@ -245,6 +249,10 @@ fn is_ours(icon: &str) -> bool {
     })
 }
 
+/// The mark, beside the kept pictures, that they were read by `fit` as it
+/// is now.
+const REFIT: &str = "fit-2.mark";
+
 /// Where the apps are looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Places {
@@ -268,8 +276,20 @@ fn listed(path: &Path, loose_programs: bool) -> bool {
 fn start_menu_noise(name: &str) -> bool {
     let n = name.to_lowercase();
     [
-        "uninstall", "remove ", "readme", "read me", "help", "manual", "license", "website",
-        "web site", "documentation", "release notes", "changelog", "report a ", "support",
+        "uninstall",
+        "remove ",
+        "readme",
+        "read me",
+        "help",
+        "manual",
+        "license",
+        "website",
+        "web site",
+        "documentation",
+        "release notes",
+        "changelog",
+        "report a ",
+        "support",
     ]
     .iter()
     .any(|w| n.contains(w))
@@ -338,6 +358,11 @@ pub fn scan(places: Places) -> Vec<App> {
         }
     }
     let originals = file(crate::data_tidy::ICONS);
+    // Pictures kept by a version that framed small icons differently are
+    // read again once (never for an app that wears a look: what is kept is
+    // then the only record of its own icon).
+    let refit = originals.as_ref().map(|d| d.join(REFIT));
+    let read_again = refit.as_ref().is_some_and(|m| !m.exists());
     for (dir, on_taskbar, on_start) in folders {
         let mut paths = Vec::new();
         shortcuts_under(&dir, on_start, !on_taskbar && !on_start, &mut paths);
@@ -378,11 +403,13 @@ pub fn scan(places: Places) -> Vec<App> {
             let kept = originals
                 .as_ref()
                 .map(|d| d.join(format!("{}.png", stem(&key))));
+            let now = icon_location(&path);
+            let stale = read_again && !now.as_ref().is_some_and(|(i, _)| is_ours(i));
             let mut icon = kept
                 .as_ref()
+                .filter(|_| !stale)
                 .and_then(|p| image::open(p).ok())
                 .map(|i| i.to_rgba8());
-            let now = icon_location(&path);
             // A Steam game whose icon file Steam has deleted: Windows (and
             // what was kept from it) shows a blank page. Its picture is
             // read from the game itself or from Steam's library instead.
@@ -444,6 +471,12 @@ pub fn scan(places: Places) -> Vec<App> {
         }
     }
     save_befores(&befores);
+    if let Some(mark) = refit.filter(|_| read_again) {
+        if let Some(d) = mark.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(mark, b"");
+    }
     out
 }
 #[cfg(not(windows))]
@@ -651,7 +684,13 @@ pub fn apply(saved: &Saved, apps: &[App]) -> usize {
         let done = match wear {
             Wear::Icon(ico) => {
                 if let Some((i, idx)) = icon_location(path).filter(|(i, _)| !is_ours(i)) {
-                    befores.insert(key.clone(), Before { icon: i, index: idx });
+                    befores.insert(
+                        key.clone(),
+                        Before {
+                            icon: i,
+                            index: idx,
+                        },
+                    );
                     remembered = true;
                 }
                 set_icon_location(path, &ico.to_string_lossy(), 0)
@@ -1016,6 +1055,7 @@ pub(crate) fn shell_icon(path: &Path) -> Option<RgbaImage> {
         );
     }
     clear_backdrop(&mut img);
+    drop_frame(&mut img);
     Some(fit(&img))
 }
 
@@ -1152,8 +1192,48 @@ fn placeholder() -> RgbaImage {
     out
 }
 
-/// The drawn part of `img`, centred on 256 pixels and made at least 200
-/// big.
+/// Around an icon that has no large picture Windows draws a faint line at
+/// the frame's edge. When that is all there is between the edge and the
+/// middle half of the picture, the line is taken away (it is Windows', not
+/// the icon's). A real icon that reaches the edge is solid there, or draws
+/// further in, and is left alone.
+fn drop_frame(img: &mut RgbaImage) {
+    const BAND: u32 = 6;
+    let (w, h) = img.dimensions();
+    if w != h || w < 64 {
+        return;
+    }
+    let in_band = |x: u32, y: u32| x < BAND || y < BAND || x >= w - BAND || y >= h - BAND;
+    let in_middle = |x: u32, y: u32| {
+        (w / 4..w - w / 4).contains(&x) && (h / 4..h - h / 4).contains(&y)
+    };
+    let mut line = false;
+    for (x, y, p) in img.enumerate_pixels() {
+        if p[3] <= 8 || in_middle(x, y) {
+            continue;
+        }
+        if !in_band(x, y) || p[3] >= 128 {
+            return;
+        }
+        line = true;
+    }
+    if line {
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            if in_band(x, y) {
+                p[3] = 0;
+            }
+        }
+    }
+}
+
+/// The sizes Windows draws an icon that has no large picture at, centred
+/// in the 256-pixel frame it hands over.
+const SMALL_SIZES: [u32; 5] = [48, 64, 72, 96, 128];
+
+/// `img` (256 pixels) as the icon itself fills its own frame: an icon with
+/// no large picture comes small in the middle of the frame, and the small
+/// frame it was drawn in is made the whole picture, so it keeps exactly the
+/// margins its maker gave it. A large icon is left as it is.
 fn fit(img: &RgbaImage) -> RgbaImage {
     let (w, h) = img.dimensions();
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
@@ -1168,25 +1248,27 @@ fn fit(img: &RgbaImage) -> RgbaImage {
     if x1 < x0 || y1 < y0 {
         return img.clone();
     }
-    let side = (x1 - x0 + 1).max(y1 - y0 + 1);
-    if side >= 200 {
+    if w != h {
         return img.clone();
     }
-    let part = image::imageops::crop_imm(img, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image();
-    let k = 224.0 / side as f32;
-    let (nw, nh) = (
-        ((part.width() as f32 * k).round() as u32).max(1),
-        ((part.height() as f32 * k).round() as u32).max(1),
-    );
-    let big = image::imageops::resize(&part, nw, nh, image::imageops::FilterType::CatmullRom);
-    let mut out = RgbaImage::new(256, 256);
-    image::imageops::overlay(
-        &mut out,
-        &big,
-        i64::from((256 - nw) / 2),
-        i64::from((256 - nh) / 2),
-    );
-    out
+    // How far from the middle the drawing reaches, doubled: the smallest
+    // centred square that holds it.
+    let mid = w / 2;
+    let reach = [
+        mid.abs_diff(x0),
+        mid.abs_diff(x1 + 1),
+        mid.abs_diff(y0),
+        mid.abs_diff(y1 + 1),
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(mid);
+    let Some(frame) = SMALL_SIZES.into_iter().find(|s| *s >= reach * 2 && *s < w) else {
+        return img.clone();
+    };
+    let at = (w - frame) / 2;
+    let part = image::imageops::crop_imm(img, at, at, frame, frame).to_image();
+    image::imageops::resize(&part, w, h, image::imageops::FilterType::CatmullRom)
 }
 
 #[cfg(windows)]
@@ -1272,7 +1354,10 @@ mod tests {
             app
         );
         assert_eq!(
-            identity(r"C:\Apps\Discord\Discord.exe", " --processStart \"Discord.exe\" "),
+            identity(
+                r"C:\Apps\Discord\Discord.exe",
+                " --processStart \"Discord.exe\" "
+            ),
             app
         );
         // Another app of the same updater, more words, or a path: as written.
@@ -1281,7 +1366,11 @@ mod tests {
             app
         );
         assert_eq!(
-            identity(r"C:\Apps\Discord\Update.exe", "--processStart Discord.exe --x").1,
+            identity(
+                r"C:\Apps\Discord\Update.exe",
+                "--processStart Discord.exe --x"
+            )
+            .1,
             "--processstart discord.exe --x"
         );
         assert_eq!(
@@ -1298,11 +1387,17 @@ mod tests {
     #[test]
     fn a_program_started_another_way_is_another_app() {
         let leaders = vec![(
-            (r"c:\x\update.exe".to_owned(), "--processstart a.exe".to_owned()),
+            (
+                r"c:\x\update.exe".to_owned(),
+                "--processstart a.exe".to_owned(),
+            ),
             Wear::Icon(PathBuf::from("a.ico")),
         )];
         let mut b = other("start-b", None, false, true);
-        b.target = Some((r"c:\x\update.exe".to_owned(), "--processstart b.exe".to_owned()));
+        b.target = Some((
+            r"c:\x\update.exe".to_owned(),
+            "--processstart b.exe".to_owned(),
+        ));
         assert!(twins(&leaders, &[b]).is_empty());
     }
 
@@ -1360,17 +1455,85 @@ mod tests {
         assert!(p.get_pixel(128, 128)[0] > p.get_pixel(60, 128)[0] + 60);
     }
 
-    #[test]
-    fn a_small_icon_is_made_bigger() {
+    /// A 256 frame with a square drawn from `lo` to `hi` (both ways).
+    fn framed(lo: u32, hi: u32) -> RgbaImage {
         let mut img = RgbaImage::new(256, 256);
-        for y in 104..152 {
-            for x in 104..152 {
+        for y in lo..hi {
+            for x in lo..hi {
                 img.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
             }
         }
-        let out = fit(&img);
-        assert_eq!(out.get_pixel(10, 128)[3], 0);
-        assert_eq!(out.get_pixel(24, 128)[3], 255);
+        img
+    }
+
+    #[test]
+    fn a_small_icon_fills_the_picture_with_its_own_margins() {
+        // A 48-pixel icon that fills its frame fills the picture.
+        let out = fit(&framed(104, 152));
+        assert_eq!(out.dimensions(), (256, 256));
+        assert_eq!(icon_looks::drawn(&out), Some((0, 0, 256, 256)));
+        // One drawn 6 pixels in from each edge of its 48 keeps that margin:
+        // 6 of 48 is 32 of 256.
+        let out = fit(&framed(110, 146));
+        let (x0, y0, x1, y1) = icon_looks::drawn(&out).unwrap();
+        for (got, want) in [(x0, 32), (y0, 32), (x1, 224), (y1, 224)] {
+            assert!(got.abs_diff(want) <= 2, "{got} for {want}");
+        }
+        // A 64-pixel icon is taken as 64, not as a 48 cut short.
+        let out = fit(&framed(96, 160));
+        assert_eq!(icon_looks::drawn(&out), Some((0, 0, 256, 256)));
+    }
+
+    #[test]
+    fn the_faint_line_windows_draws_round_a_small_icon_goes() {
+        // As Windows hands it over: a 48-pixel icon in the middle, a faint
+        // line a few pixels from the edge, nothing between.
+        let mut img = framed(104, 152);
+        for i in 0..256 {
+            for (x, y) in [(i, 2), (i, 253), (2, i), (253, i)] {
+                img.put_pixel(x, y, image::Rgba([255, 255, 255, 77]));
+            }
+        }
+        drop_frame(&mut img);
+        assert_eq!(icon_looks::drawn(&img), Some((104, 104, 152, 152)));
+        assert_eq!(icon_looks::drawn(&fit(&img)), Some((0, 0, 256, 256)));
+
+        // A real icon with a solid edge keeps it.
+        let mut solid = framed(104, 152);
+        for i in 0..256 {
+            solid.put_pixel(i, 2, image::Rgba([255, 255, 255, 255]));
+        }
+        let before = solid.clone();
+        drop_frame(&mut solid);
+        assert_eq!(solid, before);
+
+        // One that draws between the edge and the middle keeps its faint edge.
+        let mut busy = framed(104, 152);
+        busy.put_pixel(2, 2, image::Rgba([255, 255, 255, 77]));
+        busy.put_pixel(30, 30, image::Rgba([9, 9, 9, 200]));
+        let before = busy.clone();
+        drop_frame(&mut busy);
+        assert_eq!(busy, before);
+
+        // Nothing at the edge: nothing changes.
+        let mut plain = framed(104, 152);
+        drop_frame(&mut plain);
+        assert_eq!(plain, framed(104, 152));
+    }
+
+    #[test]
+    fn a_large_icon_keeps_its_margins() {
+        // Drawn with wide margins by its maker: not a small icon in a frame.
+        for (lo, hi) in [(40, 216), (0, 256), (60, 200)] {
+            let img = framed(lo, hi);
+            assert_eq!(fit(&img), img, "{lo}..{hi}");
+        }
+        // Small but off the middle: not what Windows hands over for a small
+        // icon, so it is left alone.
+        let img = framed(10, 58);
+        assert_eq!(fit(&img), img);
+        let empty = RgbaImage::new(256, 256);
+        assert_eq!(fit(&empty), empty);
     }
 
     #[test]
@@ -1446,7 +1609,12 @@ mod tests {
 
     #[test]
     fn the_start_menus_uninstallers_and_manuals_are_not_apps() {
-        for name in ["Uninstall Steam", "Game Readme", "Tool Help", "Visit Website"] {
+        for name in [
+            "Uninstall Steam",
+            "Game Readme",
+            "Tool Help",
+            "Visit Website",
+        ] {
             assert!(start_menu_noise(name), "{name}");
         }
         for name in ["Steam", "Google Chrome", "Notepad++"] {

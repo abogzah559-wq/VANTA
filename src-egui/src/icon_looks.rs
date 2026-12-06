@@ -347,10 +347,73 @@ pub fn restyle(img: &RgbaImage, look: &Look) -> RgbaImage {
     out
 }
 
-/// An `.ico` file holding `img` (square, any size) at 256, 64, 48, 32 and
-/// 16 pixels, each as PNG (Windows reads PNG entries since Vista).
+/// The sizes an icon file is written at: every size Windows asks an app's
+/// icon for (the taskbar's 24, the desktop's 48, the lists' 16 and 32, each
+/// at the usual screen scales, up to 256), so Windows never has to stretch
+/// one size into another and the look is as sharp as the app's own icon.
+pub const ICO_SIZES: [u32; 10] = [256, 128, 96, 64, 48, 40, 32, 24, 20, 16];
+
+/// Where the drawing of `img` lies: left, top, right, bottom (the last two
+/// one past it). `None` for an empty picture.
+pub fn drawn(img: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
+    let (w, h) = img.dimensions();
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for (x, y, p) in img.enumerate_pixels() {
+        if p[3] > 8 {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x + 1);
+            y1 = y1.max(y + 1);
+        }
+    }
+    (x1 > x0 && y1 > y0).then_some((x0, y0, x1, y1))
+}
+
+/// `new` drawn as big as `own` and in the same place: its drawing is scaled
+/// (never stretched) so its longer side is as long as the longer side of
+/// `own`'s drawing, about the same middle. A shape or picture put on an app
+/// then sits among the other icons exactly as the app's own icon did.
+pub fn same_extent(new: &RgbaImage, own: &RgbaImage) -> RgbaImage {
+    let (Some(n), Some(o)) = (drawn(new), drawn(own)) else {
+        return new.clone();
+    };
+    let (w, h) = own.dimensions();
+    let (nw, nh) = (n.2 - n.0, n.3 - n.1);
+    let want = (o.2 - o.0).max(o.3 - o.1) as f32;
+    let k = want / nw.max(nh) as f32;
+    let (tw, th) = (
+        ((nw as f32 * k).round() as u32).clamp(1, w),
+        ((nh as f32 * k).round() as u32).clamp(1, h),
+    );
+    if (tw, th) == (nw, nh)
+        && new.dimensions() == (w, h)
+        && n.0 + n.2 == o.0 + o.2
+        && n.1 + n.3 == o.1 + o.3
+    {
+        return new.clone();
+    }
+    let part = image::imageops::crop_imm(new, n.0, n.1, nw, nh).to_image();
+    let part = image::imageops::resize(&part, tw, th, image::imageops::FilterType::Lanczos3);
+    // About the middle of the app's own drawing, kept inside the picture.
+    let place = |lo: u32, hi: u32, size: u32, room: u32| {
+        (i64::from(lo + hi) - i64::from(size))
+            .div_euclid(2)
+            .clamp(0, i64::from(room - size))
+    };
+    let mut out = RgbaImage::new(w, h);
+    image::imageops::overlay(
+        &mut out,
+        &part,
+        place(o.0, o.2, tw, w),
+        place(o.1, o.3, th, h),
+    );
+    out
+}
+
+/// An `.ico` file holding `img` (square, any size) at each of `ICO_SIZES`,
+/// each as PNG (Windows reads PNG entries since Vista).
 pub fn ico_bytes(img: &RgbaImage) -> Vec<u8> {
-    let sizes = [256u32, 64, 48, 32, 16];
+    let sizes = ICO_SIZES;
     let pngs: Vec<Vec<u8>> = sizes
         .iter()
         .map(|&s| {
@@ -538,6 +601,82 @@ mod tests {
         assert_eq!(back.dimensions(), (256, 256));
     }
 
+    #[test]
+    fn an_ico_holds_every_size_windows_asks_for() {
+        let ico = ico_bytes(&square(&tile(), 256));
+        let count = usize::from(u16::from_le_bytes([ico[4], ico[5]]));
+        assert_eq!(count, ICO_SIZES.len());
+        for (k, want) in ICO_SIZES.iter().enumerate() {
+            let e = 6 + 16 * k;
+            let side = if ico[e] == 0 { 256 } else { u32::from(ico[e]) };
+            assert_eq!(side, *want);
+            let len = u32::from_le_bytes(ico[e + 8..e + 12].try_into().unwrap()) as usize;
+            let off = u32::from_le_bytes(ico[e + 12..e + 16].try_into().unwrap()) as usize;
+            let png = image::load_from_memory(&ico[off..off + len]).expect("a picture");
+            assert_eq!((png.width(), png.height()), (*want, *want));
+        }
+        // The taskbar's and the desktop's sizes at the usual screen scales.
+        for s in [16, 20, 24, 32, 40, 48, 64, 256] {
+            assert!(ICO_SIZES.contains(&s), "{s}");
+        }
+    }
+
+    /// A clear picture with a solid block from (x0, y0) to (x1, y1).
+    fn block(size: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> RgbaImage {
+        RgbaImage::from_fn(size, size, |x, y| {
+            if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
+                Rgba([200, 40, 40, 255])
+            } else {
+                Rgba([0, 0, 0, 0])
+            }
+        })
+    }
+
+    #[test]
+    fn a_new_picture_takes_the_room_the_own_icon_took() {
+        // The app's own icon leaves 32 pixels around it; the new picture
+        // fills its frame: it is drawn where and as big as the own one.
+        let own = block(256, 32, 32, 224, 224);
+        let out = same_extent(&block(256, 0, 0, 256, 256), &own);
+        assert_eq!(drawn(&out), drawn(&own));
+        // A small new picture grows to it.
+        let out = same_extent(&block(256, 100, 100, 156, 156), &own);
+        assert_eq!(drawn(&out), drawn(&own));
+        // A wide one keeps its shape: as wide as the own icon, in its middle.
+        let out = same_extent(&block(256, 0, 96, 256, 160), &own);
+        let (x0, y0, x1, y1) = drawn(&out).unwrap();
+        assert_eq!((x0, x1), (32, 224));
+        assert_eq!(y1 - y0, 48);
+        assert_eq!(y0 + y1, 256);
+        // Already the same: handed back untouched.
+        assert_eq!(same_extent(&own, &own), own);
+        // Nothing to go by: left as it is.
+        let empty = RgbaImage::new(256, 256);
+        assert_eq!(same_extent(&own, &empty), own);
+        assert_eq!(same_extent(&empty, &own), empty);
+    }
+
+    proptest::proptest! {
+        /// Whatever the two pictures, the new one's longer side ends as long
+        /// as the own icon's (to a pixel), inside the frame, never stretched.
+        #[test]
+        fn the_new_picture_is_as_big_as_the_own_icon(
+            n in (0u32..200, 0u32..200, 8u32..56, 8u32..56),
+            o in (0u32..200, 0u32..200, 8u32..56, 8u32..56),
+        ) {
+            let new = block(256, n.0, n.1, n.0 + n.2, n.1 + n.3);
+            let own = block(256, o.0, o.1, o.0 + o.2, o.1 + o.3);
+            let out = same_extent(&new, &own);
+            proptest::prop_assert_eq!(out.dimensions(), (256, 256));
+            let (x0, y0, x1, y1) = drawn(&out).unwrap();
+            let want = o.2.max(o.3);
+            proptest::prop_assert!((x1 - x0).max(y1 - y0).abs_diff(want) <= 1);
+            // The shape is kept: the sides' ratio is the new picture's.
+            let (a, b) = ((x1 - x0) as f32 / (y1 - y0) as f32, n.2 as f32 / n.3 as f32);
+            proptest::prop_assert!((a / b - 1.0).abs() < 0.2, "{a} against {b}");
+        }
+    }
+
     /// A tile of one colour with a round symbol of another in its middle.
     fn tile_of(tile: [u8; 3], symbol: [u8; 3], size: u32) -> RgbaImage {
         let mid = (size as f32 - 1.0) / 2.0;
@@ -555,8 +694,16 @@ mod tests {
 
     fn any_look() -> impl proptest::strategy::Strategy<Value = Look> {
         use proptest::prelude::*;
-        (proptest::sample::select(Mode::ALL.to_vec()), 0.0f32..=1.0, 0.0f32..=1.0)
-            .prop_map(|(mode, hue, strength)| Look { mode, hue, strength })
+        (
+            proptest::sample::select(Mode::ALL.to_vec()),
+            0.0f32..=1.0,
+            0.0f32..=1.0,
+        )
+            .prop_map(|(mode, hue, strength)| Look {
+                mode,
+                hue,
+                strength,
+            })
     }
 
     proptest::proptest! {

@@ -117,8 +117,8 @@ pub fn list() -> Vec<Packaged> {
     use windows::core::PCWSTR;
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{
-        BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName,
-        SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+        BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN,
+        SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
     };
     let _com = Com::new();
     let w = wide(APPS_FOLDER);
@@ -256,7 +256,9 @@ mod tests {
     fn packaged_apps_are_told_from_classic_programs() {
         assert!(is_packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
         assert!(is_packaged("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
-        assert!(!is_packaged(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe"));
+        assert!(!is_packaged(
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe"
+        ));
         assert!(!is_packaged(r"C:\Games\play!\play.exe"));
         assert!(!is_packaged("Chrome"));
         assert!(!is_packaged("!App"));
