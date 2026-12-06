@@ -71,6 +71,7 @@ pub mod shell_select;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod spark;
+pub mod sample_icons;
 pub mod steam_icons;
 pub mod store_apps;
 pub mod system_reset;

@@ -233,7 +233,9 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
 
     // ── The look for every app ───────────────────────────────────────────
     card(ui, dc, "Look", "", |ui| {
-        let samples: Vec<&App> = apps.iter().filter(|a| !a.locked).take(4).collect();
+        // Each look is shown on four drawn apps of familiar kinds (a
+        // browser, music, chat, a game), the same on every PC.
+        let samples = crate::sample_icons::all();
         let w = ui.available_width();
         // The five looks, then the one that follows Windows.
         let tiles: Vec<Option<Mode>> = Mode::ALL
@@ -286,9 +288,9 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                     );
                 }
             };
-            // Four of the user's apps in this look.
+            // The four samples in this look.
             let cell = (tw - 30.0) / 2.0;
-            for (j, app) in samples.iter().enumerate() {
+            for (j, sample) in samples.iter().enumerate() {
                 let c = pos2(
                     tile.left() + 12.0 + (j % 2) as f32 * (cell + 6.0),
                     tile.top() + 12.0 + (j / 2) as f32 * (cell + 6.0),
@@ -300,10 +302,8 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                     },
                     None => desktop_icons::auto_look(&st.saved.look, j >= 2),
                 };
-                let key = format!("{}|m{}", app.key, look.stamp());
-                let id = texture(&mut st, &ctx, key, |s| {
-                    icon_looks::restyle(&s.small[&app.key], &look)
-                });
+                let key = format!("sample{j}|m{}", look.stamp());
+                let id = texture(&mut st, &ctx, key, |_| icon_looks::restyle(sample, &look));
                 p.image(
                     id,
                     Rect::from_min_size(c, vec2(cell, cell)),
