@@ -51,10 +51,7 @@ pub(crate) fn property_info(
         for i in 0..count as usize {
             let v = std::ptr::read(values.add(i));
             let pname = v.property_name.to_string();
-            let hit = pname == name
-                || pname.ends_with(&format!(".{name}"))
-                || name.ends_with(&format!(".{pname}"));
-            if found.is_none() && hit {
+            if found.is_none() && property_matches(&pname, name) {
                 let ty = v.type_name.to_string();
                 let ty = if ty.is_empty() || ty == "Windows.Foundation.Object" {
                     v.value_type.to_string()
@@ -89,6 +86,33 @@ pub(crate) fn property_info(
     }
 }
 
+/// Whether a property the element has (`has`, as Windows names it) is the
+/// one a rule names: the same, or one of them the other with its owner in
+/// front (`Grid.Row` and `Row`).
+pub(crate) fn property_matches(has: &str, rule: &str) -> bool {
+    has == rule || has.ends_with(&format!(".{rule}")) || rule.ends_with(&format!(".{has}"))
+}
+
+/// The type the diagnostics are asked to make a value of, for a property
+/// of `value_type`; `None` when the type says nothing. Plain values go by
+/// their short name (a full name for a number crashes Explorer's XAML on
+/// 24H2), and an abstract brush becomes a solid one.
+pub(crate) fn type_to_make(value_type: &str) -> Option<String> {
+    let short = value_type.rsplit('.').next().unwrap_or(value_type);
+    if matches!(short, "Object" | "") {
+        return None;
+    }
+    let value_type = match short {
+        "Double" | "Single" | "Int32" | "Boolean" | "String" => short,
+        _ => value_type,
+    };
+    Some(if value_type.ends_with(".Brush") {
+        value_type.replace(".Brush", ".SolidColorBrush")
+    } else {
+        value_type.to_owned()
+    })
+}
+
 /// A value of `value_type` from text. Plain numbers, switches and text
 /// are boxed by Windows itself and handed over by handle; everything
 /// else (enums, brushes, thickness…) is made by the diagnostics from
@@ -99,22 +123,10 @@ pub(crate) fn make_value(
     value_type: &str,
     value: &str,
 ) -> Option<u64> {
-    let short = value_type.rsplit('.').next().unwrap_or(value_type);
-    // Plain values the diagnostics make from text by their short name
-    // (a full name for a number crashes Explorer's XAML on 24H2).
     let _ = diag;
-    let value_type = match short {
-        "Double" | "Single" | "Int32" | "Boolean" | "String" => short,
-        _ => value_type,
-    };
-    if matches!(short, "Object" | "") {
+    let Some(ty) = type_to_make(value_type) else {
         log(&format!("styler: unknown type for \"{value}\""));
         return None;
-    }
-    let ty = if value_type.ends_with(".Brush") {
-        value_type.replace(".Brush", ".SolidColorBrush")
-    } else {
-        value_type.to_owned()
     };
     let ty = BSTR::from(ty.as_str());
     let val = BSTR::from(value);
@@ -135,4 +147,72 @@ pub(crate) fn make_value(
         return None;
     }
     Some(h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{property_matches, type_to_make};
+
+    #[test]
+    fn plain_values_go_by_their_short_name_and_a_brush_is_made_solid() {
+        assert_eq!(type_to_make("System.Double").as_deref(), Some("Double"));
+        assert_eq!(type_to_make("Boolean").as_deref(), Some("Boolean"));
+        assert_eq!(
+            type_to_make("Windows.UI.Xaml.Media.Brush").as_deref(),
+            Some("Windows.UI.Xaml.Media.SolidColorBrush")
+        );
+        assert_eq!(
+            type_to_make("Windows.UI.Xaml.Visibility").as_deref(),
+            Some("Windows.UI.Xaml.Visibility")
+        );
+        assert_eq!(type_to_make("Windows.Foundation.Object"), None);
+        assert_eq!(type_to_make(""), None);
+    }
+
+    #[test]
+    fn a_property_is_found_with_or_without_its_owner_in_front() {
+        assert!(property_matches("Fill", "Fill"));
+        assert!(property_matches("Grid.Row", "Row"));
+        assert!(property_matches("Row", "Grid.Row"));
+        assert!(!property_matches("GridRow", "Row"));
+        assert!(!property_matches("Fill", "Background"));
+    }
+
+    proptest::proptest! {
+        /// A number, a switch or text is never asked for by a full name,
+        /// whatever stands in front of it.
+        #[test]
+        fn a_plain_value_never_keeps_a_full_name(
+            owner in "([A-Z][a-z]{1,8}\\.){0,4}",
+            plain in proptest::sample::select(vec!["Double", "Single", "Int32", "Boolean", "String"]),
+        ) {
+            let made = type_to_make(&format!("{owner}{plain}"));
+            proptest::prop_assert_eq!(made.as_deref(), Some(plain));
+        }
+
+        /// No type is ever made as an abstract brush, and a type that says
+        /// nothing is never made at all.
+        #[test]
+        fn nothing_abstract_and_nothing_unknown_is_made(ty in "([A-Z][A-Za-z]{0,8}\\.){0,3}(Brush|Object|Thickness|Color|[A-Z][a-z]{0,6})?") {
+            match type_to_make(&ty) {
+                Some(made) => {
+                    proptest::prop_assert!(!made.ends_with(".Brush"), "{}", made);
+                    proptest::prop_assert!(!made.is_empty());
+                    proptest::prop_assert!(!made.ends_with("Object") || made.rsplit('.').next() != Some("Object"));
+                }
+                None => {
+                    let short = ty.rsplit('.').next().unwrap_or("");
+                    proptest::prop_assert!(short.is_empty() || short == "Object");
+                }
+            }
+        }
+
+        /// Matching a property's name does not care which side carries the
+        /// owner, and never panics on any text.
+        #[test]
+        fn property_matching_is_the_same_both_ways(a in "\\PC{0,12}", b in "\\PC{0,12}") {
+            proptest::prop_assert_eq!(property_matches(&a, &b), property_matches(&b, &a));
+            proptest::prop_assert!(property_matches(&a, &a));
+        }
+    }
 }

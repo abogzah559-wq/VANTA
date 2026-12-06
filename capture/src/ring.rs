@@ -412,6 +412,76 @@ mod tests {
         assert!(w.finish().is_ok());
     }
 
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+
+        /// At any frame rate, key frame spacing, length and memory limit:
+        /// every segment starts on a key frame, the ring never reaches
+        /// further back than its window plus the segments being filled,
+        /// a limited ring stays under its limit, and a clip of any length
+        /// starts on the last key frame at or before the point asked for
+        /// and runs to the newest packet.
+        #[test]
+        fn the_ring_keeps_its_window_and_a_clip_starts_on_a_key_frame(
+            keep_secs in 5u32..90,
+            fps in 10i64..=60,
+            key_every in 15i64..=240,
+            secs in 1i64..200,
+            clip_secs in 1u32..300,
+            limit in proptest::option::of(2_000u64..60_000),
+        ) {
+            let mut ring = Ring::new(None, keep_secs).unwrap();
+            if let Some(bytes) = limit {
+                ring = ring.limited(bytes);
+            }
+            let tick = 10_000_000 / fps;
+            let gop = key_every * tick;
+            let mut key_times = Vec::new();
+            for i in 0..secs * fps {
+                let t = i * tick;
+                let key = i % key_every == 0;
+                if key {
+                    key_times.push(t);
+                }
+                ring.push(true, t, key, &frame(key)).unwrap();
+                ring.push(false, t, false, &[0x21, 0x10]).unwrap();
+            }
+            let newest = (secs * fps - 1) * tick;
+            let keep = i64::from(keep_secs) * 10_000_000;
+
+            for seg in &ring.segments {
+                let first = seg.index.first().expect("no empty segment");
+                proptest::prop_assert!(first.video && first.key);
+                proptest::prop_assert_eq!(first.time, seg.start);
+            }
+            let front = ring.segments.front().expect("something is kept").start;
+            proptest::prop_assert!(
+                newest - front <= keep + 2 * (SEGMENT + gop),
+                "reaches {} back, window {}", newest - front, keep
+            );
+            proptest::prop_assert!(ring.span() <= keep);
+            if let Some(bytes) = limit {
+                proptest::prop_assert!(ring.segments.len() == 1 || ring.bytes() <= bytes);
+            }
+
+            let snap = ring.snapshot(clip_secs).unwrap();
+            let entries: Vec<&Entry> = snap.parts.iter().flat_map(|(_, e)| e.iter()).collect();
+            let first = entries.first().expect("a clip is never empty");
+            proptest::prop_assert!(first.video && first.key, "a clip starts on a key frame");
+            let from = newest - (i64::from(clip_secs) * 10_000_000).min(keep);
+            // The last key frame still kept at or before the point asked
+            // for, or the oldest one kept when the clip asks for more.
+            let wanted = key_times
+                .iter()
+                .copied()
+                .rfind(|t| *t >= front && *t <= from)
+                .unwrap_or(front);
+            proptest::prop_assert_eq!(first.time, wanted);
+            proptest::prop_assert_eq!(entries.last().map(|e| e.time), Some(newest));
+            proptest::prop_assert!(entries.windows(2).all(|w| w[0].time <= w[1].time));
+        }
+    }
+
     #[test]
     fn segments_on_disk_are_removed() {
         let dir = std::env::temp_dir().join(format!("ring-test-{}", std::process::id()));

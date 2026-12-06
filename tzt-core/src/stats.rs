@@ -67,7 +67,7 @@ pub struct DiskDrive {
     pub size: u64,
     pub used: u64,
     pub pct: u8,
-    /// Temperature matched from LHM via disk model name; `None` when unavailable.
+    /// Temperature matched by the disk model name; `None` when unavailable.
     pub temp: Option<f64>,
     pub model: String,
     pub kind: DiskKind,
@@ -88,7 +88,7 @@ pub struct MotherboardStats {
     pub temps: Vec<(String, f64)>,
     /// Named voltage rails (generic "Voltage #N" slots excluded).
     pub voltages: Vec<(String, f64)>,
-    /// Super I/O chip name, e.g. "Nuvoton NCT6799D". `None` on laptops or when LHM is not running.
+    /// Super I/O chip name, e.g. "Nuvoton NCT6799D". `None` on laptops.
     pub chip: Option<String>,
     /// Motherboard name, e.g. "ASUS PRIME B650M-A AX6 II". `None` when WMI detection failed.
     pub board: Option<String>,
@@ -132,7 +132,7 @@ pub struct StatsPayload {
     pub battery: BatteryStats,
     pub top_processes: Vec<ProcessEntry>,
     pub system_uptime_secs: u64,
-    pub lhm_connected: bool,
+    pub sensors_connected: bool,
     /// Control Center (#187) active profile id (`"gaming"`, `"balanced"`, …)
     /// at the moment this row was logged — `None` on the wallpaper host
     /// (never connects to the control pipe) or before the app has connected.

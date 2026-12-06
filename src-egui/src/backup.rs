@@ -672,4 +672,91 @@ mod tests {
         assert_eq!(extension(Path::new(r"C:\x\a.JPeG")), "jpeg");
         assert_eq!(extension(Path::new(r"C:\x\a")), "png");
     }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(256))]
+
+        /// Whatever a file is called, the name its picture gets in the zip
+        /// is one the reading side takes.
+        #[test]
+        fn every_name_written_is_a_name_read(n in 0usize..MAX_PICTURES, path in "\\PC{0,24}") {
+            let name = format!("{n}.{}", extension(Path::new(&path)));
+            proptest::prop_assert!(picture_name_ok(&name), "{name}");
+        }
+
+        /// No text makes the profile swap fail, and a path outside the old
+        /// profile comes back as it was.
+        #[test]
+        fn the_profile_swap_takes_any_text(key in "\\PC{0,40}", old in "\\PC{0,20}", new in "\\PC{0,20}") {
+            let out = rehome(&key, &old, &new);
+            let under = old.trim_end_matches('\\');
+            let inside = !under.is_empty()
+                && key.len() > under.len()
+                && key.is_char_boundary(under.len())
+                && key[..under.len()].eq_ignore_ascii_case(under)
+                && key[under.len()..].starts_with('\\');
+            if inside {
+                proptest::prop_assert!(out.starts_with(new.trim_end_matches('\\')));
+                proptest::prop_assert!(out.ends_with(&key[under.len()..]));
+            } else {
+                proptest::prop_assert_eq!(out, key);
+            }
+        }
+
+        /// A shortcut under the old profile lands under the new one and
+        /// goes back to where it was.
+        #[test]
+        fn a_shortcut_goes_to_the_new_profile_and_back(
+            old in "[A-Z]:\\\\Users\\\\[a-z]{1,8}",
+            new in "[A-Z]:\\\\Home\\\\[a-z]{1,8}",
+            rest in "(\\\\[A-Za-z0-9 ]{1,8}){1,3}\\.lnk",
+        ) {
+            let key = format!("{old}{rest}");
+            let there = rehome(&key, &old, &new);
+            proptest::prop_assert_eq!(&there, &format!("{new}{rest}"));
+            proptest::prop_assert_eq!(rehome(&there, &new, &old), key);
+        }
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(24))]
+
+        /// Any choices kept in the plain files come out of a backup exactly
+        /// as they went in.
+        #[test]
+        fn plain_files_come_back_byte_for_byte(
+            texts in proptest::collection::btree_map(0usize..FILES.len(), "[ -~\\PC]{0,40}", 1..5),
+            case in 0u32..u32::MAX,
+        ) {
+            let (a, b) = (folder(&format!("pa{case}")), folder(&format!("pb{case}")));
+            let mut wrote = Vec::new();
+            for (i, text) in &texts {
+                let name = FILES[*i];
+                if name == SETTINGS || name == APP_LOOKS {
+                    continue;
+                }
+                let bytes = serde_json::to_vec(&serde_json::json!({ "text": text, "n": i })).unwrap();
+                std::fs::write(a.join(name), &bytes).unwrap();
+                wrote.push((name, bytes));
+            }
+            let mut file = Cursor::new(Vec::new());
+            let made = pack(&env(&a, r"C:\Users\old"), &mut file).unwrap();
+            proptest::prop_assert_eq!(made.files, wrote.len());
+            file.set_position(0);
+            let read = stage(&env(&b, r"C:\Users\new"), &mut file);
+            if wrote.is_empty() {
+                proptest::prop_assert_eq!(read, Err(Failed::NotABackup));
+                proptest::prop_assert!(!b.join(PENDING).exists());
+            } else {
+                proptest::prop_assert_eq!(read, Ok(made));
+                proptest::prop_assert_eq!(take_staged(&b), Some(false));
+                for (name, bytes) in &wrote {
+                    proptest::prop_assert_eq!(&std::fs::read(b.join(name)).unwrap(), bytes);
+                }
+            }
+            for d in [a, b] {
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+    }
 }

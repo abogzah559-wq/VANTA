@@ -237,7 +237,7 @@ impl TztRigApp {
             let [px, py] = dialog_center(680.0, 820.0);
             let wants_focus = focus.load(Ordering::Relaxed);
             let mut found_hwnd: isize = 0;
-            let lhm_connected = self.runtime.latest.lhm_connected;
+            let sensors_connected = self.runtime.latest.sensors_connected;
             let wallpaper_active = false;
             let requests = self.dialogs.open_requests.clone();
             let visible = self.dialogs.dialog_reveal.visible("status");
@@ -265,7 +265,7 @@ impl TztRigApp {
                         &refreshing,
                         &collecting,
                         &dir,
-                        lhm_connected,
+                        sensors_connected,
                         wallpaper_active,
                         &dc,
                         &requests,

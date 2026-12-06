@@ -3,7 +3,7 @@
 //! charts, the colours and the alert levels.
 
 use crate::spark::Sparkline;
-use crate::{brand, theme, PollStats};
+use crate::{theme, PollStats};
 use eframe::egui;
 use std::sync::mpsc;
 use tzt_core::settings;
@@ -83,7 +83,6 @@ pub struct Runtime {
     pub gpu_spark: Sparkline,
     pub net_up_spark: Sparkline,
     pub net_dn_spark: Sparkline,
-    pub textures: brand::Textures,
     pub app_theme: theme::AppTheme,
     pub thresholds: PanelThresholds,
     pub psu_watts: Option<u16>,
@@ -104,7 +103,6 @@ impl Runtime {
             gpu_spark: Sparkline::new(60),
             net_up_spark: Sparkline::new(60),
             net_dn_spark: Sparkline::new(60),
-            textures: brand::Textures::load(ctx),
             app_theme: theme::AppTheme::from_key(&s.theme),
             thresholds: PanelThresholds::from_settings(s),
             psu_watts: s.psu_watts,

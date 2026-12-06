@@ -424,7 +424,7 @@ impl TztRigApp {
                 alerts::AlertLevel::Warn => ("Warning", tzt_rig::notify::Kind::Warning),
                 alerts::AlertLevel::Crit => ("Critical", tzt_rig::notify::Kind::Critical),
             };
-            let message = format!("{}: {:.0}", alert.label, alert.value);
+            let message = alert.message();
             // Off the UI thread — the first toast loads the notification
             // platform.
             std::thread::spawn(move || {
@@ -456,8 +456,14 @@ impl TztRigApp {
         };
         match microphone::toggle(device.as_deref()) {
             Ok(mic) => {
-                let body = format!("{} {}", mic.name, if mic.muted { "muted" } else { "on" });
-                debug::log_debug(&self.dir, &format!("microphone: {body}"));
+                let body = tzt_rig::i18n::trf(
+                    if mic.muted { "{} is muted" } else { "{} is on" },
+                    &[&mic.name],
+                );
+                debug::log_debug(
+                    &self.dir,
+                    &format!("microphone: {} muted={}", mic.name, mic.muted),
+                );
                 self.tray.set_microphone(Some(mic.muted));
                 self.microphone = Some(mic.muted);
                 // The header's glyph draws from the last telemetry tick;
@@ -938,11 +944,21 @@ fn main() {
         if let Ok(which) = std::env::var("TZT_RIG_BANNER") {
             std::thread::spawn(move || {
                 use tzt_rig::notify::Kind;
+                // The text a real alert carries.
+                let trial_alert = |component: &str, value: f64| {
+                    tzt_rig::alerts::PendingAlert {
+                        component: component.to_owned(),
+                        level: tzt_rig::alerts::AlertLevel::Warn,
+                        drive: None,
+                        value,
+                    }
+                    .message()
+                };
                 std::thread::sleep(std::time::Duration::from_secs(3));
                 for one in which.split(',') {
                     let (kind, title, message) = match one {
-                        "warning" => (Kind::Warning, "Warning", "CPU: 86".to_owned()),
-                        "critical" => (Kind::Critical, "Critical", "GPU: 97".to_owned()),
+                        "warning" => (Kind::Warning, "Warning", trial_alert("cpu", 86.0)),
+                        "critical" => (Kind::Critical, "Critical", trial_alert("gpu", 97.0)),
                         "mic" => (Kind::Microphone, "Microphone", "Microphone on".to_owned()),
                         "muted" => (
                             Kind::MicrophoneMuted,
@@ -1089,6 +1105,7 @@ fn main() {
                 // everyone who acts on it.
                 tzt_rig::hub::start(current_settings_shared.clone());
                 tzt_rig::counters::start(dir.clone());
+                tzt_rig::data_tidy::start(dir.clone());
                 // What wakes the app's own loop, which otherwise rests: new
                 // readings, a change of settings, another window in front or
                 // one taking the whole screen.

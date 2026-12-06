@@ -302,4 +302,50 @@ mod tests {
             assert_eq!(changed[0].undo, Undo::Look(i));
         }
     }
+    proptest::proptest! {
+        /// Whatever was changed, the list has one line for each look that
+        /// differs, and undoing the lines one by one, in any order, takes
+        /// one off each time and ends with nothing left.
+        #[test]
+        fn undoing_every_line_leaves_nothing(mask in 0u32..(1 << 13), order in proptest::collection::vec(0usize..13, 13)) {
+            let before = Looks::default();
+            let mut have = before.clone();
+            let flips: [fn(&mut Looks); 13] = [
+                |l| l.align = 1,
+                |l| l.combine = 1,
+                |l| l.search = 1,
+                |l| l.task_view = true,
+                |l| l.auto_hide = true,
+                |l| l.small_icons = true,
+                |l| l.arrows = true,
+                |l| l.desktop_icons = true,
+                |l| l.dark_apps = true,
+                |l| l.dark_system = true,
+                |l| l.transparency = true,
+                |l| l.accent_titles = true,
+                |l| l.seconds = true,
+            ];
+            for (i, flip) in flips.iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    flip(&mut have);
+                }
+            }
+            let mut left = looks_changed(&have, &before);
+            proptest::prop_assert_eq!(left.len(), mask.count_ones() as usize);
+            for pick in order {
+                if left.is_empty() {
+                    break;
+                }
+                let Undo::Look(i) = left[pick % left.len()].undo else {
+                    panic!("a look");
+                };
+                (LOOKS[i].2)(&mut have, &before);
+                let now = looks_changed(&have, &before);
+                proptest::prop_assert_eq!(now.len(), left.len() - 1);
+                left = now;
+            }
+            proptest::prop_assert!(left.is_empty());
+            proptest::prop_assert_eq!(have, before);
+        }
+    }
 }

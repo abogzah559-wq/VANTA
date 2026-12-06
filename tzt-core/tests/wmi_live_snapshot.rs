@@ -17,7 +17,6 @@ fn print_every_wmi_detection() {
     for d in hardware::detect_gpu_drivers() {
         println!("detect_gpu_drivers: {d:?}");
     }
-    println!("detect_system_brand: {:?}", hardware::detect_system_brand());
     println!(
         "detect_motherboard_name: {:?}",
         hardware::detect_motherboard_name()

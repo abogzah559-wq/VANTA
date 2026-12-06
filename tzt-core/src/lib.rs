@@ -5,7 +5,7 @@ pub mod debug;
 pub mod desktop_background;
 pub mod game_profiles;
 pub mod hardware;
-pub mod lhm;
+pub mod readings;
 pub mod logging;
 pub mod media;
 pub mod microphone;

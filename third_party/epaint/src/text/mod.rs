@@ -22,6 +22,7 @@ mod translate;
 mod unicode;
 
 pub use {
+    bidi::visual_order,
     font_data::{Blob, FontData, FontVariationAxis},
     font_definitions::{FontDefinitions, FontInsert, FontPriority, InsertFontFamily},
     font_id::{FontFamily, FontId},

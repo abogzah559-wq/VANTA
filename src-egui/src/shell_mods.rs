@@ -639,6 +639,19 @@ pub fn retry() {
     push(&load());
 }
 
+/// The add-ons on a Windows build they were not tried on, because the user
+/// said so: under the safety breaker, which takes that back by itself.
+pub fn try_at_own_risk() {
+    crate::shell_guard::try_at_own_risk();
+    push(&load());
+}
+
+/// Off again on a build the add-ons were not tried on.
+pub fn stop_trying() {
+    crate::shell_guard::stop_trying();
+    push(&load());
+}
+
 /// Hands the engine what is chosen, or nothing at all while it may not run
 /// (a Windows build it wasn't tried on, or the breaker tripped): the choice
 /// itself stays saved for when it may.

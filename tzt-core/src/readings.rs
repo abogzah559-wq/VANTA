@@ -3,8 +3,8 @@
 //! and how graphics cards' names are compared.
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
-pub struct LhmData {
-    /// Device name of the GPU currently selected for display (grandparent in LHM tree).
+pub struct Readings {
+    /// Device name of the GPU currently selected for display.
     pub gpu_name: Option<String>,
     pub gpu_load: Option<f64>,
     pub gpu_temp: Option<f64>,
@@ -26,23 +26,23 @@ pub struct LhmData {
     pub cpu_power: Option<f64>,
     pub ram_temp: Option<f64>,
     /// Active motherboard fan channels: `(label, rpm)`, sorted descending by RPM, capped at 5.
-    /// Channels reporting 0 RPM are excluded (LHM sentinel for disconnected/inactive headers).
+    /// Channels reporting 0 RPM are excluded (a header with nothing on it).
     /// Extracted from `/lpc/` sensors so any Super I/O chip variant is covered without naming it.
     pub mb_fans: Vec<(String, f64)>,
     /// Motherboard temperature sensors from the Super I/O chip.
-    /// Values < 5 °C are filtered out — LHM uses near-zero as a sentinel for unconfigured slots.
+    /// Values < 5 °C are filtered out — near zero means a slot with no sensor.
     pub mb_temps: Vec<(String, f64)>,
     /// Named voltage rails from the Super I/O chip.
     /// Generic "Voltage #N" slots (unmapped hardware pins) are excluded.
     pub mb_voltages: Vec<(String, f64)>,
     /// Super I/O chip name (e.g. "Nuvoton NCT6799D"), taken from the grandparent of the first
-    /// `/lpc/` sensor. `None` when no LPC sensors are present (laptops, LHM not running).
+    /// `/lpc/` sensor. `None` when no LPC sensors are present (laptops).
     pub mb_chip: Option<String>,
     pub disk_read: f64,
     pub disk_write: f64,
     pub net_up: f64,
     pub net_down: f64,
-    /// Per-device disk temperatures: `(device_name, temp_celsius)`, in LHM device order.
+    /// Per-device disk temperatures: `(device_name, temp_celsius)`, in device order.
     pub disk_temps: Vec<(String, f64)>,
     /// All detected GPU devices: `(device_name, vram_total_mb)`.
     /// Used by the frontend to display GPU selector; the backend selects which GPU data to return
@@ -55,7 +55,7 @@ pub struct LhmData {
 }
 
 /// Canonical form of a GPU adapter name for comparisons: lower-case, `(TM)`,
-/// `(R)`, `™` and `®` removed, whitespace collapsed. WMI and LHM don't always
+/// `(R)`, `™` and `®` removed, whitespace collapsed. Two sources don't always
 /// agree on these marks (e.g. "AMD Radeon(TM) 890M" vs "AMD Radeon 890M").
 pub fn normalize_gpu_name(name: &str) -> String {
     let lower = name.to_lowercase();
@@ -89,7 +89,7 @@ pub struct GpuShown {
 }
 
 impl GpuShown {
-    pub fn of(data: &LhmData) -> Self {
+    pub fn of(data: &Readings) -> Self {
         Self {
             name: data.gpu_name.clone(),
             temp: data.gpu_temp.is_some(),
@@ -139,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn gpu_names_match_across_wmi_and_lhm_spellings() {
+    fn gpu_names_match_across_spellings() {
         assert!(gpu_names_match(
             "AMD Radeon(TM) 890M Graphics",
             "AMD Radeon 890M Graphics"

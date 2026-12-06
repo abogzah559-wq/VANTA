@@ -28,6 +28,12 @@ fn running() -> HashSet<String> {
 /// The programs with a window of their own, for the "add a game" list:
 /// file name (lower case), sorted, VANTA and Windows' own left out.
 pub fn candidates() -> Vec<String> {
+    games_among(crate::taskbar_extras::window_programs())
+}
+
+/// Of the programs' paths: the file names that can be a game, lower case,
+/// sorted, each once.
+fn games_among(programs: impl IntoIterator<Item = String>) -> Vec<String> {
     const NOT_GAMES: &[&str] = &[
         "vanta.exe",
         "explorer.exe",
@@ -40,7 +46,7 @@ pub fn candidates() -> Vec<String> {
         "lockapp.exe",
         "dwm.exe",
     ];
-    let mut names: Vec<String> = crate::taskbar_extras::window_programs()
+    let mut names: Vec<String> = programs
         .into_iter()
         .map(|p| tzt_core::game_profiles::exe_name(&p))
         .filter(|n| n.ends_with(".exe") && !NOT_GAMES.contains(&n.as_str()))
@@ -105,4 +111,31 @@ pub fn start(settings: Arc<Mutex<Settings>>, reload: Arc<AtomicBool>, dir: PathB
             std::thread::sleep(SETTLE);
             while rx.try_recv().is_ok() {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_to_add_a_game_from_has_each_program_once_without_windows_own_or_vanta() {
+        let games = games_among(
+            [
+                r"C:\Games\Hades\Hades.exe",
+                r"C:\Windows\explorer.exe",
+                r"C:\Program Files\VANTA\vanta.exe",
+                r"D:\Steam\steamapps\common\Hades\HADES.EXE",
+                r"C:\Windows\SystemApps\X\StartMenuExperienceHost.exe",
+                r"C:\Games\Celeste\Celeste.exe",
+                r"C:\Tools\script.cmd",
+            ]
+            .map(str::to_owned),
+        );
+        assert_eq!(games, ["celeste.exe", "hades.exe"]);
+    }
+
+    #[test]
+    fn no_programs_no_games() {
+        assert!(games_among(Vec::new()).is_empty());
+    }
 }

@@ -1161,18 +1161,39 @@ fn shell_mods_ui(ui: &mut egui::Ui, dc: &DialogColors) {
             }
         }
         Some(crate::shell_guard::Blocked::UntestedBuild(build)) => {
-            guard_note(
-                ui,
-                dc,
-                ui_kit::C_WARN,
-                &trf(
-                    "These looks are off on this version of Windows (build {}): they haven't been tried on it yet, and an untried build can take the taskbar down.",
-                    &[&build],
-                ),
-                None,
-            );
+            // A try that Explorer did not survive says so; either way the
+            // user may try, under the breaker.
+            let (text, button) = if crate::shell_guard::own_risk_failed() {
+                (
+                    "These looks were tried on this version of Windows (build {}) and Explorer closed twice right after they loaded, so they are off again. Your choices are kept.",
+                    "Try again",
+                )
+            } else {
+                (
+                    "These looks haven't been tried on this version of Windows (build {}) yet, so they are off. You can try them at your own risk: if Explorer closes twice right after they load, VANTA turns them off again by itself.",
+                    "Try on this Windows",
+                )
+            };
+            if guard_note(ui, dc, ui_kit::C_WARN, &trf(text, &[&build]), Some(button)) {
+                shell_mods::try_at_own_risk();
+            }
         }
         _ => {}
+    }
+    if blocked.is_none()
+        && crate::shell_guard::at_own_risk()
+        && guard_note(
+            ui,
+            dc,
+            ui_kit::C_WARN,
+            &trf(
+                "These looks are being tried on a version of Windows they weren't made for (build {}). If the taskbar misbehaves, stop the try.",
+                &[&crate::shell_guard::build()],
+            ),
+            Some("Stop the try"),
+        )
+    {
+        shell_mods::stop_trying();
     }
     ui.add_enabled_ui(blocked.is_none(), |ui| {
         live_block(

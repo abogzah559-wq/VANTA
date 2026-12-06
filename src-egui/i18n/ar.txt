@@ -1502,7 +1502,11 @@ VANTA	VANTA
 Taskbar add-ons were stopped to protect Windows	أُوقفت إضافات الشريط لحماية النظام
 Open Aesthetics to try again	افتح «جمالية» للمحاولة مجدداً
 Taskbar add-ons were stopped to protect Windows. Explorer closed twice right after they were loaded. Your choices are kept.	أُوقفت إضافات الشريط لحماية النظام: أُغلق المستكشف مرتين فور تحميلها. اختياراتك محفوظة كما هي.
-These looks are off on this version of Windows (build {}): they haven't been tried on it yet, and an untried build can take the taskbar down.	هذه الأشكال متوقفة على إصدار Windows هذا (البناء {}): لم تُجرَّب عليه بعد، وتشغيلها على إصدار غير مجرَّب قد يُسقط شريط المهام.
+These looks haven't been tried on this version of Windows (build {}) yet, so they are off. You can try them at your own risk: if Explorer closes twice right after they load, VANTA turns them off again by itself.	هذه الأشكال لم تُجرَّب بعد على إصدار Windows هذا (البناء {})، لذلك هي متوقفة. يمكنك تجربتها على مسؤوليتك: إن أُغلق مستكشف Windows مرتين فور تحميلها، يوقفها VANTA من نفسه.
+These looks were tried on this version of Windows (build {}) and Explorer closed twice right after they loaded, so they are off again. Your choices are kept.	جُرّبت هذه الأشكال على إصدار Windows هذا (البناء {}) فأُغلق مستكشف Windows مرتين فور تحميلها، لذلك أُوقفت من جديد. اختياراتك محفوظة.
+These looks are being tried on a version of Windows they weren't made for (build {}). If the taskbar misbehaves, stop the try.	هذه الأشكال تعمل الآن تجربةً على إصدار Windows لم تُصمَّم له (البناء {}). إن اضطرب شريط المهام فأوقف التجربة.
+Try on this Windows	جرّبها على هذا الإصدار
+Stop the try	أوقف التجربة
 This choice doesn't work on this version of Windows.	هذا الخيار لا يعمل على إصدار Windows الحالي.
 This choice changes nothing right now: the weather isn't on the taskbar, or this version of Windows draws it differently.	هذا الخيار بلا أثر الآن: الطقس غير ظاهر في شريط المهام، أو أن هذا الإصدار من Windows يرسمه بشكل مختلف.
 Turn Notifications Off	إيقاف التنبيهات
@@ -1774,3 +1778,10 @@ Instant replay only in games	الإعادة الفورية في الألعاب �
 Nothing is captured on the desktop	لا يُلتقط شيء على سطح المكتب
 CPU temperature	حرارة المعالج
 Read through the PawnIO driver. Off: VANTA never touches the driver and the temperature stays empty. Power comes from Windows itself where the PC measures it	تُقرأ عبر تعريف PawnIO. عند الإيقاف لا يلمس VANTA التعريف إطلاقاً وتبقى الحرارة فارغة. أما الاستهلاك فيأتي من Windows نفسه حيث يقيسه الجهاز
+CPU temperature {}°C	حرارة المعالج {}°
+Graphics card temperature {}°C	حرارة بطاقة الرسومات {}°
+Memory temperature {}°C	حرارة الذاكرة {}°
+Drive {} temperature {}°C	حرارة القرص {} وصلت {}°
+Temperature {}°C	الحرارة {}°
+{} is muted	{}: مكتوم
+{} is on	{}: يعمل

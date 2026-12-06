@@ -193,13 +193,23 @@ fn fetch_manifest(url: &str) -> Result<LatestManifest, String> {
         .map_err(|e| format!("JSON parse error: {e}"))
 }
 
+/// Whether a failed fetch of `latest.json` only says there is none (the
+/// server answered 404): the project has no release yet.
+fn nothing_published(error: &str) -> bool {
+    error == "HTTP error: http status: 404"
+}
+
 /// Fetch the channel's newest `latest.json` and compare it against this
 /// build's version. On `ReleaseCandidates` that is the newest release
 /// candidate's when it is newer than the newest release's; if the release
 /// candidates can't be listed (no network, GitHub's API limit), the
 /// release's.
 pub fn check(channel: UpdateChannel) -> Result<CheckResult, String> {
-    let mut manifest = fetch_manifest(LATEST_JSON_URL)?;
+    let mut manifest = match fetch_manifest(LATEST_JSON_URL) {
+        // No release has been published yet: nothing newer, and no error.
+        Err(e) if nothing_published(&e) => return Ok(CheckResult::UpToDate),
+        fetched => fetched?,
+    };
     if channel == UpdateChannel::ReleaseCandidates && CUSTOM_MANIFEST_URL.is_none() {
         if let Some(rc) = newest_candidate_manifest()
             .ok()
@@ -825,6 +835,10 @@ mod tests {
         );
         let e = fetch_manifest(&url).unwrap_err();
         assert!(e.starts_with("HTTP error:") && e.contains("404"), "{e}");
+        // ...and that one status means only "no release yet".
+        assert!(nothing_published(&e), "{e}");
+        assert!(!nothing_published("HTTP error: http status: 500"));
+        assert!(!nothing_published("HTTP error: io: connection refused"));
     }
 
     #[test]

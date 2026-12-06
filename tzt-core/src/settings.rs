@@ -1721,6 +1721,108 @@ mod tests {
         assert_eq!(s.thresholds.get("disk"), defaults.get("disk"));
     }
 
+    /// The settings that differ between `a` and `b`, by name with both
+    /// values (empty: the same).
+    fn differing(a: &super::Settings, b: &super::Settings) -> Vec<String> {
+        let (a, b) = (
+            serde_json::to_value(a).unwrap(),
+            serde_json::to_value(b).unwrap(),
+        );
+        let (a, b) = (a.as_object().unwrap(), b.as_object().unwrap());
+        a.iter()
+            .filter(|(k, v)| b.get(*k) != Some(v))
+            .map(|(k, v)| format!("{k}: {v} / {}", b.get(k).unwrap_or(&serde_json::Value::Null)))
+            .collect()
+    }
+
+    use proptest::strategy::Strategy as _;
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+
+        /// Whatever is chosen, saving and reading again gives the very
+        /// same settings, and reading a second time changes nothing.
+        #[test]
+        fn settings_saved_and_read_again_are_the_same(
+            opacity in (5u32..=100).prop_map(|p| f64::from(p) / 100.0),
+            model_name in "\\PC{0,24}",
+            language in proptest::sample::select(vec!["en", "ar"]),
+            on_top in proptest::bool::ANY,
+            flags in proptest::collection::vec(proptest::bool::ANY, 6),
+            cooldown in 0u64..100_000,
+            capture_seconds in 15u32..3600,
+            microphone in proptest::option::of("\\PC{0,16}"),
+            warn in proptest::option::of(0u8..=120),
+            crit in proptest::option::of(0u8..=120),
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let mut s = super::Settings {
+                opacity,
+                model_name,
+                language: language.to_owned(),
+                window_layer: if on_top { "on_top" } else { "normal" }.to_owned(),
+                always_on_top: on_top,
+                notifications: flags[0],
+                quiet_in_games: flags[1],
+                cpu_driver: flags[2],
+                overlay_state_colors: flags[3],
+                notify_on_warn: flags[4],
+                notify_on_crit: flags[5],
+                alert_cooldown_secs: cooldown,
+                capture_seconds,
+                microphone_device: microphone,
+                ..super::Settings::default()
+            };
+            s.thresholds.insert("cpu".to_owned(), super::ComponentThresholds { warn, crit });
+
+            super::persist_settings(dir.path(), &s).unwrap();
+            let first = super::load_settings(dir.path());
+            proptest::prop_assert_eq!(differing(&first, &s), Vec::<String>::new());
+            let second = super::load_settings(dir.path());
+            proptest::prop_assert_eq!(differing(&second, &first), Vec::<String>::new());
+        }
+
+        /// A settings file from any earlier version is brought up to the
+        /// current one once: reading it again gives the same settings,
+        /// and the user's own values in it are kept.
+        #[test]
+        fn an_old_settings_file_is_brought_up_once_and_keeps_what_was_chosen(
+            version in 0u8..=3,
+            model_name in "[A-Za-z0-9 ]{0,16}",
+            colours in proptest::option::of(proptest::bool::ANY),
+            capture_seconds in proptest::option::of(15u32..3000),
+            old_warn in proptest::option::of(40u8..=110),
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let mut file = serde_json::json!({ "settingsVersion": version, "modelName": model_name });
+            if let Some(c) = colours {
+                file["overlayStateColors"] = c.into();
+            }
+            if let Some(secs) = capture_seconds {
+                file["captureSeconds"] = secs.into();
+            }
+            if let Some(w) = old_warn {
+                file["warningCpuTemp"] = w.into();
+            }
+            std::fs::write(super::settings_path(dir.path()), file.to_string()).unwrap();
+
+            let first = super::load_settings(dir.path());
+            proptest::prop_assert_eq!(first.settings_version, 3);
+            proptest::prop_assert_eq!(&first.model_name, &model_name);
+            // Warning colours: off for every file from before version 3,
+            // and as chosen from then on.
+            let expected = if version < 3 { false } else { colours.unwrap_or(false) };
+            proptest::prop_assert_eq!(first.overlay_state_colors, expected);
+            if version == 0 {
+                if let Some(w) = old_warn {
+                    proptest::prop_assert_eq!(first.thresholds.get("cpu").and_then(|t| t.warn), Some(w));
+                }
+            }
+            let second = super::load_settings(dir.path());
+            proptest::prop_assert_eq!(differing(&second, &first), Vec::<String>::new());
+        }
+    }
+
     #[test]
     fn warning_colours_are_off_on_a_new_install_and_turned_off_once_for_old_files() {
         assert!(!super::Settings::default().overlay_state_colors);

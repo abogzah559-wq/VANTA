@@ -591,4 +591,58 @@ mod tests {
         let (h, _, _) = to_hsl(back);
         assert!((h - 210.0).abs() < 2.0);
     }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(256))]
+
+        /// Whatever a picture is made of, the accent taken from it reads on
+        /// dark and on light: never nearly black, never nearly white.
+        #[test]
+        fn any_picture_gives_an_accent_that_reads(
+            pixels in proptest::collection::vec(proptest::array::uniform3(0u8..=255), 0..200),
+        ) {
+            let (_, _, l) = to_hsl(dominant(pixels.into_iter()));
+            proptest::prop_assert!((0.43..=0.60).contains(&l), "{l}");
+        }
+
+        /// A colour written the way the page writes it is read back as it was.
+        #[test]
+        fn a_written_colour_is_read_back(c in proptest::array::uniform3(0u8..=255)) {
+            let hex = format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
+            proptest::prop_assert_eq!(parse(&hex), Some(c));
+            proptest::prop_assert_eq!(parse(&hex.to_lowercase()), Some(c));
+        }
+
+        /// No text makes reading a colour fail.
+        #[test]
+        fn reading_a_colour_takes_any_text(text in "\\PC{0,12}") {
+            let _ = parse(&text);
+        }
+
+        /// A colour goes to hue, strength and lightness and comes back.
+        #[test]
+        fn a_colour_survives_the_way_there_and_back(c in proptest::array::uniform3(0u8..=255)) {
+            let (h, s, l) = to_hsl(c);
+            let back = from_hsl(h, s, l);
+            for i in 0..3 {
+                proptest::prop_assert!((i32::from(back[i]) - i32::from(c[i])).abs() <= 2, "{c:?} {back:?}");
+            }
+        }
+
+        /// The shades run from light to dark with the colour itself fourth,
+        /// and the contrast colour is left as it was.
+        #[test]
+        fn the_shades_never_go_the_wrong_way(
+            c in proptest::array::uniform3(0u8..=255),
+            contrast in proptest::array::uniform4(0u8..=255),
+        ) {
+            let p = palette(c, contrast);
+            proptest::prop_assert_eq!(&p[12..16], &[c[0], c[1], c[2], 0][..]);
+            proptest::prop_assert_eq!(&p[28..32], &contrast[..]);
+            let light = |i: usize| p[i * 4..i * 4 + 3].iter().map(|v| u32::from(*v)).sum::<u32>();
+            for i in 0..6 {
+                proptest::prop_assert!(light(i) >= light(i + 1), "shade {i}");
+            }
+        }
+    }
 }

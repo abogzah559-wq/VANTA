@@ -111,9 +111,24 @@ pub struct PendingAlert {
     /// Threshold-map key + cooldown-tracking key prefix, e.g. `"cpu"`, `"disk"`.
     pub component: String,
     pub level: AlertLevel,
-    /// Human-readable label for the notification body, e.g. "CPU", "Disk (D:)".
-    pub label: String,
+    /// The drive ("D:") when the alert is about one.
+    pub drive: Option<String>,
     pub value: f64,
+}
+
+impl PendingAlert {
+    /// The notification's text in the UI language: what is hot and how hot,
+    /// as a whole phrase ("CPU temperature 86°C").
+    pub fn message(&self) -> String {
+        let degrees = format!("{:.0}", self.value);
+        match (self.component.as_str(), &self.drive) {
+            ("cpu", _) => crate::i18n::trf("CPU temperature {}°C", &[&degrees]),
+            ("gpu", _) => crate::i18n::trf("Graphics card temperature {}°C", &[&degrees]),
+            ("ram", _) => crate::i18n::trf("Memory temperature {}°C", &[&degrees]),
+            (_, Some(drive)) => crate::i18n::trf("Drive {} temperature {}°C", &[drive, &degrees]),
+            _ => crate::i18n::trf("Temperature {}°C", &[&degrees]),
+        }
+    }
 }
 
 /// Checks a single "fires when reading **exceeds** the threshold" component
@@ -122,7 +137,7 @@ pub struct PendingAlert {
 fn check_above(
     settings: &Settings,
     component: &str,
-    label: String,
+    drive: Option<String>,
     value: Option<f64>,
 ) -> Option<PendingAlert> {
     let v = value?;
@@ -132,7 +147,7 @@ fn check_above(
             return Some(PendingAlert {
                 component: component.to_string(),
                 level: AlertLevel::Crit,
-                label,
+                drive,
                 value: v,
             });
         }
@@ -142,7 +157,7 @@ fn check_above(
             return Some(PendingAlert {
                 component: component.to_string(),
                 level: AlertLevel::Warn,
-                label,
+                drive,
                 value: v,
             });
         }
@@ -156,29 +171,14 @@ fn check_above(
 pub fn pending_alerts(stats: &PollStats, settings: &Settings) -> Vec<PendingAlert> {
     let mut out = Vec::new();
 
-    out.extend(check_above(
-        settings,
-        "cpu",
-        "CPU".to_string(),
-        stats.cpu_temp,
-    ));
-    out.extend(check_above(
-        settings,
-        "gpu",
-        "GPU".to_string(),
-        stats.gpu_temp,
-    ));
-    out.extend(check_above(
-        settings,
-        "ram",
-        "RAM".to_string(),
-        stats.ram_temp,
-    ));
+    out.extend(check_above(settings, "cpu", None, stats.cpu_temp));
+    out.extend(check_above(settings, "gpu", None, stats.gpu_temp));
+    out.extend(check_above(settings, "ram", None, stats.ram_temp));
     for drive in &stats.disk_drives {
         out.extend(check_above(
             settings,
             "disk",
-            format!("Disk ({})", drive.fs),
+            Some(drive.fs.clone()),
             drive.temp,
         ));
     }
@@ -331,7 +331,15 @@ mod tests {
         };
         let alerts = pending_alerts(&stats, &s);
         assert_eq!(alerts.len(), 1);
-        assert_eq!(alerts[0].label, "Disk (D:)");
+        assert_eq!(alerts[0].drive.as_deref(), Some("D:"));
         assert_eq!(alerts[0].level, AlertLevel::Crit);
+        assert_eq!(alerts[0].message(), "Drive D: temperature 75°C");
+    }
+
+    #[test]
+    fn an_alert_says_what_is_hot_as_a_whole_phrase_with_its_unit() {
+        let s = settings_with(&[("cpu", Some(80), Some(90))]);
+        let alerts = pending_alerts(&stats_with_cpu_temp(86.4), &s);
+        assert_eq!(alerts[0].message(), "CPU temperature 86°C");
     }
 }

@@ -186,14 +186,19 @@ fn levels(chars: &[char], base: u8) -> Vec<u8> {
     }
 
     // The direction each char acts with for the neutrals: R or L.
-    let strong_dir = |i: usize| -> Option<bool> {
-        match cls[i] {
+    let mut dirs: Vec<Option<bool>> = (0..cls.len())
+        .map(|i| match cls[i] {
             Class::R => Some(true),
             Class::L => Some(false),
             Class::En => Some(!is_l[i]),
             _ => None,
-        }
-    };
+        })
+        .collect();
+
+    // N0: a pair of brackets takes one direction as a whole, so the closing
+    // one never ends up on the other side of what it closes.
+    resolve_brackets(chars, &mut dirs, base == 1);
+    let strong_dir = |i: usize| -> Option<bool> { dirs[i] };
 
     // N1/N2: a run of neutrals between two of the same direction takes it,
     // otherwise the paragraph's.
@@ -245,6 +250,55 @@ fn levels(chars: &[char], base: u8) -> Vec<u8> {
         }
     }
     lv
+}
+
+/// The bracket that closes `open`, for the pairs UI text uses.
+fn closing_of(open: char) -> Option<char> {
+    match open {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        _ => None,
+    }
+}
+
+/// UAX #9 N0: each pair of brackets (still neutral in `dirs`) takes the
+/// paragraph's direction when it holds a letter of that direction; when it
+/// holds only letters of the other one, it takes theirs if the text before
+/// the pair runs that way too ("SysMain (Superfetch)" in an Arabic line),
+/// and the paragraph's otherwise. A pair with no letters is left to its
+/// neighbours.
+fn resolve_brackets(chars: &[char], dirs: &mut [Option<bool>], base_rtl: bool) {
+    // Pairs, by the place of their opening bracket.
+    let mut open: Vec<(usize, char)> = Vec::new();
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if dirs[i].is_some() {
+            continue;
+        }
+        if let Some(close) = closing_of(c) {
+            open.push((i, close));
+        } else if let Some(at) = open.iter().rposition(|&(_, close)| close == c) {
+            pairs.push((open[at].0, i));
+            // What was opened inside and never closed is no pair.
+            open.truncate(at);
+        }
+    }
+    pairs.sort_unstable();
+
+    for (start, end) in pairs {
+        let inside = &dirs[start + 1..end];
+        let dir = if inside.contains(&Some(base_rtl)) {
+            base_rtl
+        } else if inside.contains(&Some(!base_rtl)) {
+            let before = dirs[..start].iter().rev().find_map(|d| *d).unwrap_or(base_rtl);
+            if before == base_rtl { base_rtl } else { !base_rtl }
+        } else {
+            continue;
+        };
+        dirs[start] = Some(dir);
+        dirs[end] = Some(dir);
+    }
 }
 
 /// Brackets swap in right-to-left runs the shaper does not mirror itself.
@@ -555,24 +609,32 @@ fn push_newline(job: &LayoutJob, at: usize, out: &mut LayoutJob) {
     });
 }
 
+/// The runs of one line of `text` as they are drawn, left to right, with
+/// `|` between them: what the layout does, as text, for tests. A
+/// right-to-left run with a right-to-left letter is given in logical order
+/// (the shaper turns it).
+pub fn visual_order(text: &str) -> String {
+    let base = u8::from(base_is_rtl(text));
+    visual_runs(text, 0..text.len(), base)
+        .iter()
+        .map(|r| {
+            let s = &text[r.start..r.end];
+            if r.level % 2 == 1 && !s.chars().any(is_rtl) {
+                s.chars().rev().map(mirrored).collect()
+            } else {
+                s.to_owned()
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("|")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn order(text: &str) -> String {
-        let base = u8::from(base_is_rtl(text));
-        visual_runs(text, 0..text.len(), base)
-            .iter()
-            .map(|r| {
-                let s = &text[r.start..r.end];
-                if r.level % 2 == 1 && !s.chars().any(is_rtl) {
-                    s.chars().rev().map(mirrored).collect()
-                } else {
-                    s.to_owned()
-                }
-            })
-            .collect::<Vec<String>>()
-            .join("|")
+        visual_order(text)
     }
 
     #[test]
@@ -603,6 +665,31 @@ mod tests {
         // ")" comes first and is mirrored; the shaper mirrors the "(" in the
         // Arabic run itself.
         assert_eq!(order("نص (GPU)"), "(|GPU|نص (");
+    }
+
+    #[test]
+    fn a_closing_bracket_stays_with_the_latin_words_it_closes() {
+        // Was "(SysMain (Superfetch": the ")" went to the far left, mirrored.
+        assert_eq!(order("تعطيل SysMain (Superfetch)"), "SysMain (Superfetch)|تعطيل ");
+        assert_eq!(order("خدمة Windows Search [WSearch] متوقفة"), " متوقفة|Windows Search [WSearch]|خدمة ");
+        // Nested, and with a number inside.
+        assert_eq!(order("ملف Report (v2 (final))"), "Report (v2 (final))|ملف ");
+    }
+
+    #[test]
+    fn brackets_around_arabic_or_after_arabic_follow_the_arabic() {
+        // After Arabic the pair is the line's own: as before.
+        assert_eq!(order("نص (GPU)"), "(|GPU|نص (");
+        // Arabic inside: one right-to-left run, mirrored by the shaper.
+        assert_eq!(order("نص (عربي)"), "نص (عربي)");
+        // A bracket never closed, and one never opened, change nothing.
+        assert_eq!(order("نص GPU)"), "(|GPU|نص ");
+        assert_eq!(order("CPU (65°C)"), "CPU (65°C)");
+    }
+
+    #[test]
+    fn brackets_in_an_english_line_with_arabic_inside_stay_english() {
+        assert_eq!(order("Name (اسم) here"), "Name (|اسم|) here");
     }
 
     #[test]

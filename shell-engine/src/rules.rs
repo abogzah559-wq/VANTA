@@ -123,4 +123,91 @@ mod tests {
         assert!(type_matches("Taskbar.TaskListButton", "TaskListButton"));
         assert!(!type_matches("Taskbar.TaskListButtonX", "TaskListButton"));
     }
+
+    fn part() -> impl proptest::strategy::Strategy<Value = super::Part> {
+        use proptest::prelude::*;
+        (
+            "([A-Z][A-Za-z0-9]{0,8}\\.){0,2}[A-Z][A-Za-z0-9]{0,10}",
+            "([A-Z][A-Za-z0-9_]{0,10})?",
+            proptest::option::of(("[A-Z][A-Za-z.]{0,14}", "[A-Za-z0-9#]([A-Za-z0-9 #,.]{0,10}[A-Za-z0-9#])?")),
+            any::<bool>(),
+        )
+            .prop_map(|(ty, name, filter, direct)| super::Part {
+                ty,
+                name,
+                filter,
+                direct,
+            })
+    }
+
+    fn written(chain: &[super::Part], prop: &str, value: &str) -> String {
+        let mut line = String::new();
+        for (i, p) in chain.iter().enumerate() {
+            if i > 0 {
+                line.push_str(if p.direct { " >> " } else { " > " });
+            }
+            line.push_str(&p.ty);
+            if !p.name.is_empty() {
+                line.push('#');
+                line.push_str(&p.name);
+            }
+            if let Some((k, v)) = &p.filter {
+                line.push_str(&format!("[{k}={v}]"));
+            }
+        }
+        format!("{line} | {prop}={value}")
+    }
+
+    proptest::proptest! {
+        /// Whatever text reaches the engine (a file half written, another
+        /// program's, nonsense), reading it never panics inside Explorer.
+        #[test]
+        fn reading_rules_never_panics(text in "\\PC{0,200}") {
+            let _ = parse_rules(&text);
+            let _ = super::parse_part(&text);
+        }
+
+        /// The same with the characters rules are made of, in any order.
+        #[test]
+        fn reading_rule_like_text_never_panics(text in "[A-Za-z#\\[\\]=|> .\\n/]{0,120}") {
+            for rule in parse_rules(&text) {
+                proptest::prop_assert!(!rule.chain.is_empty());
+                proptest::prop_assert!(!rule.line.is_empty());
+            }
+        }
+
+        /// A rule written out the way VANTA writes them is read back as
+        /// the very same rule.
+        #[test]
+        fn a_written_rule_is_read_back_the_same(
+            mut chain in proptest::collection::vec(part(), 1..5),
+            prop in "[A-Z][A-Za-z.]{0,16}",
+            value in "[A-Za-z0-9#]([A-Za-z0-9#,. ]{0,12}[A-Za-z0-9#])?",
+        ) {
+            // The first part has nothing before it to be the child of.
+            chain[0].direct = false;
+            let line = written(&chain, &prop, &value);
+            let rules = parse_rules(&format!("// made by a test\n\n{line}\n"));
+            proptest::prop_assert_eq!(rules.len(), 1, "{}", line);
+            proptest::prop_assert_eq!(&rules[0].chain, &chain);
+            proptest::prop_assert_eq!(&rules[0].prop, &prop);
+            proptest::prop_assert_eq!(&rules[0].value, &value);
+            proptest::prop_assert_eq!(&rules[0].line, &line);
+        }
+
+        /// A type matches by its full name or by its last parts, at a dot.
+        #[test]
+        fn a_type_matches_only_at_a_dot(
+            owner in "([A-Z][a-z]{1,6}\\.){0,3}",
+            name in "[A-Z][a-z]{1,8}",
+            extra in "[a-z]{1,3}",
+        ) {
+            let full = format!("{owner}{name}");
+            proptest::prop_assert!(type_matches(&full, &name));
+            proptest::prop_assert!(type_matches(&full, &full));
+            proptest::prop_assert!(type_matches(&full, ""));
+            let longer = format!("{extra}{name}");
+            proptest::prop_assert!(!type_matches(&full, &longer) || full == longer);
+        }
+    }
 }

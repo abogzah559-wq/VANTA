@@ -201,8 +201,16 @@ pub fn output_size(w: u32, h: u32, max_height: u32) -> (u32, u32) {
 /// The bitrate for a size, frame rate and quality (bits per pixel per frame).
 pub fn bitrate(w: u32, h: u32, fps: u32, bpp: f64) -> u32 {
     let b = f64::from(w) * f64::from(h) * f64::from(fps) * bpp;
-    b.clamp(2_000_000.0, 120_000_000.0) as u32
+    if b.is_nan() {
+        // A quality that is no number (a damaged setting): the least.
+        return MIN_BITRATE;
+    }
+    b.clamp(f64::from(MIN_BITRATE), f64::from(MAX_BITRATE)) as u32
 }
+
+/// The least and the most the video is encoded at, bits a second.
+pub const MIN_BITRATE: u32 = 2_000_000;
+pub const MAX_BITRATE: u32 = 120_000_000;
 
 /// How the capture runs, from its command line.
 #[derive(Debug, Clone, PartialEq)]
@@ -395,5 +403,95 @@ mod tests {
         assert!(u64::from(secs + SEGMENT_SECS) * per <= 512 << 20);
         // A limit too small for anything still keeps the shortest replay.
         assert_eq!(place(Keep::Memory, true, 600, 50_000_000, 64).1, MIN_SECS);
+    }
+
+    #[test]
+    fn a_quality_that_is_no_number_gives_the_least_bitrate_not_none() {
+        assert_eq!(bitrate(2560, 1440, 60, f64::NAN), MIN_BITRATE);
+        assert_eq!(bitrate(2560, 1440, 60, f64::INFINITY), MAX_BITRATE);
+        assert_eq!(bitrate(2560, 1440, 60, -1.0), MIN_BITRATE);
+    }
+
+    proptest::proptest! {
+        /// The encoded size is even both ways, never larger than the
+        /// screen, no taller than the limit, and keeps the screen's shape.
+        #[test]
+        fn the_encoded_size_is_even_within_the_limit_and_the_same_shape(
+            w in 16u32..8000,
+            h in 16u32..5000,
+            max_height in proptest::prop_oneof![proptest::strategy::Just(0u32), 144u32..4400],
+        ) {
+            let (ow, oh) = output_size(w, h, max_height);
+            proptest::prop_assert!(ow % 2 == 0 && oh % 2 == 0);
+            proptest::prop_assert!(ow <= w && oh <= h);
+            if max_height == 0 || h <= max_height {
+                proptest::prop_assert_eq!((ow, oh), (w & !1, h & !1));
+            } else {
+                proptest::prop_assert_eq!(oh, max_height & !1);
+                // Same shape, to within the two pixels evenness may take.
+                let exact = u64::from(w) * u64::from(max_height) / u64::from(h);
+                proptest::prop_assert!(exact - u64::from(ow) <= 1, "{} for {}", ow, exact);
+            }
+        }
+
+        /// The bitrate is always within its bounds, whatever the numbers,
+        /// and a larger picture, a higher frame rate or a better quality
+        /// never lowers it.
+        #[test]
+        fn the_bitrate_is_bounded_and_never_falls_as_the_video_grows(
+            w in 2u32..8000,
+            h in 2u32..5000,
+            fps in 1u32..241,
+            bpp in proptest::num::f64::ANY,
+            more in 0u32..2000,
+        ) {
+            let b = bitrate(w, h, fps, bpp);
+            proptest::prop_assert!((MIN_BITRATE..=MAX_BITRATE).contains(&b), "{}", b);
+            if bpp.is_finite() && bpp >= 0.0 {
+                proptest::prop_assert!(bitrate(w + more, h, fps, bpp) >= b);
+                proptest::prop_assert!(bitrate(w, h + more, fps, bpp) >= b);
+                proptest::prop_assert!(bitrate(w, h, fps + more, bpp) >= b);
+                proptest::prop_assert!(bitrate(w, h, fps, bpp * 2.0) >= b);
+            }
+        }
+
+        /// A replay is never made longer than asked; in memory it stays
+        /// under the limit (the extra piece counted) unless it is already
+        /// the shortest there is; "drive" with a folder never uses memory,
+        /// and with no folder memory is all there is.
+        #[test]
+        fn a_replay_in_memory_stays_under_its_limit(
+            keep in proptest::sample::select(vec![Keep::Auto, Keep::Memory, Keep::Drive]),
+            folder in proptest::bool::ANY,
+            seconds in 1u32..7200,
+            per in 1u64..40_000_000,
+            memory_mb in 0u32..16_384,
+        ) {
+            let (memory, kept) = place(keep, folder, seconds, per, memory_mb);
+            proptest::prop_assert!(kept <= seconds);
+            let limit = u64::from(memory_mb.max(64)) << 20;
+            if memory {
+                proptest::prop_assert!(
+                    kept <= MIN_SECS || u64::from(kept + SEGMENT_SECS) * per <= limit,
+                    "{} s at {} B/s over {} MB", kept, per, memory_mb
+                );
+            } else {
+                proptest::prop_assert_eq!(kept, seconds);
+                proptest::prop_assert!(folder);
+            }
+            match keep {
+                Keep::Memory => proptest::prop_assert!(memory),
+                Keep::Drive => proptest::prop_assert_eq!(memory, !folder),
+                Keep::Auto => {}
+            }
+        }
+
+        /// What a second takes: the video's bits and, with sound, 160 kbit.
+        #[test]
+        fn a_second_of_replay_is_its_bits_over_eight(bits in 0u32..=MAX_BITRATE, sound in proptest::bool::ANY) {
+            let per = bytes_per_sec(bits, sound);
+            proptest::prop_assert_eq!(per, (u64::from(bits) + if sound { 160_000 } else { 0 }) / 8);
+            proptest::prop_assert!(bytes_per_sec(bits, true) >= bytes_per_sec(bits, false));
+        }
     }
 }

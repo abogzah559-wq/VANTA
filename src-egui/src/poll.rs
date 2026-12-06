@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use sysinfo::{
     CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System,
 };
-use tzt_core::{debug, hardware, lhm, logging, microphone, process_list, settings};
+use tzt_core::{debug, hardware, logging, microphone, process_list, readings, settings};
 
 // ── Poll mode ─────────────────────────────────────────────────────────────────
 
@@ -201,7 +201,7 @@ pub struct PollStats {
     pub disk_read_mbps: f64,
     pub disk_write_mbps: f64,
     pub disk_drives: Vec<DriveInfo>,
-    // Motherboard (LHM)
+    // Motherboard
     pub mb_fans: Vec<(String, f64)>,
     pub mb_temps: Vec<(String, f64)>,
     pub mb_voltages: Vec<(String, f64)>,
@@ -236,18 +236,17 @@ pub struct PollStats {
     pub hostname: String,
     pub cpu_model: String,
     pub model_name: String,   // product model, e.g. "ROG GM700TZ"
-    pub system_brand: String, // brand key, e.g. "asus-rog"
     pub gpu_name: String,     // GPU display name, e.g. "AMD Radeon RX 9070 XT"
     pub ram_temp: Option<f64>,
     pub gpu_devices: Vec<(String, f64)>,
     /// The GPU picked in Settings when the sensor service doesn't send it
-    /// (`LhmData::gpu_missing`, #528).
+    /// (`Readings::gpu_missing`, #528).
     pub gpu_missing: Option<String>,
     // Meta
-    pub lhm_connected: bool,
+    pub sensors_connected: bool,
 }
 
-fn lhm_temp_for_model(wmi_model: &str, disk_temps: &[(String, f64)]) -> Option<f64> {
+fn temp_for_model(wmi_model: &str, disk_temps: &[(String, f64)]) -> Option<f64> {
     let needle = wmi_model.trim().to_lowercase();
     if needle.is_empty() {
         return None;
@@ -265,7 +264,7 @@ fn lhm_temp_for_model(wmi_model: &str, disk_temps: &[(String, f64)]) -> Option<f
 // ── Logging helpers ───────────────────────────────────────────────────────────
 
 /// Copies NVML's readings into the GPU fields the sensor service would fill.
-fn fill_from_nvml(data: &mut lhm::LhmData, r: &tzt_core::nvml::NvmlReading) {
+fn fill_from_nvml(data: &mut readings::Readings, r: &tzt_core::nvml::NvmlReading) {
     data.gpu_load = r.load;
     data.gpu_temp = r.temp;
     data.gpu_freq = r.freq;
@@ -366,7 +365,7 @@ fn poll_stats_to_log_payload(
             })
             .collect(),
         system_uptime_secs: s.uptime_secs,
-        lhm_connected: s.lhm_connected,
+        sensors_connected: s.sensors_connected,
         active_profile,
     }
 }
@@ -500,10 +499,7 @@ pub async fn poll_loop(
         .flatten()
         .unwrap_or_default();
     debug::log_debug(&dir, &format!("hardware: model_name={model_name}"));
-    let system_brand: String = tokio::task::spawn_blocking(hardware::detect_system_brand)
-        .await
-        .unwrap_or_default();
-    debug::log_debug(&dir, &format!("hardware: system_brand={system_brand}"));
+
     let gpu_name: String = tokio::task::spawn_blocking(hardware::detect_gpu_name)
         .await
         .ok()
@@ -557,7 +553,7 @@ pub async fn poll_loop(
     let mut process_usage = process_list::UsageTracker::default();
     let mut process_read_failed = false;
     // What the GPU panel last showed — a change is logged (#559).
-    let mut gpu_shown: Option<lhm::GpuShown> = None;
+    let mut gpu_shown: Option<readings::GpuShown> = None;
     // ...at most 10 times an hour, in case a reading flaps (#563).
     let mut gpu_shown_limit = debug::LineLimit::new(10, 3600);
     let media_watcher = tzt_core::media::Watcher::new();
@@ -867,11 +863,11 @@ pub async fn poll_loop(
             cpu_sensors = tzt_core::cpu_sensors::CpuSensors::open();
             cpu_sensors_tried = Instant::now();
         }
-        let mut lhm_data: Option<lhm::LhmData> = None;
+        let mut sensor_data: Option<readings::Readings> = None;
         if let Some(c) = cpu_sensors.as_mut() {
             let r = c.read();
             if r.temp.is_some() || r.power.is_some() {
-                let d = lhm_data.get_or_insert_with(Default::default);
+                let d = sensor_data.get_or_insert_with(Default::default);
                 d.cpu_temp = r.temp;
                 d.cpu_power = r.power;
             }
@@ -879,19 +875,19 @@ pub async fn poll_loop(
         // Windows' own meter is the same counter, with no driver: it is
         // the power shown wherever the PC has one.
         if let Some(w) = power_meter.as_mut().and_then(|m| m.read()) {
-            lhm_data.get_or_insert_with(Default::default).cpu_power = Some(w);
+            sensor_data.get_or_insert_with(Default::default).cpu_power = Some(w);
         }
         if let Some(reading) = nvml.as_ref().and_then(|n| n.read()) {
-            fill_from_nvml(lhm_data.get_or_insert_with(Default::default), &reading);
+            fill_from_nvml(sensor_data.get_or_insert_with(Default::default), &reading);
         } else if let Some(card) = card_sensors.as_ref().and_then(|c| c.read()) {
-            let d = lhm_data.get_or_insert_with(Default::default);
+            let d = sensor_data.get_or_insert_with(Default::default);
             d.gpu_temp = card.temp;
             d.gpu_fan = card.fan;
         }
-        let lhm_connected = lhm_data.is_some();
-        if let Some(data) = &lhm_data {
-            let now = lhm::GpuShown::of(data);
-            if let Some(change) = lhm::gpu_shown_change(gpu_shown.as_ref(), &now) {
+        let sensors_connected = sensor_data.is_some();
+        if let Some(data) = &sensor_data {
+            let now = readings::GpuShown::of(data);
+            if let Some(change) = readings::gpu_shown_change(gpu_shown.as_ref(), &now) {
                 match gpu_shown_limit.check(debug::unix_now_secs()) {
                     debug::LineGate::Write => debug::append_debug_log(&dir, &change),
                     debug::LineGate::MuteUntil(until) => debug::append_debug_log(
@@ -917,14 +913,14 @@ pub async fn poll_loop(
             }
         }
 
-        if let Some(ref lhm) = lhm_data {
+        if let Some(ref data) = sensor_data {
             for (i, drive) in disk_drives.iter_mut().enumerate() {
                 let key = drive.fs.trim_end_matches(['\\', '/']).to_string();
                 if let Some(model) = disk_model_map.get(&key) {
-                    drive.temp = lhm_temp_for_model(model, &lhm.disk_temps);
+                    drive.temp = temp_for_model(model, &data.disk_temps);
                 }
                 if drive.temp.is_none() && !disk_model_map.contains_key(&key) {
-                    drive.temp = lhm.disk_temps.get(i).map(|(_, t)| *t);
+                    drive.temp = data.disk_temps.get(i).map(|(_, t)| *t);
                 }
             }
         }
@@ -987,23 +983,23 @@ pub async fn poll_loop(
             frame_ms: frames.map(|f| f.frame_ms).filter(|m| *m > 0.0),
             fps_low: frames.map(|f| f.low_1pct).filter(|l| *l > 0.0),
             cpu_load,
-            cpu_temp: lhm_data.as_ref().and_then(|l| l.cpu_temp),
+            cpu_temp: sensor_data.as_ref().and_then(|l| l.cpu_temp),
             cpu_freq_mhz,
-            cpu_power: lhm_data.as_ref().and_then(|l| l.cpu_power),
+            cpu_power: sensor_data.as_ref().and_then(|l| l.cpu_power),
             cpu_cores,
-            gpu_load: lhm_data.as_ref().and_then(|l| l.gpu_load),
-            gpu_temp: lhm_data.as_ref().and_then(|l| l.gpu_temp),
-            gpu_hotspot: lhm_data.as_ref().and_then(|l| l.gpu_hotspot),
-            gpu_mem_temp: lhm_data.as_ref().and_then(|l| l.gpu_mem_temp),
-            gpu_freq_mhz: lhm_data.as_ref().and_then(|l| l.gpu_freq),
-            gpu_mem_freq_mhz: lhm_data.as_ref().and_then(|l| l.gpu_mem_freq),
-            gpu_vram_used_mb: lhm_data.as_ref().and_then(|l| l.vram_used),
-            gpu_vram_total_mb: lhm_data.as_ref().and_then(|l| l.vram_total),
-            gpu_power: lhm_data.as_ref().and_then(|l| l.gpu_power),
-            total_gpu_power: lhm_data.as_ref().and_then(|l| l.total_gpu_power),
-            gpu_fan: lhm_data.as_ref().and_then(|l| l.gpu_fan),
-            gpu_d3d_3d: lhm_data.as_ref().and_then(|l| l.gpu_d3d_3d),
-            gpu_d3d_vdec: lhm_data.as_ref().and_then(|l| l.gpu_d3d_vdec),
+            gpu_load: sensor_data.as_ref().and_then(|l| l.gpu_load),
+            gpu_temp: sensor_data.as_ref().and_then(|l| l.gpu_temp),
+            gpu_hotspot: sensor_data.as_ref().and_then(|l| l.gpu_hotspot),
+            gpu_mem_temp: sensor_data.as_ref().and_then(|l| l.gpu_mem_temp),
+            gpu_freq_mhz: sensor_data.as_ref().and_then(|l| l.gpu_freq),
+            gpu_mem_freq_mhz: sensor_data.as_ref().and_then(|l| l.gpu_mem_freq),
+            gpu_vram_used_mb: sensor_data.as_ref().and_then(|l| l.vram_used),
+            gpu_vram_total_mb: sensor_data.as_ref().and_then(|l| l.vram_total),
+            gpu_power: sensor_data.as_ref().and_then(|l| l.gpu_power),
+            total_gpu_power: sensor_data.as_ref().and_then(|l| l.total_gpu_power),
+            gpu_fan: sensor_data.as_ref().and_then(|l| l.gpu_fan),
+            gpu_d3d_3d: sensor_data.as_ref().and_then(|l| l.gpu_d3d_3d),
+            gpu_d3d_vdec: sensor_data.as_ref().and_then(|l| l.gpu_d3d_vdec),
             ram_used: sys.used_memory(),
             ram_total: sys.total_memory(),
             ram_spec: ram_spec.clone(),
@@ -1016,19 +1012,19 @@ pub async fn poll_loop(
             disk_read_mbps,
             disk_write_mbps,
             disk_drives,
-            mb_fans: lhm_data
+            mb_fans: sensor_data
                 .as_ref()
                 .map(|l| l.mb_fans.clone())
                 .unwrap_or_default(),
-            mb_temps: lhm_data
+            mb_temps: sensor_data
                 .as_ref()
                 .map(|l| l.mb_temps.clone())
                 .unwrap_or_default(),
-            mb_voltages: lhm_data
+            mb_voltages: sensor_data
                 .as_ref()
                 .map(|l| l.mb_voltages.clone())
                 .unwrap_or_default(),
-            mb_chip: lhm_data.as_ref().and_then(|l| l.mb_chip.clone()),
+            mb_chip: sensor_data.as_ref().and_then(|l| l.mb_chip.clone()),
             mb_board: mb_board.clone(),
             battery_present,
             battery_charge_pct,
@@ -1044,18 +1040,17 @@ pub async fn poll_loop(
             hostname: hostname.clone(),
             cpu_model: cpu_model.clone(),
             model_name: display_model_name,
-            system_brand: system_brand.clone(),
-            gpu_name: lhm_data
+            gpu_name: sensor_data
                 .as_ref()
                 .and_then(|l| l.gpu_name.clone())
                 .unwrap_or_else(|| gpu_name.clone()),
-            ram_temp: lhm_data.as_ref().and_then(|l| l.ram_temp),
-            gpu_devices: lhm_data
+            ram_temp: sensor_data.as_ref().and_then(|l| l.ram_temp),
+            gpu_devices: sensor_data
                 .as_ref()
                 .map(|l| l.gpu_devices.clone())
                 .unwrap_or_default(),
-            gpu_missing: lhm_data.as_ref().and_then(|l| l.gpu_missing.clone()),
-            lhm_connected,
+            gpu_missing: sensor_data.as_ref().and_then(|l| l.gpu_missing.clone()),
+            sensors_connected,
         };
 
         // Never block: the channel holds 4 samples and only empties when the
@@ -1071,7 +1066,7 @@ pub async fn poll_loop(
         if !first_tick_logged {
             debug::append_debug_log(
                 &dir,
-                &format!("poll: first tick complete lhm_connected={lhm_connected}"),
+                &format!("poll: first tick complete sensors_connected={sensors_connected}"),
             );
             first_tick_logged = true;
         }

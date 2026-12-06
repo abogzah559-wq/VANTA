@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 047c1beadffb07aba4f9f9ad591de921945d8ef98feaf420675051db7926f899 # shrinks to tile = [0, 137, 0], symbol = [76, 0, 0], size = 32, look = Look { mode: Dark, hue: 0.0, strength: 0.0 }

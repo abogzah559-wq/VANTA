@@ -334,9 +334,9 @@ pub(crate) type UpdaterHandles = (
 );
 
 /// Opens the updater window as "just updated" when the installer started
-/// this process, and runs the background update check: 10 s after
-/// start-up, then every 6 h. When a newer version is found and downloaded,
-/// it opens the updater window.
+/// this process, and runs the background update check: once a day at most,
+/// also across restarts, and never while a game is in front. When a newer
+/// version is found and downloaded, it opens the updater window.
 pub(crate) fn start_updater(
     runtime: &tokio::runtime::Runtime,
     dir: &Path,
@@ -364,9 +364,16 @@ pub(crate) fn start_updater(
         loop {
             // Nothing goes over the network while a game is in front: the
             // check waits for the game to leave.
-            while tzt_rig::hub::front().game {
-                tokio::time::sleep(Duration::from_secs(600)).await;
+            while let update_flow::Step::Sleep(secs) = update_flow::next_step(
+                update_flow::last_checked(&dir_upd),
+                debug::unix_now_secs(),
+                tzt_rig::hub::front().game,
+            ) {
+                tokio::time::sleep(Duration::from_secs(secs)).await;
             }
+            // Counted before the answer: a check that fails is not tried
+            // again at every start either.
+            update_flow::set_last_checked(&dir_upd, debug::unix_now_secs());
             let (win2, ctx2) = (win.clone(), ctx.clone());
             let channel = settings.lock_safe().update_channel;
             let outcome = tokio::task::spawn_blocking(move || {
@@ -393,7 +400,9 @@ pub(crate) fn start_updater(
                 }
                 update_flow::Outcome::UpToDate | update_flow::Outcome::Busy => {}
             }
-            tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
+            // Also when the day's stamp could not be written: never a
+            // check right after a check.
+            tokio::time::sleep(Duration::from_secs(60 * 60)).await;
         }
     });
 

@@ -256,6 +256,16 @@ fn vivid(c: [f32; 3]) -> [f32; 3] {
     scale(hls_to_rgb(h, l.max(0.55), s.max(0.75)), 255.0)
 }
 
+/// A symbol's own colour, made no darker than can be read on a dark tile:
+/// a dark red stays red but is no longer lost in the black.
+fn lifted(c: [f32; 3]) -> [f32; 3] {
+    let (h, l, s) = rgb_to_hls(scale(c, 1.0 / 255.0));
+    if l >= 0.5 {
+        return c;
+    }
+    scale(hls_to_rgb(h, 0.5, s), 255.0)
+}
+
 /// The colour of a Tinted look, as the sliders show it.
 pub fn tint_colour(hue: f32, strength: f32) -> [u8; 3] {
     let c = scale(hls_to_rgb(hue, 0.6, strength), 255.0);
@@ -282,7 +292,7 @@ pub fn restyle(img: &RgbaImage, look: &Look) -> RgbaImage {
             let (bg, fg) = match look.mode {
                 Mode::Dark => (
                     ramp([44.0, 44.0, 48.0], [22.0, 22.0, 24.0], y, h),
-                    if neutral { symbol_vivid } else { c },
+                    if neutral { symbol_vivid } else { lifted(c) },
                 ),
                 Mode::Clear => {
                     if g < 0.5 {
@@ -526,6 +536,120 @@ mod tests {
         let ico = ico_bytes(&img);
         let back = largest_ico_entry(&ico).expect("reads back");
         assert_eq!(back.dimensions(), (256, 256));
+    }
+
+    /// A tile of one colour with a round symbol of another in its middle.
+    fn tile_of(tile: [u8; 3], symbol: [u8; 3], size: u32) -> RgbaImage {
+        let mid = (size as f32 - 1.0) / 2.0;
+        let r2 = (size as f32 / 6.0).powi(2);
+        RgbaImage::from_fn(size, size, |x, y| {
+            let (dx, dy) = (x as f32 - mid, y as f32 - mid);
+            let c = if dx * dx + dy * dy < r2 { symbol } else { tile };
+            Rgba([c[0], c[1], c[2], 255])
+        })
+    }
+
+    fn rgb(p: &Rgba<u8>) -> [f32; 3] {
+        [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]
+    }
+
+    fn any_look() -> impl proptest::strategy::Strategy<Value = Look> {
+        use proptest::prelude::*;
+        (proptest::sample::select(Mode::ALL.to_vec()), 0.0f32..=1.0, 0.0f32..=1.0)
+            .prop_map(|(mode, hue, strength)| Look { mode, hue, strength })
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(200))]
+
+        /// Whatever the tile's and the symbol's colours and whatever the
+        /// look, the icon keeps its size, and a symbol that stood out on
+        /// its tile still stands out.
+        #[test]
+        fn a_symbol_stays_readable_on_its_tile_in_every_look(
+            tile in proptest::array::uniform3(0u8..=255),
+            symbol in proptest::array::uniform3(0u8..=255),
+            size in proptest::sample::select(vec![32u32, 48, 64]),
+            look in any_look(),
+        ) {
+            let t = [f32::from(tile[0]), f32::from(tile[1]), f32::from(tile[2])];
+            let s = [f32::from(symbol[0]), f32::from(symbol[1]), f32::from(symbol[2])];
+            proptest::prop_assume!(dist(t, s) >= 150.0);
+            let img = tile_of(tile, symbol, size);
+            let out = restyle(&img, &look);
+            proptest::prop_assert_eq!(out.dimensions(), img.dimensions());
+            let rim = rgb(out.get_pixel(1, size / 2));
+            let mid = rgb(out.get_pixel(size / 2, size / 2));
+            proptest::prop_assert!(
+                dist(rim, mid) >= 90.0,
+                "{:?}: tile {:?} symbol {:?} came out {:?} on {:?}", look, tile, symbol, mid, rim
+            );
+        }
+
+        /// A free-standing symbol keeps its size and its shape (nothing
+        /// clear becomes solid or the other way), and its light and dark
+        /// parts stay apart, in every look.
+        #[test]
+        fn a_free_standing_symbol_keeps_its_shape_in_every_look(
+            light in proptest::array::uniform3(170u8..=255),
+            dark in proptest::array::uniform3(0u8..=70),
+            size in proptest::sample::select(vec![32u32, 48, 64]),
+            look in any_look(),
+        ) {
+            // A bar, light above and dark below, on nothing.
+            let img = RgbaImage::from_fn(size, size, |x, y| {
+                let inside = x >= size * 3 / 8 && x < size * 5 / 8 && y >= size / 4 && y < size * 3 / 4;
+                let c = if y < size / 2 { light } else { dark };
+                Rgba([c[0], c[1], c[2], if inside { 255 } else { 0 }])
+            });
+            let out = restyle(&img, &look);
+            proptest::prop_assert_eq!(out.dimensions(), img.dimensions());
+            for (a, b) in img.pixels().zip(out.pixels()) {
+                proptest::prop_assert_eq!(a[3], b[3]);
+            }
+            let top = rgb(out.get_pixel(size / 2, size / 4 + 2));
+            let bottom = rgb(out.get_pixel(size / 2, size * 3 / 4 - 3));
+            proptest::prop_assert!(
+                dist(top, bottom) >= 40.0,
+                "{:?}: {:?} and {:?} came out {:?} and {:?}", look, light, dark, top, bottom
+            );
+        }
+
+        /// A look's stamp, used in file names, is short, plain and the
+        /// same for the same look.
+        #[test]
+        fn a_looks_stamp_is_a_plain_short_name(look in any_look()) {
+            let stamp = look.stamp();
+            proptest::prop_assert!(!stamp.is_empty() && stamp.len() <= 12);
+            proptest::prop_assert!(stamp.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
+            proptest::prop_assert_eq!(stamp, look.stamp());
+        }
+
+        /// Colours survive the trip to hue, lightness, saturation and back.
+        #[test]
+        fn any_colour_converts_both_ways(c in proptest::array::uniform3(0.0f32..=1.0)) {
+            let (h, l, s) = rgb_to_hls(c);
+            let back = hls_to_rgb(h, l, s);
+            for i in 0..3 {
+                proptest::prop_assert!((c[i] - back[i]).abs() < 2e-3, "{:?} came back {:?}", c, back);
+            }
+        }
+    }
+
+    #[test]
+    fn a_dark_symbol_is_not_lost_on_the_dark_tile() {
+        // Was: a dark red symbol on a green tile came out dark red on black.
+        let out = restyle(
+            &tile_of([0, 137, 0], [76, 0, 0], 32),
+            &Look {
+                mode: Mode::Dark,
+                hue: 0.0,
+                strength: 0.0,
+            },
+        );
+        let (rim, mid) = (rgb(out.get_pixel(1, 16)), rgb(out.get_pixel(16, 16)));
+        assert!(dist(rim, mid) >= 90.0, "{mid:?} on {rim:?}");
+        assert!(mid[0] > mid[1] + 60.0, "still red: {mid:?}");
     }
 
     #[test]

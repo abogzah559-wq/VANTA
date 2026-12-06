@@ -208,6 +208,20 @@ pub fn stopped(host: Host) -> bool {
     STATES.lock_safe()[host.index()].strikes >= LIMIT
 }
 
+/// Whether the end of the process the engine was in counts against the
+/// engine: it lived only `lived` with it. The Settings app is closed by
+/// hand all the time, often moments after it was opened: there only a
+/// crash counts.
+fn counts_against(host: Host, crashed: bool, lived: Duration) -> bool {
+    (host != Host::Settings || crashed) && lived < SOON
+}
+
+/// Whether the engine goes into process `now` (0: not running): it is
+/// wanted, not there already, and the process was not left alone.
+fn may_load(wanted: bool, now: u32, loaded_in: u32, strikes: u32) -> bool {
+    wanted && now != 0 && loaded_in != now && strikes < LIMIT
+}
+
 /// One look at `host`: the engine goes into its process when it is wanted
 /// and not there.
 fn tend(host: Host) {
@@ -226,8 +240,10 @@ fn tend(host: Host) {
                 // The Settings app is closed by hand all the time, often
                 // moments after it was opened: only a crash counts.
                 let crashed = ended::crashed(std::mem::take(&mut state.handle));
-                let counts = host != Host::Settings || crashed;
-                if counts && state.loaded_at.is_some_and(|t| t.elapsed() < SOON) {
+                if state
+                    .loaded_at
+                    .is_some_and(|t| counts_against(host, crashed, t.elapsed()))
+                {
                     state.strikes += 1;
                     log(&format!(
                         "{exe} ended soon after the engine was loaded ({} of {LIMIT})",
@@ -236,7 +252,7 @@ fn tend(host: Host) {
                 }
                 state.loaded_in = 0;
             }
-            if !state.wanted || now == 0 || state.loaded_in == now || state.strikes >= LIMIT {
+            if !may_load(state.wanted, now, state.loaded_in, state.strikes) {
                 return;
             }
         }
@@ -351,6 +367,56 @@ mod ended {
 
 #[cfg(all(test, windows))]
 mod tests {
+    use super::*;
+
+    const HOSTS: [Host; 3] = [Host::Start, Host::Panel, Host::Settings];
+
+    #[test]
+    fn every_process_the_engine_is_given_to_is_one_of_windows_own_shell_programs() {
+        for host in HOSTS {
+            for exe in host.exes() {
+                let path = format!(r"C:\Windows\SystemApps\X\{exe}");
+                assert!(
+                    vanta_shell::is_shell_program(&path, r"C:\Windows"),
+                    "{exe} would be refused by the engine"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn each_host_reads_its_own_rules_file() {
+        let files: std::collections::HashSet<_> = HOSTS.iter().map(|h| h.rules_file()).collect();
+        assert_eq!(files.len(), HOSTS.len());
+        let slots: std::collections::HashSet<_> = HOSTS.iter().map(|h| h.index()).collect();
+        assert_eq!(slots.len(), HOSTS.len());
+    }
+
+    #[test]
+    fn an_early_end_counts_but_closing_settings_by_hand_does_not() {
+        let soon = Duration::from_secs(3);
+        let late = SOON + Duration::from_secs(1);
+        assert!(counts_against(Host::Start, false, soon));
+        assert!(counts_against(Host::Panel, true, soon));
+        assert!(!counts_against(Host::Start, true, late));
+        // Settings: closed by hand right away is nobody's fault.
+        assert!(!counts_against(Host::Settings, false, soon));
+        assert!(counts_against(Host::Settings, true, soon));
+        assert!(!counts_against(Host::Settings, true, late));
+    }
+
+    #[test]
+    fn the_engine_goes_in_once_and_never_after_two_strikes() {
+        assert!(may_load(true, 500, 0, 0));
+        // Not wanted, not running, already in that very process.
+        assert!(!may_load(false, 500, 0, 0));
+        assert!(!may_load(true, 0, 0, 0));
+        assert!(!may_load(true, 500, 500, 0));
+        // The process started again: once more, until it is left alone.
+        assert!(may_load(true, 600, 500, 1));
+        assert!(!may_load(true, 600, 500, LIMIT));
+    }
+
     #[test]
     fn only_a_fault_counts_as_a_crash() {
         assert!(super::ended::is_fault(0xC000_0005));

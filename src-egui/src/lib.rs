@@ -18,6 +18,7 @@ pub mod clock_draw;
 pub mod clock_face;
 pub mod conflicts;
 pub mod counters;
+pub mod data_tidy;
 pub mod dcomp_burst;
 pub mod desktop_click;
 pub mod desktop_icons;
@@ -57,6 +58,8 @@ pub mod picture_dim;
 pub mod poll;
 pub mod problems;
 pub mod ring;
+#[cfg(test)]
+mod rtl_tests;
 pub mod runtime;
 pub mod screen_color;
 pub mod screen_fx;

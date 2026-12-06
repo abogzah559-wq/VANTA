@@ -333,4 +333,27 @@ mod tests {
         assert_eq!(kit.theme, "clear");
         assert!(!kit.clock_on);
     }
+
+    proptest::proptest! {
+        /// The name a new kit gets is never one already taken, and is the
+        /// plain name whenever that one is free.
+        #[test]
+        fn a_new_kits_name_is_always_free(
+            base in "[A-Za-z ]{1,10}",
+            taken in proptest::collection::vec(0u32..12, 0..10),
+        ) {
+            let taken: Vec<Kit> = taken
+                .into_iter()
+                .map(|n| Kit {
+                    name: if n <= 1 { base.clone() } else { format!("{base} {n}") },
+                    ..Kit::default()
+                })
+                .collect();
+            let name = free_name(&base, &taken);
+            proptest::prop_assert!(taken.iter().all(|k| k.name != name));
+            if taken.iter().all(|k| k.name != base) {
+                proptest::prop_assert_eq!(name, base);
+            }
+        }
+    }
 }

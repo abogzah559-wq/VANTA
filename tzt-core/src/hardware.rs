@@ -32,8 +32,6 @@ struct VideoControllerName {
 #[derive(Deserialize, Debug)]
 #[serde(rename = "Win32_ComputerSystem")]
 struct ComputerSystem {
-    #[serde(rename = "Manufacturer")]
-    manufacturer: Option<String>,
     #[serde(rename = "Model")]
     model: Option<String>,
 }
@@ -58,22 +56,6 @@ struct BaseBoardInfo {
     product: Option<String>,
 }
 
-#[cfg(windows)]
-#[derive(Deserialize, Debug, Default)]
-struct PowerShellBrandInfo {
-    #[serde(rename = "computerSystemManufacturer")]
-    computer_system_manufacturer: Option<String>,
-    #[serde(rename = "computerSystemModel")]
-    computer_system_model: Option<String>,
-    #[serde(rename = "productName")]
-    product_name: Option<String>,
-    #[serde(rename = "productVersion")]
-    product_version: Option<String>,
-    #[serde(rename = "baseBoardManufacturer")]
-    base_board_manufacturer: Option<String>,
-    #[serde(rename = "baseBoardProduct")]
-    base_board_product: Option<String>,
-}
 
 #[cfg(windows)]
 #[derive(Deserialize, Debug)]
@@ -272,10 +254,10 @@ fn clean_gpu_names(raw: Vec<String>) -> Vec<String> {
         if name.is_empty() || is_ignored_adapter_name(&name) {
             continue;
         }
-        let norm = crate::lhm::normalize_gpu_name(&name);
+        let norm = crate::readings::normalize_gpu_name(&name);
         if !names
             .iter()
-            .any(|n| crate::lhm::normalize_gpu_name(n) == norm)
+            .any(|n| crate::readings::normalize_gpu_name(n) == norm)
         {
             names.push(name);
         }
@@ -285,7 +267,7 @@ fn clean_gpu_names(raw: Vec<String>) -> Vec<String> {
 
 /// Lists every physical GPU adapter name (virtual/basic display adapters
 /// filtered out, duplicates removed) — the choices for the "displayed GPU"
-/// selector. WMI names match the sidecar's LHM device names.
+/// selector. WMI names, as the readings name the cards.
 /// Prefers WMI; falls back to PowerShell `Get-CimInstance`.
 pub fn detect_gpu_names() -> Vec<String> {
     #[cfg(windows)]
@@ -443,148 +425,6 @@ pub fn detect_gpu_drivers() -> Vec<GpuDriverInfo> {
     #[cfg(not(windows))]
     {
         Vec::new()
-    }
-}
-
-/// Maps OEM/product strings to a canonical brand slug used for logo selection.
-#[cfg(windows)]
-pub fn classify_system_brand(fields: &[&str]) -> &'static str {
-    let normalized: Vec<String> = fields
-        .iter()
-        .map(|v| v.trim().to_ascii_lowercase())
-        .filter(|v| !v.is_empty())
-        .collect();
-
-    let has_any = |needles: &[&str]| {
-        normalized
-            .iter()
-            .any(|v| needles.iter().any(|needle| v.contains(needle)))
-    };
-
-    if has_any(&["alienware"]) {
-        "alienware"
-    } else if has_any(&["razer"]) {
-        "razer"
-    } else if has_any(&["legion"]) {
-        "legion"
-    } else if has_any(&["omen"]) {
-        "omen"
-    } else if has_any(&["predator"]) {
-        "predator"
-    } else if has_any(&["aorus"]) {
-        "aorus"
-    } else if has_any(&["asus", "rog", "republic of gamers"]) {
-        "rog"
-    } else if has_any(&["msi", "micro-star", "micro star"]) {
-        "msi"
-    } else if has_any(&["gigabyte"]) {
-        "gigabyte"
-    } else if has_any(&["asrock"]) {
-        "asrock"
-    } else if has_any(&["corsair"]) {
-        "corsair"
-    } else if has_any(&["nzxt"]) {
-        "nzxt"
-    } else if has_any(&["intel"]) {
-        "intel"
-    } else if has_any(&["dell"]) {
-        "dell"
-    } else if has_any(&["lenovo"]) {
-        "lenovo"
-    } else if has_any(&["hewlett-packard", "hp ", " hp", "hp-"]) {
-        "hp"
-    } else if has_any(&["acer"]) {
-        "acer"
-    } else {
-        "other"
-    }
-}
-
-/// Detects the system brand by querying WMI manufacturer/model/board fields.
-pub fn detect_system_brand() -> String {
-    #[cfg(windows)]
-    {
-        if let Ok(conn) = wmi::WMIConnection::new() {
-            let systems: Vec<ComputerSystem> = conn.query().ok().unwrap_or_default();
-            let products: Vec<ComputerSystemProduct> = conn.query().ok().unwrap_or_default();
-            let boards: Vec<BaseBoardInfo> = conn.query().ok().unwrap_or_default();
-
-            let mut fields = Vec::new();
-            if let Some(s) = systems.first() {
-                if let Some(v) = s.manufacturer.as_deref() {
-                    fields.push(v);
-                }
-                if let Some(v) = s.model.as_deref() {
-                    fields.push(v);
-                }
-            }
-            if let Some(p) = products.first() {
-                if let Some(v) = p.name.as_deref() {
-                    fields.push(v);
-                }
-                if let Some(v) = p.version.as_deref() {
-                    fields.push(v);
-                }
-            }
-            if let Some(b) = boards.first() {
-                if let Some(v) = b.manufacturer.as_deref() {
-                    fields.push(v);
-                }
-                if let Some(v) = b.product.as_deref() {
-                    fields.push(v);
-                }
-            }
-
-            if !fields.is_empty() {
-                return classify_system_brand(&fields).to_string();
-            }
-        }
-
-        let output = run_hidden_command(
-      "powershell",
-      &[
-        "-NoProfile",
-        "-Command",
-        "$cs = Get-CimInstance Win32_ComputerSystem; $csp = Get-CimInstance Win32_ComputerSystemProduct; $bb = Get-CimInstance Win32_BaseBoard; [pscustomobject]@{ computerSystemManufacturer = $cs.Manufacturer; computerSystemModel = $cs.Model; productName = $csp.Name; productVersion = $csp.Version; baseBoardManufacturer = $bb.Manufacturer; baseBoardProduct = $bb.Product } | ConvertTo-Json -Compress",
-      ],
-    );
-
-        if let Ok(out) = output {
-            if out.status.success() {
-                let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                if let Ok(info) = serde_json::from_str::<PowerShellBrandInfo>(&raw) {
-                    let mut fields = Vec::new();
-                    if let Some(v) = info.computer_system_manufacturer.as_deref() {
-                        fields.push(v);
-                    }
-                    if let Some(v) = info.computer_system_model.as_deref() {
-                        fields.push(v);
-                    }
-                    if let Some(v) = info.product_name.as_deref() {
-                        fields.push(v);
-                    }
-                    if let Some(v) = info.product_version.as_deref() {
-                        fields.push(v);
-                    }
-                    if let Some(v) = info.base_board_manufacturer.as_deref() {
-                        fields.push(v);
-                    }
-                    if let Some(v) = info.base_board_product.as_deref() {
-                        fields.push(v);
-                    }
-                    if !fields.is_empty() {
-                        return classify_system_brand(&fields).to_string();
-                    }
-                }
-            }
-        }
-
-        "other".to_string()
-    }
-
-    #[cfg(not(windows))]
-    {
-        "other".to_string()
     }
 }
 
@@ -1353,7 +1193,7 @@ mod windows_tests {
 // --- Disk letter → model map -----------------------------------------------
 
 /// Returns a map from drive letter (e.g. `"C:"`) to physical disk model name
-/// (e.g. `"Samsung SSD 980 PRO"`).  Used to match LHM temperature readings to
+/// (e.g. `"Samsung SSD 980 PRO"`).  Used to match temperature readings to
 /// sysinfo volumes without relying on fragile index ordering.
 ///
 /// Queries three WMI association tables and joins them in memory:
@@ -1641,8 +1481,8 @@ fn try_disk_type_map_via_shell() -> Option<std::collections::HashMap<String, Dis
 #[cfg(all(test, windows))]
 mod tests {
     use super::{
-        classify_system_brand, clean_gpu_names, driver_age_days, first_ipv4_gateway,
-        gpu_name_score, map_memory_type, pick_best_gpu_name, ram_data_rate,
+        clean_gpu_names, driver_age_days, first_ipv4_gateway, gpu_name_score, map_memory_type,
+        pick_best_gpu_name, ram_data_rate,
     };
 
     // map_memory_type
@@ -1731,56 +1571,6 @@ mod tests {
     fn map_memory_type_returns_none_for_unknown_codes() {
         assert_eq!(map_memory_type(1), None);
         assert_eq!(map_memory_type(255), None);
-    }
-
-    #[test]
-    fn classify_system_brand_recognizes_rog_aliases() {
-        assert_eq!(classify_system_brand(&["ASUSTeK COMPUTER INC."]), "rog");
-        assert_eq!(classify_system_brand(&["Republic of Gamers"]), "rog");
-    }
-
-    #[test]
-    fn classify_system_brand_recognizes_product_lines_before_oem() {
-        assert_eq!(
-            classify_system_brand(&["Dell Inc.", "Alienware Aurora R16"]),
-            "alienware"
-        );
-        assert_eq!(
-            classify_system_brand(&["LENOVO", "Legion T7 34IRZ8"]),
-            "legion"
-        );
-        assert_eq!(
-            classify_system_brand(&["HP", "OMEN 45L Desktop GT22"]),
-            "omen"
-        );
-        assert_eq!(
-            classify_system_brand(&["Acer", "Predator Orion 7000"]),
-            "predator"
-        );
-        assert_eq!(
-            classify_system_brand(&["Gigabyte Technology Co., Ltd.", "AORUS MODEL X"]),
-            "aorus"
-        );
-    }
-
-    #[test]
-    fn classify_system_brand_recognizes_oem_brands() {
-        assert_eq!(
-            classify_system_brand(&["Micro-Star International Co., Ltd"]),
-            "msi"
-        );
-        assert_eq!(
-            classify_system_brand(&["Gigabyte Technology Co., Ltd."]),
-            "gigabyte"
-        );
-        assert_eq!(classify_system_brand(&["Razer"]), "razer");
-        assert_eq!(classify_system_brand(&["NZXT"]), "nzxt");
-        assert_eq!(classify_system_brand(&["Corsair"]), "corsair");
-    }
-
-    #[test]
-    fn classify_system_brand_falls_back_to_other() {
-        assert_eq!(classify_system_brand(&["Some Unknown Vendor"]), "other");
     }
 
     #[test]

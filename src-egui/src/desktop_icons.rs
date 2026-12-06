@@ -233,7 +233,7 @@ pub fn scan(taskbar: bool) -> Vec<App> {
             ));
         }
     }
-    let originals = file("app-icons-4");
+    let originals = file(crate::data_tidy::ICONS);
     for (dir, locked, on_taskbar) in places {
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;

@@ -88,7 +88,7 @@ impl TztRigApp {
             self.dialogs.status_win.clone(),
             self.dialogs.status_refreshing.clone(),
             self.dir.as_ref().clone(),
-            self.runtime.latest.lhm_connected,
+            self.runtime.latest.sensors_connected,
             false,
             ctx.clone(),
         );

@@ -766,4 +766,53 @@ mod tests {
         };
         assert_eq!(pull(r, Edges::ALL, &lines, 14).0, -3);
     }
+
+    fn rect() -> impl proptest::strategy::Strategy<Value = Rect> {
+        use proptest::prelude::*;
+        (-3000i32..3000, -3000i32..3000, 1i32..2500, 1i32..2500).prop_map(|(left, top, w, h)| Rect {
+            left,
+            top,
+            right: left + w,
+            bottom: top + h,
+        })
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(256))]
+
+        /// A window is never pulled further than the reach, an edge that
+        /// does not move pulls nothing, and a window that has been pulled
+        /// sits on a line and is not pulled again.
+        #[test]
+        fn a_pull_is_short_lands_on_a_line_and_is_not_repeated(
+            r in rect(),
+            others in proptest::collection::vec(rect(), 0..6),
+            reach in 0i32..40,
+        ) {
+            let mut lines = Lines::default();
+            for o in &others {
+                lines.add(*o);
+            }
+            let still = Edges { left: false, top: false, right: false, bottom: false };
+            proptest::prop_assert_eq!(pull(r, still, &lines, reach), (0, 0));
+
+            let (dx, dy) = pull(r, Edges::ALL, &lines, reach);
+            proptest::prop_assert!(dx.abs() <= reach && dy.abs() <= reach);
+            if dx != 0 {
+                let on = |x: i32| lines.upright.iter().any(|l| l.at == x);
+                proptest::prop_assert!(on(r.left + dx) || on(r.right + dx));
+            }
+            if dy != 0 {
+                let on = |y: i32| lines.level.iter().any(|l| l.at == y);
+                proptest::prop_assert!(on(r.top + dy) || on(r.bottom + dy));
+            }
+            // One axis at a time: moving along one never changes which
+            // lines the window is beside by more than the reach allows,
+            // so each is checked alone.
+            let across = Rect { left: r.left + dx, right: r.right + dx, ..r };
+            proptest::prop_assert_eq!(pull(across, Edges::ALL, &lines, reach).0, 0);
+            let down = Rect { top: r.top + dy, bottom: r.bottom + dy, ..r };
+            proptest::prop_assert_eq!(pull(down, Edges::ALL, &lines, reach).1, 0);
+        }
+    }
 }

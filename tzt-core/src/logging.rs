@@ -789,7 +789,7 @@ mod tests {
             },
             top_processes: vec![],
             system_uptime_secs: 0,
-            lhm_connected: true,
+            sensors_connected: true,
             active_profile: None,
         }
     }

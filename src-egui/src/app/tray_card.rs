@@ -17,12 +17,9 @@
 use crate::TztRigApp;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
-use tzt_core::microphone;
 use tzt_rig::dialog_reveal::DialogReveal;
 use tzt_rig::lock_ext::LockSafe;
-use tzt_rig::menu_icons;
 use tzt_rig::theme;
-use tzt_rig::windows::ui_kit;
 
 #[cfg(windows)]
 use tzt_rig::{geometry, win_opacity};
@@ -93,7 +90,7 @@ pub(crate) fn watchdog(anchor: &TrayAnchor, ctx: &egui::Context) {
 
 const ID: &str = "tray_card";
 const TITLE: &str = "VANTA \u{2014} Tray card";
-const CARD_W: f32 = 380.0;
+const CARD_W: f32 = 200.0;
 const MARGIN: f32 = 10.0;
 const TITLE_H: f32 = 22.0;
 
@@ -105,33 +102,6 @@ pub(crate) struct TrayCard {
     /// Frames in a row drawn with the window visible — Windows only reports
     /// it visible a frame or so after egui shows it.
     shown_frames: u32,
-    /// The microphone glyph as textures, one per state (none / on / muted),
-    /// made the first time each is shown (#425).
-    mic_icons: [Option<egui::TextureHandle>; 3],
-    /// The live meter beside the glyph while the microphone is on (#427);
-    /// its stream closes by itself a second after the card hides.
-    mic_meter: Option<microphone::Meter>,
-}
-
-impl TrayCard {
-    /// The tray menu's microphone glyph for `state` (`None` = no
-    /// microphone, `Some(muted)`), as an egui texture.
-    fn mic_icon(&mut self, ctx: &egui::Context, state: Option<bool>) -> egui::TextureHandle {
-        let slot = match state {
-            None => 0,
-            Some(false) => 1,
-            Some(true) => 2,
-        };
-        self.mic_icons[slot]
-            .get_or_insert_with(|| {
-                ctx.load_texture(
-                    format!("tray-card-mic-{slot}"),
-                    menu_icons::microphone_image(state),
-                    egui::TextureOptions::LINEAR,
-                )
-            })
-            .clone()
-    }
 }
 
 /// Content height: the title row only.
@@ -185,7 +155,6 @@ impl TztRigApp {
             return;
         };
         tzt_rig::counters::count("tray card open");
-        tzt_rig::poll::looked();
 
         let visible = self.tray_card.reveal.visible(ID);
         self.tray_card.shown_frames = if visible {
@@ -194,24 +163,6 @@ impl TztRigApp {
             0
         };
         let recording = self.recording.active;
-        let mic_state = self.microphone;
-        let mic_icon = self.tray_card.mic_icon(ctx, mic_state);
-        // The meter only while the microphone is on — muted, the red glyph
-        // says it all and no stream is opened (#427).
-        let mic_level = if mic_state == Some(false) {
-            let device = self.current_settings.lock_safe().microphone_device.clone();
-            let meter = self
-                .tray_card
-                .mic_meter
-                .get_or_insert_with(|| microphone::Meter::new(device.clone()));
-            if meter.device() != device.as_deref() {
-                *meter = microphone::Meter::new(device);
-            }
-            Some(meter.level())
-        } else {
-            None
-        };
-        let dc = theme::DialogColors::dark();
         let builder = egui::ViewportBuilder::default()
             .with_title(TITLE)
             .with_inner_size([CARD_W, card_height()])
@@ -246,24 +197,6 @@ impl TztRigApp {
                                     .color(egui::Color32::from_rgb(0xff, 0x55, 0x55)),
                             );
                         }
-                        // The microphone's state as the menu's own glyph:
-                        // green on, red muted, grey none (#425).
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add(
-                                egui::Image::new(egui::load::SizedTexture::from_handle(&mic_icon))
-                                    .fit_to_exact_size(egui::vec2(18.0, 18.0)),
-                            )
-                            .on_hover_text(match mic_state {
-                                None => "No microphone",
-                                Some(false) => "Microphone on",
-                                Some(true) => "Microphone muted",
-                            });
-                            if let Some(level) = mic_level {
-                                ui.add_space(2.0);
-                                ui_kit::meter(ui, &dc, "tray_card_mic", level, 72.0)
-                                    .on_hover_text("What the microphone hears");
-                            }
-                        });
                     });
                 });
         });

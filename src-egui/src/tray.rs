@@ -9,7 +9,7 @@ use tray_icon::{
     menu::{CheckMenuItem, IconMenuItem, Menu, MenuId, PredefinedMenuItem, Submenu},
     Icon, TrayIconBuilder,
 };
-use tzt_core::lhm;
+use tzt_core::readings;
 
 /// Commands sent from the tray-polling thread to the UI thread.
 #[derive(Debug, PartialEq, Eq)]
@@ -61,15 +61,15 @@ pub fn gpu_choice_from_menu_id(id: &MenuId) -> Option<Option<String>> {
 
 /// Index of the listed adapter matching `preferred` (`Settings.preferred_gpu`),
 /// or `None` for Automatic — when unset or matching no listed adapter. Uses
-/// the same WMI/LHM-tolerant matching as the poll loop's GPU selection
+/// the same spelling-tolerant matching as the poll loop's GPU selection
 /// (exact normalized name first), so the tick agrees with what's displayed.
 pub fn selected_gpu_index(names: &[String], preferred: Option<&str>) -> Option<usize> {
     let pref = preferred?;
-    let pref_norm = lhm::normalize_gpu_name(pref);
+    let pref_norm = readings::normalize_gpu_name(pref);
     names
         .iter()
-        .position(|n| lhm::normalize_gpu_name(n) == pref_norm)
-        .or_else(|| names.iter().position(|n| lhm::gpu_names_match(n, pref)))
+        .position(|n| readings::normalize_gpu_name(n) == pref_norm)
+        .or_else(|| names.iter().position(|n| readings::gpu_names_match(n, pref)))
 }
 
 /// The tray "GPU" submenu: an "Automatic" row plus one check row per adapter.
@@ -647,8 +647,8 @@ mod tests {
     }
 
     #[test]
-    fn selected_gpu_index_tolerates_lhm_spelling() {
-        // Saved from the GPU panel's click dots (LHM name, no "(TM)").
+    fn selected_gpu_index_tolerates_another_spelling() {
+        // Saved from the GPU panel's click dots (a name without "(TM)").
         assert_eq!(
             selected_gpu_index(&g14(), Some("AMD Radeon 890M Graphics")),
             Some(0)

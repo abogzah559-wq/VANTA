@@ -5,7 +5,9 @@
 //! Two guards keep that from happening:
 //!
 //! * the engine is only loaded on Windows builds it was tried on
-//!   ([`TESTED_BUILDS`], the one place they are listed);
+//!   ([`TESTED_BUILDS`], the one place they are listed), or on the one
+//!   build the user said to try it on, at their own risk: there the
+//!   breaker's trip also takes that word back;
 //! * when Explorer dies within [`WINDOW_SECS`] of the engine being loaded,
 //!   [`LIMIT`] times in a row, the breaker trips: nothing is loaded any more
 //!   until the user asks for another try. The count is kept on disk, so it
@@ -44,10 +46,12 @@ pub enum Blocked {
 }
 
 /// What a Windows build gets, before the breaker is looked at.
-pub fn build_gate(build: u32) -> Result<(), Blocked> {
+/// `own_risk`: the build the user said to try the engine on (0: none). A
+/// Windows update is another build, and asks again.
+pub fn build_gate(build: u32, own_risk: u32) -> Result<(), Blocked> {
     if build < 22000 {
         Err(Blocked::Windows10)
-    } else if TESTED_BUILDS.contains(&build) {
+    } else if TESTED_BUILDS.contains(&build) || own_risk == build {
         Ok(())
     } else {
         Err(Blocked::UntestedBuild(build))
@@ -78,6 +82,10 @@ pub struct Breaker {
     /// Early deaths in a row.
     pub strikes: u32,
     pub tripped: bool,
+    /// The untried Windows build the user said to try the engine on (0:
+    /// none), and whether such a try ended with the breaker tripping.
+    pub own_risk: u32,
+    pub own_risk_failed: bool,
 }
 
 impl Breaker {
@@ -104,7 +112,15 @@ impl Breaker {
             self.strikes = 0;
         }
         if self.strikes >= LIMIT && !self.tripped {
-            self.tripped = true;
+            if self.own_risk != 0 {
+                // A try on an untried build that went wrong: off again,
+                // as it was, until the user asks once more.
+                self.own_risk = 0;
+                self.own_risk_failed = true;
+                self.strikes = 0;
+            } else {
+                self.tripped = true;
+            }
             return true;
         }
         false
@@ -123,7 +139,25 @@ impl Breaker {
 
     /// The user asks for another try.
     pub fn retry(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            own_risk: self.own_risk,
+            ..Self::default()
+        };
+    }
+
+    /// The user says to try the engine on `build`, which it was not tried
+    /// on. The count starts over.
+    pub fn try_on(&mut self, build: u32) {
+        *self = Self {
+            own_risk: build,
+            ..Self::default()
+        };
+    }
+
+    /// The user takes that word back.
+    pub fn stop_trying(&mut self) {
+        self.own_risk = 0;
+        self.own_risk_failed = false;
     }
 }
 
@@ -166,11 +200,35 @@ fn with<R>(f: impl FnOnce(&mut Breaker) -> R) -> R {
 
 /// Whether the engine may be loaded now.
 pub fn allowed() -> Result<(), Blocked> {
-    build_gate(build())?;
-    if with(|b| b.tripped) {
+    let (own_risk, tripped) = with(|b| (b.own_risk, b.tripped));
+    build_gate(build(), own_risk)?;
+    if tripped {
         return Err(Blocked::Tripped);
     }
     Ok(())
+}
+
+/// True while the engine runs on a build it was not tried on, because the
+/// user said so.
+pub fn at_own_risk() -> bool {
+    let b = build();
+    !TESTED_BUILDS.contains(&b) && with(|r| r.own_risk) == b
+}
+
+/// True when a try on an untried build ended with the breaker stopping it.
+pub fn own_risk_failed() -> bool {
+    with(|b| b.own_risk_failed)
+}
+
+/// The user says to try the engine on this Windows build.
+pub fn try_at_own_risk() {
+    let b = build();
+    with(|r| r.try_on(b));
+}
+
+/// The user takes that back: the engine is off on this build again.
+pub fn stop_trying() {
+    with(Breaker::stop_trying);
 }
 
 /// True while the breaker is tripped.
@@ -299,10 +357,128 @@ mod tests {
 
     #[test]
     fn only_tried_builds_of_windows_11_get_the_engine() {
-        assert_eq!(build_gate(19045), Err(Blocked::Windows10));
-        assert_eq!(build_gate(22631), Err(Blocked::UntestedBuild(22631)));
+        assert_eq!(build_gate(19045, 0), Err(Blocked::Windows10));
+        assert_eq!(build_gate(22631, 0), Err(Blocked::UntestedBuild(22631)));
         for b in TESTED_BUILDS {
-            assert_eq!(build_gate(*b), Ok(()));
+            assert_eq!(build_gate(*b, 0), Ok(()));
         }
+    }
+
+    #[test]
+    fn an_untried_build_gets_the_engine_only_when_the_user_said_to_try_that_build() {
+        assert_eq!(build_gate(22631, 22631), Ok(()));
+        // After a Windows update the build is another one: asked again.
+        assert_eq!(build_gate(26100, 22631), Err(Blocked::UntestedBuild(26100)));
+        // Never on Windows 10, whatever was said.
+        assert_eq!(build_gate(19045, 19045), Err(Blocked::Windows10));
+    }
+
+    #[test]
+    fn a_try_on_an_untried_build_that_goes_wrong_is_off_again_by_itself() {
+        let mut b = Breaker::default();
+        b.try_on(22631);
+        b.loaded(100, 1000);
+        assert!(!b.gone(1010, false));
+        b.loaded(200, 1020);
+        assert!(b.gone(1030, false));
+        // Not tripped for good: simply not tried any more, and it says why.
+        assert_eq!(b.own_risk, 0);
+        assert!(b.own_risk_failed);
+        assert!(!b.tripped);
+        assert_eq!(build_gate(22631, b.own_risk), Err(Blocked::UntestedBuild(22631)));
+        // Asking once more starts clean.
+        b.try_on(22631);
+        assert!(!b.own_risk_failed);
+        assert_eq!(b.strikes, 0);
+    }
+
+    proptest::proptest! {
+        /// Whatever happens in whatever order, the breaker trips exactly
+        /// when Explorer died early, unexpectedly, LIMIT times in a row,
+        /// and never a second time until another try is asked for.
+        #[test]
+        fn the_breaker_trips_only_on_enough_early_deaths_in_a_row(
+            ops in proptest::collection::vec((0u8..4, 0u64..200, proptest::bool::ANY), 0..80)
+        ) {
+            let mut b = Breaker::default();
+            let mut now = 1000u64;
+            // The model: early unexpected deaths in a row.
+            let mut run = 0u32;
+            let mut tripped = false;
+            for (op, dt, flag) in ops {
+                now += dt;
+                match op {
+                    0 => b.loaded(u32::try_from(now).unwrap_or(1), now),
+                    1 => {
+                        let had = b.pid != 0;
+                        let early = now.saturating_sub(b.at) <= WINDOW_SECS;
+                        let was_tripped = b.tripped;
+                        let tripped_now = b.gone(now, flag);
+                        if had && !flag {
+                            run = if early { run + 1 } else { 0 };
+                        }
+                        let should = had && !flag && run >= LIMIT && !was_tripped;
+                        proptest::prop_assert_eq!(tripped_now, should);
+                        tripped |= should;
+                        proptest::prop_assert_eq!(b.pid, 0);
+                    }
+                    2 => {
+                        if b.alive(now) {
+                            run = 0;
+                        }
+                    }
+                    _ => {
+                        b.retry();
+                        run = 0;
+                        tripped = false;
+                    }
+                }
+                proptest::prop_assert_eq!(b.strikes, run);
+                // Once tripped it stays so, whatever comes after, until
+                // another try is asked for.
+                proptest::prop_assert_eq!(b.tripped, tripped);
+                proptest::prop_assert_eq!(b.own_risk, 0);
+            }
+        }
+
+        /// On a build the user said to try, things going wrong never trip
+        /// the breaker for good: the try is simply over, and says so.
+        #[test]
+        fn a_try_at_ones_own_risk_ends_itself_and_never_trips_for_good(
+            build in 22000u32..30000,
+            deaths in proptest::collection::vec((0u64..120, proptest::bool::ANY), 1..40)
+        ) {
+            let mut b = Breaker::default();
+            b.try_on(build);
+            let mut now = 1000u64;
+            for (lived, expected) in deaths {
+                if b.own_risk == 0 {
+                    break;
+                }
+                b.loaded(7, now);
+                now += lived;
+                let ended = b.gone(now, expected);
+                proptest::prop_assert!(!b.tripped);
+                proptest::prop_assert_eq!(ended, b.own_risk == 0);
+                proptest::prop_assert_eq!(b.own_risk_failed, b.own_risk == 0);
+                now += 5;
+            }
+            proptest::prop_assert!(b.own_risk == 0 || b.own_risk == build);
+        }
+    }
+
+    #[test]
+    fn another_try_after_a_trip_keeps_the_word_given_for_this_build() {
+        let mut b = Breaker {
+            own_risk: 22631,
+            tripped: true,
+            strikes: 2,
+            ..Breaker::default()
+        };
+        b.retry();
+        assert_eq!(b.own_risk, 22631);
+        assert!(!b.tripped);
+        b.stop_trying();
+        assert_eq!(b.own_risk, 0);
     }
 }
