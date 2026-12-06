@@ -1164,6 +1164,7 @@ The icon library can't be reached right now. The shapes you already chose keep w
 The icon library answered with something unexpected. Try again in a moment.	ردّت مكتبة الأيقونات بشيء غير متوقع. حاول بعد قليل.
 No shapes with that name. Try another word.	لا أيقونات بهذا الاسم. جرّب كلمة أخرى.
 {} shapes	{} أيقونة
+{} shapes for “{}”	{} أيقونة لـ«{}»
 Shapes from Iconify's open collections (MIT, Apache 2.0, CC0, ISC). A shape you choose is kept on this PC.	الأيقونات من مجموعات Iconify المفتوحة (MIT و Apache 2.0 و CC0 و ISC). ما تختاره يُحفظ على جهازك ويعمل بلا إنترنت.
 This shape is a logo and keeps its own colours.	هذه الأيقونة شعار بألوانه الأصلية، فلا يتغيّر لونها.
 Tile	الخلفية

@@ -42,6 +42,8 @@ pub mod hdr_cal;
 pub mod hotkey;
 pub mod hub;
 pub mod i18n;
+pub mod icon_index;
+pub mod icon_loader;
 pub mod icon_looks;
 pub mod icon_pack;
 pub mod iconify;

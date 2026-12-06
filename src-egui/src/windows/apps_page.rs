@@ -682,7 +682,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
         });
     }
     if let Some(app) = open.and_then(|k| apps.iter().find(|a| a.key == k)) {
-        st.editor = Some(Editor::open(app, &st.saved));
+        st.editor = Some(Editor::open(app, &st.saved, &ctx));
     }
     if suggest_now && st.suggest.is_none() && st.editor.is_none() {
         st.suggest = Some(apps_suggest::start(&apps, &st.saved, &ctx));

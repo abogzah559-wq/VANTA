@@ -7,6 +7,8 @@ use crate::desktop_icons::{App, Choice, Saved};
 use crate::glyph_icon::{self, Glyph, Shape};
 use crate::i18n::{tr, trf};
 use crate::icon_looks::{self, Look, Mode};
+use crate::icon_index::{self, Index};
+use crate::icon_loader::{Loader, Want};
 use crate::iconify::{self, Failed, Hit};
 use crate::theme::{self, DialogColors};
 use crate::windows::ui_kit::{self, Icon};
@@ -26,8 +28,8 @@ const BIG: u32 = 192;
 const THUMB: u32 = 68;
 /// How long typing must rest before the library is asked.
 const REST: Duration = Duration::from_millis(300);
-/// Shapes fetched at once.
-const FETCHES: usize = 6;
+/// Results this PC's list of names gives for one search.
+const LOCAL: usize = 120;
 /// Results shown at first, and added each time the end comes into view.
 const PAGE: usize = 40;
 
@@ -78,18 +80,34 @@ pub struct Editor {
     pane: Pane,
     /// The colour being mixed by hand, as hue, strength and brightness.
     mixing: Option<(Part, [f32; 3])>,
+    /// What the search box holds: the app's full name until the user types.
     query: String,
     /// The words are still the app's name, not the user's.
     auto: bool,
+    /// The app's name as searched, widest first (`iconify::steps`).
+    steps: Vec<String>,
+    /// Which of the steps the results shown are for.
+    step: usize,
     typed: Option<Instant>,
     /// The words the results shown (or awaited) are for.
     asked: Option<String>,
+    /// The words the library itself was last asked.
+    remote_asked: Option<String>,
     search: Search,
     search_rx: Option<mpsc::Receiver<SearchAnswer>>,
+    /// The library's names carried in the app (until unpacked: none).
+    index: Option<Arc<Index>>,
+    index_rx: Option<mpsc::Receiver<Index>>,
+    /// What that list found for the words asked: shown at once.
+    local: Vec<Hit>,
     svgs: HashMap<String, Svg>,
-    svg_tx: mpsc::Sender<(String, Option<String>)>,
-    svg_rx: mpsc::Receiver<(String, Option<String>)>,
-    fetching: usize,
+    /// Makes shapes ready off this thread; ends with the editor.
+    loader: Loader,
+    /// The shapes this frame asked for, sent together.
+    wanted: Vec<Want>,
+    /// When the words last changed (how fast the first row comes).
+    asked_at: Instant,
+    first_row: Option<Duration>,
     shown: usize,
     textures: HashMap<String, egui::TextureHandle>,
     /// The app's own icon at the preview's size.
@@ -109,25 +127,32 @@ fn tab_for(choice: &Choice) -> Tab {
 }
 
 impl Editor {
-    pub fn open(app: &App, saved: &Saved) -> Editor {
-        let (svg_tx, svg_rx) = mpsc::channel();
+    pub fn open(app: &App, saved: &Saved, ctx: &egui::Context) -> Editor {
         let choice = saved.apps.get(&app.key).cloned().unwrap_or_default();
+        let wake = ctx.clone();
         let mut ed = Editor {
             key: app.key.clone(),
             closing: false,
             tab: tab_for(&choice),
             pane: Pane::Shapes,
             mixing: None,
-            query: iconify::query_for(&app.name),
+            query: app.name.trim().to_owned(),
             auto: true,
+            steps: iconify::steps(&app.name),
+            step: 0,
             typed: None,
             asked: None,
+            remote_asked: None,
             search: Search::Idle,
             search_rx: None,
+            index: None,
+            index_rx: None,
+            local: Vec::new(),
             svgs: HashMap::new(),
-            svg_tx,
-            svg_rx,
-            fetching: 0,
+            loader: Loader::new(THUMB, move || wake.request_repaint()),
+            wanted: Vec::new(),
+            asked_at: Instant::now(),
+            first_row: None,
             shown: PAGE,
             textures: HashMap::new(),
             big: image::imageops::resize(
@@ -148,6 +173,7 @@ impl Editor {
             };
             if let Ok(q) = std::env::var("TZT_RIG_APP_QUERY") {
                 ed.query = q;
+                ed.auto = false;
             }
             if std::env::var("TZT_RIG_APP_PANE").as_deref() == Ok("colours") {
                 ed.pane = Pane::Colours;
@@ -159,30 +185,41 @@ impl Editor {
         ed
     }
 
-    /// Asks for a shape's SVG unless it is here or on its way. `false` when
-    /// it has to wait for a free fetch.
-    fn want(&mut self, id: &str, ctx: &egui::Context) -> bool {
-        if self.svgs.contains_key(id) {
-            return true;
+    /// Asks for a shape unless it is here or on its way. Everything asked
+    /// for in one frame goes to the loader together, so shapes still to be
+    /// fetched come several in one request.
+    fn want(&mut self, id: &str, palette: bool) {
+        if !self.svgs.contains_key(id) {
+            self.svgs.insert(id.to_owned(), Svg::Loading);
+            self.wanted.push((id.to_owned(), palette));
         }
-        if let Some(svg) = iconify::kept_svg(id) {
-            self.svgs.insert(id.to_owned(), Svg::Ready(Arc::new(svg)));
-            return true;
+    }
+
+    /// The words searched now: the step of the app's name being tried, or
+    /// what the user typed.
+    fn words(&self) -> String {
+        if self.auto {
+            self.steps.get(self.step).cloned().unwrap_or_default()
+        } else {
+            iconify::tidy(&self.query)
         }
-        if self.fetching >= FETCHES {
-            return false;
+    }
+
+    /// Unpacks the list of names carried in the app, off this thread. Once
+    /// per editor; it goes when the editor closes.
+    fn read_names(&mut self, ctx: &egui::Context) {
+        if self.index.is_some() || self.index_rx.is_some() {
+            return;
         }
-        self.fetching += 1;
-        self.svgs.insert(id.to_owned(), Svg::Loading);
-        let (tx, ctx, id) = (self.svg_tx.clone(), ctx.clone(), id.to_owned());
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
         let _ = std::thread::Builder::new()
-            .name("icon-shape".into())
+            .name("icon-names".into())
             .spawn(move || {
-                let svg = iconify::svg(&id).ok();
-                let _ = tx.send((id, svg));
+                let _ = tx.send(icon_index::bundled());
                 ctx.request_repaint();
             });
-        true
+        self.index_rx = Some(rx);
     }
 
     fn svg(&self, id: &str) -> Option<Arc<String>> {
@@ -192,44 +229,95 @@ impl Editor {
         }
     }
 
-    /// Takes in what the fetches and the search brought, and asks the
-    /// library once typing has rested.
+    /// Takes in what the loader, the list of names and the search brought.
+    /// The list on this PC answers at once; the library itself is asked
+    /// once typing has rested, and what only it found is added after.
     fn pump(&mut self, ctx: &egui::Context) {
-        while let Ok((id, svg)) = self.svg_rx.try_recv() {
-            self.fetching = self.fetching.saturating_sub(1);
+        if !self.wanted.is_empty() {
+            self.loader.ask(std::mem::take(&mut self.wanted));
+        }
+        for ready in self.loader.take() {
+            if let Some(img) = &ready.thumb {
+                let key = format!("thumb|{}", ready.id);
+                self.texture(ctx, key, || Some(img.clone()));
+            }
             self.svgs.insert(
-                id,
-                match svg {
-                    Some(s) => Svg::Ready(Arc::new(s)),
+                ready.id,
+                match ready.svg {
+                    Some(s) => Svg::Ready(s),
                     None => Svg::Failed,
                 },
             );
+        }
+        if let Some(rx) = &self.index_rx {
+            for index in rx.try_iter() {
+                self.index = Some(Arc::new(index));
+                // Searched again, now with the list.
+                self.asked = None;
+                self.remote_asked = None;
+            }
         }
         if let Some(rx) = &self.search_rx {
             if let Ok((words, answer)) = rx.try_recv() {
                 self.search_rx = None;
                 // An answer for words since replaced is dropped.
                 if Some(&words) == self.asked.as_ref() {
-                    // Nothing under the app's full name: its first words
-                    // ("discord canary" → "discord").
-                    if self.auto && matches!(&answer, Ok(hits) if hits.is_empty()) {
-                        if let Some((shorter, _)) = words.rsplit_once(' ') {
-                            self.query = shorter.to_owned();
+                    match answer {
+                        // Nothing anywhere under these words: the app's
+                        // name is tried shorter ("discord canary" →
+                        // "discord").
+                        Ok(hits)
+                            if hits.is_empty()
+                                && self.local.is_empty()
+                                && self.auto
+                                && self.step + 1 < self.steps.len() =>
+                        {
+                            self.step += 1;
                         }
+                        Ok(hits) => self.search = Search::Found(iconify::merged(&self.local, &hits)),
+                        // What this PC found stays when the library can't
+                        // be reached.
+                        Err(why) if self.local.is_empty() => self.search = Search::Failed(why),
+                        Err(_) => {}
                     }
-                    self.search = match answer {
-                        Ok(hits) => Search::Found(hits),
-                        Err(why) => Search::Failed(why),
-                    };
-                    self.shown = PAGE;
                 }
             }
         }
         if self.tab != Tab::Library {
             return;
         }
-        let words = iconify::tidy(&self.query);
-        if Some(&words) == self.asked.as_ref() {
+        self.read_names(ctx);
+        let mut words = self.words();
+        if Some(&words) != self.asked.as_ref() {
+            self.local.clear();
+            if let Some(index) = &self.index {
+                if self.auto {
+                    // The widest step of the name that finds shapes here.
+                    let found = (self.step..self.steps.len())
+                        .find(|i| !index.search(&self.steps[*i], 1).is_empty());
+                    if let Some(i) = found {
+                        self.step = i;
+                        words = self.words();
+                    }
+                }
+                self.local = index.search(&words, LOCAL);
+            }
+            self.asked = Some(words.clone());
+            self.asked_at = Instant::now();
+            self.first_row = None;
+            self.shown = PAGE;
+            // An answer still on its way is for other words.
+            self.search_rx = None;
+            self.search = if words.is_empty() {
+                Search::Idle
+            } else if self.local.is_empty() {
+                Search::Waiting
+            } else {
+                Search::Found(self.local.clone())
+            };
+        }
+        if words.is_empty() || self.remote_asked.as_ref() == Some(&words) || self.search_rx.is_some()
+        {
             return;
         }
         let rested = self.typed.is_none_or(|t| t.elapsed() >= REST);
@@ -237,15 +325,7 @@ impl Editor {
             ctx.request_repaint_after(Duration::from_millis(60));
             return;
         }
-        if self.search_rx.is_some() {
-            return; // the one in flight is dropped when it lands
-        }
-        self.asked = Some(words.clone());
-        if words.is_empty() {
-            self.search = Search::Idle;
-            return;
-        }
-        self.search = Search::Waiting;
+        self.remote_asked = Some(words.clone());
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         let _ = std::thread::Builder::new()
@@ -284,10 +364,6 @@ impl Editor {
         self.textures.insert(key, t);
         Some(id)
     }
-}
-
-fn rgb(c: Color32) -> [u8; 3] {
-    [c.r(), c.g(), c.b()]
 }
 
 /// The glyph an app starts with when a shape is first chosen: white on the
@@ -440,9 +516,7 @@ fn sheet(
     // ── The preview ──────────────────────────────────────────────────────
     let choice = saved.apps.get(&app.key).cloned().unwrap_or_default();
     if let Choice::Glyph(g) = &choice {
-        if !ed.want(&g.icon, &ctx) {
-            ctx.request_repaint_after(Duration::from_millis(120));
-        }
+        ed.want(&g.icon, g.palette);
     }
     let (stage, _) = ui_b.allocate_exact_size(vec2(w, 176.0), Sense::hover());
     let p = ui_b.painter().clone();
@@ -731,7 +805,7 @@ fn library_tab(
         Choice::Glyph(g) => Some(g.icon.clone()),
         _ => None,
     };
-    let hits: Vec<Hit> = match &ed.search {
+    let mut hits: Vec<Hit> = match &ed.search {
         Search::Idle => {
             note(ui, dc, tr("Type a name to find shapes for this app."));
             return;
@@ -768,6 +842,17 @@ fn library_tab(
         }
         Search::Found(hits) => hits.clone(),
     };
+    // A shape that could not be had (the library can't be reached and it
+    // is not kept here) is not offered.
+    hits.retain(|h| !matches!(ed.svgs.get(&h.id), Some(Svg::Failed)));
+    if hits.is_empty() {
+        note(
+            ui,
+            dc,
+            tr("The icon library can't be reached right now. The shapes you already chose keep working."),
+        );
+        return;
+    }
 
     if let Some(n) = ed.dev_pick.take() {
         if let Some(hit) = hits.get(n) {
@@ -777,7 +862,13 @@ fn library_tab(
         }
     }
 
-    note(ui, dc, &trf("{} shapes", &[&hits.len()]));
+    let searched = ed.words();
+    if ed.auto && ed.step > 0 {
+        // The full name found nothing: say what the shapes are for.
+        note(ui, dc, &trf("{} shapes for “{}”", &[&hits.len(), &searched]));
+    } else {
+        note(ui, dc, &trf("{} shapes", &[&hits.len()]));
+    }
     ui.add_space(8.0);
 
     let per_row = 5usize;
@@ -788,8 +879,8 @@ fn library_tab(
     let (area, _) =
         ui.allocate_exact_size(vec2(w, rows as f32 * (cell + gap) - gap), Sense::hover());
     let rtl = ui_kit::rtl();
-    let ink = rgb(dc.title);
     let mut waiting = false;
+    let mut first_row_ready = true;
     for (i, hit) in hits.iter().take(shown).enumerate() {
         let (r, c) = (i / per_row, i % per_row);
         let c = if rtl { per_row - 1 - c } else { c };
@@ -828,21 +919,35 @@ fn library_tab(
             },
             StrokeKind::Inside,
         );
-        if !ed.want(&hit.id, &ctx) {
-            waiting = true;
-        }
+        ed.want(&hit.id, hit.palette);
+        // The loader's picture (white, tinted here to the page's ink); one
+        // let go to save memory is drawn again from the shape.
         let svg = ed.svg(&hit.id);
-        let colour = (!hit.palette).then_some(ink);
-        let key = format!("thumb|{}|{:?}", hit.id, colour);
-        if let Some(id) = ed.texture(&ctx, key, || {
-            glyph_icon::draw_svg(svg.as_deref()?, colour, THUMB)
-        }) {
-            p.image(
-                id,
-                Rect::from_center_size(slot.center(), vec2(34.0, 34.0)),
-                UV,
-                Color32::WHITE,
-            );
+        let white = (!hit.palette).then_some([255, 255, 255]);
+        let thumb = ed.texture(&ctx, format!("thumb|{}", hit.id), || {
+            glyph_icon::draw_svg(svg.as_deref()?, white, THUMB)
+        });
+        match thumb {
+            Some(id) => {
+                p.image(
+                    id,
+                    Rect::from_center_size(slot.center(), vec2(34.0, 34.0)),
+                    UV,
+                    if hit.palette { Color32::WHITE } else { dc.title },
+                );
+            }
+            None => {
+                // On its way: a soft block that breathes, each a little
+                // after the one before.
+                waiting = true;
+                first_row_ready &= i >= per_row;
+                let beat = (ctx.input(|inp| inp.time) * 3.2 - i as f64 * 0.35).sin() as f32;
+                p.rect_filled(
+                    Rect::from_center_size(slot.center(), vec2(30.0, 30.0)),
+                    CornerRadius::same(9),
+                    dc.inner.gamma_multiply(0.55 + 0.25 * beat),
+                );
+            }
         }
         let name = hit.id.split_once(':').map_or(hit.id.as_str(), |(_, n)| n);
         let resp = resp.on_hover_text(format!("{name} · {} · {}", hit.set, hit.licence));
@@ -859,7 +964,20 @@ fn library_tab(
         }
     }
     if waiting {
-        ctx.request_repaint_after(Duration::from_millis(120));
+        ctx.request_repaint_after(Duration::from_millis(33));
+    }
+    if first_row_ready && ed.first_row.is_none() {
+        // The first row is all there: how long since the words changed.
+        let took = ed.asked_at.elapsed();
+        ed.first_row = Some(took);
+        if cfg!(debug_assertions) {
+            if let Some(file) = std::env::var_os("TZT_RIG_APP_TIMING") {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+                    let _ = writeln!(f, "{searched}\t{} ms\t{} shapes", took.as_millis(), hits.len());
+                }
+            }
+        }
     }
     ui.add_space(10.0);
     note(

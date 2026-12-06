@@ -105,7 +105,8 @@ by Daniel Valfridsson (MIT License). Sensor readings use
 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
 and the [PawnIO](https://github.com/namazso/PawnIO) driver. The icon
 library in Apps searches [Iconify](https://iconify.design)'s open
-collections (only those under MIT, Apache 2.0, CC0 or ISC) and draws them
+collections (only those under MIT, Apache 2.0, CC0 or ISC; the list of
+their shapes' names ships with the app, so search is instant) and draws them
 with [resvg](https://github.com/linebender/resvg). The weather beside the
 taskbar clock is [weather data by Open-Meteo.com](https://open-meteo.com/)
 (CC BY 4.0) for a city found through its search (location data based on
