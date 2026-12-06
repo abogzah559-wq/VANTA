@@ -674,6 +674,12 @@ pub fn weather(ui: &mut egui::Ui, dc: &DialogColors, e: &mut Edit) {
             "Weather",
             "The weather beside the apps on the taskbar",
             |ui| {
+                // VANTA's own weather, drawn over Windows' one; off, the
+                // looks below restyle Windows' weather instead.
+                if super::weather_ui::switch(ui, dc) {
+                    super::weather_ui::options(ui, dc);
+                    return;
+                }
                 if let Some(v) = id_options(
                     ui,
                     dc,

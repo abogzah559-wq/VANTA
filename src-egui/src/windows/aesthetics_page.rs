@@ -433,7 +433,23 @@ fn preview(
     if let Some((t, _)) = &own {
         d.own_clock = t.size_vec2().x / ui.ctx().pixels_per_point();
     }
+    // And VANTA's own weather, where Windows' is.
+    let sky = crate::weather::current();
+    let own_sky = (sky.style != crate::weather::Style::Hidden)
+        .then(|| super::weather_ui::picture_in(ui.ctx(), "aesthetics-preview-weather", &sky))
+        .flatten();
+    if let Some((t, _)) = &own_sky {
+        d.own_weather = t.size_vec2().x / ui.ctx().pixels_per_point();
+    }
     preview_draw::scene(&p, r, &d);
+    if let Some((t, _)) = &own_sky {
+        p.with_clip_rect(r.intersect(p.clip_rect())).image(
+            t.id(),
+            preview_draw::own_weather_slot(r, &d),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
     if let Some((t, _)) = &own {
         let slot = preview_draw::own_clock_slot(r, &d);
         p.with_clip_rect(r.intersect(p.clip_rect())).image(

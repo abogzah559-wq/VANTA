@@ -390,8 +390,21 @@ pub fn cover_clock(width: Option<u32>) {
     }
 }
 
-/// On VANTA's way out: Windows' own clock shows again, since VANTA's goes
-/// with it. Done before this returns.
+/// The width VANTA's weather covers Windows' with; 0 when it doesn't.
+static COVER_WEATHER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// VANTA draws the weather itself where Windows' own sits: Windows' becomes
+/// invisible and as wide as VANTA's, and a click there still opens Windows'
+/// widgets. `None` gives Windows' weather back.
+pub fn cover_weather(width: Option<u32>) {
+    let width = width.unwrap_or(0);
+    if COVER_WEATHER.swap(width, std::sync::atomic::Ordering::Relaxed) != width {
+        push(&load());
+    }
+}
+
+/// On VANTA's way out: Windows' own clock and weather show again, since
+/// VANTA's go with it. Done before this returns.
 pub fn leave() {
     // File Explorer's look goes with VANTA: a window opened afterwards
     // couldn't be given it, and some with it beside some without is worse
@@ -405,9 +418,9 @@ pub fn leave() {
     if !load().settings_theme.is_empty() {
         crate::shell_hosts::set_rules(crate::shell_hosts::Host::Settings, "");
     }
-    if COVER.swap(0, std::sync::atomic::Ordering::Relaxed) > 0
-        && crate::shell_guard::allowed().is_ok()
-    {
+    let clock = COVER.swap(0, std::sync::atomic::Ordering::Relaxed) > 0;
+    let weather = COVER_WEATHER.swap(0, std::sync::atomic::Ordering::Relaxed) > 0;
+    if (clock || weather) && crate::shell_guard::allowed().is_ok() {
         let m = load();
         apply(&rules(&m), &files_rules(&m.files_theme, m.glass), m.any());
     }
@@ -422,6 +435,22 @@ fn cover_rules(width: u32) -> String {
     format!("{CLOCK_BOX} | Opacity=0\n{CLOCK_BOX} | Width={width}\n")
 }
 
+/// Windows' weather (the widgets' button) as a whole.
+const WEATHER_BOX: &str = "Taskbar.AugmentedEntryPointButton";
+
+/// The rules that make room for VANTA's weather over Windows'.
+fn cover_weather_rules(width: u32) -> String {
+    format!("{WEATHER_BOX} | Opacity=0\n{WEATHER_BOX} | Width={width}\n")
+}
+
+/// The looks for Windows' weather, or the room for VANTA's own over it.
+fn weather_part(m: &Mods) -> String {
+    match COVER_WEATHER.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => weather_rules(m),
+        width => cover_weather_rules(width),
+    }
+}
+
 /// Every rule the chosen add-ons need, one per line.
 pub fn rules(m: &Mods) -> String {
     let mut out = theme_rules(m);
@@ -431,11 +460,11 @@ pub fn rules(m: &Mods) -> String {
     if cover > 0 {
         // VANTA's own clock: the looks for Windows' clock don't apply.
         out.push_str(&cover_rules(cover));
-        out.push_str(&weather_rules(m));
+        out.push_str(&weather_part(m));
         return out;
     }
     out.push_str(&clock_rules(m));
-    out.push_str(&weather_rules(m));
+    out.push_str(&weather_part(m));
     out
 }
 
@@ -655,7 +684,9 @@ fn push(m: &Mods) {
         (
             rules(m),
             files_rules(&m.files_theme, m.glass),
-            m.any() || COVER.load(std::sync::atomic::Ordering::Relaxed) > 0,
+            m.any()
+                || COVER.load(std::sync::atomic::Ordering::Relaxed) > 0
+                || COVER_WEATHER.load(std::sync::atomic::Ordering::Relaxed) > 0,
             m.taskbar.effect(),
         )
     } else {

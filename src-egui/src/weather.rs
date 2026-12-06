@@ -1,12 +1,13 @@
-//! The weather beside VANTA's taskbar clock: the temperature and the sky
-//! for a city the user picked by searching for it (nothing is located on
-//! its own). Read from Open-Meteo every twenty minutes while it shows, and
+//! VANTA's weather on the taskbar, drawn where Windows' own weather sits:
+//! the temperature and the sky for a city the user picked by searching for
+//! it (nothing is located on its own), in a look of the user's making. Read
+//! from Open-Meteo every twenty minutes while it shows, and
 //! the last reading is kept on disk for when there is no internet.
 //!
 //! Weather data by Open-Meteo.com (CC BY 4.0); places from GeoNames. The
 //! pictures are Meteocons by Bas Milius (MIT).
 
-use crate::clock_face::{Face, Setting, Type, HEIGHT};
+use crate::clock_face::{Face, Font, Setting, Type, Weight, HEIGHT, SPACING};
 use crate::iconify::Failed;
 use crate::lock_ext::LockSafe;
 use serde::{Deserialize, Serialize};
@@ -40,13 +41,53 @@ pub struct City {
 }
 
 /// What is chosen, kept in VANTA's data folder.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
     pub style: Style,
     pub city: Option<City>,
     pub fahrenheit: bool,
+    pub font: Font,
+    pub weight: Weight,
+    /// The temperature's (and the picture's) size: 0.8 to 1.3.
+    pub size: f32,
+    /// The words' size, apart: 0.7 to 1.4.
+    pub words_size: f32,
+    /// `None`: white on a dark taskbar, near-black on a light one.
+    pub temp_colour: Option<[u8; 3]>,
+    pub words_colour: Option<[u8; 3]>,
+    /// A soft plate behind it.
+    pub plate: bool,
+    pub plate_colour: Option<[u8; 3]>,
 }
+
+impl Default for Saved {
+    fn default() -> Self {
+        Saved {
+            style: Style::Hidden,
+            city: None,
+            fahrenheit: false,
+            font: Font::Geometric,
+            weight: Weight::Auto,
+            size: 1.0,
+            words_size: 1.0,
+            temp_colour: None,
+            words_colour: None,
+            plate: false,
+            plate_colour: None,
+        }
+    }
+}
+
+/// A fair day, to show a look before there is a reading.
+pub const FAIR: Reading = Reading {
+    at: 0,
+    celsius: 24.0,
+    code: 2,
+    day: true,
+    latitude: 0.0,
+    longitude: 0.0,
+};
 
 /// One reading of the sky.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -164,8 +205,7 @@ pub fn start() {
                 let mut failed_at: Option<std::time::Instant> = None;
                 loop {
                     let saved = current();
-                    let showing =
-                        saved.style != Style::Hidden && crate::taskbar_clock::current().on;
+                    let showing = saved.style != Style::Hidden;
                     // Nothing goes over the network while a game is in front.
                     let showing = showing && !crate::hub::front().game;
                     if let (true, Some(city)) = (showing, &saved.city) {
@@ -354,32 +394,38 @@ pub fn degrees(celsius: f32, fahrenheit: bool) -> String {
     format!("{}°", value.round() as i32)
 }
 
-/// The weather's drawing, to stand beside the clock's: `k` is the clock's
-/// size and `ink` its colour for words. `None` when it is hidden.
-pub fn face(
-    style: Style,
-    fahrenheit: bool,
-    r: &Reading,
-    s: &Setting,
-    k: f32,
-    ink: [u8; 3],
-) -> Option<Face> {
+/// The weather's drawing as `w` sets it, for the reading `r`. `None` when
+/// it is hidden.
+pub fn face(w: &Saved, r: &Reading, s: &Setting) -> Option<Face> {
+    let style = w.style;
     if style == Style::Hidden {
         return None;
     }
-    let k = k.clamp(0.8, 1.3);
-    let fill = format!("#{:02x}{:02x}{:02x}", ink[0], ink[1], ink[2]);
-    let temp = degrees(r.celsius, fahrenheit);
+    let k = w.size.clamp(0.8, 1.3);
+    let kw = w.words_size.clamp(0.7, 1.4);
+    let ink = if s.light_taskbar {
+        [24, 24, 28]
+    } else {
+        [255, 255, 255]
+    };
+    let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    let temp_fill = hex(w.temp_colour.unwrap_or(ink));
+    let words_fill = hex(w.words_colour.unwrap_or(ink));
+    let words_dim = if w.words_colour.is_some() { 1.0 } else { 0.72 };
+    let temp = degrees(r.celsius, w.fahrenheit);
     let words = crate::i18n::tr(words(r.code, r.day)).to_owned();
     let with_picture = style != Style::Text;
     let with_words = style != Style::Compact;
     let tt = Type {
         size: if with_words { 20.0 } else { 17.0 } * k,
-        weight: 700,
+        weight: w.weight.value().unwrap_or(700),
     };
     let wt = Type {
-        size: 11.0 * k,
-        weight: 500,
+        size: 11.0 * kw,
+        weight: w
+            .weight
+            .value()
+            .map_or(500, |v| v.saturating_sub(200).clamp(300, 600)),
     };
     let pad = 8.0;
     // The pictures have air around them: the square is drawn larger than
@@ -404,7 +450,20 @@ pub fn face(
     } else {
         (pad, pad + room + gap)
     };
+    // The two lines as one block, centred in the taskbar's height, as the
+    // clock's are.
+    let (th, dh) = (tt.size * 0.72, wt.size * 0.74);
+    let block_h = if with_words { th + SPACING + dh } else { th };
+    let top = (HEIGHT - block_h) / 2.0;
     let mut body = String::new();
+    if w.plate {
+        body.push_str(&crate::clock_face::plate_rect(
+            w.plate_colour,
+            s.light_taskbar,
+            width,
+            block_h,
+        ));
+    }
     if with_picture {
         body.push_str(&placed(
             picture(r.code, r.day),
@@ -413,7 +472,7 @@ pub fn face(
             square,
         ));
     }
-    let mut text = |x: f32, y: f32, what: &str, t: Type, opacity: f32| {
+    let mut text = |x: f32, y: f32, what: &str, t: Type, fill: &str, opacity: f32| {
         body.push_str(&format!(
             "<text x=\"{x:.2}\" y=\"{y:.2}\" font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\" fill=\"{fill}\" fill-opacity=\"{opacity}\">{}</text>",
             s.families,
@@ -430,22 +489,15 @@ pub fn face(
             text_x
         }
     };
+    text(line_x(temp_w), top + th, &temp, tt, &temp_fill, 1.0);
     if with_words {
         text(
-            line_x(temp_w),
-            HEIGHT / 2.0 + tt.size * 0.36 - 7.0 * k,
-            &temp,
-            tt,
-            1.0,
-        );
-        text(line_x(words_w), HEIGHT / 2.0 + 15.5 * k, &words, wt, 0.72);
-    } else {
-        text(
-            line_x(temp_w),
-            HEIGHT / 2.0 + tt.size * 0.36,
-            &temp,
-            tt,
-            1.0,
+            line_x(words_w),
+            top + block_h,
+            &words,
+            wt,
+            &words_fill,
+            words_dim,
         );
     }
     Some(Face {
@@ -454,7 +506,6 @@ pub fn face(
         body,
     })
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -536,15 +587,17 @@ mod tests {
             families: "Segoe UI",
             measure: &measure,
         };
-        let r = Reading {
-            at: 0,
-            celsius: 24.0,
-            code: 2,
-            day: true,
-            latitude: 0.0,
-            longitude: 0.0,
+        let r = FAIR;
+        let draw = |style| {
+            face(
+                &Saved {
+                    style,
+                    ..Saved::default()
+                },
+                &r,
+                &s,
+            )
         };
-        let draw = |style| face(style, false, &r, &s, 1.0, [255, 255, 255]);
         assert!(draw(Style::Hidden).is_none());
         let full = draw(Style::Full).expect("full");
         assert!(full.body.contains("<svg") && full.body.contains("Partly cloudy"));
@@ -553,5 +606,45 @@ mod tests {
         let text = draw(Style::Text).expect("text");
         assert!(!text.body.contains("<svg") && text.body.contains("24°"));
         assert!(compact.width < full.width);
+    }
+
+    #[test]
+    fn the_look_changes_only_what_it_says() {
+        let measure = |text: &str, t: Type| text.chars().count() as f32 * t.size * 0.55;
+        let s = Setting {
+            arabic: false,
+            at_left: false,
+            light_taskbar: false,
+            families: "Segoe UI",
+            measure: &measure,
+        };
+        let full = Saved {
+            style: Style::Full,
+            ..Saved::default()
+        };
+        let usual = face(&full, &FAIR, &s).unwrap();
+        // A choice saved before the look existed draws as the usual one.
+        let old: Saved = serde_json::from_str(r#"{"style":"Full","fahrenheit":false}"#).unwrap();
+        assert_eq!(face(&old, &FAIR, &s).unwrap(), usual);
+        // The words' size leaves the temperature's alone.
+        let big_words = Saved {
+            words_size: 1.4,
+            ..full.clone()
+        };
+        let f = face(&big_words, &FAIR, &s).unwrap();
+        assert!(f.body.contains("font-size=\"20\"") && f.body.contains("font-size=\"15.4\""));
+        // Colours and weight go where they are named.
+        let styled = Saved {
+            temp_colour: Some([255, 0, 0]),
+            words_colour: Some([0, 255, 0]),
+            weight: Weight::Heavy,
+            plate: true,
+            ..full
+        };
+        let f = face(&styled, &FAIR, &s).unwrap();
+        assert!(f.body.starts_with("<rect x=\"3.00\""), "the plate is behind");
+        assert!(f.body.contains("fill=\"#ff0000\"") && f.body.contains("fill=\"#00ff00\""));
+        assert!(f.body.contains("font-weight=\"900\"") && f.body.contains("font-weight=\"600\""));
+        assert_eq!(f.width, usual.width);
     }
 }

@@ -112,6 +112,8 @@ pub struct Desk {
     /// units (0: Windows' clock is drawn). Its picture is laid over
     /// [`own_clock_slot`] by whoever draws the scene.
     pub own_clock: f32,
+    /// The same for VANTA's own weather, over [`own_weather_slot`].
+    pub own_weather: f32,
     /// The weather on the taskbar's far side: shown at all, its picture,
     /// its words, and how faint they are.
     pub weather: bool,
@@ -181,6 +183,7 @@ impl Default for Desk {
             arrows: true,
             clock: ClockText::default(),
             own_clock: 0.0,
+            own_weather: 0.0,
             weather: true,
             weather_icon: true,
             weather_text: true,
@@ -499,6 +502,16 @@ pub fn own_clock_slot(screen: Rect, d: &Desk) -> Rect {
     )
 }
 
+/// Where VANTA's own weather goes on the taskbar of `screen`: the near end,
+/// where Windows' weather is.
+pub fn own_weather_slot(screen: Rect, d: &Desk) -> Rect {
+    let z = d.zoom;
+    Rect::from_min_max(
+        pos2(screen.left(), screen.bottom() - BAR * z),
+        pos2(screen.left() + d.own_weather * z, screen.bottom()),
+    )
+}
+
 /// The taskbar along the bottom of `screen`.
 pub fn taskbar(p: &Painter, screen: Rect, d: &Desk) {
     let z = d.zoom;
@@ -679,7 +692,7 @@ pub fn taskbar(p: &Painter, screen: Rect, d: &Desk) {
     p.line_segment([pos2(tx, cy - 2.0 * z), pos2(tx + 4.0 * z, cy + 2.0 * z)], st);
 
     // The weather, on the near side when the apps are in the middle.
-    if d.weather && d.centre {
+    if d.weather && d.centre && d.own_weather <= 0.0 {
         let wx = bar.left() + 16.0 * z;
         let faint = if d.weather_soft { 0.55 } else { 1.0 };
         let mut tx = wx;

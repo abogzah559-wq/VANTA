@@ -293,32 +293,34 @@ pub fn preview_at_right(clock: &Clock, scale: f32) -> Option<(image::RgbaImage, 
     })
 }
 
-/// The weather alone in `style`, as it would stand beside `clock`: with the
-/// reading there is, or a fair day when there is none yet.
+/// The weather as `w` sets it, as it comes out on this PC's taskbar: with
+/// the reading there is, or a fair day when there is none yet. And whether
+/// the taskbar is light.
 pub fn preview_weather(
-    clock: &Clock,
-    style: crate::weather::Style,
+    w: &crate::weather::Saved,
     scale: f32,
 ) -> Option<(image::RgbaImage, bool)> {
-    let w = crate::weather::current();
-    let r = crate::weather::reading().unwrap_or(crate::weather::Reading {
-        at: 0,
-        celsius: 24.0,
-        code: 2,
-        day: true,
-        latitude: 0.0,
-        longitude: 0.0,
-    });
-    drawn(clock, scale, |s| {
-        let ink = if s.light_taskbar {
-            [24, 24, 28]
-        } else {
-            [255, 255, 255]
-        };
-        crate::weather::face(style, w.fahrenheit, &r, s, clock.size, ink)
-    })
+    use crate::clock_face::{Setting, Type};
+    let r = crate::weather::reading().unwrap_or(crate::weather::FAIR);
+    let families = w.font.families();
+    let measure = |text: &str, t: Type| crate::clock_draw::measure(families, text, t);
+    #[cfg(windows)]
+    let light = win::light_taskbar();
+    #[cfg(not(windows))]
+    let light = false;
+    let face = crate::weather::face(
+        w,
+        &r,
+        &Setting {
+            arabic: crate::i18n::is_arabic(),
+            at_left: false,
+            light_taskbar: light,
+            families,
+            measure: &measure,
+        },
+    )?;
+    crate::clock_draw::picture(&face, scale).map(|p| (p, light))
 }
-
 /// A drawing made for this PC's taskbar as it is now, as a picture, and
 /// whether the taskbar is light.
 fn drawn(
@@ -349,18 +351,17 @@ fn drawn(
 pub fn nudge() {
     CHANGED.fetch_add(1, Ordering::Relaxed);
     wake();
+    start();
 }
 
-/// The weather's drawing for the clock as it is set, when it shows.
-fn weather_face(c: &Clock, s: &crate::clock_face::Setting) -> Option<crate::clock_face::Face> {
-    let w = crate::weather::current();
-    let r = crate::weather::reading()?;
-    let ink = if s.light_taskbar {
-        [24, 24, 28]
-    } else {
-        [255, 255, 255]
-    };
-    crate::weather::face(w.style, w.fahrenheit, &r, s, c.size, ink)
+/// VANTA's weather found no free place on a taskbar, the last time it was
+/// placed (Windows shows no weather there, and the end the clock isn't at
+/// is taken).
+static NO_ROOM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// VANTA's weather has nowhere to stand on the taskbar.
+pub fn weather_has_no_room() -> bool {
+    NO_ROOM.load(Ordering::Relaxed)
 }
 
 /// Windows' own clock back ("Reset everything").
@@ -376,7 +377,8 @@ pub fn start() {
     #[cfg(windows)]
     {
         static STARTED: std::sync::Once = std::sync::Once::new();
-        if !current().on || !crate::tweaks::is_windows_11() {
+        let weather = crate::weather::current().style != crate::weather::Style::Hidden;
+        if (!current().on && !weather) || !crate::tweaks::is_windows_11() {
             return;
         }
         STARTED.call_once(|| {
@@ -509,20 +511,47 @@ mod win {
         (n > 1).then(|| String::from_utf16_lossy(&buf[..(n as usize - 1)]))
     }
 
-    /// One taskbar and the clock drawn over it.
-    struct Bar {
-        taskbar: HWND,
+    /// One of VANTA's pieces on a taskbar: a small see-through window.
+    struct Piece {
         window: HWND,
-        /// Windows' clock button, in screen pixels.
-        button: Option<RECT>,
-        /// The taskbar's other buttons (left, right), read with `button`.
-        others: Vec<(i32, i32)>,
-        /// Where the taskbar was when `button` was read.
-        bar_at: RECT,
         shown: bool,
         /// What the window shows now (nothing is drawn twice).
         drawn: String,
         placed: Option<(i32, i32, i32, i32)>,
+    }
+
+    impl Piece {
+        fn new(window: HWND) -> Self {
+            Piece {
+                window,
+                shown: false,
+                drawn: String::new(),
+                placed: None,
+            }
+        }
+    }
+
+    /// One taskbar and the pieces drawn over it.
+    struct Bar {
+        taskbar: HWND,
+        clock: Piece,
+        weather: Piece,
+        /// Windows' clock button, in screen pixels.
+        button: Option<RECT>,
+        /// Windows' own weather (the widgets' button), when it is there.
+        widget: Option<RECT>,
+        /// The taskbar's other buttons (left, right), read with `button`.
+        others: Vec<(i32, i32)>,
+        /// Where the taskbar was when `button` was read.
+        bar_at: RECT,
+    }
+
+    /// What was found on a taskbar.
+    struct Buttons {
+        clock: Option<RECT>,
+        widget: Option<RECT>,
+        /// The span of every button on it.
+        others: Vec<(i32, i32)>,
     }
 
     unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -605,9 +634,19 @@ mod win {
         r
     }
 
-    /// Windows' clock button on a taskbar, in screen pixels, and the span
-    /// of every button on it.
-    fn clock_button(uia: &IUIAutomation, taskbar: HWND) -> Option<(RECT, Vec<(i32, i32)>)> {
+    /// Windows' clock and weather buttons on a taskbar, in screen pixels,
+    /// and the span of every button on it.
+    fn buttons(uia: &IUIAutomation, taskbar: HWND) -> Buttons {
+        let mut found = Buttons {
+            clock: None,
+            widget: None,
+            others: Vec::new(),
+        };
+        let _ = read_buttons(uia, taskbar, &mut found);
+        found
+    }
+
+    fn read_buttons(uia: &IUIAutomation, taskbar: HWND, found: &mut Buttons) -> Option<()> {
         // SAFETY: COM calls on this thread's own UI Automation object.
         unsafe {
             let root = uia.ElementFromHandle(taskbar).ok()?;
@@ -615,7 +654,7 @@ mod win {
             let all = root.FindAll(TreeScope_Descendants, &cond).ok()?;
             let mut fallback = None;
             let mut clock = None;
-            let mut others = Vec::new();
+            let others = &mut found.others;
             for i in 0..all.Length().ok()? {
                 let Ok(e) = all.GetElement(i) else {
                     continue;
@@ -632,6 +671,15 @@ mod win {
                 };
                 if r.right > r.left {
                     others.push((r.left, r.right));
+                    // Windows' weather is the widgets' button: a toggle
+                    // among a few (Start, search), told apart by its id.
+                    if class == "ToggleButton"
+                        && found.widget.is_none()
+                        && e.CurrentAutomationId()
+                            .is_ok_and(|id| id == "WidgetsButton")
+                    {
+                        found.widget = Some(r);
+                    }
                 }
                 if !class.contains("OmniButton") || clock.is_some() {
                     continue;
@@ -643,7 +691,8 @@ mod win {
                     fallback = Some(r);
                 }
             }
-            clock.or(fallback).map(|r| (r, others))
+            found.clock = clock.or(fallback);
+            Some(())
         }
     }
 
@@ -674,14 +723,38 @@ mod win {
         }
     }
 
-    fn hide(bar: &mut Bar) {
-        if bar.shown {
+    fn hide(piece: &mut Piece) {
+        if piece.shown {
             // SAFETY: hides this thread's own window.
             unsafe {
-                let _ = ShowWindow(bar.window, SW_HIDE);
+                let _ = ShowWindow(piece.window, SW_HIDE);
             }
-            bar.shown = false;
+            piece.shown = false;
         }
+    }
+
+    /// Shows a piece above the taskbar, which comes forward whenever it is
+    /// clicked: put there when it first shows and when `raise` says so (the
+    /// window in front changed, or now and then), not at every tick (it
+    /// isn't free).
+    fn show(piece: &mut Piece, raise: bool) {
+        if piece.shown && !raise {
+            return;
+        }
+        // SAFETY: z-order and visibility of this thread's window.
+        unsafe {
+            crate::counters::count("windows: window placed");
+            let _ = SetWindowPos(
+                piece.window,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+        piece.shown = true;
     }
 
     pub(super) fn light_taskbar() -> bool {
@@ -713,25 +786,9 @@ mod win {
     /// A picture for a see-through window: width, height, pixels.
     type Layer = (u32, u32, Vec<u8>);
 
-    /// Two pictures as one, `left` then `right`, as tall as the taller.
-    pub(super) fn side_by_side(left: &Layer, right: &Layer) -> Layer {
-        let (w, h) = (left.0 + right.0, left.1.max(right.1));
-        let mut out = vec![0u8; (w * h * 4) as usize];
-        for (part, at) in [(left, 0), (right, left.0)] {
-            let (pw, ph, pixels) = part;
-            for row in 0..*ph {
-                let from = (row * pw * 4) as usize;
-                let to = ((row * w + at) * 4) as usize;
-                let n = (pw * 4) as usize;
-                if let (Some(src), Some(dst)) =
-                    (pixels.get(from..from + n), out.get_mut(to..to + n))
-                {
-                    dst.copy_from_slice(src);
-                }
-            }
-        }
-        (w, h, out)
-    }
+    /// What the weather's window shows now, per scale: kept, since it
+    /// changes a few times an hour.
+    type Kept = Option<(String, Layer)>;
 
     pub(super) fn run() {
         // SAFETY: COM for this thread, for its whole life.
@@ -742,7 +799,9 @@ mod win {
         let mut bars: Vec<Bar> = Vec::new();
         let mut seen = u32::MAX;
         let mut saved = super::showing();
+        let mut sky = crate::weather::current();
         let mut cover: Option<u32> = None;
+        let mut cover_weather: Option<u32> = None;
         let mut located = Instant::now() - Duration::from_secs(60);
         let mut looked = Instant::now() - Duration::from_secs(60);
         // Until this moment the buttons are read often: the taskbar is
@@ -753,11 +812,11 @@ mod win {
         let mut light = light_taskbar();
         let mut cards: Vec<String> = Vec::new();
         let mut flip: Option<(Vec<String>, Instant)> = None;
-        let mut weather_made: Option<(String, Layer)> = None;
+        let mut weather_made: Kept = None;
         let mut front_before = 0isize;
         let mut raised = Instant::now();
         // The taskbar slides (Windows hides it, or VANTA does when a window
-        // fills the screen): the clock has to follow it, by looking often.
+        // fills the screen): the pieces have to follow it, by looking often.
         let mut slides = false;
         // What wakes this thread from its sleep: another window in front
         // or one filling the screen, Explorer making its taskbar again, a
@@ -784,22 +843,35 @@ mod win {
             if change != seen || latest != saved {
                 seen = change;
                 saved = latest;
+                sky = crate::weather::current();
                 settling = Instant::now() + Duration::from_secs(8);
                 cards.clear();
                 flip = None;
                 for bar in &mut bars {
-                    bar.drawn.clear();
+                    bar.clock.drawn.clear();
+                    bar.weather.drawn.clear();
                 }
             }
             let allowed = crate::shell_guard::allowed().is_ok();
+            let sky_on = sky.style != crate::weather::Style::Hidden;
             if !saved.on || !allowed {
                 for bar in &mut bars {
-                    hide(bar);
+                    hide(&mut bar.clock);
                 }
                 if cover.take().is_some() {
                     crate::shell_mods::cover_clock(None);
                 }
-                // Off: asleep until it is turned on.
+            }
+            if !sky_on || !allowed {
+                for bar in &mut bars {
+                    hide(&mut bar.weather);
+                }
+                if cover_weather.take().is_some() {
+                    crate::shell_mods::cover_weather(None);
+                }
+            }
+            if (!saved.on && !sky_on) || !allowed {
+                // Nothing to draw: asleep until something is turned on.
                 crate::layered::rest(FOREVER);
                 continue;
             }
@@ -813,7 +885,7 @@ mod win {
                 c.font.families()
             };
             let measure = |text: &str, t: Type| clock_draw::measure(families, text, t);
-            if c.style == Style::Flip {
+            if saved.on && c.style == Style::Flip {
                 let parts = clock_face::flip_parts(c, &now);
                 if !cards.is_empty() && cards != parts {
                     flip = Some((cards.clone(), Instant::now()));
@@ -832,7 +904,7 @@ mod win {
                 flip = None;
             }
 
-            // ── Where the taskbars and their clocks are ──────────────────
+            // ── Where the taskbars and their buttons are ─────────────────
             if looked.elapsed() >= Duration::from_millis(240) {
                 looked = Instant::now();
                 fullscreen = crate::game_window::foreground_fullscreen_screen();
@@ -840,25 +912,25 @@ mod win {
                 bars.retain_mut(|b| {
                     let keep = live.contains(&b.taskbar);
                     if !keep {
-                        // SAFETY: destroys this thread's own window.
+                        // SAFETY: destroys this thread's own windows.
                         unsafe {
-                            let _ = DestroyWindow(b.window);
+                            let _ = DestroyWindow(b.clock.window);
+                            let _ = DestroyWindow(b.weather.window);
                         }
                     }
                     keep
                 });
                 for t in live {
                     if !bars.iter().any(|b| b.taskbar == t) {
-                        if let Some(window) = make_window() {
+                        if let (Some(clock), Some(weather)) = (make_window(), make_window()) {
                             bars.push(Bar {
                                 taskbar: t,
-                                window,
+                                clock: Piece::new(clock),
+                                weather: Piece::new(weather),
                                 button: None,
+                                widget: None,
                                 others: Vec::new(),
                                 bar_at: RECT::default(),
-                                shown: false,
-                                drawn: String::new(),
-                                placed: None,
                             });
                             located = Instant::now() - Duration::from_secs(60);
                         }
@@ -869,9 +941,9 @@ mod win {
                 Duration::from_millis(300)
             } else {
                 // Reading the buttons costs Explorer and VANTA some work,
-                // and the clock keeps its corner: a look now and then is
-                // enough once it has settled (a taskbar that changes size
-                // is read at once, below).
+                // and the pieces keep their places: a look now and then is
+                // enough once they have settled (a taskbar that changes
+                // size is read at once, below).
                 Duration::from_secs(30)
             };
             if located.elapsed() >= every {
@@ -880,17 +952,35 @@ mod win {
                 light = light_taskbar();
                 if let Some(uia) = &uia {
                     for bar in &mut bars {
-                        match clock_button(uia, bar.taskbar) {
-                            Some((button, others)) => {
-                                bar.button = Some(button);
-                                bar.others = others;
-                            }
-                            None => bar.button = None,
-                        }
+                        let found = buttons(uia, bar.taskbar);
+                        bar.button = found.clock;
+                        bar.widget = found.widget;
+                        bar.others = found.others;
                         bar.bar_at = rect_of(bar.taskbar);
                     }
                 }
             }
+
+            // ── The weather's drawing (the same on every taskbar) ────────
+            let sky_families = sky.font.families();
+            let sky_measure = |text: &str, t: Type| clock_draw::measure(sky_families, text, t);
+            let sky_face = if sky_on {
+                crate::weather::reading().and_then(|r| {
+                    crate::weather::face(
+                        &sky,
+                        &r,
+                        &Setting {
+                            arabic: crate::i18n::is_arabic(),
+                            at_left: false,
+                            light_taskbar: light,
+                            families: sky_families,
+                            measure: &sky_measure,
+                        },
+                    )
+                })
+            } else {
+                None
+            };
 
             // ── Draw and place ───────────────────────────────────────────
             // SAFETY: no arguments.
@@ -901,15 +991,13 @@ mod win {
                 raised = Instant::now();
             }
             let mut wanted_cover = None;
+            let mut wanted_cover_weather = None;
+            let mut no_room = false;
             let mut made: Option<(String, Layer)> = None;
             for bar in &mut bars {
-                let Some(button) = bar.button else {
-                    hide(bar);
-                    continue;
-                };
                 let at = rect_of(bar.taskbar);
-                // The taskbar moved since its button was read (auto-hide
-                // sliding): the clock moves with it.
+                // The taskbar moved since its buttons were read (auto-hide
+                // sliding): the pieces move with it.
                 let (dx, dy) = (at.left - bar.bar_at.left, at.top - bar.bar_at.top);
                 let size = |r: &RECT| (r.right - r.left, r.bottom - r.top);
                 if size(&at) != size(&bar.bar_at) && located.elapsed() >= Duration::from_millis(300)
@@ -918,144 +1006,208 @@ mod win {
                     // are elsewhere now.
                     located = Instant::now() - Duration::from_secs(60);
                 }
-                let button = RECT {
-                    left: button.left + dx,
-                    right: button.right + dx,
-                    top: button.top + dy,
-                    bottom: button.bottom + dy,
+                let shifted = |r: RECT| RECT {
+                    left: r.left + dx,
+                    right: r.right + dx,
+                    top: r.top + dy,
+                    bottom: r.bottom + dy,
                 };
+                let button = bar.button.map(shifted);
+                let widget = bar.widget.map(shifted);
+                let others: Vec<(i32, i32)> =
+                    bar.others.iter().map(|o| (o.0 + dx, o.1 + dx)).collect();
                 // SAFETY: a plain read about a window.
                 let dpi = unsafe { GetDpiForWindow(bar.taskbar) }.max(96) as f32;
                 let scale = dpi / 96.0;
-                // Which end it will stand at decides how it is drawn, and
-                // its width where it goes; the width hardly differs from
-                // one end to the other, so the end is settled first with
-                // the width as drawn for Windows' own end.
-                let own_left = (button.left + button.right) / 2 < (at.left + at.right) / 2;
-                let others: Vec<(i32, i32)> =
-                    bar.others.iter().map(|o| (o.0 + dx, o.1 + dx)).collect();
-                let spot = |w: i32| {
-                    super::place(
-                        saved.stick,
-                        (at.left, at.right),
-                        (button.left, button.right),
-                        w,
-                        (clock_face::edge_room(c) * scale).floor() as i32,
-                        (20.0 * scale) as i32,
-                        &others,
-                    )
-                };
-                let rough = {
-                    let s = Setting {
-                        arabic: crate::i18n::is_arabic(),
-                        at_left: own_left,
-                        light_taskbar: light,
-                        families,
-                        measure: &measure,
-                    };
-                    let weather = super::weather_face(c, &s).map_or(0.0, |f| f.width);
-                    ((clock_face::face(c, &now, &s, None).width * scale).ceil()
-                        + (weather * scale).ceil()) as i32
-                };
-                let at_left = spot(rough).at_left;
-                super::SIDE.store(if at_left { 1 } else { 2 }, Ordering::Relaxed);
-                let setting = Setting {
-                    arabic: crate::i18n::is_arabic(),
-                    at_left,
-                    light_taskbar: light,
-                    families,
-                    measure: &measure,
-                };
-                let face = clock_face::face(c, &now, &setting, turning.as_ref());
-                let weather = super::weather_face(c, &setting);
-                let weather_width = weather.as_ref().map_or(0.0, |f| f.width);
-                let (w, h) = (
-                    (face.width * scale).ceil() as i32 + (weather_width * scale).ceil() as i32,
-                    (face.height * scale).ceil() as i32,
-                );
-                // Windows' clock has made room (the engine's rule is in):
-                // only then is VANTA's shown, never on top of neighbours.
-                let spot = spot(w);
-                super::TAKEN.store(spot.taken, Ordering::Relaxed);
-                // At the other end Windows' clock needs no room at all.
-                wanted_cover = Some(if spot.moved {
-                    MOVED_COVER
-                } else {
-                    (face.width.ceil() + weather_width.ceil()) as u32
-                });
-                let room = spot.moved || button.right - button.left >= w - 3;
+                let thin = (20.0 * scale) as i32;
                 // A game or a video fills this taskbar's screen.
                 let covered = fullscreen.is_some_and(|s| {
                     let (cx, cy) = ((at.left + at.right) / 2, (at.top + at.bottom) / 2);
                     cx >= s[0] && cx < s[2] && cy >= s[1] && cy < s[3]
                 });
-                if !room || covered || !on_screen(bar.taskbar, &at) {
-                    hide(bar);
-                    continue;
-                }
-                let x = spot.x;
-                let y = button.top + ((button.bottom - button.top) - h) / 2;
-                let key = format!(
-                    "{}|{}|{scale}|{at_left}",
-                    face.body,
-                    weather.as_ref().map_or("", |f| f.body.as_str())
-                );
-                if key != bar.drawn || bar.placed != Some((x, y, w, h)) {
-                    // Taskbars that show the same thing share one picture.
-                    if made.as_ref().is_none_or(|(of, _)| *of != key) {
-                        // The weather's picture is kept: the clock's alone
-                        // is made again as it changes (a card that turns
-                        // is thirty of them a second).
-                        let beside = weather.as_ref().and_then(|f| {
-                            let of = format!("{}|{scale}", f.body);
-                            if weather_made.as_ref().is_none_or(|(k, _)| *k != of) {
-                                weather_made = clock_draw::layer(f, scale).map(|l| (of, l));
-                            }
-                            weather_made.as_ref().map(|(_, l)| l)
-                        });
-                        made = clock_draw::layer(&face, scale).map(|clock| {
-                            let both = match beside {
-                                // The clock keeps the taskbar's corner.
-                                Some(w) if at_left => side_by_side(&clock, w),
-                                Some(w) => side_by_side(w, &clock),
-                                None => clock,
-                            };
-                            (key.clone(), both)
-                        });
+                let out_of_sight = covered || !on_screen(bar.taskbar, &at);
+                // The end Windows' clock is at, and the one VANTA's stands at.
+                let own_left =
+                    button.is_some_and(|b| (b.left + b.right) / 2 < (at.left + at.right) / 2);
+                let mut clock_left = own_left;
+
+                // ── The clock ────────────────────────────────────────────
+                'clock: {
+                    if !saved.on {
+                        break 'clock;
                     }
-                    if let Some((_, (pw, ph, pixels))) = &made {
-                        crate::layered::paint(bar.window, x, y, *pw, *ph, pixels, 255);
-                        bar.drawn = key;
-                        bar.placed = Some((x, y, w, h));
-                    }
-                }
-                // Above the taskbar, which comes forward whenever it is
-                // clicked: put there when the window in front changes, and
-                // now and then, not at every tick (it isn't free).
-                if bar.shown && !raise {
-                    continue;
-                }
-                // SAFETY: z-order and visibility of this thread's window.
-                unsafe {
-                    crate::counters::count("windows: window placed");
-                    let _ = SetWindowPos(
-                        bar.window,
-                        Some(HWND_TOPMOST),
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    let Some(button) = button else {
+                        hide(&mut bar.clock);
+                        break 'clock;
+                    };
+                    // Which end it will stand at decides how it is drawn,
+                    // and its width where it goes; the width hardly differs
+                    // from one end to the other, so the end is settled
+                    // first with the width as drawn for Windows' own end.
+                    let spot = |w: i32| {
+                        super::place(
+                            saved.stick,
+                            (at.left, at.right),
+                            (button.left, button.right),
+                            w,
+                            (clock_face::edge_room(c) * scale).floor() as i32,
+                            thin,
+                            &others,
+                        )
+                    };
+                    let rough = {
+                        let s = Setting {
+                            arabic: crate::i18n::is_arabic(),
+                            at_left: own_left,
+                            light_taskbar: light,
+                            families,
+                            measure: &measure,
+                        };
+                        (clock_face::face(c, &now, &s, None).width * scale).ceil() as i32
+                    };
+                    let at_left = spot(rough).at_left;
+                    clock_left = at_left;
+                    super::SIDE.store(if at_left { 1 } else { 2 }, Ordering::Relaxed);
+                    let setting = Setting {
+                        arabic: crate::i18n::is_arabic(),
+                        at_left,
+                        light_taskbar: light,
+                        families,
+                        measure: &measure,
+                    };
+                    let face = clock_face::face(c, &now, &setting, turning.as_ref());
+                    let (w, h) = (
+                        (face.width * scale).ceil() as i32,
+                        (face.height * scale).ceil() as i32,
                     );
+                    let spot = spot(w);
+                    super::TAKEN.store(spot.taken, Ordering::Relaxed);
+                    // At the other end Windows' clock needs no room at all.
+                    wanted_cover = Some(if spot.moved {
+                        MOVED_COVER
+                    } else {
+                        face.width.ceil() as u32
+                    });
+                    // Windows' clock has made room (the engine's rule is
+                    // in): only then is VANTA's shown, never on top of
+                    // neighbours.
+                    let room = spot.moved || button.right - button.left >= w - 3;
+                    if !room || out_of_sight {
+                        hide(&mut bar.clock);
+                        break 'clock;
+                    }
+                    let x = spot.x;
+                    let y = button.top + ((button.bottom - button.top) - h) / 2;
+                    let key = format!("{}|{scale}|{at_left}", face.body);
+                    if key != bar.clock.drawn || bar.clock.placed != Some((x, y, w, h)) {
+                        // Taskbars that show the same thing share one picture.
+                        if made.as_ref().is_none_or(|(of, _)| *of != key) {
+                            made = clock_draw::layer(&face, scale).map(|l| (key.clone(), l));
+                        }
+                        if let Some((_, (pw, ph, pixels))) = &made {
+                            crate::layered::paint(bar.clock.window, x, y, *pw, *ph, pixels, 255);
+                            bar.clock.drawn = key;
+                            bar.clock.placed = Some((x, y, w, h));
+                        }
+                    }
+                    show(&mut bar.clock, raise);
                 }
-                bar.shown = true;
+
+                // ── The weather ──────────────────────────────────────────
+                'weather: {
+                    let Some(face) = &sky_face else {
+                        hide(&mut bar.weather);
+                        break 'weather;
+                    };
+                    let (w, h) = (
+                        (face.width * scale).ceil() as i32,
+                        (face.height * scale).ceil() as i32,
+                    );
+                    let (x, y) = match (widget, button) {
+                        // Over Windows' own weather, once the engine has
+                        // been told to make room. (What UI Automation gives
+                        // is the button's content, which shrinks to its
+                        // picture in less room than Windows' words need: its
+                        // width says nothing, its outer side is where the
+                        // button's is.)
+                        (Some(widget), _) => {
+                            wanted_cover_weather = Some(face.width.ceil() as u32);
+                            if cover_weather != wanted_cover_weather {
+                                hide(&mut bar.weather);
+                                break 'weather;
+                            }
+                            let left = (widget.left + widget.right) / 2 < (at.left + at.right) / 2;
+                            (
+                                if left {
+                                    widget.left
+                                } else {
+                                    widget.right - w
+                                },
+                                widget.top + ((widget.bottom - widget.top) - h) / 2,
+                            )
+                        }
+                        // Windows shows no weather on this taskbar: the end
+                        // the clock isn't at, when nothing else is there.
+                        (None, Some(button)) => {
+                            let end = if clock_left {
+                                super::Stick::Right
+                            } else {
+                                super::Stick::Left
+                            };
+                            let spot = super::place(
+                                end,
+                                (at.left, at.right),
+                                (button.left, button.right),
+                                w,
+                                0,
+                                thin,
+                                &others,
+                            );
+                            // Only a free end other than Windows' clock's.
+                            if !spot.moved {
+                                no_room = true;
+                                hide(&mut bar.weather);
+                                break 'weather;
+                            }
+                            (spot.x, at.top + ((at.bottom - at.top) - h) / 2)
+                        }
+                        (None, None) => {
+                            hide(&mut bar.weather);
+                            break 'weather;
+                        }
+                    };
+                    if out_of_sight {
+                        hide(&mut bar.weather);
+                        break 'weather;
+                    }
+                    let key = format!("{}|{scale}", face.body);
+                    if key != bar.weather.drawn || bar.weather.placed != Some((x, y, w, h)) {
+                        if weather_made.as_ref().is_none_or(|(of, _)| *of != key) {
+                            weather_made = clock_draw::layer(face, scale).map(|l| (key.clone(), l));
+                        }
+                        if let Some((_, (pw, ph, pixels))) = &weather_made {
+                            crate::layered::paint(bar.weather.window, x, y, *pw, *ph, pixels, 255);
+                            bar.weather.drawn = key;
+                            bar.weather.placed = Some((x, y, w, h));
+                        }
+                    }
+                    show(&mut bar.weather, raise);
+                }
             }
-            if let Some(width) = wanted_cover {
-                if cover != Some(width) {
-                    cover = Some(width);
-                    crate::shell_mods::cover_clock(cover);
-                    settling = Instant::now() + Duration::from_secs(8);
+            super::NO_ROOM.store(no_room, Ordering::Relaxed);
+            if saved.on {
+                if let Some(width) = wanted_cover {
+                    if cover != Some(width) {
+                        cover = Some(width);
+                        crate::shell_mods::cover_clock(cover);
+                        settling = Instant::now() + Duration::from_secs(8);
+                    }
                 }
+            }
+            if sky_on && cover_weather != wanted_cover_weather {
+                cover_weather = wanted_cover_weather;
+                crate::shell_mods::cover_weather(cover_weather);
+                settling = Instant::now() + Duration::from_secs(8);
             }
 
             // ── Sleep until there is something new to show ───────────────
@@ -1070,8 +1222,9 @@ mod win {
                 // being tried: the next second, but never longer than the
                 // next look at the taskbars.
                 Duration::from_millis((1000 - ms.min(999)).min(250))
-            } else if crate::hub::front().game {
+            } else if crate::hub::front().game || !saved.on {
                 // A game is in front: nothing is drawn until it leaves.
+                // The weather alone changes only when it is told to.
                 FOREVER
             } else {
                 // At rest: until the clock's next change. Anything else
@@ -1082,7 +1235,6 @@ mod win {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1096,18 +1248,6 @@ mod tests {
         assert!(!says_a_time("Notifications, do not disturb"));
         assert!(!says_a_time("Speakers: 45%"));
         assert!(!says_a_time(""));
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn two_pictures_stand_side_by_side() {
-        let left = (1, 2, vec![1, 1, 1, 1, 2, 2, 2, 2]);
-        let right = (2, 1, vec![3, 3, 3, 3, 4, 4, 4, 4]);
-        let (w, h, px) = win::side_by_side(&left, &right);
-        assert_eq!((w, h), (3, 2));
-        assert_eq!(px[..12], [1, 1, 1, 1, 3, 3, 3, 3, 4, 4, 4, 4]);
-        // Under the shorter one: nothing.
-        assert_eq!(px[12..], [2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
     #[test]

@@ -786,20 +786,25 @@ pub fn edge_room(c: &Clock) -> f32 {
 /// The soft plate behind a face `width` wide whose ink is `ink_h` tall, when
 /// the clock has one.
 fn plate(body: &mut String, c: &Clock, s: &Setting, width: f32, ink_h: f32) {
-    if !c.plate {
-        return;
+    if c.plate {
+        body.push_str(&plate_rect(c.plate_colour, s.light_taskbar, width, ink_h));
     }
-    let (fill, opacity) = match c.plate_colour {
+}
+
+/// A soft plate behind a piece `width` wide whose ink is `ink_h` tall, in
+/// `colour` (`None`: dark on a dark taskbar, light on a light one).
+pub fn plate_rect(colour: Option<[u8; 3]>, light_taskbar: bool, width: f32, ink_h: f32) -> String {
+    let (fill, opacity) = match colour {
         Some(colour) => (hex(colour), 0.85),
-        None if s.light_taskbar => ("#ffffff".to_owned(), 0.6),
+        None if light_taskbar => ("#ffffff".to_owned(), 0.6),
         None => ("#000000".to_owned(), 0.38),
     };
     let h = (ink_h + 14.0).clamp(24.0, HEIGHT - 6.0);
-    body.push_str(&format!(
+    format!(
         "<rect x=\"3.00\" y=\"{:.2}\" width=\"{:.2}\" height=\"{h:.2}\" rx=\"8\" fill=\"{fill}\" fill-opacity=\"{opacity}\"/>",
         (HEIGHT - h) / 2.0,
         (width - 6.0).max(1.0)
-    ));
+    )
 }
 
 /// The figures on the flip cards for `now`, to compare with the next

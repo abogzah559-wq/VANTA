@@ -1485,3 +1485,10 @@ Left edge	الحافة اليسرى
 Right edge	الحافة اليمنى
 Where Windows puts it	مكانها الأصلي
 That end of the taskbar is taken, so the clock keeps its own end.	هذا الطرف من شريط المهام مشغول، فبقيت الساعة في طرفها.
+VANTA's weather	طقس VANTA
+Temperature size	حجم درجة الحرارة
+Description size	حجم الوصف
+Temperature colour	لون درجة الحرارة
+Description colour	لون الوصف
+Waiting for the first reading. It shows on the taskbar as soon as it arrives.	بانتظار أول قراءة. تظهر على شريط المهام فور وصولها.
+No free place on the taskbar: Windows shows no weather there, and the end across from the clock is taken.	لا مكان خالٍ على شريط المهام: ويندوز لا يعرض الطقس هناك، والطرف المقابل للساعة مشغول.
