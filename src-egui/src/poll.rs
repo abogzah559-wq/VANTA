@@ -565,12 +565,17 @@ pub async fn poll_loop(
     // The CPU's temperature and power through the PawnIO driver; tried
     // again now and then if it isn't there yet (installed later, or the app
     // started without admin rights).
-    let mut cpu_sensors = tzt_core::cpu_sensors::CpuSensors::open();
+    let mut cpu_driver = settings_arc.lock_safe().cpu_driver;
+    let mut cpu_sensors = cpu_driver
+        .then(tzt_core::cpu_sensors::CpuSensors::open)
+        .flatten();
     let mut cpu_sensors_tried = Instant::now();
     debug::append_debug_log(
         &dir,
         if cpu_sensors.is_some() {
             "cpu sensors: reading through PawnIO"
+        } else if !cpu_driver {
+            "cpu sensors: the driver is turned off in settings"
         } else {
             "cpu sensors: PawnIO not available"
         },
@@ -818,7 +823,20 @@ pub async fn poll_loop(
             }
         };
 
-        if cpu_sensors.is_none() && cpu_sensors_tried.elapsed() > Duration::from_secs(60) {
+        // The driver is used only while its switch is on: turned off, it
+        // is let go of at once; turned on, it is opened at once.
+        let driver_wanted = settings_arc.lock_safe().cpu_driver;
+        if driver_wanted != cpu_driver {
+            cpu_driver = driver_wanted;
+            cpu_sensors = driver_wanted
+                .then(tzt_core::cpu_sensors::CpuSensors::open)
+                .flatten();
+            cpu_sensors_tried = Instant::now();
+        }
+        if cpu_driver
+            && cpu_sensors.is_none()
+            && cpu_sensors_tried.elapsed() > Duration::from_secs(60)
+        {
             cpu_sensors = tzt_core::cpu_sensors::CpuSensors::open();
             cpu_sensors_tried = Instant::now();
         }

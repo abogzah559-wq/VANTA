@@ -339,6 +339,7 @@ mod win {
         // SAFETY: a question to the window, given up on if it doesn't
         // answer at once.
         let answered = unsafe {
+            crate::counters::count("windows: broadcast");
             SendMessageTimeoutW(
                 h,
                 WM_NCHITTEST,

@@ -175,6 +175,7 @@ pub fn apply_titlebar_theme(hwnd: isize, dark: bool) {
     // call and its exact size is passed; DWM validates `hwnd` (a stale one
     // just fails).
     unsafe {
+        crate::counters::count("windows: window attribute");
         let _ = DwmSetWindowAttribute(
             HWND(hwnd as *mut _),
             DWMWA_USE_IMMERSIVE_DARK_MODE,

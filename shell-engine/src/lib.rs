@@ -47,6 +47,32 @@ pub const FOUND_EVENT: &str = "Local\\VantaShellFound";
 /// Where the look is kept.
 pub const KEY: &str = r"Software\VANTA\Shell";
 
+/// The only programs the engine is ever loaded into: Windows' own shell
+/// (the taskbar and folder windows, Start, the quick-settings panel, the
+/// Settings app).
+pub const SHELL_PROGRAMS: [&str; 5] = [
+    "explorer.exe",
+    "startmenuexperiencehost.exe",
+    "shellhost.exe",
+    "shellexperiencehost.exe",
+    "systemsettings.exe",
+];
+
+/// Whether the program at `path` is one of [`SHELL_PROGRAMS`], running
+/// from Windows' own folder (`windows`, as `%SystemRoot%` gives it). A
+/// game, or a program that merely has one of those names somewhere else,
+/// is not.
+pub fn is_shell_program(path: &str, windows: &str) -> bool {
+    let path = path.replace('/', "\\").to_lowercase();
+    let windows = windows.trim_end_matches('\\').to_lowercase();
+    let Some(name) = path.rsplit('\\').next() else {
+        return false;
+    };
+    SHELL_PROGRAMS.contains(&name)
+        && !windows.is_empty()
+        && path.starts_with(&format!("{windows}\\"))
+}
+
 #[cfg(windows)]
 mod effect;
 #[cfg(windows)]
@@ -64,3 +90,39 @@ mod util;
 mod values;
 #[cfg(windows)]
 mod xaml;
+
+#[cfg(test)]
+mod shell_only_tests {
+    use super::is_shell_program;
+
+    #[test]
+    fn the_engine_goes_only_into_windows_own_shell() {
+        let win = r"C:\Windows";
+        assert!(is_shell_program(r"C:\Windows\explorer.exe", win));
+        assert!(is_shell_program(
+            r"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe",
+            win
+        ));
+        assert!(is_shell_program(r"C:\WINDOWS\System32\ShellHost.exe", win));
+        assert!(is_shell_program(
+            r"C:\Windows\ImmersiveControlPanel\SystemSettings.exe",
+            win
+        ));
+    }
+
+    #[test]
+    fn never_into_a_game_or_any_other_program() {
+        let win = r"C:\Windows";
+        assert!(!is_shell_program(r"D:\Games\Elden Ring\eldenring.exe", win));
+        assert!(!is_shell_program(
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            win
+        ));
+        assert!(!is_shell_program(r"C:\Windows\System32\notepad.exe", win));
+        // The right name from the wrong place is not Windows' shell.
+        assert!(!is_shell_program(r"D:\Games\explorer.exe", win));
+        assert!(!is_shell_program(r"C:\WindowsOld\explorer.exe", win));
+        assert!(!is_shell_program("explorer.exe", win));
+        assert!(!is_shell_program(r"C:\Windows\explorer.exe", ""));
+    }
+}

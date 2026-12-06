@@ -177,6 +177,7 @@ mod shell {
         let wide: Vec<u16> = area.encode_utf16().chain(Some(0)).collect();
         // SAFETY: a NUL-terminated string of ours, alive for the call.
         unsafe {
+            crate::counters::count("windows: broadcast");
             let _ = SendMessageTimeoutW(
                 HWND_BROADCAST,
                 WM_SETTINGCHANGE,

@@ -104,6 +104,7 @@ pub fn set_enabled(on: bool) -> bool {
         }
         true
     } else {
+        crate::counters::count("registry: value removed");
         let _ = key.delete_value(RUN_NAME);
         stop();
         true

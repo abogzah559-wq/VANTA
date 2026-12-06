@@ -404,6 +404,7 @@ mod win {
         let area: Vec<u16> = "ImmersiveColorSet".encode_utf16().chain(Some(0)).collect();
         // SAFETY: a NUL-terminated string of ours, alive for the calls.
         unsafe {
+            crate::counters::count("windows: broadcast");
             let _ = SendMessageTimeoutW(
                 HWND_BROADCAST,
                 WM_SETTINGCHANGE,
@@ -413,6 +414,7 @@ mod win {
                 500,
                 None,
             );
+            crate::counters::count("windows: broadcast");
             let _ = SendMessageTimeoutW(
                 HWND_BROADCAST,
                 WM_DWMCOLORIZATIONCOLORCHANGED,

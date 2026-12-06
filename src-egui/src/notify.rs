@@ -47,6 +47,7 @@ fn register_at(dir: &Path, key_path: &str) -> Result<(), String> {
     let (key, _) = hkcu
         .create_subkey(key_path)
         .map_err(|e| format!("registry: {e}"))?;
+    crate::counters::count("registry: value written");
     key.set_value("DisplayName", &"VANTA")
         .and_then(|()| key.set_value("IconUri", &icon.to_string_lossy().into_owned()))
         .map_err(|e| format!("registry: {e}"))

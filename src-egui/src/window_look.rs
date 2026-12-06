@@ -338,6 +338,7 @@ mod win {
             // SAFETY: `value` is live for the call and its size is passed;
             // Windows validates the handle.
             unsafe {
+                crate::counters::count("windows: window attribute");
                 let _ = DwmSetWindowAttribute(
                     h,
                     what,

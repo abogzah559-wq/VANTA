@@ -84,7 +84,6 @@ impl TztRigApp {
             || self.dialogs.history_open.load(Ordering::Relaxed)
             || self.dialogs.control_open.load(Ordering::Relaxed);
         if any_dialog_open {
-
             tzt_rig::poll::looked();
         }
         if !any_dialog_open && self.dialogs.any_dialog_open_prev {

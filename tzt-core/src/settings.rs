@@ -395,6 +395,11 @@ pub struct Settings {
     /// Critical alerts show even then.
     #[serde(default = "default_true")]
     pub quiet_but_critical: bool,
+    /// Whether the CPU's temperature and power are read through the PawnIO
+    /// kernel driver. Off: VANTA never opens the driver, and those two
+    /// readings stay empty; everything else works the same.
+    #[serde(default = "default_true")]
+    pub cpu_driver: bool,
     /// Whether to send notifications when a WARNING threshold is crossed.
     #[serde(default = "default_true")]
     pub notify_on_warn: bool,
@@ -929,6 +934,7 @@ impl Default for Settings {
             quiet_in_games: true,
             quiet_while_recording: true,
             quiet_but_critical: true,
+            cpu_driver: true,
             notify_on_warn: true,
             notify_on_crit: true,
             microphone_device: None,
@@ -1341,7 +1347,7 @@ pub fn load_settings(dir: &Path) -> Settings {
                 s
             }
         },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => first_settings(driver_declined()),
         Err(e) => {
             crate::debug::log_error(dir, &format!("settings: read error — {e}, using defaults"));
             Settings::default()
@@ -1377,6 +1383,33 @@ pub fn load_settings(dir: &Path) -> Settings {
     }
 
     settings
+}
+
+/// The settings of a first start: the defaults, with the CPU driver's switch
+/// off when the driver was declined in the installer.
+fn first_settings(driver_declined: bool) -> Settings {
+    Settings {
+        cpu_driver: !driver_declined,
+        ..Settings::default()
+    }
+}
+
+/// Whether the installer was told not to install the CPU driver (it leaves
+/// `NoCpuDriver` under HKLM\Software\VANTA).
+fn driver_declined() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+        // The installer is a 32-bit program: its key may be in either view.
+        [KEY_WOW64_64KEY, KEY_WOW64_32KEY].into_iter().any(|view| {
+            winreg::RegKey::predef(HKEY_LOCAL_MACHINE)
+                .open_subkey_with_flags(r"Software\VANTA", KEY_READ | view)
+                .and_then(|key| key.get_value::<u32, _>("NoCpuDriver"))
+                .is_ok_and(|v| v == 1)
+        })
+    }
+    #[cfg(not(windows))]
+    false
 }
 
 /// The settings from a file that doesn't parse as a whole: each top-level
@@ -1680,6 +1713,12 @@ mod tests {
             "unconfigured v0 install must inherit default cpu thresholds"
         );
         assert_eq!(s.thresholds.get("disk"), defaults.get("disk"));
+    }
+
+    #[test]
+    fn a_first_start_keeps_the_cpu_driver_off_when_the_installer_was_told_no() {
+        assert!(super::first_settings(false).cpu_driver);
+        assert!(!super::first_settings(true).cpu_driver);
     }
 
     #[test]

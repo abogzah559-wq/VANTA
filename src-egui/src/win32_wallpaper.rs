@@ -66,6 +66,7 @@ fn spawn_workerw(progman: HWND) {
     for (wparam, lparam) in [(0xD, 1), (0, 0)] {
         // SAFETY: progman is a valid HWND; lpdwResult points at a local usize.
         unsafe {
+            crate::counters::count("windows: broadcast");
             SendMessageTimeoutW(
                 progman,
                 WM_SPAWN_WORKERW,
@@ -182,6 +183,7 @@ pub fn attach(hwnd: isize) -> bool {
         } else {
             SWP_NOZORDER | SWP_NOACTIVATE
         };
+        crate::counters::count("windows: window placed");
         let _ = SetWindowPos(
             hwnd,
             below,
@@ -245,6 +247,7 @@ pub fn move_to_screen(hwnd: isize, pos: [f32; 2]) -> bool {
         if parent.is_invalid() || GetWindowRect(parent, &mut p).is_err() {
             return false;
         }
+        crate::counters::count("windows: window placed");
         SetWindowPos(
             hwnd,
             None,

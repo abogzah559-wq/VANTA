@@ -1772,3 +1772,5 @@ Instant replay: capturing the screen	الإعادة الفورية: تلتقط �
 Instant replay: paused	الإعادة الفورية: متوقفة مؤقتًا
 Instant replay only in games	الإعادة الفورية في الألعاب فقط
 Nothing is captured on the desktop	لا يُلتقط شيء على سطح المكتب
+CPU temperature and power	حرارة المعالج واستهلاكه
+Read through the PawnIO driver. Off: VANTA never touches the driver and these two readings stay empty	تُقرآن عبر تعريف PawnIO. عند الإيقاف لا يلمس VANTA التعريف إطلاقاً وتبقى هاتان القراءتان فارغتين

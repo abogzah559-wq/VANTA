@@ -17,6 +17,7 @@ pub mod changes;
 pub mod clock_draw;
 pub mod clock_face;
 pub mod conflicts;
+pub mod counters;
 pub mod dcomp_burst;
 pub mod desktop_click;
 pub mod desktop_icons;
@@ -38,7 +39,6 @@ pub mod gpu_process;
 pub mod hdr_cal;
 #[cfg(windows)]
 pub mod hotkey;
-pub mod counters;
 pub mod hub;
 pub mod i18n;
 pub mod icon_looks;

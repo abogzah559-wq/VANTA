@@ -243,6 +243,7 @@ fn tend(host: Host) {
         let Some(dll) = engine_copy() else {
             return;
         };
+        crate::counters::count("engine: loaded into a program");
         match vanta_shell::host::inject_into(&dll, exe) {
             Ok(pid) => {
                 let mut states = STATES.lock_safe();

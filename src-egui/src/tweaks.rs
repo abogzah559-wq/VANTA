@@ -145,6 +145,7 @@ mod win {
                     let y = rect.top + info.pt.y - from.y;
                     // SAFETY: a window from WindowFromPoint; no resize.
                     unsafe {
+                        crate::counters::count("windows: window placed");
                         let _ = SetWindowPos(
                             HWND(h as *mut _),
                             None,
@@ -255,6 +256,7 @@ mod win {
             // SAFETY: a window handle; one that is gone is skipped.
             unsafe {
                 if IsWindow(Some(hwnd)).as_bool() {
+                    crate::counters::count("windows: window placed");
                     let _ = SetWindowPos(
                         hwnd,
                         Some(HWND_NOTOPMOST),
@@ -371,6 +373,7 @@ mod win {
             }
             let on = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0;
             let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            crate::counters::count("windows: window placed");
             SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE).ok()?;
             if on {
                 remember(&PINNED, hwnd);

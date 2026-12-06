@@ -905,6 +905,7 @@ fn notify(path: &Path) {
     let w = wide(&path.to_string_lossy());
     // SAFETY: `w` is NUL-terminated and outlives the call.
     unsafe {
+        crate::counters::count("windows: shell change notice");
         SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Some(w.as_ptr().cast()), None);
     }
 }

@@ -674,6 +674,7 @@ fn push(m: &Mods) {
 fn write_rules(rules: &str, files: &str) {
     use winreg::enums::HKEY_CURRENT_USER;
     if let Ok((k, _)) = winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(vanta_shell::KEY) {
+        crate::counters::count("registry: value written");
         let _ = k.set_value("Rules", &rules.to_owned());
         // File Explorer's, apart: its windows can be in an Explorer of
         // their own, which reads only these.
@@ -748,6 +749,7 @@ mod live {
                     let Some(dll) = engine_copy() else {
                         break;
                     };
+                    crate::counters::count("engine: loaded into a program");
                     match vanta_shell::host::inject_window(&dll, window) {
                         Ok(()) => seen.push(window),
                         Err(e) => log(&format!("a folder window: {e}")),
@@ -771,6 +773,7 @@ mod live {
             return;
         };
         if LOADED_IN.load(Ordering::Relaxed) == pid {
+            crate::counters::count("engine: signal");
             vanta_shell::host::refresh();
             return;
         }
@@ -781,10 +784,12 @@ mod live {
         let Some(dll) = engine_copy() else {
             return;
         };
+        crate::counters::count("engine: loaded into a program");
         match vanta_shell::host::inject(&dll) {
             Ok(p) => {
                 LOADED_IN.store(p, Ordering::Relaxed);
                 shell_guard::loaded(p);
+                crate::counters::count("engine: signal");
                 vanta_shell::host::refresh();
                 wait_on(p);
             }
@@ -798,6 +803,7 @@ mod live {
         ON.store(false, Ordering::Relaxed);
         FILES_ON.store(false, Ordering::Relaxed);
         write_rules("", "");
+        crate::counters::count("engine: signal");
         vanta_shell::host::set_style("normal");
         log(&format!(
             "stopped: Explorer ended within {} seconds of the engine being loaded, {} times in a row",
@@ -819,8 +825,10 @@ mod live {
         if let Ok((k, _)) =
             winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(vanta_shell::KEY)
         {
+            crate::counters::count("registry: value written");
             let _ = k.set_value("FileRules", &String::new());
         }
+        crate::counters::count("engine: signal");
         vanta_shell::host::refresh();
     }
 

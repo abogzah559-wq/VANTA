@@ -27,6 +27,47 @@ pub fn set_style(style: &str) -> bool {
     set(KEY, "TaskbarStyle", style)
 }
 
+/// The last gate before the engine is handed to a process: it goes only
+/// into Windows' own shell programs, from Windows' own folder, and never
+/// into anything else (a game, a browser, any other program), whoever
+/// asked and whatever window or process id was passed.
+fn only_the_shell(pid: u32) -> Result<(), String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: a handle opened here, read once and closed; the buffer is of
+    // the length passed.
+    let ok = unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return Err("not loaded: the program could not be named".into());
+        };
+        let ok = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(process);
+        ok
+    };
+    if !ok {
+        return Err("not loaded: the program could not be named".into());
+    }
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    if crate::is_shell_program(&path, &windows) {
+        Ok(())
+    } else {
+        Err(format!("not loaded: {path} is not part of Windows' shell"))
+    }
+}
+
 /// Loads the engine (`dll`, a full path) into Explorer. Each attempt
 /// uses a new connection name, as Windows wants.
 pub fn inject(dll: &std::path::Path) -> Result<u32, String> {
@@ -45,6 +86,7 @@ pub fn inject(dll: &std::path::Path) -> Result<u32, String> {
     if tid == 0 {
         return Err("the taskbar isn't there".into());
     }
+    only_the_shell(pid)?;
     let path = wide(&dll.to_string_lossy());
     let msg_name = wide(crate::LOAD_MESSAGE);
     // Every thread with a window in the taskbar: its XAML may run on a
@@ -237,10 +279,13 @@ pub fn inject_window(dll: &std::path::Path, window: isize) -> Result<(), String>
     };
     let window = HWND(window as *mut std::ffi::c_void);
     // SAFETY: only asks whose the window is (0 if it is gone).
-    let thread = unsafe { GetWindowThreadProcessId(window, None) };
+    let mut owner = 0u32;
+    // SAFETY: only asks whose the window is (0 if it is gone).
+    let thread = unsafe { GetWindowThreadProcessId(window, Some(&mut owner)) };
     if thread == 0 {
         return Err("the window is gone".into());
     }
+    only_the_shell(owner)?;
     let path = wide(&dll.to_string_lossy());
     let msg_name = wide(crate::LOAD_MESSAGE);
     // SAFETY: as in `inject_into_pid`: our own library, loaded here only to
@@ -275,6 +320,7 @@ pub fn inject_window(dll: &std::path::Path, window: isize) -> Result<(), String>
 /// [`inject_into`], for a process known by its id.
 pub fn inject_into_pid(dll: &std::path::Path, pid: u32) -> Result<(), String> {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    only_the_shell(pid)?;
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, RegisterWindowMessageW, SendMessageTimeoutW, SetWindowsHookExW,
         UnhookWindowsHookEx, HOOKPROC, SMTO_ABORTIFHUNG, WH_CALLWNDPROC,

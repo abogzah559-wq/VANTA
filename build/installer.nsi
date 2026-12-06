@@ -138,6 +138,13 @@ Function .onInit
     SetAutoClose true
   ${EndIf}
 
+  ; The CPU driver was declined before: its component (index 2) starts
+  ; unticked, and stays so through silent updates.
+  ReadRegDWORD $R5 HKLM "Software\VANTA" "NoCpuDriver"
+  ${If} $R5 == 1
+    SectionSetFlags 2 0
+  ${EndIf}
+
   ; Stop the running app and sensor service before overwriting files.
   nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta.exe >NUL 2>&1'
   nsExec::ExecToLog 'cmd /C taskkill /F /IM vanta-wallpaper.exe >NUL 2>&1'
@@ -153,6 +160,7 @@ Function .onInit
   nsExec::ExecToLog 'cmd /C taskkill /F /IM LibreHardwareMonitor.exe >NUL 2>&1'
   Sleep 1000
 FunctionEnd
+
 
 ; ── Page skip functions (used when /autoupdate is passed) ──────────────────────
 Function ComponentsPre
@@ -202,12 +210,26 @@ Section "VANTA" SecMain
   ; plugins dir — nothing is left in $INSTDIR.
   ; Exit 183 (ERROR_ALREADY_EXISTS) = same version already installed; fine.
   ; The `sc query PawnIO` result below is the real success signal.
-  InitPluginsDir
-  SetOutPath "$PLUGINSDIR"
-  File "build\pawnio\PawnIO_setup.exe"
-  nsExec::ExecToStack '"$PLUGINSDIR\PawnIO_setup.exe" -install -silent'
-  Pop $R0
-  Pop $R1
+  ; The driver is a choice (the "CPU temperature and power" component, the
+  ; third one: index 2). Not chosen: nothing is installed, the choice is
+  ; remembered for later updates, and VANTA's own switch for the driver
+  ; starts off (it reads NoCpuDriver the first time). A driver already on
+  ; the PC is left alone: other tools may share it.
+  SectionGetFlags 2 $R5
+  IntOp $R5 $R5 & 1
+  ${If} $R5 == 1
+    DeleteRegValue HKLM "Software\VANTA" "NoCpuDriver"
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File "build\pawnio\PawnIO_setup.exe"
+    nsExec::ExecToStack '"$PLUGINSDIR\PawnIO_setup.exe" -install -silent'
+    Pop $R0
+    Pop $R1
+  ${Else}
+    WriteRegDWORD HKLM "Software\VANTA" "NoCpuDriver" 1
+    StrCpy $R0 "not chosen"
+    StrCpy $R1 ""
+  ${EndIf}
   DetailPrint "PawnIO install: exit $R0"
   nsExec::ExecToStack '"$SYSDIR\sc.exe" query PawnIO'
   Pop $R2
@@ -310,6 +332,12 @@ Section "Desktop Shortcut" SecDesktop
   SetShellVarContext current
 SectionEnd
 
+; ── CPU temperature and power (optional) ───────────────────────────────────────
+; The third component (index 2: the main section reads its tick by that
+; number, because it runs first). Its work is done in the main section, so
+; the install report there has the driver's result.
+Section "CPU temperature and power (PawnIO driver)" SecDriver
+SectionEnd
 ; ── Uninstaller ────────────────────────────────────────────────────────────────
 Section "Uninstall"
   nsExec::ExecToLog 'cmd /C schtasks /Delete /TN "VANTA\Run" /F >NUL 2>&1'

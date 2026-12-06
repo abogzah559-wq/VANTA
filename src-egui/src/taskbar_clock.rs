@@ -846,6 +846,7 @@ mod win {
                 }
                 // SAFETY: z-order and visibility of this thread's window.
                 unsafe {
+                    crate::counters::count("windows: window placed");
                     let _ = SetWindowPos(
                         bar.window,
                         Some(HWND_TOPMOST),

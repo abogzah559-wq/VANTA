@@ -362,6 +362,11 @@ pub(crate) fn start_updater(
     runtime.spawn(async move {
         tokio::time::sleep(Duration::from_secs(10)).await;
         loop {
+            // Nothing goes over the network while a game is in front: the
+            // check waits for the game to leave.
+            while tzt_rig::hub::front().game {
+                tokio::time::sleep(Duration::from_secs(600)).await;
+            }
             let (win2, ctx2) = (win.clone(), ctx.clone());
             let channel = settings.lock_safe().update_channel;
             let outcome = tokio::task::spawn_blocking(move || {

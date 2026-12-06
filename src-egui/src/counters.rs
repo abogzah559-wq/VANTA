@@ -49,7 +49,10 @@ pub fn start(dir: std::path::PathBuf) {
         .name("counters".into())
         .spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(every));
-            tzt_core::debug::append_debug_log(&dir, &format!("counts in {every} s: {}", take_line()));
+            tzt_core::debug::append_debug_log(
+                &dir,
+                &format!("counts in {every} s: {}", take_line()),
+            );
         });
 }
 

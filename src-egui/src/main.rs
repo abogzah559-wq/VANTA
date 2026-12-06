@@ -1088,7 +1088,7 @@ fn main() {
                 // What Windows announces (a game in front), heard once for
                 // everyone who acts on it.
                 tzt_rig::hub::start(current_settings_shared.clone());
-            tzt_rig::counters::start(dir.clone());
+                tzt_rig::counters::start(dir.clone());
                 // What wakes the app's own loop, which otherwise rests: new
                 // readings, a change of settings, another window in front or
                 // one taking the whole screen.

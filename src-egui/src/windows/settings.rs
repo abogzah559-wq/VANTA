@@ -484,6 +484,13 @@ fn general_page(
                 }
             },
         );
+        g.row(
+            "CPU temperature and power",
+            Some("Read through the PawnIO driver. Off: VANTA never touches the driver and these two readings stay empty"),
+            |ui| {
+                ui_kit::toggle(ui, dc, &mut draft.cpu_driver);
+            },
+        );
         g.row("Language", Some("The language of the whole app"), |ui| {
             let label = |code: &str| {
                 if code == "en" {

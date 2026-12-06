@@ -192,6 +192,11 @@ pub const INDEX: &[Entry] = &[
     e("Start with Windows", Page::General, "startup boot"),
     e("Language", Page::General, "arabic english لغة"),
     e("Welcome tour", Page::General, "first run intro guide"),
+    e(
+        "CPU temperature and power",
+        Page::General,
+        "pawnio driver kernel anti-cheat sensors watts تعريف حرارة المعالج",
+    ),
     e("Font", Page::General, "typeface"),
     e(
         "Backup",

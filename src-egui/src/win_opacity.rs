@@ -43,6 +43,7 @@ pub fn raise_topmost(hwnd: isize) {
     }
     // SAFETY: plain-value arguments; user32 validates `hwnd`.
     unsafe {
+        crate::counters::count("windows: window placed");
         let _ = SetWindowPos(
             as_hwnd(hwnd),
             Some(windows::Win32::UI::WindowsAndMessaging::HWND_TOPMOST),
@@ -64,6 +65,7 @@ pub fn move_window(hwnd: isize, x: i32, y: i32) {
     // SAFETY: plain-value arguments; user32 validates `hwnd` (see the module
     // doc); no insert-after with SWP_NOZORDER.
     unsafe {
+        crate::counters::count("windows: window placed");
         let _ = SetWindowPos(
             as_hwnd(hwnd),
             None,
@@ -261,6 +263,7 @@ pub fn set_no_redirection_bitmap(hwnd: isize) {
             GWL_EXSTYLE,
             style | WS_EX_NOREDIRECTIONBITMAP.0 as i32,
         );
+        crate::counters::count("windows: window placed");
         let _ = SetWindowPos(
             hwnd,
             None,
@@ -289,6 +292,7 @@ pub fn disable_dwm_transitions(hwnd: isize) {
     // exact size is passed, as DWMWA_TRANSITIONS_FORCEDISABLED expects; DWM
     // validates `hwnd` (module doc).
     unsafe {
+        crate::counters::count("windows: window attribute");
         let _ = DwmSetWindowAttribute(
             as_hwnd(hwnd),
             DWMWA_TRANSITIONS_FORCEDISABLED,

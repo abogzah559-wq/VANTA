@@ -31,6 +31,7 @@ pub fn undo() {
     ] {
         if let Ok(shell) = hk.open_subkey_with_flags(root, KEY_ALL_ACCESS) {
             if shell.get_value::<String, _>("").is_ok_and(|v| v == "vanta") {
+                crate::counters::count("registry: value removed");
                 let _ = shell.delete_value("");
             }
             let _ = shell.delete_subkey_all("vanta");
