@@ -21,6 +21,131 @@ pub struct Saved {
     /// VANTA draws the taskbar's clock.
     pub on: bool,
     pub clock: Clock,
+    /// Which end of the taskbar the clock keeps.
+    pub stick: Stick,
+}
+
+/// Where VANTA's clock stands along the taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Stick {
+    /// At the end Windows' clock is on, right against the screen's edge.
+    #[default]
+    Edge,
+    /// Against the screen's left edge.
+    Left,
+    /// Against the screen's right edge.
+    Right,
+    /// Exactly where Windows' clock is.
+    InPlace,
+}
+
+/// Where the clock's window goes along a taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placed {
+    /// Its left side, in screen pixels.
+    pub x: i32,
+    /// It stands at the taskbar's left end.
+    pub at_left: bool,
+    /// At the other end than Windows' own clock.
+    pub moved: bool,
+    /// The end asked for is taken by something else.
+    pub taken: bool,
+}
+
+/// Where a clock `w` wide goes on the taskbar spanning `bar` (left, right)
+/// whose own clock button spans `button`, for the end asked by `stick`.
+/// `others` are the taskbar's other buttons; ones narrower than `thin` (the
+/// sliver that shows the desktop) are no obstacle. `trim` is the empty
+/// room inside the clock's picture on its outer side, pushed off-screen so
+/// the ink itself meets the edge. The clock goes to an end only when
+/// nothing else is there; otherwise it stays where Windows' is.
+pub fn place(
+    stick: Stick,
+    bar: (i32, i32),
+    button: (i32, i32),
+    w: i32,
+    trim: i32,
+    thin: i32,
+    others: &[(i32, i32)],
+) -> Placed {
+    let own_left = (button.0 + button.1) / 2 < (bar.0 + bar.1) / 2;
+    let in_place = |taken: bool| Placed {
+        x: if own_left { button.0 } else { button.1 - w },
+        at_left: own_left,
+        moved: false,
+        taken,
+    };
+    let want_left = match stick {
+        Stick::InPlace => return in_place(false),
+        Stick::Edge => own_left,
+        Stick::Left => true,
+        Stick::Right => false,
+    };
+    let half = (bar.1 - bar.0) / 2;
+    let free = |from: i32, to: i32| {
+        !others.iter().any(|o| {
+            let width = o.1 - o.0;
+            *o != button && width >= thin && width < half && o.0 < to && o.1 > from
+        })
+    };
+    let at_end = |left: bool| {
+        if left {
+            bar.0 - trim
+        } else {
+            bar.1 - w + trim
+        }
+    };
+    if want_left != own_left {
+        // The other end: free for the clock's whole width.
+        let span = if want_left {
+            (bar.0, bar.0 + w)
+        } else {
+            (bar.1 - w, bar.1)
+        };
+        if free(span.0, span.1) {
+            return Placed {
+                x: at_end(want_left),
+                at_left: want_left,
+                moved: true,
+                taken: false,
+            };
+        }
+    }
+    let taken = want_left != own_left;
+    // Its own end: nothing between Windows' clock and the edge.
+    let gap = if own_left {
+        (bar.0, button.0)
+    } else {
+        (button.1, bar.1)
+    };
+    if free(gap.0, gap.1) {
+        Placed {
+            x: at_end(own_left),
+            at_left: own_left,
+            moved: false,
+            taken,
+        }
+    } else {
+        in_place(taken)
+    }
+}
+
+/// The end asked for was found taken, the last time the clock was placed.
+static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The end of the taskbar the user asked for is taken by something else,
+/// so the clock stays at its own.
+pub fn end_taken() -> bool {
+    TAKEN.load(Ordering::Relaxed)
+}
+
+/// The clock stands at the taskbar's left end (as last placed; before that,
+/// where an Arabic Windows has it).
+pub fn at_left() -> bool {
+    match SIDE.load(Ordering::Relaxed) {
+        0 => crate::i18n::is_arabic(),
+        side => side == 1,
+    }
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -152,6 +277,22 @@ pub fn preview(clock: &Clock, scale: f32) -> Option<(image::RgbaImage, bool)> {
     })
 }
 
+/// [`preview`] as the clock looks at the taskbar's right end, whichever
+/// end it is at on this PC: for a drawn taskbar that has it there.
+pub fn preview_at_right(clock: &Clock, scale: f32) -> Option<(image::RgbaImage, bool)> {
+    let now = now();
+    drawn(clock, scale, |s| {
+        let s = crate::clock_face::Setting {
+            at_left: false,
+            arabic: s.arabic,
+            light_taskbar: s.light_taskbar,
+            families: s.families,
+            measure: s.measure,
+        };
+        Some(crate::clock_face::face(clock, &now, &s, None))
+    })
+}
+
 /// The weather alone in `style`, as it would stand beside `clock`: with the
 /// reading there is, or a fair day when there is none yet.
 pub fn preview_weather(
@@ -194,10 +335,7 @@ fn drawn(
     let light = false;
     let setting = Setting {
         arabic: crate::i18n::is_arabic(),
-        at_left: match SIDE.load(Ordering::Relaxed) {
-            0 => crate::i18n::is_arabic(),
-            side => side == 1,
-        },
+        at_left: at_left(),
         light_taskbar: light,
         families,
         measure: &measure,
@@ -377,6 +515,8 @@ mod win {
         window: HWND,
         /// Windows' clock button, in screen pixels.
         button: Option<RECT>,
+        /// The taskbar's other buttons (left, right), read with `button`.
+        others: Vec<(i32, i32)>,
         /// Where the taskbar was when `button` was read.
         bar_at: RECT,
         shown: bool,
@@ -465,14 +605,17 @@ mod win {
         r
     }
 
-    /// Windows' clock button on a taskbar, in screen pixels.
-    fn clock_button(uia: &IUIAutomation, taskbar: HWND) -> Option<RECT> {
+    /// Windows' clock button on a taskbar, in screen pixels, and the span
+    /// of every button on it.
+    fn clock_button(uia: &IUIAutomation, taskbar: HWND) -> Option<(RECT, Vec<(i32, i32)>)> {
         // SAFETY: COM calls on this thread's own UI Automation object.
         unsafe {
             let root = uia.ElementFromHandle(taskbar).ok()?;
             let cond = uia.CreateTrueCondition().ok()?;
             let all = root.FindAll(TreeScope_Descendants, &cond).ok()?;
             let mut fallback = None;
+            let mut clock = None;
+            let mut others = Vec::new();
             for i in 0..all.Length().ok()? {
                 let Ok(e) = all.GetElement(i) else {
                     continue;
@@ -481,21 +624,26 @@ mod win {
                     .CurrentClassName()
                     .map(|b| b.to_string())
                     .unwrap_or_default();
-                if !class.contains("OmniButton") {
+                if !class.contains("Button") {
                     continue;
                 }
                 let Ok(r) = e.CurrentBoundingRectangle() else {
                     continue;
                 };
+                if r.right > r.left {
+                    others.push((r.left, r.right));
+                }
+                if !class.contains("OmniButton") || clock.is_some() {
+                    continue;
+                }
                 let name = e.CurrentName().map(|b| b.to_string()).unwrap_or_default();
                 if says_a_time(&name) {
-                    return Some(r);
-                }
-                if class.ends_with("Left") {
+                    clock = Some(r);
+                } else if class.ends_with("Left") {
                     fallback = Some(r);
                 }
             }
-            fallback
+            clock.or(fallback).map(|r| (r, others))
         }
     }
 
@@ -545,6 +693,9 @@ mod win {
     }
 
     const FLIP_TIME: Duration = Duration::from_millis(320);
+    /// The width left to Windows' invisible clock while VANTA's stands at
+    /// the taskbar's other end, in the taskbar's units.
+    const MOVED_COVER: u32 = 4;
     /// A sleep with no end: only a message wakes the thread.
     const FOREVER: Duration = Duration::from_millis(u32::MAX as u64);
 
@@ -703,6 +854,7 @@ mod win {
                                 taskbar: t,
                                 window,
                                 button: None,
+                                others: Vec::new(),
                                 bar_at: RECT::default(),
                                 shown: false,
                                 drawn: String::new(),
@@ -728,7 +880,13 @@ mod win {
                 light = light_taskbar();
                 if let Some(uia) = &uia {
                     for bar in &mut bars {
-                        bar.button = clock_button(uia, bar.taskbar);
+                        match clock_button(uia, bar.taskbar) {
+                            Some((button, others)) => {
+                                bar.button = Some(button);
+                                bar.others = others;
+                            }
+                            None => bar.button = None,
+                        }
                         bar.bar_at = rect_of(bar.taskbar);
                     }
                 }
@@ -766,7 +924,40 @@ mod win {
                     top: button.top + dy,
                     bottom: button.bottom + dy,
                 };
-                let at_left = (button.left + button.right) / 2 < (at.left + at.right) / 2;
+                // SAFETY: a plain read about a window.
+                let dpi = unsafe { GetDpiForWindow(bar.taskbar) }.max(96) as f32;
+                let scale = dpi / 96.0;
+                // Which end it will stand at decides how it is drawn, and
+                // its width where it goes; the width hardly differs from
+                // one end to the other, so the end is settled first with
+                // the width as drawn for Windows' own end.
+                let own_left = (button.left + button.right) / 2 < (at.left + at.right) / 2;
+                let others: Vec<(i32, i32)> =
+                    bar.others.iter().map(|o| (o.0 + dx, o.1 + dx)).collect();
+                let spot = |w: i32| {
+                    super::place(
+                        saved.stick,
+                        (at.left, at.right),
+                        (button.left, button.right),
+                        w,
+                        (clock_face::edge_room(c) * scale).floor() as i32,
+                        (20.0 * scale) as i32,
+                        &others,
+                    )
+                };
+                let rough = {
+                    let s = Setting {
+                        arabic: crate::i18n::is_arabic(),
+                        at_left: own_left,
+                        light_taskbar: light,
+                        families,
+                        measure: &measure,
+                    };
+                    let weather = super::weather_face(c, &s).map_or(0.0, |f| f.width);
+                    ((clock_face::face(c, &now, &s, None).width * scale).ceil()
+                        + (weather * scale).ceil()) as i32
+                };
+                let at_left = spot(rough).at_left;
                 super::SIDE.store(if at_left { 1 } else { 2 }, Ordering::Relaxed);
                 let setting = Setting {
                     arabic: crate::i18n::is_arabic(),
@@ -778,17 +969,21 @@ mod win {
                 let face = clock_face::face(c, &now, &setting, turning.as_ref());
                 let weather = super::weather_face(c, &setting);
                 let weather_width = weather.as_ref().map_or(0.0, |f| f.width);
-                wanted_cover = Some((face.width.ceil() + weather_width.ceil()) as u32);
-                // SAFETY: a plain read about a window.
-                let dpi = unsafe { GetDpiForWindow(bar.taskbar) }.max(96) as f32;
-                let scale = dpi / 96.0;
                 let (w, h) = (
                     (face.width * scale).ceil() as i32 + (weather_width * scale).ceil() as i32,
                     (face.height * scale).ceil() as i32,
                 );
                 // Windows' clock has made room (the engine's rule is in):
                 // only then is VANTA's shown, never on top of neighbours.
-                let room = button.right - button.left >= w - 3;
+                let spot = spot(w);
+                super::TAKEN.store(spot.taken, Ordering::Relaxed);
+                // At the other end Windows' clock needs no room at all.
+                wanted_cover = Some(if spot.moved {
+                    MOVED_COVER
+                } else {
+                    (face.width.ceil() + weather_width.ceil()) as u32
+                });
+                let room = spot.moved || button.right - button.left >= w - 3;
                 // A game or a video fills this taskbar's screen.
                 let covered = fullscreen.is_some_and(|s| {
                     let (cx, cy) = ((at.left + at.right) / 2, (at.top + at.bottom) / 2);
@@ -798,11 +993,7 @@ mod win {
                     hide(bar);
                     continue;
                 }
-                let x = if at_left {
-                    button.left
-                } else {
-                    button.right - w
-                };
+                let x = spot.x;
                 let y = button.top + ((button.bottom - button.top) - h) / 2;
                 let key = format!(
                     "{}|{}|{scale}|{at_left}",
@@ -917,6 +1108,68 @@ mod tests {
         assert_eq!(px[..12], [1, 1, 1, 1, 3, 3, 3, 3, 4, 4, 4, 4]);
         // Under the shorter one: nothing.
         assert_eq!(px[12..], [2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn the_clock_goes_to_an_end_only_when_nothing_is_there() {
+        let bar = (0, 2560);
+        // Windows' clock at the left end (a right-to-left Windows), 12
+        // pixels in from the edge; the sliver that shows the desktop before
+        // it, the tray after it, the apps in the middle, the weather at the
+        // right end.
+        let button = (12, 132);
+        let sliver = (0, 12);
+        let tray = (132, 260);
+        let apps = (1100, 1500);
+        let weather = (2380, 2560);
+        let all = [sliver, button, tray, apps, weather, (0, 2560)];
+        let p = |stick, others: &[(i32, i32)]| place(stick, bar, button, 120, 8, 20, others);
+        // Its own end: against the edge, the picture's empty room off-screen.
+        let edge = p(Stick::Edge, &all);
+        assert_eq!((edge.x, edge.at_left, edge.moved, edge.taken), (-8, true, false, false));
+        assert_eq!(p(Stick::Left, &all), edge);
+        // Where Windows' is.
+        assert_eq!(p(Stick::InPlace, &all).x, 12);
+        // The other end is the weather's: the clock keeps its own, and says so.
+        let right = p(Stick::Right, &all);
+        assert_eq!((right.x, right.moved, right.taken), (-8, false, true));
+        // Without the weather it goes there.
+        let free = [sliver, button, tray, apps];
+        let right = p(Stick::Right, &free);
+        assert_eq!((right.x, right.at_left, right.moved, right.taken), (2560 - 120 + 8, false, true, false));
+        // Something real between Windows' clock and the edge: in place.
+        let bell = [(0, 40), button, tray];
+        let b2 = (52, 172);
+        let kept = place(Stick::Edge, bar, b2, 120, 8, 20, &bell);
+        assert_eq!((kept.x, kept.moved), (52, false));
+        // A left-to-right Windows mirrors it all.
+        let button = (2428, 2548);
+        let edge = place(Stick::Edge, bar, button, 120, 8, 20, &[(2548, 2560), button]);
+        assert_eq!((edge.x, edge.at_left), (2560 - 120 + 8, false));
+    }
+
+    proptest::proptest! {
+        /// Wherever things are, the clock lands on the taskbar and never
+        /// on a real button at the end it moved to.
+        #[test]
+        fn the_clock_never_lands_on_a_button(
+            b0 in 0i32..2000, bw in 40i32..300, w in 40i32..300, stick in 0usize..4,
+            others in proptest::collection::vec((0i32..2560, 20i32..400), 0..8),
+        ) {
+            let bar = (0, 2560);
+            let button = (b0, b0 + bw);
+            let others: Vec<(i32, i32)> = others.into_iter().map(|(x, w)| (x, x + w)).collect();
+            let stick = [Stick::Edge, Stick::Left, Stick::Right, Stick::InPlace][stick];
+            let p = place(stick, bar, button, w, 8, 20, &others);
+            proptest::prop_assert!(p.x >= -8 && p.x + w <= 2560 + 8 + bw.max(w));
+            if p.moved {
+                let span = if p.at_left { (0, w) } else { (2560 - w, 2560) };
+                for o in &others {
+                    let real = *o != button && o.1 - o.0 < 1280;
+                    proptest::prop_assert!(!(real && o.0 < span.1 && o.1 > span.0));
+                }
+            }
+        }
     }
 
     #[test]

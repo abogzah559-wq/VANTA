@@ -1463,3 +1463,25 @@ Night blue	أزرق ليلي
 Plum	برقوقي
 Forest	أخضر غابة
 Black	أسود
+Serif	مذيّل
+Fixed-width	ثابت العرض
+Weight	سُمك الخط
+Regular	عادي
+Heavy	ثقيل
+Time size	حجم الوقت
+Date size	حجم التاريخ
+Space between time and date	المسافة بين الوقت والتاريخ
+Date position	موضع التاريخ
+Below the time	تحت الوقت
+Above the time	فوق الوقت
+Side bar	الشريط الجانبي
+Screen side	جهة حافة الشاشة
+Apps side	جهة التطبيقات
+Bar thickness	سُمك الشريط
+Background colour	لون الخلفية
+Slim	رفيع
+Position on the taskbar	الموضع على شريط المهام
+Left edge	الحافة اليسرى
+Right edge	الحافة اليمنى
+Where Windows puts it	مكانها الأصلي
+That end of the taskbar is taken, so the clock keeps its own end.	هذا الطرف من شريط المهام مشغول، فبقيت الساعة في طرفها.

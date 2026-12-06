@@ -72,6 +72,46 @@ pub enum Font {
     Modern,
     /// Thmanyah, when it is installed on this PC.
     Thmanyah,
+    /// Cascadia Mono: every figure the same width.
+    Mono,
+    /// Georgia: figures with serifs.
+    Serif,
+}
+
+/// How heavy the figures are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Weight {
+    /// The face's own.
+    #[default]
+    Auto,
+    Light,
+    Regular,
+    Bold,
+    Heavy,
+}
+
+impl Weight {
+    /// 100 to 900, when the face's own is not kept.
+    pub fn value(self) -> Option<u32> {
+        match self {
+            Weight::Auto => None,
+            Weight::Light => Some(300),
+            Weight::Regular => Some(400),
+            Weight::Bold => Some(700),
+            Weight::Heavy => Some(900),
+        }
+    }
+}
+
+/// Where the bar of colour stands beside the big clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum BarSide {
+    /// On the side of the screen's edge.
+    #[default]
+    Outer,
+    /// On the side of the apps.
+    Inner,
+    Hidden,
 }
 
 impl Font {
@@ -84,6 +124,8 @@ impl Font {
             Font::Thmanyah => {
                 "Thmanyah Sans, Thmanyah Serif Display, Segoe UI Variable Display, Segoe UI"
             }
+            Font::Mono => "Cascadia Mono, Consolas, Segoe UI",
+            Font::Serif => "Georgia, Times New Roman, Segoe UI",
         }
     }
 }
@@ -105,9 +147,26 @@ pub struct Clock {
     pub date_colour: Option<[u8; 3]>,
     pub bar_colour: [u8; 3],
     pub font: Font,
-    /// 0.8 to 1.3 of the usual size.
+    /// The time's size: 0.8 to 1.3 of the face's own.
     pub size: f32,
+    /// The date's size, apart from the time's: 0.7 to 1.4 of the face's own.
+    pub date_size: f32,
+    pub weight: Weight,
+    /// The room between the time and the date, in points (0 to 12).
+    pub spacing: f32,
+    /// The date above the time (below it otherwise).
+    pub date_first: bool,
+    pub bar: BarSide,
+    /// The bar's thickness in points (2 to 6).
+    pub bar_width: f32,
+    /// A soft plate behind the clock.
+    pub plate: bool,
+    /// `None`: dark on a dark taskbar, light on a light one.
+    pub plate_colour: Option<[u8; 3]>,
 }
+
+/// The room between the time and the date as the faces were first drawn.
+pub const SPACING: f32 = 6.5;
 
 impl Default for Clock {
     fn default() -> Self {
@@ -123,6 +182,14 @@ impl Default for Clock {
             bar_colour: [124, 108, 255],
             font: Font::Geometric,
             size: 1.0,
+            date_size: 1.0,
+            weight: Weight::Auto,
+            spacing: SPACING,
+            date_first: false,
+            bar: BarSide::Outer,
+            bar_width: 3.0,
+            plate: false,
+            plate_colour: None,
         }
     }
 }
@@ -405,6 +472,15 @@ pub struct Flip {
 /// The clock's drawing for `now`.
 pub fn face(c: &Clock, now: &Now, s: &Setting, flip: Option<&Flip>) -> Face {
     let k = c.size.clamp(0.8, 1.3);
+    // The date's own size, whatever the time's.
+    let kd = c.date_size.clamp(0.7, 1.4);
+    let heavy = |own: u32| c.weight.value().unwrap_or(own);
+    // The smaller words follow a chosen weight two steps lighter.
+    let lighter = |own: u32| {
+        c.weight
+            .value()
+            .map_or(own, |w| w.saturating_sub(200).clamp(300, 600))
+    };
     let ink = if s.light_taskbar {
         [24, 24, 28]
     } else {
@@ -434,44 +510,60 @@ pub fn face(c: &Clock, now: &Now, s: &Setting, flip: Option<&Flip>) -> Face {
             let thin = c.style == Style::Thin;
             let tt = Type {
                 size: if thin { 25.0 } else { 22.0 } * k,
-                weight: if thin { 300 } else { 700 },
+                weight: heavy(if thin { 300 } else { 700 }),
             };
             let at = Type {
                 size: 10.5 * k,
-                weight: if thin { 400 } else { 600 },
+                weight: lighter(if thin { 400 } else { 600 }),
             };
             let dt = Type {
-                size: 11.0 * k,
-                weight: if thin { 300 } else { 500 },
+                size: 11.0 * kd,
+                weight: lighter(if thin { 300 } else { 500 }),
             };
             let gap = 4.0 * k;
             let time_w = pen.wide(widest_time(c), tt);
             let ampm_w = ampm.map_or(0.0, |a| pen.wide(a, at) + gap);
             let date_w = pen.wide(&date, dt);
-            let bar = if thin { 0.0 } else { 3.0 + 8.0 * k };
+            let bar_w = c.bar_width.clamp(2.0, 6.0);
+            let side = if thin { BarSide::Hidden } else { c.bar };
+            let bar = if side == BarSide::Hidden {
+                0.0
+            } else {
+                bar_w + 8.0 * k
+            };
             let inner = (time_w + ampm_w).max(date_w);
             let width = (PAD * 2.0 + bar + inner).ceil();
             let two_lines = !date.is_empty();
-            let (time_y, date_y) = if two_lines {
-                (
-                    HEIGHT / 2.0 + tt.size * 0.36 - 7.0 * k,
-                    HEIGHT / 2.0 + 15.5 * k,
-                )
-            } else {
-                (HEIGHT / 2.0 + tt.size * 0.36, 0.0)
+            // The two lines as one block, centred in the taskbar's height;
+            // figures stand about 0.72 of their size tall.
+            let (th, dh) = (tt.size * 0.72, dt.size * 0.74);
+            let room = c.spacing.clamp(0.0, 12.0);
+            let block_h = if two_lines { th + room + dh } else { th };
+            let top = (HEIGHT - block_h) / 2.0;
+            let (time_y, date_y) = match (two_lines, c.date_first) {
+                (false, _) => (top + th, 0.0),
+                (true, false) => (top + th, top + block_h),
+                (true, true) => (top + block_h, top + dh),
             };
-            if !thin {
-                let h = if two_lines { 30.0 * k } else { 22.0 * k };
-                let x = place(width, PAD, 3.0);
+            plate(&mut pen.body, c, s, width, block_h);
+            if side != BarSide::Hidden {
+                let h = (block_h + 1.0).min(HEIGHT - 8.0);
+                let from_edge = if side == BarSide::Outer {
+                    PAD
+                } else {
+                    PAD + inner + 8.0 * k
+                };
+                let x = place(width, from_edge, bar_w);
                 pen.body.push_str(&format!(
-                    "<rect x=\"{x:.2}\" y=\"{:.2}\" width=\"3\" height=\"{h:.2}\" rx=\"1.5\" fill=\"{}\"/>",
+                    "<rect x=\"{x:.2}\" y=\"{:.2}\" width=\"{bar_w}\" height=\"{h:.2}\" rx=\"{:.2}\" fill=\"{}\"/>",
                     (HEIGHT - h) / 2.0,
+                    bar_w / 2.0,
                     hex(c.bar_colour)
                 ));
             }
             // The time's own width, so it hugs the bar whatever the figures.
             let now_w = pen.wide(&time, tt);
-            let edge = PAD + bar;
+            let edge = if side == BarSide::Outer { PAD + bar } else { PAD };
             // Figures first from the left; the letters of AM/PM follow them
             // in an English clock and lead them in an Arabic one.
             let lead = ampm.is_some() && s.arabic;
@@ -499,13 +591,13 @@ pub fn face(c: &Clock, now: &Now, s: &Setting, flip: Option<&Flip>) -> Face {
         Style::Line => {
             let tt = Type {
                 size: 14.5 * k,
-                weight: 700,
+                weight: heavy(700),
             };
             let dt = Type {
-                size: 12.5 * k,
-                weight: 500,
+                size: 12.5 * kd,
+                weight: lighter(500),
             };
-            let gap = 8.0 * k;
+            let gap = (8.0 + (c.spacing.clamp(0.0, 12.0) - SPACING)).max(3.0) * k;
             let time_w = pen.wide(widest_time(c), tt);
             let now_w = pen.wide(&time, tt);
             let ampm_w = ampm.map_or(0.0, |a| pen.wide(a, dt) + 4.0 * k);
@@ -517,6 +609,7 @@ pub fn face(c: &Clock, now: &Now, s: &Setting, flip: Option<&Flip>) -> Face {
             };
             let width = (PAD * 2.0 + time_w + ampm_w + dot + date_w).ceil();
             let y = HEIGHT / 2.0 + tt.size * 0.36;
+            plate(&mut pen.body, c, s, width, tt.size * 0.72);
             // From the corner inwards: time, AM/PM, a dot, the date.
             let block = now_w + ampm_w;
             let x0 = place(width, PAD, block);
@@ -563,11 +656,11 @@ pub fn face(c: &Clock, now: &Now, s: &Setting, flip: Option<&Flip>) -> Face {
             let gap = 4.0 * k;
             let tt = Type {
                 size: 21.0 * k,
-                weight: 700,
+                weight: heavy(700),
             };
             let st = Type {
-                size: 9.5 * k,
-                weight: 500,
+                size: 9.5 * kd,
+                weight: lighter(500),
             };
             let under = if date.is_empty() && ampm.is_none() {
                 String::new()
@@ -678,6 +771,35 @@ pub fn face(c: &Clock, now: &Now, s: &Setting, flip: Option<&Flip>) -> Face {
             }
         }
     }
+}
+
+/// The empty room inside a face on its outer side that may hang off the
+/// screen, so the ink (or the plate) itself meets the screen's edge.
+pub fn edge_room(c: &Clock) -> f32 {
+    if c.plate && c.style != Style::Flip {
+        3.0
+    } else {
+        PAD - 2.0
+    }
+}
+
+/// The soft plate behind a face `width` wide whose ink is `ink_h` tall, when
+/// the clock has one.
+fn plate(body: &mut String, c: &Clock, s: &Setting, width: f32, ink_h: f32) {
+    if !c.plate {
+        return;
+    }
+    let (fill, opacity) = match c.plate_colour {
+        Some(colour) => (hex(colour), 0.85),
+        None if s.light_taskbar => ("#ffffff".to_owned(), 0.6),
+        None => ("#000000".to_owned(), 0.38),
+    };
+    let h = (ink_h + 14.0).clamp(24.0, HEIGHT - 6.0);
+    body.push_str(&format!(
+        "<rect x=\"3.00\" y=\"{:.2}\" width=\"{:.2}\" height=\"{h:.2}\" rx=\"8\" fill=\"{fill}\" fill-opacity=\"{opacity}\"/>",
+        (HEIGHT - h) / 2.0,
+        (width - 6.0).max(1.0)
+    ));
 }
 
 /// The figures on the flip cards for `now`, to compare with the next
@@ -823,6 +945,111 @@ mod tests {
         };
         assert!(bar_x(&right) > right.width / 2.0);
         assert!(bar_x(&left) < left.width / 2.0);
+        // Moved to the inner side it changes ends; hidden, it is gone and
+        // the face is narrower.
+        let inner = Clock {
+            bar: BarSide::Inner,
+            ..Clock::default()
+        };
+        let f = face(&inner, &at(9, 0), &setting(false, false), None);
+        assert!(bar_x(&f) < f.width / 2.0);
+        assert_eq!(f.width, right.width);
+        let none = Clock {
+            bar: BarSide::Hidden,
+            ..Clock::default()
+        };
+        let f = face(&none, &at(9, 0), &setting(false, false), None);
+        assert!(!f.body.contains("<rect"));
+        assert!(f.width < right.width);
+    }
+
+    /// The baselines of the pieces of text in a face, in the order drawn.
+    fn baselines(f: &Face) -> Vec<f32> {
+        f.body
+            .split("<text ")
+            .skip(1)
+            .map(|t| {
+                let y = t.split("y=\"").nth(1).unwrap();
+                y.split('"').next().unwrap().parse().unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_editor_moves_only_what_it_says() {
+        let s = setting(false, false);
+        let now = at(9, 0);
+        let usual = face(&Clock::default(), &now, &s, None);
+        // An older save (none of the new choices) draws as it always did.
+        let old: Clock = serde_json::from_str(r#"{"style":"Big","size":1.0}"#).unwrap();
+        assert_eq!(face(&old, &now, &s, None), usual);
+        // The date's size leaves the time's alone.
+        let big_date = Clock {
+            date_size: 1.4,
+            ..Clock::default()
+        };
+        let f = face(&big_date, &now, &s, None);
+        assert!(f.body.contains("font-size=\"22\"") && f.body.contains("font-size=\"15.4\""));
+        // The date above the time.
+        let swapped = Clock {
+            date_first: true,
+            ampm: false,
+            ..Clock::default()
+        };
+        let y = baselines(&face(&swapped, &now, &s, None));
+        assert!(y[1] < y[0], "the date's line is above the time's: {y:?}");
+        // More room pushes the lines apart, still centred.
+        let apart = |spacing: f32| {
+            let c = Clock {
+                spacing,
+                ampm: false,
+                ..Clock::default()
+            };
+            let y = baselines(&face(&c, &now, &s, None));
+            y[1] - y[0]
+        };
+        assert!(apart(12.0) > apart(0.0) + 11.0);
+        // A weight is the time's; the date goes lighter with it.
+        let heavy = Clock {
+            weight: Weight::Heavy,
+            ..Clock::default()
+        };
+        let f = face(&heavy, &now, &s, None);
+        assert!(f.body.contains("font-weight=\"900\"") && f.body.contains("font-weight=\"600\""));
+        // A plate is drawn first, behind everything.
+        let plated = Clock {
+            plate: true,
+            ..Clock::default()
+        };
+        let f = face(&plated, &now, &s, None);
+        assert!(f.body.starts_with("<rect x=\"3.00\""));
+        assert_eq!(f.width, usual.width);
+    }
+
+    proptest::proptest! {
+        /// Whatever is set, every face stays inside the taskbar's height and
+        /// its own width.
+        #[test]
+        fn any_setting_stays_inside_the_face(
+            size in 0.0f32..3.0, date_size in 0.0f32..3.0, spacing in -5.0f32..40.0,
+            bar_width in 0.0f32..20.0, date_first: bool, plate: bool, style in 0usize..4,
+            bar in 0usize..3, at_left: bool,
+        ) {
+            let c = Clock {
+                style: Style::ALL[style],
+                size, date_size, spacing, bar_width, date_first, plate,
+                bar: [BarSide::Outer, BarSide::Inner, BarSide::Hidden][bar],
+                ..Clock::default()
+            };
+            let f = face(&c, &at(22, 48), &setting(true, at_left), None);
+            for y in baselines(&f) {
+                proptest::prop_assert!(y > 4.0 && y <= HEIGHT, "y={y}");
+            }
+            for piece in f.body.split(" x=\"").skip(1) {
+                let x: f32 = piece.split('"').next().unwrap().parse().unwrap();
+                proptest::prop_assert!(x >= -999.0 && x <= f.width, "x={x}");
+            }
+        }
     }
 
     #[test]

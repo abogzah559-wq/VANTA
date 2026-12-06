@@ -3,11 +3,11 @@
 //! date say. Every change is on the taskbar at once.
 
 use super::ui_kit;
-use crate::clock_face::{Calendar, Clock, DateForm, Font, Style};
+use crate::clock_face::{BarSide, Calendar, Clock, DateForm, Font, Style, Weight};
 use crate::i18n::tr;
 use crate::iconify::Failed;
 use crate::lock_ext::LockSafe;
-use crate::taskbar_clock::{self, Saved};
+use crate::taskbar_clock::{self, Saved, Stick};
 use crate::theme::DialogColors;
 use crate::weather;
 use eframe::egui;
@@ -74,6 +74,30 @@ pub(super) fn clock_picture_in(
         ..clock.clone()
     };
     kept_picture(ctx, slot, of, || taskbar_clock::preview(&still, scale))
+}
+
+/// [`clock_picture_in`] for a drawn taskbar whose clock is at its right end.
+pub(super) fn clock_picture_at_right(
+    ctx: &egui::Context,
+    slot: &str,
+    clock: &Clock,
+) -> Option<(egui::TextureHandle, bool)> {
+    let scale = ctx.pixels_per_point();
+    let now = taskbar_clock::now();
+    let of = format!(
+        "{clock:?}|{scale}|{}:{}|{}|{}",
+        now.hour,
+        now.minute,
+        now.day,
+        crate::i18n::is_arabic()
+    );
+    let still = Clock {
+        seconds: false,
+        ..clock.clone()
+    };
+    kept_picture(ctx, slot, of, || {
+        taskbar_clock::preview_at_right(&still, scale)
+    })
 }
 
 /// The picture of the weather in `style` beside `clock`.
@@ -220,28 +244,147 @@ pub fn options(ui: &mut egui::Ui, dc: &DialogColors) {
         } else if c.font == Font::Thmanyah {
             c.font = Font::Geometric;
         }
+        fonts.push((Font::Mono, tr("Fixed-width")));
+        fonts.push((Font::Serif, tr("Serif")));
         ui_kit::segmented(ui, dc, &mut c.font, &fonts);
     });
-    option_row(ui, dc, "Size", |ui| {
+    option_row(ui, dc, "Weight", |ui| {
+        ui_kit::segmented(
+            ui,
+            dc,
+            &mut c.weight,
+            &[
+                (Weight::Auto, tr("Automatic")),
+                (Weight::Light, tr("Slim")),
+                (Weight::Regular, tr("Regular")),
+                (Weight::Bold, tr("Bold")),
+                (Weight::Heavy, tr("Heavy")),
+            ],
+        );
+    });
+    let shows_date = c.date != DateForm::Hidden;
+    option_row(ui, dc, "Time size", |ui| {
         let mut pct = (c.size * 100.0).round() as i32;
         // The row runs from its far end: slider first, then its number.
         ui_kit::slider_range(ui, dc, &mut pct, 80..=130, 5, "%");
         c.size = pct as f32 / 100.0;
     });
+    if shows_date {
+        option_row(ui, dc, "Date size", |ui| {
+            let mut pct = (c.date_size * 100.0).round() as i32;
+            ui_kit::slider_range(ui, dc, &mut pct, 70..=140, 5, "%");
+            c.date_size = pct as f32 / 100.0;
+        });
+    }
+    // Two lines one over the other: their order and the room between.
+    let stacked = matches!(c.style, Style::Big | Style::Thin);
+    if shows_date && c.style != Style::Flip {
+        option_row(ui, dc, "Space between time and date", |ui| {
+            let mut half = (c.spacing * 2.0).round() as i32;
+            ui_kit::slider_range(ui, dc, &mut half, 0..=24, 1, "");
+            c.spacing = half as f32 / 2.0;
+        });
+    }
+    if shows_date && stacked {
+        option_row(ui, dc, "Date position", |ui| {
+            ui_kit::segmented(
+                ui,
+                dc,
+                &mut c.date_first,
+                &[(false, tr("Below the time")), (true, tr("Above the time"))],
+            );
+        });
+    }
     colour_row(ui, dc, "Time colour", &mut c.time_colour);
-    if c.date != DateForm::Hidden {
+    if shows_date {
         colour_row(ui, dc, "Date colour", &mut c.date_colour);
     }
-    if matches!(c.style, Style::Big | Style::Line) {
+    if c.style == Style::Big {
+        option_row(ui, dc, "Side bar", |ui| {
+            ui_kit::segmented(
+                ui,
+                dc,
+                &mut c.bar,
+                &[
+                    (BarSide::Outer, tr("Screen side")),
+                    (BarSide::Inner, tr("Apps side")),
+                    (BarSide::Hidden, tr("None")),
+                ],
+            );
+        });
+        if c.bar != BarSide::Hidden {
+            option_row(ui, dc, "Bar thickness", |ui| {
+                let mut w = c.bar_width.round() as i32;
+                ui_kit::slider_range(ui, dc, &mut w, 2..=6, 1, "");
+                c.bar_width = w as f32;
+            });
+        }
+    }
+    if (c.style == Style::Big && c.bar != BarSide::Hidden) || (c.style == Style::Line && shows_date)
+    {
         let mut bar = Some(c.bar_colour);
         colours(ui, dc, "Accent colour", &mut bar, false);
         if let Some(bar) = bar {
             c.bar_colour = bar;
         }
     }
+    if c.style != Style::Flip {
+        option_row(ui, dc, "Background", |ui| {
+            ui_kit::toggle(ui, dc, &mut c.plate);
+        });
+        if c.plate {
+            colour_row(ui, dc, "Background colour", &mut c.plate_colour);
+        }
+    }
+    // Where it stands: against the screen's edge at either end (when that
+    // end is free), or exactly where Windows' own clock is.
+    let mut stick = before.stick;
+    let own = if taskbar_clock::at_left() {
+        Stick::Left
+    } else {
+        Stick::Right
+    };
+    option_row(ui, dc, "Position on the taskbar", |ui| {
+        // "Against the edge" shows as the end the clock is at.
+        let mut shown = if stick == Stick::Edge { own } else { stick };
+        let was = shown;
+        ui_kit::segmented(
+            ui,
+            dc,
+            &mut shown,
+            &[
+                (Stick::Left, tr("Left edge")),
+                (Stick::Right, tr("Right edge")),
+                (Stick::InPlace, tr("Where Windows puts it")),
+            ],
+        );
+        if shown != was {
+            stick = shown;
+        }
+    });
+    if matches!(stick, Stick::Left | Stick::Right) && taskbar_clock::end_taken() {
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 24.0),
+            ui_kit::row_layout(),
+            |ui| {
+                ui.add_space(18.0);
+                ui.label(
+                    egui::RichText::new(tr(
+                        "That end of the taskbar is taken, so the clock keeps its own end.",
+                    ))
+                    .size(12.5)
+                    .color(ui_kit::C_WARN),
+                );
+            },
+        );
+    }
     weather_options(ui, dc, &c);
-    if c != before.clock {
-        taskbar_clock::set(&Saved { clock: c, ..before });
+    if c != before.clock || stick != before.stick {
+        taskbar_clock::set(&Saved {
+            clock: c,
+            stick,
+            ..before
+        });
     } else {
         // Resting on a face tries it on the real taskbar.
         let tried = over.map(|style| Clock { style, ..c.clone() });

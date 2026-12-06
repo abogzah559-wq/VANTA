@@ -424,7 +424,25 @@ fn preview(
     }
     let mut d = d.clone();
     d.zoom = r.width() / span.max(1.0);
+    // VANTA's own clock, when it is the one on the taskbar: as it is set.
+    let saved = crate::taskbar_clock::current();
+    let own = saved
+        .on
+        .then(|| super::clock_ui::clock_picture_at_right(ui.ctx(), "aesthetics-preview", &saved.clock))
+        .flatten();
+    if let Some((t, _)) = &own {
+        d.own_clock = t.size_vec2().x / ui.ctx().pixels_per_point();
+    }
     preview_draw::scene(&p, r, &d);
+    if let Some((t, _)) = &own {
+        let slot = preview_draw::own_clock_slot(r, &d);
+        p.with_clip_rect(r.intersect(p.clip_rect())).image(
+            t.id(),
+            slot,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
     preview_draw::round_off(
         &p,
         r,

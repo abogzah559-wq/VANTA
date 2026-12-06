@@ -108,6 +108,10 @@ pub struct Desk {
     /// The clock: its time and date sizes (units), weights and colours;
     /// `None` leaves each as Windows draws it.
     pub clock: ClockText,
+    /// VANTA's own clock stands in place of Windows': the room it takes, in
+    /// units (0: Windows' clock is drawn). Its picture is laid over
+    /// [`own_clock_slot`] by whoever draws the scene.
+    pub own_clock: f32,
     /// The weather on the taskbar's far side: shown at all, its picture,
     /// its words, and how faint they are.
     pub weather: bool,
@@ -176,6 +180,7 @@ impl Default for Desk {
             desktop_icons: true,
             arrows: true,
             clock: ClockText::default(),
+            own_clock: 0.0,
             weather: true,
             weather_icon: true,
             weather_text: true,
@@ -484,6 +489,16 @@ fn magnifier(p: &Painter, c: Pos2, r: f32, colour: Color32, z: f32) {
     p.line_segment([c + vec2(r * 0.32, r * 0.32), c + vec2(r * 0.85, r * 0.85)], st);
 }
 
+/// Where VANTA's own clock goes on the taskbar of `screen`: the far end,
+/// the taskbar's whole height.
+pub fn own_clock_slot(screen: Rect, d: &Desk) -> Rect {
+    let z = d.zoom;
+    Rect::from_min_max(
+        pos2(screen.right() - d.own_clock * z, screen.bottom() - BAR * z),
+        screen.max,
+    )
+}
+
 /// The taskbar along the bottom of `screen`.
 pub fn taskbar(p: &Painter, screen: Rect, d: &Desk) {
     let z = d.zoom;
@@ -612,11 +627,19 @@ pub fn taskbar(p: &Painter, screen: Rect, d: &Desk) {
     let lines = if c.date { 2.0 } else { 1.0 };
     let block = (c.time_size + if c.date { c.date_size + 3.0 } else { 0.0 }) * z;
     let top = cy - block / 2.0;
-    let time_w = p
-        .text(pos2(end, top), Align2::RIGHT_TOP, time, time_font, time_ink)
-        .width();
-    let mut clock_w = time_w;
-    if lines > 1.0 {
+    let own = d.own_clock > 0.0;
+    let time_w = if own {
+        0.0
+    } else {
+        p.text(pos2(end, top), Align2::RIGHT_TOP, time, time_font, time_ink)
+            .width()
+    };
+    let mut clock_w = if own {
+        (d.own_clock - 14.0).max(0.0) * z
+    } else {
+        time_w
+    };
+    if lines > 1.0 && !own {
         let w = p
             .text(
                 pos2(end, top + (c.time_size + 3.0) * z),

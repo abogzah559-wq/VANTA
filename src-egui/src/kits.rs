@@ -233,6 +233,8 @@ pub fn put_on(kit: &Kit, done: impl FnOnce() + Send + 'static) {
         } else {
             clock.clock.clone()
         },
+        // Where the clock stands is this PC's matter, not the kit's.
+        stick: clock.stick,
     };
     if wanted != clock {
         crate::taskbar_clock::set(&wanted);
