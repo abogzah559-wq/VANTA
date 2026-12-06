@@ -568,11 +568,11 @@ fn remove_old(dir: &Path, stem: &str, keep: &Path) {
 
 /// COM on this thread for the life of the value.
 #[cfg(windows)]
-struct Com(bool);
+pub(crate) struct Com(bool);
 
 #[cfg(windows)]
 impl Com {
-    fn new() -> Com {
+    pub(crate) fn new() -> Com {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
         // SAFETY: no reserved argument; balanced in Drop on this thread.
         Com(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
@@ -590,12 +590,12 @@ impl Drop for Com {
 }
 
 #[cfg(windows)]
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 #[cfg(windows)]
-fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
+pub(crate) fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KNOWN_FOLDER_FLAG};
     // SAFETY: `id` is a live GUID; the returned string is freed below.
@@ -765,7 +765,7 @@ fn set_icon_location(path: &Path, icon: &str, index: i32) -> bool {
 /// The icon Windows shows for `path`, at 256 pixels, trimmed and centred
 /// (a small icon made bigger, so it doesn't sit tiny in the middle).
 #[cfg(windows)]
-fn shell_icon(path: &Path) -> Option<RgbaImage> {
+pub(crate) fn shell_icon(path: &Path) -> Option<RgbaImage> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::{

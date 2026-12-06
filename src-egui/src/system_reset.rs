@@ -142,6 +142,8 @@ pub fn reset_windows(dir: &Path) -> Report {
     }
     // The apps' icons on the desktop back to their own.
     crate::desktop_icons::restore_all();
+    // The shortcuts to Store apps VANTA put on the desktop go with them.
+    crate::store_apps::remove_made();
     // The dock closed and no longer started with Windows.
     if crate::dock_link::enabled() {
         crate::dock_link::set_enabled(false);

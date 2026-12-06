@@ -10,6 +10,7 @@ use crate::icon_looks::{self, Look, Mode};
 use crate::lock_ext::LockSafe;
 use crate::theme::{self, DialogColors};
 use crate::windows::apps_editor::{self, Editor};
+use crate::windows::apps_store::{self, Store};
 use crate::windows::apps_suggest::{self, Suggest};
 use crate::windows::ui_kit;
 use egui::{pos2, vec2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind};
@@ -34,6 +35,8 @@ struct State {
     editor: Option<Editor>,
     /// The shapes suggested for every app, in their sheet.
     suggest: Option<Suggest>,
+    /// The Store apps to add, in their sheet.
+    store: Option<Store>,
     picking: Option<(String, mpsc::Receiver<Option<String>>)>,
     /// An icon pack's file being chosen: to save into (`true`) or to take.
     pack: Option<(bool, mpsc::Receiver<Option<String>>)>,
@@ -62,6 +65,7 @@ fn state() -> &'static Mutex<State> {
             textures: HashMap::new(),
             editor: None,
             suggest: None,
+            store: None,
             picking: None,
             pack: None,
             note: None,
@@ -370,6 +374,12 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
         ONCE.call_once(|| first = std::env::var_os("TZT_RIG_APP_SUGGEST").is_some());
         first
     };
+    let mut store_now = cfg!(debug_assertions) && {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        let mut first = false;
+        ONCE.call_once(|| first = std::env::var_os("TZT_RIG_APP_STORE").is_some());
+        first
+    };
     card(
         ui,
         dc,
@@ -457,6 +467,21 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                 ui.with_layout(ui_kit::end_layout(), |ui| {
                     if theme::dialog_btn_secondary(ui, tr("Suggest for all apps"), dc).clicked() {
                         suggest_now = true;
+                    }
+                });
+            });
+            ui.add_space(10.0);
+            ui_kit::row(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(tr(
+                        "Apps from the Store are not on the desktop. Add one and it takes looks like the rest.",
+                    ))
+                    .size(12.5)
+                    .color(dc.muted),
+                );
+                ui.with_layout(ui_kit::end_layout(), |ui| {
+                    if theme::dialog_btn_secondary(ui, tr("Add a Store app…"), dc).clicked() {
+                        store_now = true;
                     }
                 });
             });
@@ -668,6 +693,21 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
         apps_suggest::show(&ctx, dc, &mut sg, &apps, &mut st.saved, pane, ts);
         if !(sg.closing && ts <= 0.0) {
             st.suggest = Some(sg);
+        }
+    }
+    if store_now && st.store.is_none() && st.suggest.is_none() && st.editor.is_none() {
+        st.store = Some(apps_store::start(&ctx));
+    }
+    let storing = st.store.as_ref().is_some_and(|s| !s.closing);
+    let tst = ctx.animate_bool_with_time(egui::Id::unique("apps-store-in"), storing, 0.18);
+    if let Some(mut so) = st.store.take() {
+        if apps_store::show(&ctx, dc, &mut so, &apps, pane, tst) && st.loading.is_none() {
+            // The new shortcut joins the list; the page stays as it is
+            // until the apps are read again.
+            load(&mut st, &ctx);
+        }
+        if !(so.closing && tst <= 0.0) {
+            st.store = Some(so);
         }
     }
     let shown = st.editor.as_ref().is_some_and(|e| !e.closing);

@@ -1410,3 +1410,14 @@ The Start menu's apps too	تطبيقات قائمة «ابدأ» أيضاً
 Apps that are only in the Start menu are listed here and take the same looks.	التطبيقات الموجودة في قائمة «ابدأ» فقط تظهر هنا وتأخذ المظاهر نفسها.
 Shared by every user of this PC: Windows lets only an administrator change it.	مشترك بين كل مستخدمي هذا الجهاز: لا يسمح Windows بتغييره إلا للمسؤول.
 This is the program itself, not a shortcut: its icon is inside the file. Put a shortcut to it on the desktop to give it a look.	هذا هو البرنامج نفسه وليس اختصاراً له: أيقونته داخل الملف. ضع اختصاراً له على سطح المكتب ليأخذ مظهراً.
+Store apps	تطبيقات المتجر
+Add a Store app…	أضف تطبيقاً من المتجر…
+Apps from the Store are not on the desktop. Add one and it takes looks like the rest.	تطبيقات المتجر لا تظهر على سطح المكتب. أضف أحدها ليأخذ الأشكال مثل بقية تطبيقاتك.
+A Store app is not a file on the desktop. Add it and VANTA puts a shortcut to it there, which takes looks like your other apps.	تطبيق المتجر ليس ملفاً على سطح المكتب. عند إضافته يضع VANTA اختصاراً له هناك، يأخذ الأشكال مثل بقية تطبيقاتك.
+Its tile in the Start menu and its button on the taskbar keep the app's own icon: Windows does not let those be changed.	أيقونته في قائمة «ابدأ» وزرّه على شريط المهام يبقيان بأيقونة التطبيق الأصلية؛ ويندوز لا يسمح بتغييرهما.
+Search your Store apps	ابحث في تطبيقات المتجر
+No Store apps were found on this PC.	لا توجد تطبيقات من المتجر على هذا الجهاز.
+No Store app has that name.	لا يوجد تطبيق من المتجر بهذا الاسم.
+Windows did not let a shortcut to {} be made.	لم يسمح ويندوز بإنشاء اختصار لـ{}.
+On the desktop	على سطح المكتب
+Add	إضافة

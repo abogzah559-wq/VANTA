@@ -72,6 +72,7 @@ pub mod shell_select;
 pub mod single_instance;
 pub mod spark;
 pub mod steam_icons;
+pub mod store_apps;
 pub mod system_reset;
 pub mod taskbar_clock;
 pub mod taskbar_extras;

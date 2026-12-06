@@ -2,6 +2,7 @@ pub mod about;
 pub mod aesthetics_page;
 pub mod apps_editor;
 pub mod apps_page;
+pub mod apps_store;
 pub mod apps_suggest;
 pub mod capture_page;
 pub mod clock_ui;
