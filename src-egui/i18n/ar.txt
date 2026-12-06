@@ -1406,3 +1406,7 @@ Drive {} temperature {}°C	حرارة القرص {} وصلت {}°
 Temperature {}°C	الحرارة {}°
 {} is muted	{}: مكتوم
 {} is on	{}: يعمل
+The Start menu's apps too	تطبيقات قائمة «ابدأ» أيضاً
+Apps that are only in the Start menu are listed here and take the same looks.	التطبيقات الموجودة في قائمة «ابدأ» فقط تظهر هنا وتأخذ المظاهر نفسها.
+Shared by every user of this PC: Windows lets only an administrator change it.	مشترك بين كل مستخدمي هذا الجهاز: لا يسمح Windows بتغييره إلا للمسؤول.
+This is the program itself, not a shortcut: its icon is inside the file. Put a shortcut to it on the desktop to give it a look.	هذا هو البرنامج نفسه وليس اختصاراً له: أيقونته داخل الملف. ضع اختصاراً له على سطح المكتب ليأخذ مظهراً.

@@ -5,7 +5,7 @@ use tzt_rig::desktop_icons::{self, Choice, Saved};
 use tzt_rig::icon_looks::{Look, Mode};
 
 fn main() {
-    let apps: Vec<_> = desktop_icons::scan(false)
+    let apps: Vec<_> = desktop_icons::scan(Saved::default().places())
         .into_iter()
         .filter(|a| a.name.contains("VANTA icon test"))
         .collect();

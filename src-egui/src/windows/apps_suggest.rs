@@ -63,7 +63,7 @@ pub fn start(apps: &[App], saved: &Saved, ctx: &egui::Context) -> Suggest {
     let mut seen = Vec::new();
     let jobs: Vec<(String, String, App)> = apps
         .iter()
-        .filter(|a| !a.locked && (!a.on_taskbar || saved.taskbar))
+        .filter(|a| !a.locked && (!a.on_taskbar || saved.taskbar) && (!a.on_start || saved.start))
         .filter(|a| matches!(saved.apps.get(&a.key), None | Some(Choice::Follow)))
         .filter(|a| {
             // The same app on the desktop and the taskbar is asked once.
@@ -76,13 +76,7 @@ pub fn start(apps: &[App], saved: &Saved, ctx: &egui::Context) -> Suggest {
             (
                 a.key.clone(),
                 a.name.clone(),
-                App {
-                    key: a.key.clone(),
-                    name: a.name.clone(),
-                    locked: a.locked,
-                    on_taskbar: a.on_taskbar,
-                    icon: a.icon.clone(),
-                },
+                a.clone(),
             )
         })
         .collect();

@@ -484,7 +484,7 @@ pub fn at_start() {
     if take_staged(&dir) == Some(true) {
         std::thread::spawn(|| {
             let looks = AppLooks::load();
-            let apps = crate::desktop_icons::scan(looks.taskbar);
+            let apps = crate::desktop_icons::scan(looks.places());
             crate::desktop_icons::apply(&looks, &apps);
         });
     }

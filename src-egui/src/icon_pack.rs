@@ -224,7 +224,9 @@ mod tests {
             key: key.to_owned(),
             name: name.to_owned(),
             locked: false,
+            fixed: None,
             on_taskbar: false,
+            on_start: false,
             icon: RgbaImage::new(4, 4),
         }
     }

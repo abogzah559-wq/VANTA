@@ -38,6 +38,8 @@ pub struct Saved {
     pub apps: BTreeMap<String, Choice>,
     /// The apps pinned to the taskbar take the looks too.
     pub taskbar: bool,
+    /// The Start menu's apps are listed and take the looks too.
+    pub start: bool,
 }
 
 /// How a shortcut pointed at its icon before VANTA changed it.
@@ -47,15 +49,42 @@ struct Before {
     index: i32,
 }
 
-/// An app found on the desktop or the taskbar.
+/// Why an app's icon stays as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fixed {
+    /// Windows does not let VANTA write the shortcut (every user's
+    /// desktop or Start menu, without an administrator's rights).
+    NoRights,
+    /// The program itself, not a shortcut to it.
+    ProgramFile,
+}
+
+impl Fixed {
+    /// What the page says about it.
+    pub fn text(self) -> &'static str {
+        match self {
+            Fixed::NoRights => {
+                "Shared by every user of this PC: Windows lets only an administrator change it."
+            }
+            Fixed::ProgramFile => {
+                "This is the program itself, not a shortcut: its icon is inside the file. Put a shortcut to it on the desktop to give it a look."
+            }
+        }
+    }
+}
+
+/// An app found on the desktop, the taskbar or the Start menu.
+#[derive(Clone)]
 pub struct App {
     /// The shortcut's path: the key for its choice.
     pub key: String,
     pub name: String,
-    /// On the shared desktop (every user's): changing it needs an
-    /// administrator, so it is left as it is.
+    /// Its icon cannot be changed (`fixed` says why).
     pub locked: bool,
+    pub fixed: Option<Fixed>,
     pub on_taskbar: bool,
+    /// Found in the Start menu only.
+    pub on_start: bool,
     /// Its own icon, 256 pixels.
     pub icon: RgbaImage,
 }
@@ -74,6 +103,14 @@ impl Saved {
                 let _ = std::fs::create_dir_all(dir);
             }
             let _ = std::fs::write(p, serde_json::to_vec_pretty(self).unwrap_or_default());
+        }
+    }
+
+    /// Where these choices reach.
+    pub fn places(&self) -> Places {
+        Places {
+            taskbar: self.taskbar,
+            start: self.start,
         }
     }
 
@@ -161,7 +198,7 @@ pub fn follow_windows_mode() {
                 }
                 dark = now;
                 if let Some(saved) = applied().filter(|s| s.auto) {
-                    apply(&saved, &scan(saved.taskbar));
+                    apply(&saved, &scan(saved.places()));
                 }
             }
         });
@@ -208,51 +245,134 @@ fn is_ours(icon: &str) -> bool {
     })
 }
 
-/// The apps: the shortcuts on the desktop (yours, then everyone's) and, with
-/// `taskbar`, those pinned to it. Slow (reads every icon): call it off the
-/// UI thread.
+/// Where the apps are looked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Places {
+    /// The apps pinned to the taskbar.
+    pub taskbar: bool,
+    /// The Start menu's apps.
+    pub start: bool,
+}
+
+/// Whether a file on the desktop is listed as an app: shortcuts anywhere,
+/// and a program file only where it lies loose on a desktop.
+fn listed(path: &Path, loose_programs: bool) -> bool {
+    path.extension().is_some_and(|e| {
+        e.eq_ignore_ascii_case("lnk")
+            || e.eq_ignore_ascii_case("url")
+            || (loose_programs && e.eq_ignore_ascii_case("exe"))
+    })
+}
+
+/// Start menu entries that are not apps: what removes, explains or links.
+fn start_menu_noise(name: &str) -> bool {
+    let n = name.to_lowercase();
+    [
+        "uninstall", "remove ", "readme", "read me", "help", "manual", "license", "website",
+        "web site", "documentation", "release notes", "changelog", "report a ", "support",
+    ]
+    .iter()
+    .any(|w| n.contains(w))
+}
+
+/// The shortcuts under `dir`, its folders included (the Start menu keeps
+/// apps in folders), in name order.
+fn shortcuts_under(dir: &Path, deep: bool, loose_programs: bool, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut here: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+    here.sort();
+    for p in here {
+        if p.is_dir() {
+            if deep {
+                shortcuts_under(&p, deep, loose_programs, out);
+            }
+        } else if listed(&p, loose_programs) {
+            out.push(p);
+        }
+    }
+}
+
+/// Whether VANTA may write `path` (asked of Windows without changing it).
+fn writable(path: &Path) -> bool {
+    std::fs::OpenOptions::new().write(true).open(path).is_ok()
+}
+
+/// The apps: everything on the desktop (yours, then everyone's: shortcuts
+/// and loose program files), with `places.taskbar` those pinned to the
+/// taskbar, and with `places.start` the Start menu's. Nothing found is left
+/// out: one whose icon cannot be changed says why (`App::fixed`), one whose
+/// icon cannot be read gets a plain tile. Slow (reads every icon): call it
+/// off the UI thread.
 #[cfg(windows)]
-pub fn scan(taskbar: bool) -> Vec<App> {
+pub fn scan(places: Places) -> Vec<App> {
+    use windows::Win32::UI::Shell::{
+        FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_PublicDesktop,
+    };
     let _com = Com::new();
     let mut befores = befores();
-    let mut out = Vec::new();
-    let mut places = vec![];
-    if let Some(d) = known_folder(&windows::Win32::UI::Shell::FOLDERID_Desktop) {
-        places.push((d, false, false));
+    let mut out: Vec<App> = Vec::new();
+    // Folder, on the taskbar, in the Start menu.
+    let mut folders = vec![];
+    for id in [&FOLDERID_Desktop, &FOLDERID_PublicDesktop] {
+        if let Some(d) = known_folder(id) {
+            folders.push((d, false, false));
+        }
     }
-    if let Some(d) = known_folder(&windows::Win32::UI::Shell::FOLDERID_PublicDesktop) {
-        places.push((d, true, false));
-    }
-    if taskbar {
+    if places.taskbar {
         if let Some(a) = std::env::var_os("APPDATA") {
-            places.push((
+            folders.push((
                 PathBuf::from(a)
                     .join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"),
-                false,
                 true,
+                false,
             ));
         }
     }
+    if places.start {
+        for id in [&FOLDERID_Programs, &FOLDERID_CommonPrograms] {
+            if let Some(d) = known_folder(id) {
+                folders.push((d, false, true));
+            }
+        }
+    }
     let originals = file(crate::data_tidy::ICONS);
-    for (dir, locked, on_taskbar) in places {
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut paths: Vec<PathBuf> = rd
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| {
-                p.extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("lnk") || e.eq_ignore_ascii_case("url"))
-            })
-            .collect();
-        paths.sort();
+    for (dir, on_taskbar, on_start) in folders {
+        let mut paths = Vec::new();
+        shortcuts_under(&dir, on_start, !on_taskbar && !on_start, &mut paths);
         for path in paths {
             let key = path.to_string_lossy().into_owned();
             let name = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            if on_start
+                && (start_menu_noise(&name)
+                    || out.iter().any(|a: &App| a.name.eq_ignore_ascii_case(&name)))
+            {
+                // Not an app, or one already listed from the desktop or the
+                // taskbar.
+                continue;
+            }
+            if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            {
+                // The program itself lies on the desktop: its icon is
+                // inside the file, which VANTA does not rewrite.
+                out.push(App {
+                    key,
+                    name,
+                    locked: true,
+                    fixed: Some(Fixed::ProgramFile),
+                    on_taskbar,
+                    on_start,
+                    icon: shell_icon(&path).unwrap_or_else(placeholder),
+                });
+                continue;
+            }
+            let fixed = (!writable(&path)).then_some(Fixed::NoRights);
             // Its own icon, kept the first time it is seen (before VANTA
             // changes anything), so later looks start from the real one.
             let kept = originals
@@ -271,16 +391,19 @@ pub fn scan(taskbar: bool) -> Vec<App> {
                 Some((i, _)) => Some(i.clone()),
                 None => None,
             };
-            if is_url(&path) && own.is_some_and(|i| !i.is_empty() && !Path::new(&i).is_file()) {
-                // Nothing of it left on the PC (a game no longer installed):
-                // a plain tile rather than the blank page.
-                let img = steam_icon(&path).unwrap_or_else(placeholder);
+            let keep = |img: &RgbaImage| {
                 if let Some(p) = &kept {
                     if let Some(d) = p.parent() {
                         let _ = std::fs::create_dir_all(d);
                     }
                     let _ = img.save(p);
                 }
+            };
+            if is_url(&path) && own.is_some_and(|i| !i.is_empty() && !Path::new(&i).is_file()) {
+                // Nothing of it left on the PC (a game no longer installed):
+                // a plain tile rather than the blank page.
+                let img = steam_icon(&path).unwrap_or_else(placeholder);
+                keep(&img);
                 icon = Some(img);
             }
             if icon.is_none() {
@@ -290,17 +413,12 @@ pub fn scan(taskbar: bool) -> Vec<App> {
                 } else if let Some(img) =
                     url_icon(&path, now.as_ref()).or_else(|| shell_icon(&path))
                 {
-                    if let Some(p) = &kept {
-                        if let Some(d) = p.parent() {
-                            let _ = std::fs::create_dir_all(d);
-                        }
-                        let _ = img.save(p);
-                    }
+                    keep(&img);
                     icon = Some(img);
                 }
             }
             if let Some((i, idx)) = &now {
-                if !is_ours(i) && !locked {
+                if !is_ours(i) && fixed.is_none() {
                     befores.insert(
                         key.clone(),
                         Before {
@@ -310,24 +428,26 @@ pub fn scan(taskbar: bool) -> Vec<App> {
                     );
                 }
             }
-            let icon = icon.or_else(|| shell_icon(&path));
-            if let Some(icon) = icon {
-                out.push(App {
-                    key,
-                    name,
-                    locked,
-                    on_taskbar,
-                    icon,
-                });
-            }
+            out.push(App {
+                key,
+                name,
+                locked: fixed.is_some(),
+                fixed,
+                on_taskbar,
+                on_start,
+                // Never left out: an icon Windows will not give is a plain
+                // tile.
+                icon: icon
+                    .or_else(|| shell_icon(&path))
+                    .unwrap_or_else(placeholder),
+            });
         }
     }
     save_befores(&befores);
     out
 }
-
 #[cfg(not(windows))]
-pub fn scan(_taskbar: bool) -> Vec<App> {
+pub fn scan(_places: Places) -> Vec<App> {
     Vec::new()
 }
 
@@ -342,7 +462,7 @@ pub fn apply(saved: &Saved, apps: &[App]) -> usize {
     let _ = std::fs::create_dir_all(&dir);
     let mut changed = 0;
     for app in apps.iter().filter(|a| !a.locked) {
-        if app.on_taskbar && !saved.taskbar {
+        if (app.on_taskbar && !saved.taskbar) || (app.on_start && !saved.start) {
             continue;
         }
         let path = Path::new(&app.key);
@@ -423,8 +543,9 @@ pub fn restore_all() -> usize {
         auto: false,
         apps: BTreeMap::new(),
         taskbar: true,
+        start: true,
     };
-    let apps = scan(true);
+    let apps = scan(saved.places());
     apply(&saved, &apps)
 }
 
@@ -1002,6 +1123,50 @@ mod tests {
         let saved: Saved = serde_json::from_str(old).unwrap();
         assert!(!saved.auto && saved.taskbar);
         assert_eq!(saved.look.mode, Mode::Dark);
+    }
+
+    #[test]
+    fn shortcuts_are_apps_everywhere_and_programs_only_loose_on_a_desktop() {
+        for name in ["Game.lnk", "Game.LNK", "Game.url"] {
+            assert!(listed(Path::new(name), false), "{name}");
+        }
+        assert!(listed(Path::new("tool.exe"), true));
+        assert!(!listed(Path::new("tool.exe"), false));
+        for name in ["notes.txt", "archive.zip", "desktop.ini", "folder"] {
+            assert!(!listed(Path::new(name), true), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_start_menus_uninstallers_and_manuals_are_not_apps() {
+        for name in ["Uninstall Steam", "Game Readme", "Tool Help", "Visit Website"] {
+            assert!(start_menu_noise(name), "{name}");
+        }
+        for name in ["Steam", "Google Chrome", "Notepad++"] {
+            assert!(!start_menu_noise(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_folder_is_read_deep_only_when_asked() {
+        let dir = std::env::temp_dir().join(format!("vanta-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Games")).unwrap();
+        for f in ["b.lnk", "a.url", "tool.exe", "notes.txt", r"Games\c.lnk"] {
+            std::fs::write(dir.join(f), b"").unwrap();
+        }
+        let names = |deep, loose| {
+            let mut out = Vec::new();
+            shortcuts_under(&dir, deep, loose, &mut out);
+            out.iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(false, true), ["a.url", "b.lnk", "tool.exe"]);
+        assert_eq!(names(true, false), ["c.lnk", "a.url", "b.lnk"]);
+        assert!(writable(&dir.join("b.lnk")));
+        assert!(!writable(&dir.join("missing.lnk")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

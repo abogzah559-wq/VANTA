@@ -254,7 +254,7 @@ pub fn put_on(kit: &Kit, done: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new()
         .name("kit-icons".into())
         .spawn(move || {
-            let apps = crate::desktop_icons::scan(icons.taskbar);
+            let apps = crate::desktop_icons::scan(icons.places());
             // The latest choice, should another kit have been picked
             // while the desktop was read.
             let latest = crate::desktop_icons::Saved::load();

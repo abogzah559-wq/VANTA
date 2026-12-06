@@ -71,12 +71,12 @@ fn state() -> &'static Mutex<State> {
 
 fn load(st: &mut State, ctx: &egui::Context) {
     let (tx, rx) = mpsc::channel();
-    let taskbar = st.saved.taskbar;
+    let places = st.saved.places();
     let ctx = ctx.clone();
     let _ = std::thread::Builder::new()
         .name("desktop-apps".into())
         .spawn(move || {
-            let _ = tx.send(desktop_icons::scan(taskbar));
+            let _ = tx.send(desktop_icons::scan(places));
             ctx.request_repaint();
         });
     st.loading = Some(rx);
@@ -381,7 +381,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
             let per_row = ((w / cell.x).floor() as usize).max(1);
             let shown: Vec<&App> = apps
                 .iter()
-                .filter(|a| !a.on_taskbar || st.saved.taskbar)
+                .filter(|a| (!a.on_taskbar || st.saved.taskbar) && (!a.on_start || st.saved.start))
                 .collect();
             let rows = shown.len().div_ceil(per_row);
             let (area, _) = ui.allocate_exact_size(vec2(w, rows as f32 * cell.y), Sense::hover());
@@ -437,12 +437,9 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                     font,
                     if app.locked { dc.muted } else { dc.text },
                 );
-                let resp = if app.locked {
-                    resp.on_hover_text(tr(
-                        "On every user's desktop: Windows lets only an administrator change it.",
-                    ))
-                } else {
-                    resp.on_hover_text(app.name.as_str())
+                let resp = match app.fixed {
+                    Some(why) => resp.on_hover_text(format!("{}\n{}", app.name, tr(why.text()))),
+                    None => resp.on_hover_text(app.name.as_str()),
                 };
                 if resp.clicked() && !app.locked {
                     open = Some(app.key.clone());
@@ -485,6 +482,32 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                 let mut on = st.saved.taskbar;
                 if ui_kit::toggle(ui, dc, &mut on).changed() {
                     st.saved.taskbar = on;
+                    st.saved.save();
+                    st.apps = None;
+                    st.loading = None;
+                }
+            });
+        });
+        ui.add_space(10.0);
+        ui_kit::row(ui, |ui| {
+            ui.with_layout(ui_kit::text_layout(), |ui| {
+                ui.label(
+                    egui::RichText::new(tr("The Start menu's apps too"))
+                        .font(crate::fonts::medium(14.0))
+                        .color(dc.title),
+                );
+                ui.label(
+                    egui::RichText::new(tr(
+                        "Apps that are only in the Start menu are listed here and take the same looks.",
+                    ))
+                    .size(12.5)
+                    .color(dc.muted),
+                );
+            });
+            ui.with_layout(ui_kit::end_layout(), |ui| {
+                let mut on = st.saved.start;
+                if ui_kit::toggle(ui, dc, &mut on).changed() {
+                    st.saved.start = on;
                     st.saved.save();
                     st.apps = None;
                     st.loading = None;
