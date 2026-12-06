@@ -1421,3 +1421,4 @@ No Store app has that name.	لا يوجد تطبيق من المتجر بهذا 
 Windows did not let a shortcut to {} be made.	لم يسمح ويندوز بإنشاء اختصار لـ{}.
 On the desktop	على سطح المكتب
 Add	إضافة
+An open app keeps its look on the taskbar. Games started from Steam and Store apps show their own icon while open: Windows takes it from the app itself.	التطبيق المفتوح يحتفظ بشكله على شريط المهام. ألعاب Steam وتطبيقات المتجر تظهر بأيقونتها الأصلية وهي مفتوحة؛ ويندوز يأخذها من التطبيق نفسه.

@@ -451,23 +451,163 @@ pub fn scan(_places: Places) -> Vec<App> {
     Vec::new()
 }
 
-/// Puts each app's look on its shortcut. Returns how many changed.
+/// What a shortcut leads to: the program and what it is started with,
+/// in small letters.
+pub(crate) type Target = (String, String);
+
+/// What a shortcut wears after "Apply".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Wear {
+    /// The icon file VANTA made.
+    Icon(PathBuf),
+    /// Its own icon.
+    Own,
+}
+
+/// Another shortcut to an app (in the Start menu, pinned to the taskbar)
+/// that is not dressed as an app of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Elsewhere {
+    pub(crate) path: String,
+    pub(crate) target: Option<Target>,
+    /// It wears an icon VANTA made.
+    pub(crate) ours: bool,
+    /// It may be given a look (a pin only with "The taskbar's apps too").
+    pub(crate) may_dress: bool,
+}
+
+/// What the other shortcuts to the dressed apps wear. Windows draws an open
+/// app on the taskbar with the icon of a shortcut to it (Start menu,
+/// desktop or pin), so they all wear what the listed one wears; and one
+/// that wears a look nothing asks for any more goes back to its own.
+pub(crate) fn twins(leaders: &[(Target, Wear)], elsewhere: &[Elsewhere]) -> Vec<(String, Wear)> {
+    elsewhere
+        .iter()
+        .filter_map(|e| {
+            // The first shortcut of the list to that program decides.
+            let lead = e
+                .target
+                .as_ref()
+                .and_then(|t| leaders.iter().find(|(lt, _)| lt == t))
+                .map(|(_, w)| w);
+            match lead {
+                Some(Wear::Icon(i)) if e.may_dress => Some((e.path.clone(), Wear::Icon(i.clone()))),
+                _ if e.ours => Some((e.path.clone(), Wear::Own)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// The app a shortcut starts, from its program and arguments (in small
+/// letters). Apps that update themselves are started through a helper
+/// (`Update.exe --processStart App.exe`, or the app itself with the same
+/// words): those all name the one app beside the helper. Anything else is
+/// the program with its arguments, so two profiles of one browser stay two
+/// apps.
+pub(crate) fn identity(program: &str, args: &str) -> Target {
+    let (program, args) = (program.trim().to_lowercase(), args.trim().to_lowercase());
+    let mut words = args.split_whitespace();
+    if let (Some("--processstart"), Some(app), None) = (words.next(), words.next(), words.next()) {
+        let app = app.trim_matches('"');
+        if app.ends_with(".exe") && !app.contains(['\\', '/']) {
+            let dir = program.rsplit_once('\\').map_or("", |(d, _)| d);
+            return (format!("{dir}\\{app}"), String::new());
+        }
+    }
+    (program, args)
+}
+
+/// Where a `.lnk` leads (`None` for an internet shortcut or one that leads
+/// to no file).
+#[cfg(windows)]
+fn link_target(path: &Path) -> Option<Target> {
+    if is_url(path) {
+        return None;
+    }
+    let (link, _file) = load_link(path, false)?;
+    let mut buf = [0u16; 1024];
+    // SAFETY: `buf` is a live out-param; no find-data is asked for.
+    unsafe { link.GetPath(&mut buf, std::ptr::null_mut(), 0) }.ok()?;
+    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let program = String::from_utf16_lossy(&buf[..n]);
+    if program.trim().is_empty() {
+        return None;
+    }
+    let mut args = [0u16; 2048];
+    // SAFETY: `args` is a live out-param of the given size.
+    let _ = unsafe { link.GetArguments(&mut args) };
+    let n = args.iter().position(|&c| c == 0).unwrap_or(args.len());
+    Some(identity(&program, &String::from_utf16_lossy(&args[..n])))
+}
+
+/// The shortcuts in the Start menu and pinned to the taskbar that are not
+/// among `listed`.
+#[cfg(windows)]
+fn elsewhere(listed: &std::collections::HashSet<String>, pins_dress: bool) -> Vec<Elsewhere> {
+    use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_Programs};
+    let mut folders: Vec<(PathBuf, bool, bool)> = Vec::new();
+    for id in [&FOLDERID_Programs, &FOLDERID_CommonPrograms] {
+        if let Some(d) = known_folder(id) {
+            folders.push((d, true, true));
+        }
+    }
+    if let Some(a) = std::env::var_os("APPDATA") {
+        folders.push((
+            PathBuf::from(a).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"),
+            false,
+            pins_dress,
+        ));
+    }
+    let mut out = Vec::new();
+    for (dir, deep, may_dress) in folders {
+        let mut paths = Vec::new();
+        shortcuts_under(&dir, deep, false, &mut paths);
+        for p in paths {
+            let path = p.to_string_lossy().into_owned();
+            if is_url(&p) || listed.contains(&path.to_lowercase()) {
+                continue;
+            }
+            out.push(Elsewhere {
+                target: link_target(&p),
+                ours: icon_location(&p).is_some_and(|(i, _)| is_ours(&i)),
+                may_dress,
+                path,
+            });
+        }
+    }
+    out
+}
+
+/// Puts each app's look on its shortcut, and on the other shortcuts to the
+/// same program (see `twins`). Returns how many apps changed.
 #[cfg(windows)]
 pub fn apply(saved: &Saved, apps: &[App]) -> usize {
     let _com = Com::new();
-    let befores = befores();
+    let mut befores = befores();
     let Some(dir) = icons_dir() else {
         return 0;
     };
     let _ = std::fs::create_dir_all(&dir);
     let mut changed = 0;
+    let mut leaders: Vec<(Target, Wear)> = Vec::new();
+    let mut listed = std::collections::HashSet::new();
     for app in apps.iter().filter(|a| !a.locked) {
         if (app.on_taskbar && !saved.taskbar) || (app.on_start && !saved.start) {
             continue;
         }
         let path = Path::new(&app.key);
+        listed.insert(app.key.to_lowercase());
         let now = icon_location(path);
         let s = stem(&app.key);
+        let target = link_target(path);
+        let mut lead = |wear: Wear| {
+            if let Some(t) = &target {
+                if !leaders.iter().any(|(lt, _)| lt == t) {
+                    leaders.push((t.clone(), wear));
+                }
+            }
+        };
         match saved.picture_for(app) {
             Some(img) => {
                 let stamp = std::time::SystemTime::now()
@@ -482,11 +622,13 @@ pub fn apply(saved: &Saved, apps: &[App]) -> usize {
                     changed += 1;
                     remove_old(&dir, &s, &ico);
                     notify(path);
+                    lead(Wear::Icon(ico));
                 } else {
                     let _ = std::fs::remove_file(&ico);
                 }
             }
             None => {
+                lead(Wear::Own);
                 // Its own icon: back where it pointed before.
                 if now.as_ref().is_some_and(|(i, _)| is_ours(i)) {
                     let b = befores.get(&app.key).cloned().unwrap_or(Before {
@@ -501,6 +643,33 @@ pub fn apply(saved: &Saved, apps: &[App]) -> usize {
                 }
             }
         }
+    }
+    // The same app's other shortcuts, so the look stays while it is open.
+    let mut remembered = false;
+    for (key, wear) in twins(&leaders, &elsewhere(&listed, saved.taskbar)) {
+        let path = Path::new(&key);
+        let done = match wear {
+            Wear::Icon(ico) => {
+                if let Some((i, idx)) = icon_location(path).filter(|(i, _)| !is_ours(i)) {
+                    befores.insert(key.clone(), Before { icon: i, index: idx });
+                    remembered = true;
+                }
+                set_icon_location(path, &ico.to_string_lossy(), 0)
+            }
+            Wear::Own => {
+                let b = befores.get(&key).cloned().unwrap_or(Before {
+                    icon: String::new(),
+                    index: 0,
+                });
+                set_icon_location(path, &b.icon, b.index)
+            }
+        };
+        if done {
+            notify(path);
+        }
+    }
+    if remembered {
+        save_befores(&befores);
     }
     notify_all();
     remember_applied(saved);
@@ -1042,6 +1211,144 @@ fn notify_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn target(program: &str) -> Target {
+        (program.to_owned(), String::new())
+    }
+
+    fn other(path: &str, program: Option<&str>, ours: bool, may_dress: bool) -> Elsewhere {
+        Elsewhere {
+            path: path.to_owned(),
+            target: program.map(target),
+            ours,
+            may_dress,
+        }
+    }
+
+    #[test]
+    fn an_apps_other_shortcuts_wear_what_it_wears() {
+        let ico = PathBuf::from(r"C:\icons\a.ico");
+        let leaders = vec![
+            (target(r"c:\a\a.exe"), Wear::Icon(ico.clone())),
+            (target(r"c:\b\b.exe"), Wear::Own),
+            // A second shortcut to the same program never overrules the first.
+            (target(r"c:\a\a.exe"), Wear::Own),
+        ];
+        let got = twins(
+            &leaders,
+            &[
+                other("start-a", Some(r"c:\a\a.exe"), false, true),
+                // A pin while "The taskbar's apps too" is off: left alone…
+                other("pin-a", Some(r"c:\a\a.exe"), false, false),
+                // …and given back its own icon if it wore a look.
+                other("pin-a-dressed", Some(r"c:\a\a.exe"), true, false),
+                // Its app went back to its own icon.
+                other("start-b-dressed", Some(r"c:\b\b.exe"), true, true),
+                other("start-b", Some(r"c:\b\b.exe"), false, true),
+                // No app of the list leads there.
+                other("start-c", Some(r"c:\c\c.exe"), false, true),
+                other("start-c-dressed", Some(r"c:\c\c.exe"), true, true),
+                other("start-nowhere-dressed", None, true, true),
+            ],
+        );
+        assert_eq!(
+            got,
+            vec![
+                ("start-a".to_owned(), Wear::Icon(ico)),
+                ("pin-a-dressed".to_owned(), Wear::Own),
+                ("start-b-dressed".to_owned(), Wear::Own),
+                ("start-c-dressed".to_owned(), Wear::Own),
+                ("start-nowhere-dressed".to_owned(), Wear::Own),
+            ]
+        );
+    }
+
+    #[test]
+    fn shortcuts_through_an_updater_name_the_app_itself() {
+        let app = (r"c:\apps\discord\discord.exe".to_owned(), String::new());
+        assert_eq!(identity(r"C:\Apps\Discord\Discord.exe", ""), app);
+        assert_eq!(
+            identity(r"C:\Apps\Discord\Update.exe", "--processStart Discord.exe"),
+            app
+        );
+        assert_eq!(
+            identity(r"C:\Apps\Discord\Discord.exe", " --processStart \"Discord.exe\" "),
+            app
+        );
+        // Another app of the same updater, more words, or a path: as written.
+        assert_ne!(
+            identity(r"C:\Apps\Discord\Update.exe", "--processStart Other.exe"),
+            app
+        );
+        assert_eq!(
+            identity(r"C:\Apps\Discord\Update.exe", "--processStart Discord.exe --x").1,
+            "--processstart discord.exe --x"
+        );
+        assert_eq!(
+            identity(r"C:\a\Update.exe", r"--processStart ..\b\evil.exe").0,
+            r"c:\a\update.exe"
+        );
+        // Two profiles of one browser stay two apps.
+        assert_ne!(
+            identity(r"C:\b\chrome.exe", "--profile-directory=\"Profile 1\""),
+            identity(r"C:\b\chrome.exe", "")
+        );
+    }
+
+    #[test]
+    fn a_program_started_another_way_is_another_app() {
+        let leaders = vec![(
+            (r"c:\x\update.exe".to_owned(), "--processstart a.exe".to_owned()),
+            Wear::Icon(PathBuf::from("a.ico")),
+        )];
+        let mut b = other("start-b", None, false, true);
+        b.target = Some((r"c:\x\update.exe".to_owned(), "--processstart b.exe".to_owned()));
+        assert!(twins(&leaders, &[b]).is_empty());
+    }
+
+    proptest::proptest! {
+        /// Nothing that wears no look and has no dressed app is ever touched,
+        /// and nothing is left wearing a look no app asks for.
+        #[test]
+        fn twins_touch_only_what_they_must(
+            leaders in proptest::collection::vec((0u8..4, proptest::bool::ANY), 0..5),
+            others in proptest::collection::vec(
+                (proptest::option::of(0u8..6), proptest::bool::ANY, proptest::bool::ANY),
+                0..12,
+            ),
+        ) {
+            let leaders: Vec<(Target, Wear)> = leaders
+                .iter()
+                .map(|(t, dressed)| (
+                    target(&format!("p{t}")),
+                    if *dressed { Wear::Icon(PathBuf::from(format!("{t}.ico"))) } else { Wear::Own },
+                ))
+                .collect();
+            let others: Vec<Elsewhere> = others
+                .iter()
+                .enumerate()
+                .map(|(i, (t, ours, may))| Elsewhere {
+                    path: format!("s{i}"),
+                    target: t.map(|t| target(&format!("p{t}"))),
+                    ours: *ours,
+                    may_dress: *may,
+                })
+                .collect();
+            let plan = twins(&leaders, &others);
+            for e in &others {
+                let lead = e.target.as_ref()
+                    .and_then(|t| leaders.iter().find(|(lt, _)| lt == t))
+                    .map(|(_, w)| w.clone());
+                let got = plan.iter().find(|(p, _)| *p == e.path).map(|(_, w)| w.clone());
+                match (lead, e.may_dress, e.ours) {
+                    (Some(Wear::Icon(i)), true, _) => proptest::prop_assert_eq!(got, Some(Wear::Icon(i))),
+                    (_, _, true) => proptest::prop_assert_eq!(got, Some(Wear::Own)),
+                    _ => proptest::prop_assert_eq!(got, None),
+                }
+            }
+            proptest::prop_assert!(plan.len() <= others.len());
+        }
+    }
 
     #[test]
     fn the_placeholder_is_a_tile_with_clear_corners() {

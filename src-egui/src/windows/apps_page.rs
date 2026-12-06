@@ -502,6 +502,17 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors) {
                         .size(12.5)
                         .color(dc.muted),
                 );
+                ui.add_space(2.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(tr(
+                            "An open app keeps its look on the taskbar. Games started from Steam and Store apps show their own icon while open: Windows takes it from the app itself.",
+                        ))
+                        .size(12.5)
+                        .color(dc.muted),
+                    )
+                    .wrap(),
+                );
             });
             ui.with_layout(ui_kit::end_layout(), |ui| {
                 let mut on = st.saved.taskbar;
