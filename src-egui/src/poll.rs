@@ -175,17 +175,12 @@ pub struct PollStats {
     // GPU
     pub gpu_load: Option<f64>,
     pub gpu_temp: Option<f64>,
-    pub gpu_hotspot: Option<f64>,
-    pub gpu_mem_temp: Option<f64>,
     pub gpu_freq_mhz: Option<f64>,
     pub gpu_mem_freq_mhz: Option<f64>,
     pub gpu_vram_used_mb: Option<f64>,
     pub gpu_vram_total_mb: Option<f64>,
     pub gpu_power: Option<f64>,
-    pub total_gpu_power: Option<f64>,
     pub gpu_fan: Option<f64>,
-    pub gpu_d3d_3d: Option<f64>,
-    pub gpu_d3d_vdec: Option<f64>,
     // RAM
     pub ram_used: u64,
     pub ram_total: u64,
@@ -202,10 +197,6 @@ pub struct PollStats {
     pub disk_write_mbps: f64,
     pub disk_drives: Vec<DriveInfo>,
     // Motherboard
-    pub mb_fans: Vec<(String, f64)>,
-    pub mb_temps: Vec<(String, f64)>,
-    pub mb_voltages: Vec<(String, f64)>,
-    pub mb_chip: Option<String>,
     pub mb_board: Option<String>,
     // Battery
     pub battery_present: bool,
@@ -237,28 +228,8 @@ pub struct PollStats {
     pub cpu_model: String,
     pub model_name: String,   // product model, e.g. "ROG GM700TZ"
     pub gpu_name: String,     // GPU display name, e.g. "AMD Radeon RX 9070 XT"
-    pub ram_temp: Option<f64>,
-    pub gpu_devices: Vec<(String, f64)>,
-    /// The GPU picked in Settings when the sensor service doesn't send it
-    /// (`Readings::gpu_missing`, #528).
-    pub gpu_missing: Option<String>,
     // Meta
     pub sensors_connected: bool,
-}
-
-fn temp_for_model(wmi_model: &str, disk_temps: &[(String, f64)]) -> Option<f64> {
-    let needle = wmi_model.trim().to_lowercase();
-    if needle.is_empty() {
-        return None;
-    }
-    disk_temps.iter().find_map(|(name, temp)| {
-        let hay = name.trim().to_lowercase();
-        if hay == needle || hay.contains(&needle) || needle.contains(&hay) {
-            Some(*temp)
-        } else {
-            None
-        }
-    })
 }
 
 // ── Logging helpers ───────────────────────────────────────────────────────────
@@ -270,7 +241,6 @@ fn fill_from_nvml(data: &mut readings::Readings, r: &tzt_core::nvml::NvmlReading
     data.gpu_freq = r.freq;
     data.gpu_mem_freq = r.mem_freq;
     data.gpu_power = r.power;
-    data.total_gpu_power = r.power;
     data.gpu_fan = r.fan;
     data.vram_used = r.vram_used_mb;
     data.vram_total = r.vram_total_mb;
@@ -299,16 +269,16 @@ fn poll_stats_to_log_payload(
             name: Some(s.gpu_name.clone()),
             load: s.gpu_load,
             temp: s.gpu_temp,
-            hotspot: s.gpu_hotspot,
+            hotspot: None,
             freq: s.gpu_freq_mhz,
             mem_freq: s.gpu_mem_freq_mhz,
             vram_used: s.gpu_vram_used_mb,
             vram_total: s.gpu_vram_total_mb,
             fan_speed: s.gpu_fan,
             power: s.gpu_power,
-            d3d_3d: s.gpu_d3d_3d,
-            d3d_vdec: s.gpu_d3d_vdec,
-            available_gpus: s.gpu_devices.clone(),
+            d3d_3d: None,
+            d3d_vdec: None,
+            available_gpus: Vec::new(),
         },
         ram: RamStats {
             total: s.ram_total,
@@ -316,7 +286,7 @@ fn poll_stats_to_log_payload(
             free: s.ram_total.saturating_sub(s.ram_used),
             spec: s.ram_spec.clone(),
             details: String::new(),
-            temp: s.ram_temp,
+            temp: None,
         },
         net: NetStats {
             up: s.net_up_mbps,
@@ -342,10 +312,10 @@ fn poll_stats_to_log_payload(
                 .collect(),
         },
         motherboard: MotherboardStats {
-            fans: s.mb_fans.clone(),
-            temps: s.mb_temps.clone(),
-            voltages: s.mb_voltages.clone(),
-            chip: s.mb_chip.clone(),
+            fans: Vec::new(),
+            temps: Vec::new(),
+            voltages: Vec::new(),
+            chip: None,
             board: s.mb_board.clone(),
         },
         battery: BatteryStats {
@@ -913,18 +883,6 @@ pub async fn poll_loop(
             }
         }
 
-        if let Some(ref data) = sensor_data {
-            for (i, drive) in disk_drives.iter_mut().enumerate() {
-                let key = drive.fs.trim_end_matches(['\\', '/']).to_string();
-                if let Some(model) = disk_model_map.get(&key) {
-                    drive.temp = temp_for_model(model, &data.disk_temps);
-                }
-                if drive.temp.is_none() && !disk_model_map.contains_key(&key) {
-                    drive.temp = data.disk_temps.get(i).map(|(_, t)| *t);
-                }
-            }
-        }
-
         let (display_model_name, microphone_device, media_shown) = {
             let s = settings_arc.lock_safe();
             let name = if s.model_name.is_empty() {
@@ -989,17 +947,12 @@ pub async fn poll_loop(
             cpu_cores,
             gpu_load: sensor_data.as_ref().and_then(|l| l.gpu_load),
             gpu_temp: sensor_data.as_ref().and_then(|l| l.gpu_temp),
-            gpu_hotspot: sensor_data.as_ref().and_then(|l| l.gpu_hotspot),
-            gpu_mem_temp: sensor_data.as_ref().and_then(|l| l.gpu_mem_temp),
             gpu_freq_mhz: sensor_data.as_ref().and_then(|l| l.gpu_freq),
             gpu_mem_freq_mhz: sensor_data.as_ref().and_then(|l| l.gpu_mem_freq),
             gpu_vram_used_mb: sensor_data.as_ref().and_then(|l| l.vram_used),
             gpu_vram_total_mb: sensor_data.as_ref().and_then(|l| l.vram_total),
             gpu_power: sensor_data.as_ref().and_then(|l| l.gpu_power),
-            total_gpu_power: sensor_data.as_ref().and_then(|l| l.total_gpu_power),
             gpu_fan: sensor_data.as_ref().and_then(|l| l.gpu_fan),
-            gpu_d3d_3d: sensor_data.as_ref().and_then(|l| l.gpu_d3d_3d),
-            gpu_d3d_vdec: sensor_data.as_ref().and_then(|l| l.gpu_d3d_vdec),
             ram_used: sys.used_memory(),
             ram_total: sys.total_memory(),
             ram_spec: ram_spec.clone(),
@@ -1012,19 +965,6 @@ pub async fn poll_loop(
             disk_read_mbps,
             disk_write_mbps,
             disk_drives,
-            mb_fans: sensor_data
-                .as_ref()
-                .map(|l| l.mb_fans.clone())
-                .unwrap_or_default(),
-            mb_temps: sensor_data
-                .as_ref()
-                .map(|l| l.mb_temps.clone())
-                .unwrap_or_default(),
-            mb_voltages: sensor_data
-                .as_ref()
-                .map(|l| l.mb_voltages.clone())
-                .unwrap_or_default(),
-            mb_chip: sensor_data.as_ref().and_then(|l| l.mb_chip.clone()),
             mb_board: mb_board.clone(),
             battery_present,
             battery_charge_pct,
@@ -1044,12 +984,6 @@ pub async fn poll_loop(
                 .as_ref()
                 .and_then(|l| l.gpu_name.clone())
                 .unwrap_or_else(|| gpu_name.clone()),
-            ram_temp: sensor_data.as_ref().and_then(|l| l.ram_temp),
-            gpu_devices: sensor_data
-                .as_ref()
-                .map(|l| l.gpu_devices.clone())
-                .unwrap_or_default(),
-            gpu_missing: sensor_data.as_ref().and_then(|l| l.gpu_missing.clone()),
             sensors_connected,
         };
 

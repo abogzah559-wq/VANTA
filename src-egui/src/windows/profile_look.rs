@@ -60,16 +60,15 @@ pub fn theme_name(key: &str) -> &'static str {
     }
 }
 
-/// Threshold rows: key, label, unit, what the value means.
+/// Threshold rows: key, label, unit, what the value means. Only what
+/// VANTA reads: the memory's and the drives' temperatures have no source
+/// without a driver, and nothing watches how full a drive is.
 const THRESHOLDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("cpu", "CPU temperature", "°C", None),
     ("gpu", "GPU temperature", "°C", None),
     ("cpu_load", "CPU load", "%", None),
     ("gpu_load", "GPU load", "%", None),
-    ("ram", "RAM temperature", "°C", None),
     ("ram_load", "RAM usage", "%", None),
-    ("disk", "Disk temperature", "°C", None),
-    ("disk_usage", "Disk usage", "%", None),
 ];
 
 /// Width of the unit after each row's fields.
@@ -843,8 +842,6 @@ fn metric_name(key: &str) -> Option<&'static str> {
         "cpu_power" => "CPU power draw",
         "gpu_load" => "GPU load",
         "gpu_temp" => "GPU temperature",
-        "gpu_hotspot" => "GPU hotspot temperature",
-        "gpu_mem_temp" => "Video memory temperature",
         "gpu_core_clock" => "GPU clock speed",
         "gpu_mem_clock" => "Video memory clock speed",
         "gpu_vram_used" => "Video memory used",

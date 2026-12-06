@@ -8,50 +8,17 @@ pub struct Readings {
     pub gpu_name: Option<String>,
     pub gpu_load: Option<f64>,
     pub gpu_temp: Option<f64>,
-    pub gpu_hotspot: Option<f64>,
-    /// VRAM temperature: NVIDIA's memory junction, AMD's "GPU Memory".
-    pub gpu_mem_temp: Option<f64>,
     pub gpu_freq: Option<f64>,
     pub gpu_mem_freq: Option<f64>,
     pub gpu_power: Option<f64>,
-    /// Sum of power across all detected GPU devices. Use this for system-wide
-    /// power estimates; `gpu_power` is the selected GPU only.
-    pub total_gpu_power: Option<f64>,
     pub gpu_fan: Option<f64>,
     pub vram_used: Option<f64>,
     pub vram_total: Option<f64>,
-    pub gpu_d3d_3d: Option<f64>,
-    pub gpu_d3d_vdec: Option<f64>,
     pub cpu_temp: Option<f64>,
     pub cpu_power: Option<f64>,
-    pub ram_temp: Option<f64>,
-    /// Active motherboard fan channels: `(label, rpm)`, sorted descending by RPM, capped at 5.
-    /// Channels reporting 0 RPM are excluded (a header with nothing on it).
-    /// Extracted from `/lpc/` sensors so any Super I/O chip variant is covered without naming it.
-    pub mb_fans: Vec<(String, f64)>,
-    /// Motherboard temperature sensors from the Super I/O chip.
-    /// Values < 5 °C are filtered out — near zero means a slot with no sensor.
-    pub mb_temps: Vec<(String, f64)>,
-    /// Named voltage rails from the Super I/O chip.
-    /// Generic "Voltage #N" slots (unmapped hardware pins) are excluded.
-    pub mb_voltages: Vec<(String, f64)>,
-    /// Super I/O chip name (e.g. "Nuvoton NCT6799D"), taken from the grandparent of the first
-    /// `/lpc/` sensor. `None` when no LPC sensors are present (laptops).
-    pub mb_chip: Option<String>,
-    pub disk_read: f64,
-    pub disk_write: f64,
-    pub net_up: f64,
-    pub net_down: f64,
-    /// Per-device disk temperatures: `(device_name, temp_celsius)`, in device order.
-    pub disk_temps: Vec<(String, f64)>,
-    /// All detected GPU devices: `(device_name, vram_total_mb)`.
-    /// Used by the frontend to display GPU selector; the backend selects which GPU data to return
-    /// in `gpu_*` fields based on user preference and load heuristics.
+    /// All detected GPU devices: `(device_name, vram_total_mb)`, for the
+    /// tray's choice of card.
     pub gpu_devices: Vec<(String, f64)>,
-    /// The GPU picked in Settings (`preferred_gpu`) when the sensor service
-    /// sends other GPUs but not that one — the `gpu_*` fields then show
-    /// another adapter, and the GPU panel says so (#528).
-    pub gpu_missing: Option<String>,
 }
 
 /// Canonical form of a GPU adapter name for comparisons: lower-case, `(TM)`,

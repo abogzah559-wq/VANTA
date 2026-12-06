@@ -21,13 +21,6 @@ pub struct PanelThresholds {
     pub cpu_load: (u8, u8),
     pub gpu_load: (u8, u8),
     pub ram_load: (u8, u8),
-    pub disk_usage: (u8, u8),
-    pub gpu_hotspot: (u8, u8),
-    /// VRAM temperature; GDDR6X/GDDR7 throttle around 105-110 °C.
-    pub gpu_mem: (u8, u8),
-    pub ram: (u8, u8),
-    pub disk: (u8, u8),
-    pub mb: (u8, u8),
     /// Battery charge left, for the overlay's colour (lower is worse).
     pub battery: (u8, u8),
 }
@@ -40,12 +33,6 @@ impl Default for PanelThresholds {
             cpu_load: (80, 95),
             gpu_load: (80, 95),
             ram_load: (80, 95),
-            disk_usage: (75, 90),
-            gpu_hotspot: (90, 105),
-            gpu_mem: (90, 100),
-            ram: (60, 70),
-            disk: (50, 60),
-            mb: (70, 90),
             battery: (20, 10),
         }
     }
@@ -65,12 +52,6 @@ impl PanelThresholds {
             cpu_load: get("cpu_load", def.cpu_load),
             gpu_load: get("gpu_load", def.gpu_load),
             ram_load: get("ram_load", def.ram_load),
-            disk_usage: get("disk_usage", def.disk_usage),
-            gpu_hotspot: def.gpu_hotspot, // not user-configurable
-            gpu_mem: def.gpu_mem,         // not user-configurable
-            ram: get("ram", def.ram),
-            disk: get("disk", def.disk),
-            mb: def.mb,           // not user-configurable
             battery: def.battery, // not user-configurable
         }
     }

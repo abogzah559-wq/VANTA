@@ -173,7 +173,6 @@ pub fn pending_alerts(stats: &PollStats, settings: &Settings) -> Vec<PendingAler
 
     out.extend(check_above(settings, "cpu", None, stats.cpu_temp));
     out.extend(check_above(settings, "gpu", None, stats.gpu_temp));
-    out.extend(check_above(settings, "ram", None, stats.ram_temp));
     for drive in &stats.disk_drives {
         out.extend(check_above(
             settings,

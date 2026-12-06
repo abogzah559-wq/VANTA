@@ -78,19 +78,7 @@ fn gpu_temp_color(s: &PollStats, t: &PanelThresholds) -> Color32 {
     temp_color(s.gpu_temp, t.gpu.0, t.gpu.1)
 }
 
-fn gpu_hotspot_color(s: &PollStats, t: &PanelThresholds) -> Color32 {
-    temp_color(s.gpu_hotspot, t.gpu_hotspot.0, t.gpu_hotspot.1)
-}
-
-fn gpu_mem_temp_color(s: &PollStats, t: &PanelThresholds) -> Color32 {
-    temp_color(s.gpu_mem_temp, t.gpu_mem.0, t.gpu_mem.1)
-}
-
 fn ram_pct_color(s: &PollStats, t: &PanelThresholds) -> Color32 {
-    // `t.ram` is RAM *temperature* (°C) — a usage percentage needs its own
-    // threshold, same reasoning as cpu_load/gpu_load above. Reusing `t.ram`
-    // here previously meant normal RAM usage (e.g. 70%) coincidentally read
-    // as "critical" against a 70°C-designed cutoff.
     temp_color(ram_pct(s), t.ram_load.0, t.ram_load.1)
 }
 
@@ -183,20 +171,6 @@ pub const ALL_OVERLAY_METRICS: &[OverlayMetric] = &[
         unit: "°C",
         extract: |s| s.gpu_temp,
         color: Some(gpu_temp_color),
-    },
-    OverlayMetric {
-        key: "gpu_hotspot",
-        label: "HOTSPOT",
-        unit: "°C",
-        extract: |s| s.gpu_hotspot,
-        color: Some(gpu_hotspot_color),
-    },
-    OverlayMetric {
-        key: "gpu_mem_temp",
-        label: "VRAM",
-        unit: "°C",
-        extract: |s| s.gpu_mem_temp,
-        color: Some(gpu_mem_temp_color),
     },
     OverlayMetric {
         key: "gpu_core_clock",
@@ -1410,12 +1384,9 @@ mod tests {
     }
 
     #[test]
-    fn ram_pct_color_uses_the_dedicated_usage_threshold_not_the_temp_one() {
-        // ram_pct is usage % — must not be colored by `thresholds.ram` (RAM
-        // temperature, °C), only by the separate `thresholds.ram_load`.
+    fn ram_pct_color_follows_the_usage_threshold() {
         let mut stats = PollStats::default();
         let mut t = PanelThresholds::default();
-        t.ram = (10, 20);
         t.ram_load = (80, 95);
         stats.ram_used = 70;
         stats.ram_total = 100; // 70% usage — must not read as critical

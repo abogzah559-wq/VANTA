@@ -1,76 +1,46 @@
 ### Highlights	### أبرز الجديد
-+{} more	+{} أخرى
 VANTA opens when you sign in	يفتح VANTA عند تسجيل دخولك
-VANTA — Control Center	VANTA — مركز التحكم
 VANTA — Session History	VANTA — سجل الجلسات
-VANTA — Settings	VANTA — الإعدادات
 VANTA — Status	VANTA — الحالة
 VANTA — Updates	VANTA — التحديثات
-A frosted card behind the text	بطاقة شفافة مموّهة خلف النص
 A session of every reading, kept in Session History	جلسة لكل القراءات تُحفظ في سجل الجلسات
 About	حول
 About VANTA	حول VANTA
 Accent colour	لون التمييز
-Accent colour, panels, floating panels, overlay metrics and alerts belong to your profile — set them in the Control Center.	لون التمييز واللوحات واللوحات العائمة ومقاييس طبقة الأداء والتنبيهات تتبع ملفك الشخصي — اضبطها من مركز التحكم.
-Add Rule	إضافة قاعدة
-Add a rule	إضافة قاعدة
 After its shortcut or the tray menu	بعد اختصاره أو من قائمة الأيقونة
 Alerts	التنبيهات
-All buttons	كل الأزرار
-All cores	كل الأنوية
 All on one row	الكل في صف واحد
-Always behind	دائماً في الخلف
-Always on top	دائماً في المقدمة
 Amber	كهرماني
 An old AMD driver is a common cause of missing GPU sensors.	برنامج تشغيل AMD القديم سبب شائع لغياب حساسات بطاقة الرسومات.
-Angle snapping	تقويم الخطوط
-Angle tuning	ضبط الزاوية
-Another program controls the lighting	برنامج آخر يتحكم بالإضاءة
 Any colour	أي لون
 App rules	قواعد البرامج
 Appearance	المظهر
 Applies as soon as Wallpaper Engine runs	يُطبّق بمجرد تشغيل Wallpaper Engine
-Applies from the next time the program starts or is in front	يُطبّق من المرة القادمة التي يبدأ فيها البرنامج أو يكون في المقدمة
-Apply failed.	فشل التطبيق.
 Automatic (most VRAM)	تلقائي (الأكثر ذاكرة)
 Automation	الأتمتة
 Back	رجوع
-Back to their own functions	إعادة الوظائف الأصلية
-Back to this built-in profile's hardware defaults	العودة لإعدادات العتاد الافتراضية لهذا الملف
 Background	الخلفية
 Balanced	متوازن
 Battery charge	شحن البطارية
 Blue	أزرق
 Bottom left	أسفل اليسار
 Bottom right	أسفل اليمين
-Bridge address	عنوان الجسر
 Brightness	السطوع
-Browse for a program, even one that isn't running	اختر برنامجاً، حتى لو لم يكن يعمل
 Built with	مبني باستخدام
-Button response	استجابة الأزرار
-Buttons — mouse profile {}	الأزرار — ملف الماوس {}
 CPU LOAD	استخدام المعالج
 CPU clock speed	تردد المعالج
 CPU load	استخدام المعالج
 CPU power draw	استهلاك المعالج
 CPU temperature	حرارة المعالج
-Cable	سلكي
 Cancel	إلغاء
-Change level {}	تغيير المستوى {}
-Changes show when you click Save	تظهر التغييرات عند الضغط على حفظ
-Charging	يشحن
 Check for Updates	البحث عن تحديثات
 Checked automatically a few seconds after start and every 6 hours	يُفحص تلقائياً بعد ثوانٍ من التشغيل وكل 6 ساعات
 Checked {}.	آخر فحص {}.
 Checking for updates…	جارٍ البحث عن تحديثات…
 Choose a picture	اختر صورة
-Choose a profile to edit its fan curves.	اختر ملفاً لتعديل منحنيات مراوحه.
 Choose a program	اختر برنامجاً
 Choose a recording to see its charts.	اختر تسجيلاً لعرض رسومه.
-Choose one, pick one that's running, or type its file name	اختر برنامجاً، أو واحداً يعمل الآن، أو اكتب اسم ملفه
 Choose…	اختيار…
-Click to lock position here	اضغط لتثبيت المكان هنا
-Click to unlock	اضغط لفك التثبيت
 Click-through	تمرير النقرات
 Clicks go to the game underneath. Applies at once.	النقرات تمر إلى اللعبة تحته. يُطبّق فوراً.
 Clock	الساعة
@@ -79,100 +49,56 @@ Collect Diagnostics…	جمع التشخيص…
 Collect diagnostics…	جمع التشخيص…
 Collecting…	جارٍ الجمع…
 Colour	اللون
-Colour temperature	حرارة اللون
-Connected	متصل
 Control	التحكم
 Control Center	مركز التحكم
 Control Center connection	اتصال مركز التحكم
 Control Center…	مركز التحكم…
 Copies the whole log	ينسخ السجل كاملاً
 Copy	نسخ
-Core {}	النواة {}
 Corner	الزاوية
 Couldn't collect diagnostics: {}	تعذّر جمع التشخيص: {}
 Couldn't start it: {}	تعذّر تشغيله: {}
 Couldn't update	تعذّر التحديث
-Cover the whole monitor; the background fills the rest	تغطية الشاشة كاملة، والخلفية تملأ الباقي
 Critical	حرج
 Critical alerts	تنبيهات حرجة
-Curve Optimizer (undervolt)	Curve Optimizer (خفض الجهد)
 Custom	تخصيص
-Custom curve on 1 fan header	منحنى مخصص على مروحة واحدة
-Custom curves on {} fan headers	منحنيات مخصصة على {} مراوح
-Custom limits	حدود مخصصة
 Cyan	سماوي
-DPI levels	مستويات DPI
-DPI switch	زر DPI
-DPI — mouse profile {}	DPI — ملف الماوس {}
 Dashboard	اللوحة
 Debug log	سجل التشخيص
 Default ({})	الافتراضي ({})
 Delete	حذف
 Delete this recording?	حذف هذا التسجيل؟
-Delete {}? Its fan curves, limits and look go with it.	حذف {}؟ ستُحذف معه منحنيات المراوح والحدود والمظهر.
-Delete {}…	حذف {}…
 Delete…	حذف…
-Desk lamp	مصباح المكتب
 Desktop	سطح المكتب
-Desktop wallpaper	خلفية سطح المكتب
-Desktop wallpaper puts the dashboard behind every window, where you placed it.	وضع الخلفية يضع اللوحة خلف كل النوافذ في المكان الذي اخترته.
 Detected automatically	يُكتشف تلقائياً
 Devices	الأجهزة
 Disconnected	غير متصل
 Disk	القرص
 Disk (MB/s)	القرص (MB/s)
-Disk ({})	القرص ({})
 Disk read speed	سرعة قراءة القرص
 Disk write speed	سرعة كتابة القرص
 Dismiss	إخفاء
 Display	العرض
-Display profile	ملف العرض
-Display profile, window layer and full screen apply to every profile	ملف العرض وطبقة النافذة وملء الشاشة تنطبق على كل الملفات
 Distance from the edge	المسافة من الحافة
 Down	لأسفل
 Download VANTA	تنزيل VANTA
 Download speed	سرعة التنزيل
 Downloaded and checked — ready to install	تم التنزيل والتحقق — جاهز للتثبيت
 Downloading	جارٍ التنزيل
-Drag a point to move it · double-click to add one · right-click to remove one	اسحب نقطة لتحريكها · انقر مرتين لإضافة نقطة · زر يمين لحذفها
-Drag to move	اسحب للتحريك
 Driver {}	برنامج التشغيل {}
-Drives: {}	الأقراص: {}
-Dry-run mode	وضع التجربة
-Duplicate {}	نسخ {}
-Each panel in its own window, placed anywhere	كل لوحة في نافذة مستقلة في أي مكان
 Each screen can show a picture of its own	كل شاشة يمكن أن تعرض صورتها الخاصة
 Effect	التأثير
 Energy	الطاقة
 English	English
-Equalizer	المعادل الصوتي
-Equalizer in {}	المعادل الصوتي في {}
-Equalizer {}	المعادل الصوتي {}
-Every band to the middle	كل الترددات إلى المنتصف
-Every device below shows it. Changes show on the lights at once; Save keeps them.	كل الأجهزة بالأسفل تعرضه. تظهر التغييرات على الإضاءة فوراً، وحفظ يثبّتها.
-Every lighting device VANTA drives, and which are verified	كل أجهزة الإضاءة التي يدعمها VANTA، والمؤكّد منها
-Everything this profile changes. Click a tile to change it.	كل ما يغيّره هذا الملف. اضغط على مربع لتعديله.
-Fan safety	حماية المراوح
 Fans	المراوح
-Fans ran at full speed to protect the hardware	المراوح عملت بأقصى سرعة لحماية العتاد
-Fill screen	ملء الشاشة
-Filters background noise — keyboard, fans — out of what your microphone sends; what you hear in the headset is unchanged.	يزيل ضجيج الخلفية — لوحة المفاتيح والمراوح — من صوت الميكروفون، وما تسمعه في السماعة لا يتغير.
-Find a Hue Bridge	البحث عن جسر Hue
 Fit	ملاءمة
-Flat	مسطّح
 Floating panels	لوحات عائمة
-Follow all	اتباع الكل
-Follows	يتبع
-Follows all cores	يتبع كل الأنوية
 Font	الخط
 For the same alert	للتنبيه نفسه
 Forward	للأمام
-GPU APPS	برامج بطاقة الرسومات
-GPU Apps	برامج بطاقة الرسومات
 GPU LOAD	استخدام بطاقة الرسومات
 GPU clock speed	تردد بطاقة الرسومات
 GPU fan speed	سرعة مروحة بطاقة الرسومات
-GPU hotspot temperature	حرارة أسخن نقطة في بطاقة الرسومات
 GPU load	استخدام بطاقة الرسومات
 GPU power draw	استهلاك بطاقة الرسومات
 GPU temperature	حرارة بطاقة الرسومات
@@ -180,7 +106,6 @@ General	عام
 Get it on Steam	احصل عليه من Steam
 Graphics	الرسوميات
 Graphics card	بطاقة الرسومات
-Graphics card shown	بطاقة الرسومات المعروض
 Graphics drivers	برامج تشغيل بطاقة الرسومات
 Green	أخضر
 Hardware	العتاد
@@ -188,43 +113,20 @@ Hardware details	تفاصيل العتاد
 Hardware monitor and control center for Windows	مراقبة العتاد ومركز تحكم لWindows
 Header	الترويسة
 Headset	السماعة
-Headset · settings not yet verified on this model	السماعة · الإعدادات غير مؤكدة على هذا الطراز بعد
 Health	الصحة
 Hearing now	المسموع الآن
 Help / Docs	المساعدة
-High performance	أداء عالٍ
-How far the pointer moves at this level	مقدار حركة المؤشر في هذا المستوى
-How fast each fan runs in {}.	سرعة كل مروحة في {}.
-How high the mouse stops tracking	الارتفاع الذي يتوقف عنده الماوس عن التتبع
-How long a click must settle	مدة استقرار النقرة
 How loud the microphone records	مستوى صوت الميكروفون
-How loud your voice comes back	مستوى سماع صوتك
-How often the mouse reports	معدل إرسال الماوس
-How see-through the panels are	شفافية اللوحات
-How the dashboard looks in {}.	شكل اللوحة في {}.
 How the picture fills the screen	طريقة ملء الصورة للشاشة
 How the pictures fill the screens — Windows uses one setting for all	طريقة ملء الصور للشاشات — Windows يستخدم إعداداً واحداً للكل
-Identify	تعرّف
-If the search finds nothing	إذا لم يجد البحث شيئاً
-In force now: {}	المطبّق الآن: {}
-In force now: {} {}	المطبّق الآن: {} {}
 In this profile	في هذا الملف
 Install Now	ثبّت الآن
 Installed	مثبّت
 It didn't come up — open Wallpaper Engine yourself to see why	لم يعمل — افتح Wallpaper Engine بنفسك لمعرفة السبب
-Its own function	وظيفته الأصلية
-Its own offset	إزاحة خاصة
-Its own offset per core	إزاحة خاصة لكل نواة
 Keep	إبقاء
 Keep recordings for	الاحتفاظ بالتسجيلات لمدة
-Keep the new limits? Reverting in {} s	إبقاء الحدود الجديدة؟ التراجع خلال {} ث
-Kept in the headset. Flat is the middle of each slider.	محفوظ في السماعة. المسطّح هو منتصف كل شريط.
 Keyboard	لوحة المفاتيح
-Keyboard profile in {}	ملف لوحة المفاتيح في {}
-Keyboard profile {}	ملف لوحة المفاتيح {}
-Keyboard · {} profiles of its own	لوحة المفاتيح · {} ملفات خاصة به
 Keys that work in every program, games too. The overlay, the capture and the microphone have keys from the start; the rest are off until you choose some.	اختصارات تعمل في كل البرامج والألعاب. طبقة الأداء والتسجيل والميكروفون لها اختصارات جاهزة، والباقي معطّل حتى تختار.
-LED segments are always green, yellow and red	مقاطع LED دائماً أخضر وأصفر وأحمر
 Label	التسمية
 Lamp	المصباح
 Landscape	أفقي
@@ -234,150 +136,83 @@ Latest driver	أحدث برنامج تشغيل
 Latest version	أحدث إصدار
 Layout	التخطيط
 Leave a field empty for no alert at that level.	اترك الحقل فارغاً لإلغاء التنبيه عند هذا المستوى.
-Leave unchanged	بدون تغيير
 Left as it is	كما هو
-Left click	نقرة يسار
-Let VANTA control it	دع VANTA يتحكم به
 Level	المستوى
 License	الرخصة
-Lift-off distance	مسافة الرفع
 Lighting	الإضاءة
-Lighting dimmed	الإضاءة مخفّضة
-Lighting is unavailable.	الإضاءة غير متاحة.
-Lighting off	الإضاءة مطفأة
-Live readings from the service	قراءات مباشرة من الخدمة
 Load %	الاستخدام %
 Lock Overlay	تثبيت طبقة الأداء
 Lock or unlock the overlay	تثبيت طبقة الأداء أو فكه
-Look up	بحث
-Looking…	جارٍ البحث…
-Lower is warmer	الأقل أدفأ
 MIT License	رخصة MIT
 Memory used	الذاكرة المستخدمة
 Metrics	المقاييس
 Microphone	الميكروفون
 Microphone muted	الميكروفون مكتوم
 Microphone muted or unmuted	كتم الميكروفون أو تشغيله
-Microphone muted — click to unmute	الميكروفون مكتوم — اضغط لتشغيله
 Microphone on	الميكروفون يعمل
-Microphone on — click to mute	الميكروفون يعمل — اضغط لكتمه
 Middle click	نقرة الوسط
 Model name	اسم الطراز
 Motherboard	اللوحة الأم
-Motherboard default	افتراضي اللوحة الأم
-Motherboard: {}	اللوحة الأم: {}
-Motion sync	مزامنة الحركة
 Mouse	الماوس
-Mouse profile in {}	ملف الماوس في {}
-Mouse profile {}	ملف الماوس {}
-Mouse · {}	الماوس · {}
-Mouse · {} · settings not yet verified on this model	الماوس · {} · الإعدادات غير مؤكدة على هذا الطراز بعد
 Move down	تحريك لأسفل
-Move it to wake it, then try again	حرّكه لإيقاظه ثم حاول مجدداً
 Move up	تحريك لأعلى
 Mute Microphone	كتم الميكروفون
 Mute the microphone	كتم الميكروفون
 Mutes or unmutes it; which one is under General	يكتمه أو يشغّله، واختيار الميكروفون من قسم عام
-NOTHING PLAYING	لا شيء يعمل
 NOW PLAYING	يعمل الآن
-Needs attention	يحتاج انتباه
 Network	الشبكة
 Network (Mbps)	الشبكة (Mbps)
-New profile — a copy of {}	ملف جديد — نسخة من {}
 New shortcut…	اختصار جديد…
 New version	إصدار جديد
 No GPU worker crash recorded: the graphics driver library ran normally, or hasn't been used since the last restart.	لا يوجد انهيار مسجّل لعملية بطاقة الرسومات: مكتبة برنامج التشغيل تعمل طبيعياً أو لم تُستخدم منذ آخر تشغيل.
-No RGB device found. Pair a Hue Bridge below to light the room.	لم يُعثر على جهاز RGB. اربط جسر Hue بالأسفل لإضاءة الغرفة.
-No control capabilities reported.	لا توجد إمكانيات تحكم.
 No data recorded yet for this session.	لا توجد بيانات مسجلة لهذه الجلسة بعد.
-No fan sped up: nothing connected, already at full speed, or not controllable.	لم تتسارع أي مروحة: غير موصولة، أو بأقصى سرعة، أو غير قابلة للتحكم.
 No graphics driver information available.	لا توجد معلومات عن برنامج تشغيل بطاقة الرسومات.
-No headset answered	لم تستجب أي سماعة
 No longer in your library — choose another	لم يعد في مكتبتك — اختر غيره
 No microphone	لا يوجد ميكروفون
-No mouse answered	لم يستجب أي ماوس
-No profiles yet.	لا توجد ملفات بعد.
 No recordings yet. Choose Start Recording in the tray menu to make one.	لا توجد تسجيلات بعد. اختر بدء التسجيل من قائمة الأيقونة.
 No release notes available.	لا توجد ملاحظات إصدار.
-No rules yet — add one below.	لا توجد قواعد بعد — أضف واحدة بالأسفل.
-Noise reduction	تقليل الضجيج
 Normal	افتراضي
 Not answering	لا يستجيب
 Not available on this PC	غير متاح على هذا الجهاز
-Not connected	غير متصل
 Not installed	غير مثبّت
 Not running	لا يعمل
-Not used for floating panels	لا يُستخدم مع اللوحات العائمة
 Notifications	الإشعارات
 Notifications are off in Windows	الإشعارات مطفأة في Windows
 Notifications from VANTA show like this.	إشعارات VANTA تظهر بهذا الشكل.
 Now	الآن
 Now Playing	يعمل الآن
-Now {} %	الآن {} %
 Off	إيقاف
 On	تشغيل
-On or off and their size belong to your profile	التشغيل والحجم يتبعان ملفك
-On the underside of the mouse	أسفل الماوس
-On top, behind the scroll wheel	بالأعلى، خلف عجلة التمرير
 One column	عمود واحد
 One per screen · {} pictures	صورة لكل شاشة · {} صور
-Only for the docked dashboard, not in wallpaper mode	للوحة المثبتة فقط، ليس في وضع الخلفية
 Only with a background	مع خلفية فقط
 Opacity	الشفافية
-Open Alerts	فتح التنبيهات
-Open Control Center	فتح مركز التحكم
 Open Log Folder	فتح مجلد السجلات
-Open Power Options	فتح خيارات الطاقة
 Open Settings	فتح الإعدادات
 Open Status	فتح الحالة
 Open Windows settings	فتح إعدادات Windows
-Open list	فتح القائمة
-Open this fan's curve	فتح منحنى هذه المروحة
 Opens {}'s driver download page	يفتح صفحة تنزيل برنامج تشغيل {}
-Or type its file name	أو اكتب اسم ملفه
 Original	الأصلي
 Overlay	طبقة الأداء
-Overlay and dashboard	طبقة الأداء واللوحة
 Overview	نظرة عامة
-Package power (PPT)	طاقة المعالج (PPT)
 Pair	ربط
 Panel	اللوحة
-Panel position	مكان اللوحة
-Panel size	حجم اللوحة
-Panel spacing	المسافة بين اللوحات
 Panels	اللوحات
-Peak current (EDC)	أعلى تيار (EDC)
 Peak {} %	الذروة {} %
 Peak {} GB	الذروة {} GB
 Performance	الأداء
-Pick a level to change it; the mouse's DPI button picks the level in use.	اختر مستوى لتعديله، وزر DPI في الماوس يحدد المستوى المستخدم.
-Picking a level uses it now; the mouse's DPI button steps through the same levels.	اختيار مستوى يستخدمه فوراً، وزر DPI في الماوس يتنقل بين نفس المستويات.
 Picture	الصورة
 Pictures	الصور
 Ping (ms)	البنق (ms)
 Pinned recordings are never deleted automatically	التسجيلات المثبتة لا تُحذف تلقائياً أبداً
-Plans are created and edited in Windows	الخطط تُنشأ وتُعدّل من Windows
-Polling rate	معدل الإرسال
-Portrait	عمودي
 Position	المكان
-Position and size	المكان والحجم
 Power	الطاقة
-Power limit	حد الطاقة
-Power limit {} %	حد الطاقة {} %
-Power limits	حدود الطاقة
-Power plans	خطط الطاقة
-Power saver	موفّر الطاقة
-Power supply	مزود الطاقة
 Preset	إعداد جاهز
-Press a key on it — its settings show as soon as it wakes up	اضغط أي زر فيه — تظهر إعداداته بمجرد أن يستيقظ
 Press the keys…	اضغط الأزرار…
 Press the new shortcut now — Esc cancels. If nothing happens, another program already uses those keys.	اضغط الاختصار الجديد الآن — Esc للإلغاء. إذا لم يحدث شيء فهناك برنامج آخر يستخدم هذه الأزرار.
-Press the round link button on the bridge, then Pair within 30 seconds.	اضغط زر الربط الدائري في الجسر، ثم ربط خلال 30 ثانية.
-Pressing the scroll wheel	الضغط على عجلة التمرير
 Problems	المشاكل
 Processes	العمليات
 Profile	الملف
-Profile name	اسم الملف
 Profile {}	الملف {}
 Profiles	الملفات
 Program	البرنامج
@@ -389,182 +224,89 @@ RAM Used (GB)	الرام المستخدمة (GB)
 RAM used	الرام المستخدمة
 RAM used (%)	الرام المستخدمة (%)
 Read	قراءة
-Read by the wallpaper	تقرؤه الخلفية
-Read more	اقرأ المزيد
-Reading the headset…	جارٍ قراءة السماعة…
-Reading the mouse…	جارٍ قراءة الماوس…
 Recording	التسجيل
 Recordings	التسجيلات
 Red	أحمر
 Refresh	تحديث
-Refresh rooms	تحديث الغرف
 Refreshing…	جارٍ التحديث…
 Release candidates come before a release, for testing it — they can have bugs	النسخ التجريبية تسبق الإصدار للاختبار — قد تحتوي على أخطاء
 Release candidates too	النسخ التجريبية أيضاً
 Releases	الإصدارات
 Remove	إزالة
 Rename	إعادة تسمية
-Rename {}…	إعادة تسمية {}…
-Rename, delete or reset	إعادة تسمية أو حذف أو إعادة ضبط
 Repeat at most every	التكرار كل
-Reset to defaults	استعادة الافتراضي
-Reset to its defaults	استعادة إعداداته الافتراضية
 Revert	تراجع
-Right click	نقرة يمين
-Rolling the wheel down	تدوير العجلة لأسفل
-Rolling the wheel up	تدوير العجلة لأعلى
-Room lights through a Hue Bridge on this network — no cloud account needed.	إضاءة الغرفة عبر جسر Hue في هذه الشبكة — بدون حساب سحابي.
 Rules	القواعد
-Run this fan channel at full speed for 5 seconds so you can hear which fan it is, and see which fan speeds respond.	تشغيل هذه المروحة بأقصى سرعة لمدة 5 ثوانٍ لتعرف أي مروحة هي وأي السرعات تستجيب.
 Running	يعمل
 Rust, egui and eframe, sysinfo, WMI, LibreHardwareMonitor and resvg. The icon library in Apps is Iconify's open collections (MIT, Apache 2.0, CC0 and ISC only). Weather data by Open-Meteo.com (CC BY 4.0), places from GeoNames, weather pictures Meteocons by Bas Milius (MIT).	Rust و egui و eframe و sysinfo و WMI و LibreHardwareMonitor و resvg. مكتبة الأيقونات في صفحة «التطبيقات» هي مجموعات Iconify المفتوحة (برخص MIT و Apache 2.0 و CC0 و ISC فقط). بيانات الطقس من Open-Meteo.com (CC BY 4.0)، وأسماء الأماكن من GeoNames، وصور الطقس Meteocons من Bas Milius (MIT).
-SYSTEM POWER	طاقة النظام
-Same curve on	نفس المنحنى على
 Save	حفظ
 Save failed: {}	فشل الحفظ: {}
 Saved	تم الحفظ
-Saved at once	يُحفظ فوراً
 Saved {}	تم الحفظ {}
 Saves logs and system details to a ZIP you can attach to an issue	يحفظ السجلات وتفاصيل النظام في ملف ZIP يمكنك إرفاقه في بلاغ
-Scales the System Power bar; off uses 500 W (laptop: 120 W)	يحدد مقياس شريط طاقة النظام، وبدونه 500 W (الحاسوب المحمول: 120 W)
 Screen {}	الشاشة {}
 Screen {} (main)	الشاشة {} (الرئيسية)
 Screens	الشاشات
-Scroll down	تمرير لأسفل
-Scroll up	تمرير لأعلى
 Search	بحث
-Searches this network	يبحث في هذه الشبكة
 Security	الأمان
 Send Test	إرسال تجربة
-Sensor data	بيانات الحساسات
-Sensor readings stopped	توقفت قراءات الحساسات
-Sensor service	خدمة الحساسات
-Sent to the device	أُرسل إلى الجهاز
-Sent to the headset	أُرسل إلى السماعة
-Sent to the keyboard	أُرسل إلى لوحة المفاتيح
-Sent to the mouse	أُرسل إلى الماوس
 Session History	سجل الجلسات
 Session recording	تسجيل الجلسة
-Set each core	ضبط كل نواة
-Sets every band	يضبط كل الترددات
 Settings	الإعدادات
-Settings kept in the headset itself, for every profile. Changes are sent at once.	إعدادات محفوظة في السماعة نفسها لكل الملفات. تُرسل التغييرات فوراً.
-Settings kept in the mouse itself. Changes are sent at once.	إعدادات محفوظة في الماوس نفسه. تُرسل التغييرات فوراً.
 Shortcuts	الاختصارات
 Shortcuts are used by another program	الاختصارات يستخدمها برنامج آخر
 Show File	عرض الملف
 Show it in this profile instead	اعرضه في هذا الملف بدلاً من ذلك
 Show or hide the overlay	إظهار أو إخفاء طبقة الأداء
 Show overlay	إظهار طبقة الأداء
-Showing it, its metrics and layout belong to your profile	إظهاره ومقاييسه وتخطيطه تتبع ملفك
 Shown in the header panel; empty uses the detected model	يظهر في لوحة الترويسة، وفارغ يعني الطراز المكتشف
 Shown metrics appear in this order.	المقاييس الظاهرة تأتي بهذا الترتيب.
-Shown panels appear top to bottom in this order. Use the arrows to move them. Compact shows a panel's key values only: rings and numbers, no graphs or per-core bars.	اللوحات الظاهرة تأتي من الأعلى للأسفل بهذا الترتيب. استخدم الأسهم لتحريكها. المختصر يعرض القيم الأساسية فقط: الحلقات والأرقام بدون رسوم أو أشرطة الأنوية.
-Shown · {} metrics	ظاهر · {} مقاييس
 Shows a sample notification	يعرض إشعاراً تجريبياً
 Shows the recording's CSV file in Explorer	يعرض ملف CSV للتسجيل في المستكشف
-Sidetone	سماع الصوت
 Silent	صامت
 Size	الحجم
 Slate	رمادي داكن
-Sleep after	السكون بعد
 Source code	الكود المصدري
 Speak to check the level	تكلّم لتجربة المستوى
 Spectrum	الطيف الصوتي
-Spinning…	يدور…
 Start	تشغيل
 Start Recording	بدء التسجيل
 Start and stop a recording from the tray menu; browse past ones — and their files — in Session History.	ابدأ التسجيل وأوقفه من قائمة الأيقونة، واستعرض السابقة وملفاتها في سجل الجلسات.
-Start from	البدء من
 Start it here or from the Start menu	شغّله من هنا أو من قائمة ابدأ
 Start or stop recording	بدء التسجيل أو إيقافه
 Start with Windows	التشغيل مع Windows
 Start-up, updates, the header, the microphone and recordings.	التشغيل والتحديثات والترويسة والميكروفون والتسجيلات.
-Starts automatically with	يبدأ تلقائياً مع
 Status	الحالة
-Stock limits	الحدود الأصلية
-Stock power limit	حد الطاقة الأصلي
 Stop	إيقاف
 Stop Recording	إيقاف التسجيل
 Stop shows the Windows background; it stays in the tray, and Start brings the wallpapers back	الإيقاف يعرض خلفية Windows، ويبقى في الأيقونة، والتشغيل يعيد الخلفيات
 Stopped	متوقف
-Straightens nearly straight lines	يقوّم الخطوط شبه المستقيمة
-Strength	القوة
 Style	النمط
-Supported devices	الأجهزة المدعومة
-Sustained current (TDC)	التيار المستمر (TDC)
-Switch away from desktop wallpaper to change it	اخرج من وضع الخلفية لتغييره
-Switch it on or bring it closer to its dongle	شغّله أو قرّبه من مستقبله
-Switch profile automatically while a program runs — for example Gaming while your game is open. Changes are saved at once.	بدّل الملف تلقائياً أثناء عمل برنامج — مثلاً ملف الألعاب أثناء فتح لعبتك. تُحفظ التغييرات فوراً.
-Switch the headset on, then open this page again	شغّل السماعة ثم افتح هذه الصفحة مجدداً
-Switched to with the profile; saved at once	يتبدّل مع الملف، ويُحفظ فوراً
 System Power	طاقة النظام
 System stats	إحصائيات النظام
-TEMP {}	الحرارة {}
-Talking to the Hue Bridge…	جارٍ الاتصال بجسر Hue…
 Temperature °C	الحرارة °C
 Test	تجربة
 Test notification	إشعار تجريبي
-That program already has a rule	هذا البرنامج له قاعدة بالفعل
-The VANTA service isn't answering	خدمة VANTA لا تستجيب
-The VANTA service refused this app	خدمة VANTA رفضت هذا البرنامج
-The VANTA service reported an error	خدمة VANTA أبلغت عن خطأ
-The RGB lighting of your devices in {}.	إضاءة RGB لأجهزتك في {}.
 The Windows background shows until you start it again	تظهر خلفية Windows حتى تشغّله مجدداً
-The Windows power plan in {}. Changes are saved at once.	خطة طاقة Windows في {}. تُحفظ التغييرات فوراً.
-The app and the service don't match	البرنامج والخدمة غير متطابقين
-The bridge has no rooms or zones yet — add them in the Hue app.	لا توجد غرف أو مناطق في الجسر — أضفها من تطبيق Hue.
-The dashboard is in the desktop wallpaper, so it picks up a change once it is saved.	اللوحة في خلفية سطح المكتب، فتأخذ التغيير بعد حفظه.
 The desktop background in {}.	خلفية سطح المكتب في {}.
-The graphics card's power limit in {}.	حد طاقة بطاقة الرسومات في {}.
-The headset doesn't answer	السماعة لا تستجيب
-The lamp is off now (from the tray or its own button). Save turns it on.	المصباح مطفأ الآن (من الأيقونة أو زره). حفظ يشغّله.
-The lamp is on now (from the tray or its own button). Save turns it off.	المصباح يعمل الآن (من الأيقونة أو زره). حفظ يطفئه.
 The language of the whole app	لغة البرنامج كاملاً
 The last command to Wallpaper Engine failed. The details are in the log.	فشل آخر أمر لـ Wallpaper Engine. التفاصيل في السجل.
-The last request didn't go through. Try again; if it keeps happening, send diagnostics.	الطلب الأخير لم يكتمل. حاول مجدداً، وإذا تكرر أرسل التشخيص.
-The level in use — how far the pointer moves	المستوى المستخدم — مقدار حركة المؤشر
-The levels stored in the mouse	المستويات المحفوظة في الماوس
-The main left button	الزر الأيسر الرئيسي
-The main right button	الزر الأيمن الرئيسي
-The metric strip shown over games in {}.	طبقة الأداء فوق الألعاب في {}.
-The motherboard firmware controls this fan. Choose Custom curve to set your own.	برنامج اللوحة الأم يتحكم بهذه المروحة. اختر منحنى مخصص لضبطها بنفسك.
-The mouse doesn't answer	الماوس لا يستجيب
-The mouse's own warning, kept in the mouse	تنبيه الماوس نفسه، محفوظ فيه
-The new limits were not kept and have been reverted.	لم تُحفظ الحدود الجديدة وتم التراجع عنها.
-The new window layer takes effect when you click Save.	طبقة النافذة الجديدة تُطبّق عند الضغط على حفظ.
 The one Windows uses for calls, or a specific one — if it isn't connected, the one for calls	الذي يستخدمه Windows للمكالمات أو ميكروفون محدد — وإذا لم يكن موصولاً فالميكروفون المكالمات
 The processor's power limits in {}.	حدود طاقة المعالج في {}.
-The profile was applied in part	طُبّق الملف جزئياً
-The profile wasn't applied	لم يُطبّق الملف
-The service only logs what it would change; nothing is written to the hardware.	الخدمة تسجّل فقط ما كانت ستغيّره، ولا يُكتب شيء على العتاد.
-The size of the monitor it is shown on	بحجم الشاشة المعروض عليها
 The space between panels	المسافة بين اللوحات
-The spectrum shows the sound the PC plays: music, but also a game, a call or a notification. It draws only while something plays and the panel is shown in full. Smooth costs the most; leave it off in a profile for gaming.	الطيف يعرض صوت الجهاز: الموسيقى وأيضاً الألعاب والمكالمات والإشعارات. يُرسم فقط أثناء التشغيل وعند ظهور اللوحة كاملة. الناعم هو الأثقل، اتركه مطفأً في ملف الألعاب.
-The warning and critical levels belong to your profile	مستويات التحذير والخطر تتبع ملفك
 Thmanyah is used when it is installed on this PC	يُستخدم خط ثمانية إذا كان مثبّتاً على هذا الجهاز
 Thresholds	الحدود
-Thumb button nearest the front	زر الإبهام الأمامي
-Thumb button nearest your wrist	زر الإبهام الخلفي
 Timer	المؤقت
 Toggle Overlay Mode	إظهار/إخفاء طبقة الأداء
 Top left	أعلى اليسار
 Top right	أعلى اليمين
 Try Again	حاول مجدداً
 Try again	حاول مجدداً
-Try new limits	تجربة حدود جديدة
-Turn off after	الإطفاء بعد
-Turning alerts on or off and how often they repeat apply to every profile	تشغيل التنبيهات وتكرارها ينطبق على كل الملفات
-Turns the sensor's axis	يدير محور الحساس
-UPDATE v{} AVAILABLE	تحديث v{} متوفر
-Ultimate performance	أقصى أداء
 Unchanged	بدون تغيير
 Undo	تراجع
 Unlock Overlay	فك تثبيت طبقة الأداء
 Unlocked, it can be dragged; locked, clicks pass through to the game	غير مثبّت يمكن سحبه، والمثبّت تمر النقرات منه إلى اللعبة
 Unmute Microphone	تشغيل الميكروفون
-Unpair	إلغاء الربط
-Unsaved changes to {}	تغييرات غير محفوظة في {}
 Up	لأعلى
 Update	تحديث
 Update refused: {}	رُفض التحديث: {}
@@ -575,82 +317,44 @@ Upload speed	سرعة الرفع
 Use Windows' own	استخدام إعداد Windows
 Version {}	الإصدار {}
 Video memory clock speed	تردد ذاكرة الفيديو
-Video memory temperature	حرارة ذاكرة الفيديو
 Video memory used	ذاكرة الفيديو المستخدمة
 Video memory used (%)	ذاكرة الفيديو المستخدمة (%)
-Waiting for a program	بانتظار برنامج
-Wake the mouse (move it), then open this page again	أيقظ الماوس (حرّكه) ثم افتح هذه الصفحة مجدداً
 Wallpaper Engine adds live wallpapers — video, animated scenes — that each profile can switch, or pause while you game	Wallpaper Engine يضيف خلفيات حية — فيديو ومشاهد متحركة — يبدّلها كل ملف أو يوقفها أثناء اللعب
 Wallpaper Engine didn't do what was asked	Wallpaper Engine لم ينفّذ المطلوب
 Wallpaper Engine doesn't know this screen yet	Wallpaper Engine لا يعرف هذه الشاشة بعد
 Warning	تحذير
 Warnings	التحذيرات
 What Wallpaper Engine does while this profile is active	ما يفعله Wallpaper Engine أثناء تفعيل هذا الملف
-What each button does in this mouse profile. Hover a choice to see its button.	وظيفة كل زر في ملف الماوس هذا. مرّر على خيار لترى زره.
-What the lighting does below the level	ما تفعله الإضاءة تحت هذا المستوى
 What the microphone hears	ما يسمعه الميكروفون
-What the overlay shows	ما يعرضه طبقة الأداء
 What's new	الجديد
 What's wrong, the logs and diagnostics	المشاكل والسجلات والتشخيص
-When VANTA notifies you in {}.	متى ينبّهك VANTA في {}.
 When a value passes its critical level	عندما تتجاوز قيمة مستوى الخطر
 When a value passes its warning level	عندما تتجاوز قيمة مستوى التحذير
-When alerts fire	متى تعمل التنبيهات
 Where I drag it	حيث أسحبه
-Where and how the dashboard window appears, for every profile.	مكان وطريقة ظهور نافذة اللوحة لكل الملفات.
 Where the game overlay sits and how it looks, for every profile.	مكان طبقة الأداء وشكله لكل الملفات.
-Where the lighting alert and power saving start	متى يبدأ تنبيه الإضاءة وتوفير الطاقة
-Where the overlay sits, its size and click-through apply to every profile	مكان طبقة الأداء وحجمه وتمرير النقرات تنطبق على كل الملفات
-Which notifications VANTA shows, for every profile.	الإشعارات التي يعرضها VANTA لكل الملفات.
-Which of the keyboard's own profiles this profile uses. Saved at once.	أي ملفات لوحة المفاتيح يستخدمها هذا الملف. يُحفظ فوراً.
 While it shows a wallpaper, Wallpaper Engine covers the Windows background. Paused freezes the wallpaper and frees the graphics card — handy for gaming. Off shows the Windows background in this profile; the others start it again.	أثناء عرض خلفية، يغطي Wallpaper Engine خلفية Windows. الإيقاف المؤقت يجمّد الخلفية ويريح بطاقة الرسومات — مفيد للألعاب. الإطفاء يعرض خلفية Windows في هذا الملف، والملفات الأخرى تعيد تشغيله.
 Window	النافذة
-Window and screen	النافذة والشاشة
-Window layer	طبقة النافذة
-Windows power plan	خطة طاقة Windows
 Windows' own background	خلفية Windows
-Without a key press	بدون ضغط زر
-Without a picture, the profile shows Windows' own background.	بدون صورة، يعرض الملف خلفية Windows.
 Without leaving the game	بدون الخروج من اللعبة
-Without movement	بدون حركة
 Working	يعمل
 Write	كتابة
 You're up to date	لديك أحدث إصدار
-Your pick holds — programs you start now still switch	اختيارك يبقى — والبرامج التي تشغّلها الآن ما زالت تبدّل
 bug fix	إصلاح
-e.g. CPU cooler	مثلاً: مبرد المعالج
 lock or unlock the overlay	تثبيت طبقة الأداء أو فكه
 mute the microphone	كتم الميكروفون
-no GPU activity	لا نشاط لبطاقة الرسومات
 no data	لا توجد بيانات
-no drives	لا توجد أقراص
 open Settings	فتح الإعدادات
 open Status	فتح الحالة
 show or hide the overlay	إظهار أو إخفاء طبقة الأداء
 start or stop recording	بدء التسجيل أو إيقافه
-the rule's program closed	أُغلق برنامج القاعدة
 this profile	هذا الملف
 what's changed	ما الذي تغيّر
-{} (original)	{} (الأصلي)
 {} columns	{} أعمدة
-{} copy	نسخة {}
-{} is asleep	{} في وضع السكون
 {} is running	{} يعمل
-{} isn't read right now — showing {} instead	{} لا يُقرأ الآن — يُعرض {} بدلاً منه
 {} months old	عمره {} أشهر
 {} shows or hides it at any time	{} يُظهره أو يخفيه في أي وقت
-{} switches to {}	{} يبدّل إلى {}
-{} · follows the rig	{} · يتبع الجهاز
 {} – now (recording)	{} – الآن (يسجّل)
-{} — {} is running	{} — {} يعمل
-{}, firmware {}	{}، الإصدار {}
-{}. All controlled fans set to 100 %.	{}. كل المراوح المتحكم بها على 100 %.
-{}: {} to {} rpm	{}: من {} إلى {} rpm
-· floating	· عائم
 Choose New shortcut…, then press the keys: two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches VANTA.	اختر اختصار جديد… ثم اضغط الأزرار: اثنان من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى VANTA.
-For every profile — VANTA sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once.	لكل الملفات — يعيد VANTA ضبطها كلما بدّل لوحة المفاتيح ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً.
-For every profile — VANTA sets them again whenever the keyboard switches its own profile, which loads the ones saved in it. Changes are sent at once — not yet verified on this model.	لكل الملفات — يعيد VANTA ضبطها كلما بدّل لوحة المفاتيح ملفه الخاص الذي يحمّل المحفوظ فيه. تُرسل التغييرات فوراً — غير مؤكد على هذا الطراز بعد.
-Hear your own voice in the headset while you talk, so you don't raise it. The headset plays it only while a program uses the microphone — a call, a recording, or the level meter in Settings.	اسمع صوتك في السماعة وأنت تتكلم حتى لا ترفعه. السماعة تشغّله فقط أثناء استخدام برنامج للميكروفون — مكالمة أو تسجيل أو مقياس المستوى في الإعدادات.
 The one Windows uses for calls	الذي يستخدمه Windows للمكالمات
 Automatic	تلقائي
 Compact	مختصر
@@ -664,7 +368,6 @@ Place	المكان
 Screen	الشاشة
 Main screen	الشاشة الرئيسية
 Presets	قوالب جاهزة
-Start from a look	ابدأ من شكل جاهز
 Sets the shape, colour and place; your metrics stay	يضبط الشكل واللون والمكان، ومقاييسك تبقى كما هي
 Notch	النوتش
 Corner card	بطاقة في الزاوية
@@ -688,19 +391,12 @@ Hide from captures	إخفاء من التسجيل ولقطات الشاشة
 Not in screenshots, recordings or streams	لا يظهر في لقطات الشاشة ولا التسجيلات ولا البث
 Use Alt with a letter or digit, or two of Ctrl, Alt and Shift with the key, so the shortcut doesn't take a key other programs use.	استخدم Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع الزر، حتى لا يأخذ الاختصار زراً تستخدمه برامج أخرى.
 Choose New shortcut…, then press the keys: Alt with a letter or digit, or two of Ctrl, Alt and Shift with a letter, digit or F-key. Esc cancels. A shortcut another program already uses never reaches VANTA.	اختر اختصار جديد… ثم اضغط الأزرار: Alt مع حرف أو رقم، أو اثنين من Ctrl و Alt و Shift مع حرف أو رقم أو زر F. Esc للإلغاء. الاختصار الذي يستخدمه برنامج آخر لا يصل إلى VANTA.
-A video behind your desktop icons, and picture backgrounds at full quality.	فيديو خلف أيقونات سطح المكتب، وخلفيات الصور بجودتها الكاملة.
-Video background	خلفية فيديو
-Played by the graphics card, the way a video player does, and decoded once for every screen. MP4, MOV, WMV and other formats Windows plays; HEVC needs Windows' HEVC extension.	تشغّله بطاقة الرسومات كما تفعل مشغّلات الفيديو، ويُفك ترميزه مرة واحدة لجميع الشاشات. يدعم MP4 وMOV وWMV وسائر الصيغ التي يشغّلها Windows، وتتطلب صيغة HEVC إضافة HEVC من Windows.
-Play a video	تشغيل فيديو
-No video chosen	لم يُختر فيديو
 Video	الفيديو
 Look	الشكل
 Fill	ملء
 Stretch	تمديد
 Centre	توسيط
-All screens	كل الشاشات
 Darken	تعتيم
-Keeps desktop icons and the dashboard easy to read	يُبقي أيقونات سطح المكتب واللوحة سهلة القراءة
 Speed	السرعة
 Frames drawn	الإطارات المرسومة
 Fewer frames use less power	إطارات أقل تعني استهلاك طاقة أقل
@@ -724,13 +420,10 @@ Thicker letters, the same size	حروف أعرض بنفس الحجم
 Warning colours	ألوان التنبيه
 Values past their warning or critical level turn amber or red, and a critical one edges the overlay in red	القيم التي تتجاوز حد التحذير أو الخطر تصير برتقالية أو حمراء، وعند الخطر يُحاط الشريط بإطار أحمر
 Show the dashboard	إظهار اللوحة
-The panels of live readings on the desktop	لوحات القراءات الحية على سطح المكتب
-Off, VANTA stays in the tray: open it from there, from its shortcut, or by starting it again.	عند إطفائها يبقى VANTA في شريط المهام: افتحه من هناك، أو من اختصاره، أو بتشغيله مرة أخرى.
 App	التطبيق
 The strip over your games: what it shows, where it sits and how it looks. Every change shows at once.	طبقة الأداء فوق ألعابك: ما تعرضه، وموضعها، ومظهرها. يظهر كل تغيير فوراً.
 When VANTA warns you about heat or load, and how.	متى وكيف ينبّهك VANTA عند ارتفاع الحرارة أو الضغط على العتاد.
 Your desktop's background: a picture, a video or Wallpaper Engine.	خلفية سطح المكتب: صورة أو فيديو أو Wallpaper Engine.
-Waiting for the VANTA service…	بانتظار خدمة VANTA…
 Classic notch	نوتش كلاسيكي
 Trapezoid	شبه منحرف
 Island	الجزيرة
@@ -745,9 +438,6 @@ Game	اللعبة
 The program in front	البرنامج في الواجهة
 Frame rate shows while a game is in front	يظهر عند تشغيل لعبة
 No game running	لا توجد لعبة قيد التشغيل
-Your PC right now, and what the active profile changes.	جهازك الآن، وما يغيّره الملف النشط.
-Fans, power, lighting and profiles appear once the VANTA service is running. It is installed with the app.	تظهر المراوح والطاقة والإضاءة والملفات عند تشغيل خدمة VANTA، وتُثبَّت مع البرنامج.
-Profile: {}	الملف: {}
 Low {}	الأدنى {}
 1 minute	دقيقة
 2 minutes	دقيقتان
@@ -758,7 +448,6 @@ Low {}	الأدنى {}
 30 seconds	30 ثانية
 Best	الأفضل
 Capture	التسجيل
-Capture settings	إعدادات التسجيل
 Clip saved	حُفظ المقطع
 Each game gets a folder of its own, named after it.	لكل لعبة مجلد خاص باسمها.
 Folder	المجلد
@@ -783,23 +472,18 @@ Recording saved	حُفظ التسجيل
 Recording · {}	يسجّل · {}
 Save the replay	احفظ الإعادة
 Saving	الحفظ
-Screen and sound	الشاشة والصوت
 Screenshot	لقطة شاشة
 Screenshot saved	حُفظت لقطة الشاشة
 Show in folder	أظهره في المجلد
 Smaller files, a little less detail	ملفات أصغر، وتفاصيل أقل قليلاً
 Standard	عادية
 Stop recording	أوقف التسجيل
-The last {}	آخر {}
 The screen's own	دقة الشاشة نفسها
-The whole screen	الشاشة كاملة
 Turn it on in VANTA → Capture to save clips	فعّلها من VANTA ← التسجيل لحفظ المقاطع
-Turn the replay on first	شغّل الإعادة أولاً
 What the PC plays	ما يشغّله الجهاز من صوت
 with sound	مع الصوت
 without sound	بدون صوت
 {} opens these over a game	{} يفتح هذه فوق اللعبة
-{} or Esc closes this	{} أو Esc يغلقها
 the capture could not start	تعذّر بدء التسجيل
 Capture panel	لوحة التسجيل
 Replay, recording and screenshots in one panel, over the game	الإعادة والتسجيل ولقطات الشاشة في لوحة واحدة فوق اللعبة
@@ -816,7 +500,6 @@ open the capture panel	فتح لوحة التسجيل
 save the instant replay	حفظ الإعادة الفورية
 start or stop a video recording	بدء تسجيل الفيديو أو إيقافه
 take a screenshot	التقاط صورة للشاشة
-At the top centre the notch opens: what's playing with its controls, the volume as it changes, saved clips, and quick actions when you point at it	في أعلى المنتصف تنفتح النوتش: ما يُشغَّل مع أزرار التحكم، والصوت عند تغييره، والمقاطع المحفوظة، وأزرار سريعة عند الإشارة إليها
 Muted	مكتوم
 Nothing playing	لا شيء يُشغَّل
 Windows	Windows
@@ -831,41 +514,18 @@ keep a window on top	إبقاء النافذة في المقدمة
 Restarts Explorer	يُعيد تشغيل المستكشف
 After signing in again	بعد إعادة تسجيل الدخول
 After a restart	بعد إعادة التشغيل
-Cleaning temporary files	تنظيف الملفات المؤقتة
-Cleaning Prefetch	تنظيف مجلد Prefetch
-Cleaning the graphics card's cache	تنظيف ذاكرة التخزين المؤقت لبطاقة الرسومات
-Deleting log files	حذف ملفات السجل
-Rebuilding the icon cache	إعادة بناء ذاكرة الأيقونات
-Applying the settings	تطبيق الإعدادات
-Finishing	إنهاء العملية
-Waiting for the administrator prompt	بانتظار موافقة المسؤول
 Done	تم
 Done, {} items couldn't change	تم، وتعذّر تغيير {} من العناصر
 Tweaks	تويكس
 Make Windows faster, quieter and more private. Every change says what it does, and turning it off puts back what was there before.	اجعل Windows أسرع وأهدأ وأكثر خصوصية. كل خيار يوضّح ما يفعله بالضبط، وإيقافه يُعيد الإعداد كما كان قبل التغيير.
 Game Optimizer	مُحسِّن الألعاب
-Three steps, each with one button. Windows asks once for administrator rights. The work runs at low priority, so the PC stays responsive.	ثلاث خطوات، لكل خطوة زر واحد. يطلب Windows صلاحيات المسؤول مرة واحدة، ويجري العمل بأولوية منخفضة فيبقى الجهاز سريع الاستجابة.
-Deep clean	تنظيف عميق
 Empties the temporary folders (yours and Windows')	يُفرغ المجلدات المؤقتة (الخاصة بك وبنظام Windows)
-Empties Prefetch, Windows' record of how programs start	يُفرغ مجلد Prefetch، وهو سجل Windows لطريقة تشغيل البرامج
-Empties the NVIDIA graphics card's shader cache (it rebuilds on its own)	يُفرغ ذاكرة التظليل لبطاقة NVIDIA (تُبنى من جديد تلقائياً)
-Deletes every .log file on drive C	يحذف جميع ملفات ‎.log في القرص C
-Rebuilds the desktop icon cache (Explorer restarts for a moment)	يُعيد بناء ذاكرة أيقونات سطح المكتب (يُعاد تشغيل المستكشف للحظات)
-Log files are records programs keep; some programs and Windows use them to show their history or report problems. Deleting all of them is what the original script does.	ملفات السجل (‎.log) سجلات نصية تحفظها البرامج عن عملها، ويستخدمها بعضها وWindows لعرض السجل أو تشخيص المشكلات. حذفها كلها مطابق لما يفعله السكربت الأصلي، ولا يضر الجهاز؛ إذ تُنشئها البرامج من جديد عند الحاجة.
-Apply now	طبّق الآن
-Optimise Windows for games	تهيئة Windows للألعاب
-Everything in step 1	كل ما في الخطوة الأولى
 The Ultimate Performance power plan	خطة الطاقة «الأداء الفائق»
 Game Mode on	تفعيل وضع الألعاب
 SysMain (Superfetch) and search indexing off	إيقاف SysMain ‏(Superfetch) وفهرسة البحث
 Xbox Game Bar recording off	إيقاف تسجيل Xbox Game Bar
-Makes sure Windows Defender keeps protecting the PC	التأكد من بقاء Windows Defender مفعّلاً لحماية الجهاز
-Restore the defaults	استعادة الإعدادات الافتراضية
-Puts back the power plan, SysMain, search indexing and Game Bar recording as they were before step 2	يُعيد خطة الطاقة وSysMain وفهرسة البحث وتسجيل Game Bar كما كانت قبل الخطوة الثانية
-Files deleted in step 1 don't come back (Windows makes them again as it needs)	الملفات المحذوفة في الخطوة الأولى لا تُسترجع، ويُنشئها Windows من جديد عند الحاجة
 Step {} is done. A restart finishes it.	اكتملت الخطوة {}. أعد تشغيل الجهاز لإتمامها.
 Restart now	أعد التشغيل الآن
-Taskbar and windows	شريط المهام والنوافذ
 Done by VANTA while it runs; nothing in Windows is changed, and turning them off is instant.	يتولاها VANTA أثناء عمله دون تعديل أي شيء في Windows، وإيقافها فوري.
 Taskbar look	مظهر شريط المهام
 Clear shows the desktop through the taskbar; blur and acrylic frost it	«شفاف» يُظهر سطح المكتب من خلال الشريط، و«ضبابي» و«أكريليك» يمنحانه مظهراً زجاجياً
@@ -887,7 +547,6 @@ Some changes take effect after a restart.	تسري بعض التغييرات ب�
 Changes waiting: {}	تغييرات بانتظار التطبيق: {}
 Apply	تطبيق
 OK	حسناً
-{} · {} files	{} · {} ملف
 Privacy	الخصوصية
 Games and performance	الألعاب والأداء
 File Explorer	مستكشف الملفات
@@ -1018,10 +677,6 @@ Prefer IPv4	تفضيل IPv4
 Connections try IPv4 first, which avoids slow starts on networks with poor IPv6.	تبدأ الاتصالات بـ IPv4 أولاً، فتتجنب البطء في الشبكات ضعيفة الدعم لـ IPv6.
 Only in full screen	في ملء الشاشة فقط
 Toggle Overlay	إظهار طبقة الأداء أو إخفاؤها
-Not sent: the service is busy. Try again in a moment.	لم يُرسل: الخدمة مشغولة. حاول مرة أخرى بعد لحظات.
-Connecting…	جارٍ الاتصال…
-Refused by the service	رفضته الخدمة
-Version mismatch	عدم تطابق الإصدار
 Update Now	حدّث الآن
 Mute/Unmute Microphone	كتم الميكروفون أو إلغاء كتمه
 Lock/Unlock Overlay	تثبيت طبقة الأداء أو فكّها
@@ -1036,23 +691,14 @@ Your voice, mixed with the PC's sound	صوتك ممزوجاً بصوت الجه�
 Microphone level	مستوى الميكروفون
 Mouse pointer	مؤشر الماوس
 Shown in recordings and clips	يظهر في التسجيلات والمقاطع
-Measuring which fans speed up…	جارٍ قياس المراوح التي تتسارع…
-Automatic (BIOS)	تلقائي (BIOS)
-Custom curve	منحنى مخصّص
 Low	منخفض
 Medium	متوسط
 Static	ثابت
-Breathing	تنفّس
-Colour cycle	تدرّج الألوان
 Orange	برتقالي
-Yellow	أصفر
 Pink	وردي
 White	أبيض
-Device Lighting	إضاءة الأجهزة
-Monitor light bar	شريط إضاءة الشاشة
 Never	أبداً
 3 minutes	3 دقائق
-2.4 GHz dongle	مستقبل 2.4 GHz
 Your PC right now.	جهازك في هذه اللحظة.
 Busiest apps	أكثر التطبيقات استهلاكاً
 Reading…	جارٍ القراءة…
@@ -1064,15 +710,10 @@ Ping to the router	زمن الاستجابة إلى الراوتر
 Ping to the internet	زمن الاستجابة إلى الإنترنت
 System	النظام
 On for	يعمل منذ
-Active profile	ملف التعريف النشط
-Power plan control unavailable.	التحكم في خطة الطاقة غير متاح.
 Gaming	الألعاب
 Unpin	إلغاء التثبيت
 Pin	تثبيت
-RAM temperature	حرارة الذاكرة
 RAM usage	استخدام الذاكرة
-Disk temperature	حرارة القرص
-Disk usage	استخدام القرص
 As it is	كما هي
 Wallpapers	الخلفيات
 Paused	متوقف مؤقتاً
@@ -1093,8 +734,6 @@ Alert when above	التنبيه عند تجاوز
 60 days	60 يوماً
 90 days	90 يوماً
 Picture background	خلفية الصورة
-For Windows' own picture background, when no video plays.	لخلفية الصورة الخاصة بـ Windows عندما لا يُشغَّل فيديو.
-Keeps desktop icons easy to read; 0% shows the picture as it is	يُبقي أيقونات سطح المكتب واضحة، و0% يعرض الصورة كما هي
 30 minutes	30 دقيقة
 1 hour	ساعة واحدة
 Checking…	جارٍ التحقق…
@@ -1165,20 +804,15 @@ Turn off Windows Ink Workspace	إيقاف مساحة عمل Windows Ink
 Removes the pen workspace and its suggestions, for PCs without a pen.	يزيل مساحة عمل القلم واقتراحاتها، للأجهزة التي لا تستخدم قلماً.
 {} h {} min	{} س {} د
 {} GB free of {}	{} GB متاحة من أصل {} GB
-Three steps, each with one button. The work runs at low priority, so the PC stays responsive.	ثلاث خطوات، لكل خطوة زر واحد. يجري العمل بأولوية منخفضة فيبقى الجهاز سريع الاستجابة.
 Gallery	المعرض
 {} latest	آخر {}
 Nothing saved yet	لا شيء محفوظ بعد
-{} · Stop · {}	{} · إيقاف · {}
 {} · Start	{} · بدء
 {} · Save the last {}	{} · حفظ آخر {}
-Off · click to turn it on	متوقفة · انقر لتشغيلها
 Turn off	إيقاف
-Turn on	تشغيل
 {} · Save a screenshot	{} · حفظ لقطة شاشة
 {} · {}	{} · {}
 In recordings	في التسجيلات
-Not recorded	لا يُسجَّل
 Performance overlay	طبقة الأداء
 {} · Show or hide	{} · إظهار أو إخفاء
 Taskbar position	موضع شريط المهام
@@ -1201,8 +835,6 @@ Pictures and videos are chosen per screen in each profile's Desktop page. Here: 
 Video from before	الفيديو السابق
 Play it	تشغيله
 Pictures and videos alike; keeps desktop icons easy to read	للصور والفيديو معاً، ويُبقي أيقونات سطح المكتب واضحة
-Deletes the log files Windows, crash reports and the temporary folders keep	يحذف ملفات السجل التي يحتفظ بها Windows وتقارير الأعطال والمجلدات المؤقتة
-Log files are records of what happened, kept for finding problems. Only those in Windows' log, temporary and crash-report folders are deleted, never a program's own, so nothing you use loses its history.	ملفات السجل (‎.log) سجلات لما حدث تُحفظ لتشخيص المشكلات. تُحذف فقط الموجودة في مجلدات سجلات Windows والمجلدات المؤقتة وتقارير الأعطال، ولا يُمس سجل أي برنامج، فلا يفقد أي شيء تستخدمه تاريخه.
 120 FPS	120 إطاراً/ث
 144 FPS	144 إطاراً/ث
 30 FPS	30 إطاراً/ث
@@ -1211,17 +843,12 @@ Adjust	ضبط دقيق
 All capture settings	كل إعدادات التسجيل
 Applied by Windows to everything on screen, so it costs no frames. Games in exclusive full screen skip it; borderless and windowed games get it.	يطبّقه Windows على كل ما في الشاشة، فلا يكلّف أي إطار. الألعاب في وضع ملء الشاشة الحصري لا يصلها، أما الألعاب بلا حواف أو في نافذة فيصلها.
 Background opacity	شفافية الخلفية
-Black and white	أبيض وأسود
 Bold text	نص عريض
 Captures folder	مجلد اللقطات
 Change shortcuts	تغيير الاختصارات
 Change the folder	تغيير المجلد
 Clicks pass through	النقرات تمر من خلالها
-Colour blind: blue	عمى الألوان: الأزرق
-Colour blind: green	عمى الألوان: الأخضر
-Colour blind: red	عمى الألوان: الأحمر
 Contrast	التباين
-Cool	بارد
 Disk space	المساحة على القرص
 Each game gets a folder of its own, named after the game, as in the NVIDIA app.	لكل لعبة مجلد خاص باسمها، كما في تطبيق NVIDIA.
 Files and disk space	الملفات والمساحة
@@ -1233,11 +860,9 @@ In recordings and clips	في التسجيلات والمقاطع
 Instant replay length	مدة الإعادة الفورية
 Keeps the last moments, ready to save	تحتفظ بآخر اللحظات جاهزة للحفظ
 Lock the overlay	قفل طبقة الأداء
-Night	ليلي
 None	بدون
 Notifications appear in the top-right corner of the main screen and never show in recordings. Problems always show.	تظهر الإشعارات أعلى يمين الشاشة الرئيسية ولا تظهر في التسجيلات أبداً. إشعارات المشاكل تظهر دائماً.
 Off · switch it on to keep the last moments	متوقفة · شغّلها لتحتفظ بآخر اللحظات
-Old film	فيلم قديم
 Open this panel	فتح هذه اللوحة
 Opens VANTA	يفتح VANTA
 Output format	صيغة الإخراج
@@ -1251,7 +876,6 @@ Show the overlay	إظهار طبقة الأداء
 Temperature	حرارة اللون
 The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in VANTA.	تطبيق NVIDIA يستخدم Alt+F9 وAlt+F10 وAlt+F1 أيضاً. أطفئ اختصاراته، أو غيّر هذه من VANTA.
 Unknown	غير معروف
-Vibrance	حيوية الألوان
 Video capture	تسجيل الفيديو
 Videos are encoded on the graphics card (H.264), so games keep their frame rate.	يُرمَّز الفيديو على بطاقة الرسومات (H.264)، فتحافظ الألعاب على معدل إطاراتها.
 Vivid	زاهي
@@ -1292,7 +916,6 @@ Apps	التطبيقات
 Light or dark windows	نوافذ فاتحة أو داكنة
 Light	فاتح
 Dark	داكن
-Dark taskbar and Start	شريط مهام وقائمة ابدأ داكنان
 Transparency effects	تأثيرات الشفافية
 Start, the taskbar and some windows let a little of the desktop through	قائمة ابدأ وشريط المهام وبعض النوافذ تُظهر شيئاً من سطح المكتب خلفها
 Accent colour on title bars	لون التمييز على أشرطة العناوين
@@ -1488,9 +1111,7 @@ Click an app to give it its own look or your own picture.	اضغط على تطب
 Done: {} icons changed.	تم: تغيّرت {} أيقونة.
 Reading your apps…	جارٍ قراءة تطبيقاتك…
 On every user's desktop: Windows lets only an administrator change it.	على سطح مكتب كل المستخدمين: ويندوز يسمح للمسؤول فقط بتغييره.
-{}'s look	شكل {}
 Same as all	مثل الكل
-Your picture…	صورتك…
 The taskbar's apps too	تطبيقات شريط المهام أيضاً
 The apps pinned to the taskbar take the same looks.	التطبيقات المثبتة في شريط المهام تأخذ نفس الأشكال.
 Apply to the desktop	طبّق على سطح المكتب
