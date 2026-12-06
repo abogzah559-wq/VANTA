@@ -46,6 +46,7 @@ pub mod icon_index;
 pub mod icon_loader;
 pub mod icon_looks;
 pub mod icon_pack;
+pub mod icon_suggest;
 pub mod iconify;
 pub mod island;
 pub mod kits;

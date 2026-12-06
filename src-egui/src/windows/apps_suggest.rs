@@ -1,11 +1,15 @@
-//! "Suggest for all apps": a shape from the icon library is looked up for
-//! each app by its name, and the matches are laid out in a sheet to go
-//! through. Nothing is chosen until the user says so, and nothing reaches
-//! the desktop until "Apply".
+//! "Suggest for all apps": a shape from the icon library is picked for
+//! every app (`icon_suggest`: by its name, then who made it, then its
+//! kind), and the matches are laid out in a sheet to go through, each with
+//! how sure it is. The picking asks nothing of the library; the shapes
+//! picked are then fetched together, one request per collection. Nothing is
+//! chosen until the user says so, and nothing reaches the desktop until
+//! "Apply".
 
-use crate::desktop_icons::{App, Choice, Saved};
+use crate::desktop_icons::{self, App, Choice, Saved};
 use crate::glyph_icon::{self, Glyph};
 use crate::i18n::{tr, trf};
+use crate::icon_suggest::{self, About, How};
 use crate::iconify::{self, Failed};
 use crate::theme::{self, DialogColors};
 use crate::windows::apps_editor::{self, SHEET_W, UV};
@@ -21,8 +25,8 @@ const ROW_H: f32 = 60.0;
 const ICON: u32 = 80;
 
 enum Msg {
-    /// A shape for the app with this key.
-    Found(String, Glyph, String),
+    /// A shape for the app with this key, and how it was arrived at.
+    Found(String, Glyph, String, How),
     /// One more app looked up.
     Step,
     Failed(Failed),
@@ -33,8 +37,52 @@ struct Row {
     key: String,
     glyph: Glyph,
     svg: String,
+    how: How,
     /// The user wants this one.
     on: bool,
+}
+
+/// What the app starts and what its program says of itself.
+fn about(key: &str, name: String) -> About {
+    let (program, link) = desktop_icons::leads_to(key);
+    let (maker, product) = program
+        .as_deref()
+        .map(crate::app_icons::maker_and_product)
+        .unwrap_or_default();
+    About {
+        name,
+        product,
+        maker,
+        kind: icon_suggest::kind_of(program.as_deref(), link.as_deref()),
+    }
+}
+
+/// The shapes with these ids: those kept on this PC, the others fetched
+/// together, one request per collection. What could not be had is left
+/// out; the error is the last one met.
+fn shapes(ids: &[String], halt: &AtomicBool) -> (HashMap<String, String>, Option<Failed>) {
+    let mut have = HashMap::new();
+    let mut missing = Vec::new();
+    for id in ids {
+        match iconify::kept_svg(id) {
+            Some(svg) => {
+                have.insert(id.clone(), svg);
+            }
+            None => missing.push(id.clone()),
+        }
+    }
+    let mut failed = None;
+    for (prefix, names) in crate::icon_loader::by_collection(&missing) {
+        if halt.load(Ordering::Relaxed) {
+            break;
+        }
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        match iconify::svgs(&prefix, &names) {
+            Ok(came) => have.extend(came),
+            Err(why) => failed = Some(why),
+        }
+    }
+    (have, failed)
 }
 
 pub struct Suggest {
@@ -87,27 +135,37 @@ pub fn start(apps: &[App], saved: &Saved, ctx: &egui::Context) -> Suggest {
     let _ = std::thread::Builder::new()
         .name("icon-suggest".into())
         .spawn(move || {
+            // Reading a shortcut needs COM on this thread.
+            let _com = desktop_icons::Com::new();
+            let index = crate::icon_index::bundled();
+            let names = icon_suggest::Names::new(&index);
+            let mut picks = Vec::new();
             for (key, name, app) in jobs {
                 if halt.load(Ordering::Relaxed) {
                     return;
                 }
-                match iconify::suggest(&name) {
-                    Ok(Some(hit)) => {
-                        if let Ok(svg) = iconify::svg(&hit.id) {
-                            let glyph = apps_editor::first_glyph(&hit, &app);
-                            let _ = tx.send(Msg::Found(key, glyph, svg));
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(why) => {
-                        // Without the library there is no point going on.
-                        let _ = tx.send(Msg::Failed(why));
-                        ctx.request_repaint();
-                        return;
-                    }
+                if let Some(pick) = icon_suggest::pick(&names, &about(&key, name)) {
+                    picks.push((key, app, pick));
                 }
                 let _ = tx.send(Msg::Step);
                 ctx.request_repaint();
+            }
+            // The list of names is not held while the shapes come.
+            drop(names);
+            drop(index);
+            // The surer ones first, each kind in the apps' own order.
+            picks.sort_by_key(|(_, _, pick)| !pick.how.sure());
+            let ids: Vec<String> = picks.iter().map(|(_, _, p)| p.hit.id.clone()).collect();
+            let (have, failed) = shapes(&ids, &halt);
+            let mut any = false;
+            for (key, app, pick) in picks {
+                if let Some(svg) = have.get(&pick.hit.id).cloned() {
+                    let glyph = apps_editor::first_glyph(&pick.hit, &app);
+                    any |= tx.send(Msg::Found(key, glyph, svg, pick.how)).is_ok();
+                }
+            }
+            if let (false, Some(why)) = (any, failed) {
+                let _ = tx.send(Msg::Failed(why));
             }
             let _ = tx.send(Msg::End);
             ctx.request_repaint();
@@ -162,11 +220,13 @@ pub fn show(
 ) {
     while let Ok(msg) = s.rx.try_recv() {
         match msg {
-            Msg::Found(key, glyph, svg) => s.rows.push(Row {
+            Msg::Found(key, glyph, svg, how) => s.rows.push(Row {
                 key,
                 glyph,
                 svg,
-                on: true,
+                how,
+                // The less sure ones wait for the user to switch them on.
+                on: how.sure(),
             }),
             Msg::Step => s.done += 1,
             Msg::Failed(why) => {
@@ -234,7 +294,7 @@ fn sheet(ui: &mut egui::Ui, dc: &DialogColors, s: &mut Suggest, apps: &[App], sa
         ),
         (_, true) => note(
             ui_b,
-            tr("A shape was found for these apps. Switch off any you don't want; the others keep their icons."),
+            tr("A shape was found for these apps. The surer ones are switched on; switch any on or off. The other apps keep their icons."),
         ),
     }
     ui_b.add_space(12.0);
@@ -327,16 +387,31 @@ fn sheet(ui: &mut egui::Ui, dc: &DialogColors, s: &mut Suggest, apps: &[App], sa
                         .to_owned()
                         + "…";
                 }
+                let align = if rtl {
+                    egui::Align2::RIGHT_CENTER
+                } else {
+                    egui::Align2::LEFT_CENTER
+                };
                 p.text(
-                    pos2(side(120.0), rect.center().y),
-                    if rtl {
-                        egui::Align2::RIGHT_CENTER
-                    } else {
-                        egui::Align2::LEFT_CENTER
-                    },
+                    pos2(side(120.0), rect.center().y - 9.0),
+                    align,
                     name,
                     font,
                     if on { dc.title } else { dc.muted },
+                );
+                // How the shape was arrived at.
+                p.text(
+                    pos2(side(120.0), rect.center().y + 10.0),
+                    align,
+                    tr(match s.rows[i].how {
+                        How::Name => "The app's own mark",
+                        How::Close => "A close match",
+                        How::Part => "Matches part of its name",
+                        How::Maker => "Its publisher's mark",
+                        How::Kind => "A shape for its kind",
+                    }),
+                    egui::FontId::proportional(11.5),
+                    dc.muted,
                 );
                 let far = if rtl {
                     rect.left() + 20.0

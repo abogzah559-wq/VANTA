@@ -333,8 +333,19 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// The program's own name from its version information (`FileDescription`).
-#[cfg(windows)]
 pub fn file_description(path: &str) -> Option<String> {
+    version_text(path, "FileDescription")
+}
+
+/// Who made the program and what product it is part of, from its version
+/// information (`CompanyName`, `ProductName`).
+pub fn maker_and_product(path: &str) -> (Option<String>, Option<String>) {
+    (version_text(path, "CompanyName"), version_text(path, "ProductName"))
+}
+
+/// One text of the program's version information.
+#[cfg(windows)]
+fn version_text(path: &str, field: &str) -> Option<String> {
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -383,7 +394,7 @@ pub fn file_description(path: &str) -> Option<String> {
             format!("{:04x}{:04x}", pair[0], pair[1])
         })
         .unwrap_or_else(|| "040904b0".to_owned());
-    let (ptr, len) = query(&format!("\\StringFileInfo\\{lang}\\FileDescription"))?;
+    let (ptr, len) = query(&format!("\\StringFileInfo\\{lang}\\{field}"))?;
     // SAFETY: for a string value VerQueryValueW returns a pointer into `data`
     // (alive for the whole function) and its length in UTF-16 characters, so
     // `len` u16 are readable there.
@@ -394,7 +405,7 @@ pub fn file_description(path: &str) -> Option<String> {
 }
 
 #[cfg(not(windows))]
-pub fn file_description(_path: &str) -> Option<String> {
+fn version_text(_path: &str, _field: &str) -> Option<String> {
     None
 }
 

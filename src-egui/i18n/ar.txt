@@ -1193,7 +1193,12 @@ Suggestions	الاقتراحات
 The icon library can't be reached right now. Try again when you are online.	تعذّر الوصول إلى مكتبة الأيقونات الآن. حاول حين يتوفّر الإنترنت.
 Looking: {} of {} apps	جارٍ البحث: {} من {} تطبيق
 No shape in the library matches your apps' names. You can still search for each app yourself.	لا أيقونة في المكتبة تطابق أسماء تطبيقاتك. يمكنك البحث لكل تطبيق بنفسك.
-A shape was found for these apps. Switch off any you don't want; the others keep their icons.	وُجدت أيقونة لهذه التطبيقات. أطفئ ما لا تريده، وبقية التطبيقات تبقى على أيقوناتها.
+A shape was found for these apps. The surer ones are switched on; switch any on or off. The other apps keep their icons.	وُجدت أيقونة لهذه التطبيقات. الأوثق منها مفعّل، ولك أن تفعّل أو تطفئ ما تشاء. بقية التطبيقات تبقى على أيقوناتها.
+The app's own mark	شعار التطبيق نفسه
+A close match	تطابق قريب
+Matches part of its name	يطابق جزءاً من الاسم
+Its publisher's mark	شعار الناشر
+A shape for its kind	أيقونة تناسب نوعه
 Use {} shapes	استعمل {} أيقونة
 Let VANTA find a shape for each app by its name. You go through them before anything changes.	دع VANTA يبحث عن أيقونة لكل تطبيق باسمه. تراجعها كلها قبل أن يتغيّر أي شيء.
 Suggest for all apps	اقترح لكل التطبيقات

@@ -212,6 +212,19 @@ impl Index {
         Index { sets }
     }
 
+    /// The shape with this id, when the list holds it.
+    pub fn hit(&self, id: &str) -> Option<Hit> {
+        let (prefix, name) = iconify::parts(id)?;
+        let set = self.sets.iter().find(|s| s.prefix == prefix)?;
+        set.names.binary_search_by(|n| n.as_str().cmp(name)).ok()?;
+        Some(Hit {
+            id: id.to_owned(),
+            set: set.name.clone(),
+            licence: set.licence.clone(),
+            palette: set.palette,
+        })
+    }
+
     /// The shapes whose names hold every word of `query`, best first, at
     /// most `limit`. A word matches a part of the name it equals or begins
     /// ("disc" finds "discord"); a name that is the query itself comes

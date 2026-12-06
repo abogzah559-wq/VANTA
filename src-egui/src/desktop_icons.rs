@@ -574,6 +574,23 @@ fn link_target(path: &Path) -> Option<Target> {
     Some(identity(&program, &String::from_utf16_lossy(&args[..n])))
 }
 
+/// What the shortcut with this key starts: the program's path (in small
+/// letters; none for a link), and for a link (`.url`) its text. Needs COM
+/// on the calling thread.
+#[cfg(windows)]
+pub fn leads_to(key: &str) -> (Option<String>, Option<String>) {
+    let path = Path::new(key);
+    if is_url(path) {
+        return (None, std::fs::read_to_string(path).ok());
+    }
+    (link_target(path).map(|(program, _)| program), None)
+}
+
+#[cfg(not(windows))]
+pub fn leads_to(_key: &str) -> (Option<String>, Option<String>) {
+    (None, None)
+}
+
 /// The shortcuts in the Start menu and pinned to the taskbar that are not
 /// among `listed`.
 #[cfg(windows)]

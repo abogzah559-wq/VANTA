@@ -112,30 +112,6 @@ pub fn tidy(query: &str) -> String {
         .to_lowercase()
 }
 
-/// What to search for an app called `name`: its first words, without a
-/// version, "Launcher", brackets or marks ("Call of Duty®" → "call of duty").
-pub fn query_for(name: &str) -> String {
-    let spaced = name
-        .replace(" - ", "|")
-        .replace(" – ", "|")
-        .replace(" — ", "|");
-    let cut = spaced.split(['(', '[', '|', ':']).next().unwrap_or(name);
-    let words: Vec<String> = cut
-        .split_whitespace()
-        .map(|w| {
-            w.chars()
-                .filter(|c| c.is_alphanumeric())
-                .collect::<String>()
-                .to_lowercase()
-        })
-        .filter(|w| !w.is_empty())
-        .filter(|w| !matches!(w.as_str(), "launcher" | "app" | "exe" | "shortcut" | "x64"))
-        .filter(|w| !w.chars().all(|c| c.is_ascii_digit()))
-        .take(3)
-        .collect();
-    words.join(" ")
-}
-
 /// Words in an app's name that are not what it is called.
 const NOISE: [&str; 9] = [
     "launcher", "app", "exe", "shortcut", "x64", "x86", "64bit", "32bit", "setup",
@@ -163,6 +139,28 @@ fn is_numeral(word: &str) -> bool {
 /// Never empty unless the name has no letters or digits at all.
 pub fn steps(name: &str) -> Vec<String> {
     let full = tidy(name);
+    let words = name_words(name);
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |s: String| {
+        if !s.is_empty() && !out.contains(&s) {
+            out.push(s);
+        }
+    };
+    if full.chars().any(char::is_alphanumeric) {
+        add(full.clone());
+    }
+    add(words.join(" "));
+    add(words.iter().take(2).cloned().collect::<Vec<_>>().join(" "));
+    if let Some(first) = words.first().filter(|w| w.chars().count() >= 3) {
+        add(first.clone());
+    }
+    out
+}
+
+/// The words an app is called by, in small letters: its name without
+/// marks, what is in brackets, numerals and words like "Launcher".
+pub fn name_words(name: &str) -> Vec<String> {
+    let full = tidy(name);
     let spaced = full
         .replace(" - ", " | ")
         .replace(" – ", " | ")
@@ -183,26 +181,11 @@ pub fn steps(name: &str) -> Vec<String> {
             _ => depth == 0,
         })
         .collect();
-    let words: Vec<String> = outside
+    outside
         .split(|c: char| c.is_whitespace() || matches!(c, '|' | ':' | '-' | '_' | '.' | ','))
         .map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
         .filter(|w| !w.is_empty() && !NOISE.contains(&w.as_str()) && !is_numeral(w))
-        .collect();
-    let mut out: Vec<String> = Vec::new();
-    let mut add = |s: String| {
-        if !s.is_empty() && !out.contains(&s) {
-            out.push(s);
-        }
-    };
-    if full.chars().any(char::is_alphanumeric) {
-        add(full.clone());
-    }
-    add(words.join(" "));
-    add(words.iter().take(2).cloned().collect::<Vec<_>>().join(" "));
-    if let Some(first) = words.first().filter(|w| w.chars().count() >= 3) {
-        add(first.clone());
-    }
-    out
+        .collect()
 }
 
 /// The shapes found on this PC and those the library answered with, as one
@@ -386,76 +369,6 @@ pub(crate) fn is_brand(prefix: &str, name: &str) -> bool {
         "simple-icons" | "logos" | "cib" | "devicon" | "devicon-plain" | "skill-icons" | "brandico"
     ) || name.starts_with("brand-")
         || name.ends_with("-brand")
-}
-
-/// The shape among `hits` that best stands for an app searched as
-/// `query`: one named exactly so, or starting with its first word; an
-/// app's own mark before a drawing of the word (Blender the program, not
-/// the kitchen one). With `brand_only` nothing but a mark will do — for a
-/// name cut short ("call of duty" → "call" must not become a telephone).
-pub fn best<'a>(hits: &'a [Hit], query: &str, brand_only: bool) -> Option<&'a Hit> {
-    let words: Vec<&str> = query.split(' ').filter(|w| !w.is_empty()).collect();
-    let first = *words.first()?;
-    if first.chars().count() < 3 {
-        return None;
-    }
-    let (joined, glued) = (words.join("-"), words.concat());
-    hits.iter()
-        .enumerate()
-        .filter_map(|(i, hit)| {
-            let (prefix, name) = parts(&hit.id)?;
-            let brand = is_brand(prefix, name);
-            if brand_only && !brand {
-                return None;
-            }
-            let core: Vec<&str> = name
-                .split('-')
-                .filter(|t| !STYLE_WORDS.contains(t))
-                .collect();
-            let whole = core.join("-");
-            let mut score = if whole == joined || whole == glued {
-                100
-            } else if core.first() == Some(&first) {
-                60 - 5 * (core.len() as i32 - 1)
-            } else {
-                return None;
-            };
-            if brand {
-                score += 30;
-            }
-            if !hit.palette {
-                score += 10;
-            }
-            if name
-                .split('-')
-                .any(|t| matches!(t, "outline" | "outlined" | "line"))
-            {
-                score -= 2;
-            }
-            // Equal scores: the library's own order.
-            Some((score, std::cmp::Reverse(i), hit))
-        })
-        .max_by_key(|(score, at, _)| (*score, *at))
-        .map(|(_, _, hit)| hit)
-}
-
-/// The shape to suggest for an app called `name`, by its full name first
-/// and then by fewer of its words. `Ok(None)` when nothing fits. Slow:
-/// call it off the UI thread.
-pub fn suggest(name: &str) -> Result<Option<Hit>, Failed> {
-    let mut query = query_for(name);
-    let mut cut = false;
-    while !query.is_empty() {
-        if let Some(hit) = best(&search(&query)?, &query, cut) {
-            return Ok(Some(hit.clone()));
-        }
-        match query.rsplit_once(' ') {
-            Some((shorter, _)) => query = shorter.to_owned(),
-            None => break,
-        }
-        cut = true;
-    }
-    Ok(None)
 }
 
 /// How many shapes one request asks for at most (the library's addresses
@@ -820,18 +733,6 @@ mod tests {
     }
 
     #[test]
-    fn an_apps_name_becomes_words_worth_searching() {
-        assert_eq!(query_for("Discord"), "discord");
-        assert_eq!(query_for("Call of Duty®"), "call of duty");
-        assert_eq!(query_for("Epic Games Launcher"), "epic games");
-        assert_eq!(query_for("Google Chrome"), "google chrome");
-        assert_eq!(query_for("S H - Chrome"), "s h");
-        assert_eq!(query_for("OBS Studio (64bit)"), "obs studio");
-        assert_eq!(query_for("7-Zip 24"), "7zip");
-        assert_eq!(query_for("شفاف"), "شفاف");
-    }
-
-    #[test]
     fn the_search_address_carries_only_the_words() {
         assert_eq!(
             search_url("  Call  of Duty "),
@@ -845,62 +746,6 @@ mod tests {
             svg_url("mdi", "home"),
             "https://api.iconify.design/mdi/home.svg"
         );
-    }
-
-    fn hit(id: &str, palette: bool) -> Hit {
-        Hit {
-            id: id.to_owned(),
-            set: String::new(),
-            licence: "MIT".into(),
-            palette,
-        }
-    }
-
-    #[test]
-    fn the_suggestion_is_the_apps_own_mark_when_there_is_one() {
-        let hits = [
-            hit("mdi:blender", false),
-            hit("mdi:blender-outline", false),
-            hit("logos:blender", true),
-            hit("simple-icons:blender", false),
-            hit("mdi:blender-software", false),
-        ];
-        assert_eq!(
-            best(&hits, "blender", false).unwrap().id,
-            "simple-icons:blender"
-        );
-        let hits = [
-            hit("ic:baseline-discord", false),
-            hit("tabler:brand-discord", false),
-            hit("mdi:discord", false),
-        ];
-        assert_eq!(
-            best(&hits, "discord", false).unwrap().id,
-            "tabler:brand-discord"
-        );
-        // No mark: the plain drawing named so.
-        let hits = [hit("mdi:note-plus", false), hit("mdi:note", false)];
-        assert_eq!(best(&hits, "note", false).unwrap().id, "mdi:note");
-        let hits = [hit("simple-icons:obsstudio", false)];
-        assert_eq!(
-            best(&hits, "obs studio", false).unwrap().id,
-            "simple-icons:obsstudio"
-        );
-    }
-
-    #[test]
-    fn nothing_is_suggested_rather_than_something_unrelated() {
-        let phones = [hit("mdi:call", false), hit("ic:baseline-call", false)];
-        assert!(
-            best(&phones, "call", true).is_none(),
-            "a name cut short needs a mark"
-        );
-        assert!(best(&phones, "duty", false).is_none());
-        assert!(
-            best(&phones, "s h", false).is_none(),
-            "too short to mean anything"
-        );
-        assert!(best(&[], "discord", false).is_none());
     }
 
     #[test]
