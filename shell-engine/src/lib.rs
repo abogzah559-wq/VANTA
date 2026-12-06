@@ -89,6 +89,8 @@ mod util;
 #[cfg(windows)]
 mod values;
 #[cfg(windows)]
+mod wake;
+#[cfg(windows)]
 mod xaml;
 
 #[cfg(test)]

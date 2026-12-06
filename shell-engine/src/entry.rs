@@ -15,7 +15,8 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::Com::{IClassFactory, IClassFactory_Impl};
 use windows::Win32::System::LibraryLoader::GetProcAddress;
 use windows::Win32::System::Ole::{IObjectWithSite, IObjectWithSite_Impl};
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Threading::CreateEventW;
+use windows::Win32::UI::WindowsAndMessaging::{MsgWaitForMultipleObjects, QS_ALLINPUT};
 
 /// What Windows loads: the tool that gets the diagnostics site.
 #[implement(IObjectWithSite)]
@@ -101,29 +102,58 @@ impl IObjectWithSite_Impl for Tap_Impl {
             else {
                 return;
             };
-            // Explorer puts its own window effect back now and then
-            // (Start opening, a theme change), so it is laid again a
-            // few times a second as well as when asked.
-            // With Windows' own taskbar look there is nothing to lay again:
-            // the thread sleeps until VANTA asks, after a few quick looks
-            // that follow each change (what the rules did not match is
-            // reported once the taskbar has settled).
+            // Explorer puts its own window effect back now and then (Start
+            // opening, another window in front, a theme change): the
+            // effect is laid again when one of those happens (`wake`), and
+            // a few more times just after, since Explorer's own comes a
+            // moment later. Between them the thread sleeps: nothing is
+            // looked at on a timer.
+            // With Windows' own taskbar look there is nothing to lay again
+            // and nothing is listened to: the thread sleeps until VANTA
+            // asks, after a few quick looks that follow each change (what
+            // the rules did not match is reported once the taskbar has
+            // settled).
             let mut quick = 8u32;
+            let mut echoes = 0u32;
+            let mut chosen = style();
+            let mut ears: Option<crate::wake::Ears> = None;
             loop {
-                let lay_again = see_through(&style());
-                let wait = if lay_again || quick > 0 {
+                let lay_again = see_through(&chosen);
+                if lay_again && ears.is_none() {
+                    ears = Some(crate::wake::Ears::open());
+                } else if !lay_again {
+                    ears = None;
+                }
+                let wait = if quick > 0 || echoes > 0 {
                     250
                 } else {
                     u32::MAX
                 };
-                // SAFETY: our event handle.
-                let r = unsafe { WaitForSingleObject(ev, wait) };
+                // SAFETY: our event handle; messages wake the wait too.
+                let r = unsafe { MsgWaitForMultipleObjects(Some(&[ev]), false, wait, QS_ALLINPUT) };
                 if r == WAIT_TIMEOUT {
-                    quick = quick.saturating_sub(1);
-                    let _ = std::panic::catch_unwind(report_unmatched);
-                    let s = style();
-                    if see_through(&s) {
-                        apply_accent(&s);
+                    if quick > 0 {
+                        quick -= 1;
+                        let _ = std::panic::catch_unwind(report_unmatched);
+                        // While the taskbar settles after a change, the
+                        // effect is laid with each look, as it always was.
+                        if lay_again {
+                            apply_accent(&chosen);
+                        }
+                    } else if echoes > 0 {
+                        echoes -= 1;
+                        if lay_again {
+                            apply_accent(&chosen);
+                        }
+                    }
+                    continue;
+                }
+                if r.0 == 1 {
+                    // Messages: the events come in with them.
+                    crate::wake::take_messages();
+                    if crate::wake::heard() && lay_again {
+                        apply_accent(&chosen);
+                        echoes = crate::wake::ECHOES;
                     }
                     continue;
                 }
@@ -131,6 +161,7 @@ impl IObjectWithSite_Impl for Tap_Impl {
                     break;
                 }
                 quick = 8;
+                chosen = style();
                 let _ = std::panic::catch_unwind(apply_chosen);
                 let _ = std::panic::catch_unwind(restyle_all);
             }
