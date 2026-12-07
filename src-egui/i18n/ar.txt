@@ -1677,3 +1677,6 @@ Numbers over your games	أرقام الأداء فوق ألعابك
 Clips, recordings and screenshots	مقاطع وتسجيلات ولقطات شاشة
 The taskbar, the desktop and Windows	شريط المهام وسطح المكتب و Windows
 Where to start	من أين تبدأ
+Automatic follows Windows' light or dark mode	«تلقائي» يتبع وضع Windows الفاتح أو الداكن
+Interface size	حجم الواجهة
+How large VANTA's windows and panels are drawn; the overlay keeps its own size	حجم نوافذ VANTA ولوحاته؛ وطبقة الأداء تحتفظ بحجمها الخاص

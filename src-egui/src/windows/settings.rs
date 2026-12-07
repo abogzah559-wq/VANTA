@@ -537,6 +537,50 @@ fn general_page(
             },
         );
         g.row(
+            "Appearance",
+            Some("Automatic follows Windows' light or dark mode"),
+            |ui| {
+                let mut chosen = match draft.appearance.as_str() {
+                    "light" => "light",
+                    "dark" => "dark",
+                    _ => "auto",
+                };
+                ui_kit::segmented(
+                    ui,
+                    dc,
+                    &mut chosen,
+                    &[("auto", "Automatic"), ("light", "Light"), ("dark", "Dark")],
+                );
+                if draft.appearance != chosen {
+                    draft.appearance = chosen.to_owned();
+                }
+            },
+        );
+        g.row(
+            "Interface size",
+            Some("How large VANTA's windows and panels are drawn; the overlay keeps its own size"),
+            |ui| {
+                const SIZES: [f64; 5] = [0.85, 0.92, 1.0, 1.15, 1.3];
+                let label = |v: f64| format!("{:.0} %", v * 100.0);
+                let now = SIZES
+                    .iter()
+                    .copied()
+                    .min_by(|a, b| {
+                        (a - draft.interface_scale)
+                            .abs()
+                            .total_cmp(&(b - draft.interface_scale).abs())
+                    })
+                    .unwrap_or(1.0);
+                ui_kit::dropdown(ui, "interface_scale", label(now), |ui| {
+                    for v in SIZES {
+                        if ui.selectable_label(now == v, label(v)).clicked() {
+                            draft.interface_scale = v;
+                        }
+                    }
+                });
+            },
+        );
+        g.row(
             "Updates",
             Some("Release candidates come before a release, for testing it — they can have bugs"),
             |ui| {

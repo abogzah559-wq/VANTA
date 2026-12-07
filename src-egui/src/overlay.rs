@@ -691,7 +691,10 @@ impl OverlayLook {
             radius: s.overlay_radius.clamp(0.0, 40.0),
             flare: s.overlay_flare.clamp(0.0, 30.0),
             outline: s.overlay_outline.then_some(accent),
-            scale: s.overlay_scale.clamp(0.5, 2.0) as f32,
+            // The overlay keeps its own size: the interface scale, which
+            // enlarges every VANTA window, is taken back out of it.
+            scale: s.overlay_scale.clamp(0.5, 2.0) as f32
+                / tzt_core::settings::interface_scale(s.interface_scale),
             centered: s.overlay_anchor.ends_with("-center"),
             edge: s.overlay_anchor != "free",
             from_bottom: s.overlay_anchor.starts_with("bottom"),

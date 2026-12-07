@@ -746,17 +746,30 @@ impl eframe::App for TztRigApp {
         });
         self.render_tray_card(ui.ctx());
 
-        // Detect OS dark/light mode changes and refresh dialog colours accordingly.
-        #[cfg(windows)]
+        // VANTA's own look and size: light or dark as chosen (Windows' own
+        // when automatic), and the interface scale.
         {
-            let dark = win32_dark_mode::is_system_dark_mode();
-            if dark != self.os_dark_mode {
-                self.os_dark_mode = dark;
+            #[cfg(windows)]
+            let windows_dark = win32_dark_mode::is_system_dark_mode();
+            #[cfg(not(windows))]
+            let windows_dark = true;
+            self.os_dark_mode = windows_dark;
+            let (dark, zoom) = {
+                let s = self.current_settings.lock_safe();
+                (
+                    tzt_core::settings::wants_dark(&s.appearance, windows_dark),
+                    tzt_core::settings::interface_scale(s.interface_scale),
+                )
+            };
+            if dark != self.dialog_colors.is_dark {
                 self.dialog_colors = if dark {
                     theme::DialogColors::dark()
                 } else {
                     theme::DialogColors::light()
                 };
+            }
+            if (ui.ctx().zoom_factor() - zoom).abs() > 0.001 {
+                ui.ctx().set_zoom_factor(zoom);
             }
         }
 

@@ -115,6 +115,33 @@ pub enum UpdateChannel {
 
 // --- Settings struct -------------------------------------------------------
 
+pub fn default_appearance() -> String {
+    "auto".to_owned()
+}
+
+pub fn default_interface_scale() -> f64 {
+    1.0
+}
+
+/// Whether VANTA's windows are dark: its own choice, or Windows' when that
+/// is "auto" (or anything not known).
+pub fn wants_dark(appearance: &str, windows_is_dark: bool) -> bool {
+    match appearance {
+        "light" => false,
+        "dark" => true,
+        _ => windows_is_dark,
+    }
+}
+
+/// The interface scale kept to what the windows are laid out for.
+pub fn interface_scale(saved: f64) -> f32 {
+    if saved.is_finite() {
+        saved.clamp(0.85, 1.3) as f32
+    } else {
+        1.0
+    }
+}
+
 /// Arabic, for new installs and settings files from before the choice.
 pub fn default_language() -> String {
     "ar".to_owned()
@@ -367,6 +394,13 @@ pub struct Settings {
     /// The UI language: "ar" (default) or "en".
     #[serde(default = "default_language")]
     pub language: String,
+    /// VANTA's own look: "auto" follows Windows, or always "light" or "dark".
+    #[serde(default = "default_appearance")]
+    pub appearance: String,
+    /// How large VANTA's own windows are drawn, 0.85 to 1.3 (1 = as Windows
+    /// scales them).
+    #[serde(default = "default_interface_scale")]
+    pub interface_scale: f64,
     /// The font for all text, by family or file-name prefix; empty for the
     /// brand font (Thmanyah) when it is installed.
     #[serde(default)]
@@ -928,6 +962,8 @@ impl Default for Settings {
             last_seen_version: String::new(),
             update_channel: UpdateChannel::Stable,
             language: default_language(),
+            appearance: default_appearance(),
+            interface_scale: default_interface_scale(),
             ui_font: String::new(),
             thresholds: default_thresholds(),
             alert_cooldown_secs: default_alert_cooldown_secs(),
@@ -1736,6 +1772,24 @@ mod tests {
     }
 
     use proptest::strategy::Strategy as _;
+
+    #[test]
+    fn the_look_is_the_users_choice_or_windows_own() {
+        assert!(super::wants_dark("dark", false));
+        assert!(!super::wants_dark("light", true));
+        assert!(super::wants_dark("auto", true));
+        assert!(!super::wants_dark("auto", false));
+        // Anything not known follows Windows.
+        assert!(super::wants_dark("", true));
+    }
+
+    #[test]
+    fn the_interface_scale_stays_within_what_the_windows_fit() {
+        assert_eq!(super::interface_scale(1.0), 1.0);
+        assert_eq!(super::interface_scale(9.0), 1.3);
+        assert_eq!(super::interface_scale(0.1), 0.85);
+        assert_eq!(super::interface_scale(f64::NAN), 1.0);
+    }
 
     proptest::proptest! {
         #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
