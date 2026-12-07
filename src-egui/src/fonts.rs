@@ -328,8 +328,11 @@ mod tests {
                     .width()
                 };
                 let space = width("زر ابدأ") - width("زر") - width("ابدأ");
+                // Wide enough to see. Not compared with a space on its
+                // own: on a PC without the brand font that one comes
+                // from another font than the Arabic letters do.
                 assert!(
-                    space >= width(" ") - 0.01 && space >= 14.0 * 0.2,
+                    space >= 14.0 * 0.2,
                     "{family:?}: the space is {space} points wide"
                 );
             }
