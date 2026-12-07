@@ -176,6 +176,8 @@ fn level_card(
         ui.add_space(room);
     }
     ui.spacing_mut().item_spacing.y = 6.0;
+    // The card's buttons share one width, so they stack as one column.
+    ui.spacing_mut().interact_size.x = 148.0;
     buttons(ui);
     if let Some(j) = running {
         if j.running && j.step > 0 {

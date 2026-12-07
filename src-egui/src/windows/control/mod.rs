@@ -180,7 +180,9 @@ pub fn show(
         egui::CentralPanel::default()
             .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin {
                 left: 24,
-                right: 24,
+                // The rest of this side's room is the scroll bar's own
+                // (`SCROLL_GUTTER`).
+                right: 24 - SCROLL_GUTTER as i8,
                 top: 18,
                 bottom: 8,
             }))
@@ -381,6 +383,10 @@ fn nav_section(page: Page) -> Option<&'static str> {
 const MAX_PAGE_WIDTH: f32 = 920.0;
 
 /// Lays a page out in a centred column at most [`MAX_PAGE_WIDTH`] wide.
+/// Room kept free beside the page for its scroll bar, so the bar never
+/// lies over a title or a card's edge.
+const SCROLL_GUTTER: f32 = 14.0;
+
 fn centered_column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     // A new page fades in and rises into place, so moving between pages
     // feels like one app rather than a redraw.
@@ -388,7 +394,8 @@ fn centered_column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
         .ctx()
         .data(|d| d.get_temp::<u64>(egui::Id::unique("page_shown_key")));
     let t = ui_kit::motion::entered(ui.ctx(), egui::Id::unique("page_in"), page.unwrap_or(0));
-    let avail = ui.available_rect_before_wrap();
+    let mut avail = ui.available_rect_before_wrap();
+    avail.max.x -= SCROLL_GUTTER;
     let w = avail.width().min(MAX_PAGE_WIDTH);
     let rect = egui::Rect::from_min_size(
         egui::pos2(

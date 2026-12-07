@@ -646,10 +646,12 @@ pub fn button(
     let font = egui::TextStyle::Button.resolve(ui.style());
     let ([rest, hover, pressed], border, text) = button_colours(kind, dc);
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, text);
+    // A group of buttons that should share one width raises the layout's
+    // interact width; a text button never grows.
     let min_w = if kind == ButtonKind::Text {
         0.0
     } else {
-        DBTN_MIN_SIZE.x
+        DBTN_MIN_SIZE.x.max(ui.spacing().interact_size.x)
     };
     let size = Vec2::new(
         (galley.size().x + tokens::SPACE_L * 2.0).max(min_w),

@@ -1085,11 +1085,15 @@ pub fn combo(
     selected: impl Into<egui::WidgetText>,
     add: impl FnOnce(&mut Ui),
 ) -> Response {
-    ui.scope(|ui| {
+    // The list is given exactly width to live in: a long choice is then cut
+    // with an ellipsis instead of pushing the control wider than its row.
+    ui.allocate_ui(egui::vec2(width, CONTROL_H), |ui| {
+        ui.set_max_width(width);
         ui.spacing_mut().interact_size.y = CONTROL_H;
         egui::ComboBox::from_id_salt(id)
             .width(width)
             .height(320.0)
+            .truncate()
             .selected_text(selected)
             .show_ui(ui, add)
             .response

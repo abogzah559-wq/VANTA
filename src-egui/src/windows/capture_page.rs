@@ -313,7 +313,10 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                         );
                     });
                     let hint = |ui: &mut egui::Ui, text: String| {
-                        ui.label(egui::RichText::new(text).size(11.5).color(dc.muted));
+                        // In a row, so it starts at the reading edge like the line above.
+                        ui_kit::row(ui, |ui| {
+                            ui.label(egui::RichText::new(text).size(11.5).color(dc.muted));
+                        });
                     };
                     if !status.running && draft.capture_replay && status.waiting {
                         hint(
