@@ -555,10 +555,12 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                     "Drive folder",
                     Some("Where a replay kept on the drive is written; pick a drive other than Windows' to spare it"),
                     |ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut draft.capture_buffer_folder)
-                                .hint_text(tr("VANTA's own folder"))
-                                .desired_width(260.0),
+                        ui_kit::field(
+                            ui,
+                            dc,
+                            &mut draft.capture_buffer_folder,
+                            tr("VANTA's own folder"),
+                            260.0,
                         );
                     },
                 );
@@ -672,11 +674,7 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
                 } else {
                     draft.capture_folder.clone()
                 };
-                ui.add(
-                    egui::TextEdit::singleline(&mut draft.capture_folder)
-                        .hint_text(shown)
-                        .desired_width(260.0),
-                );
+                ui_kit::field(ui, dc, &mut draft.capture_folder, &shown, 260.0);
             });
         },
     );

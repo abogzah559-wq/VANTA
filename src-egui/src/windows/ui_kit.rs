@@ -827,11 +827,24 @@ pub fn toggle(ui: &mut Ui, dc: &DialogColors, on: &mut bool) -> Response {
         *on = !*on;
         resp.mark_changed();
     }
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, "")
+    });
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(14),
+            Stroke::new(1.5_f32, dc.toggle_on),
+            StrokeKind::Outside,
+        );
+    }
     if resp.hovered() && ui.is_enabled() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if ui.is_rect_visible(rect) {
-        let t = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
+        let t = ui
+            .ctx()
+            .animate_bool_with_time(resp.id, *on, theme::tokens::MOTION);
         let dim = if ui.is_enabled() { 1.0 } else { 0.4 };
         let bg = dc
             .toggle_off
@@ -853,6 +866,138 @@ pub fn toggle(ui: &mut Ui, dc: &DialogColors, on: &mut bool) -> Response {
         );
     }
     resp
+}
+
+/// A one-line text field `width` wide and as tall as the other controls:
+/// an inset plate whose edge turns to the accent colour while it is typed
+/// in. `hint` shows while it is empty (already in the user's language).
+pub fn field(ui: &mut Ui, dc: &DialogColors, text: &mut String, hint: &str, width: f32) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::hover());
+    // The plate is painted under the text, with what the text then says
+    // about focus.
+    let plate = ui.painter().add(Shape::Noop);
+    let layout = if rtl() {
+        Layout::right_to_left(Align::Center)
+    } else {
+        Layout::left_to_right(Align::Center)
+    };
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(theme::tokens::SPACE_S + 2.0, 0.0)))
+            .layout(layout),
+    );
+    let resp = child.add(
+        egui::TextEdit::singleline(text)
+            .frame(egui::Frame::NONE)
+            .hint_text(hint)
+            .text_color(dc.text)
+            .desired_width(f32::INFINITY),
+    );
+    let focus = ui.ctx().animate_bool_with_time(
+        resp.id.with("focus"),
+        resp.has_focus(),
+        theme::tokens::MOTION_FAST,
+    );
+    let dim = if ui.is_enabled() { 1.0 } else { 0.5 };
+    ui.painter().set(
+        plate,
+        egui::epaint::RectShape::new(
+            rect,
+            CornerRadius::same(theme::tokens::RADIUS_CONTROL),
+            dc.inset.gamma_multiply(dim),
+            Stroke::new(
+                1.0 + 0.5 * focus,
+                dc.btn_sec_border.lerp_to_gamma(dc.toggle_on, focus),
+            ),
+            StrokeKind::Inside,
+        ),
+    );
+    resp
+}
+
+/// Every component of the kit on one page, each in its states: what a
+/// development build shows in place of General when `TZT_RIG_GALLERY` is
+/// set, to look the whole system over at once.
+#[cfg(debug_assertions)]
+pub fn gallery(ui: &mut Ui, dc: &DialogColors) {
+    use theme::ButtonKind;
+    #[derive(Clone)]
+    struct State {
+        on: bool,
+        off: bool,
+        choice: u8,
+        pct: f64,
+        steps: i32,
+        text: String,
+        empty: String,
+        pick: u8,
+    }
+    let id = egui::Id::unique("kit-gallery");
+    let mut s = ui.ctx().data(|d| d.get_temp::<State>(id)).unwrap_or(State {
+        on: true,
+        off: false,
+        choice: 1,
+        pct: 0.6,
+        steps: 25,
+        text: "Text".to_owned(),
+        empty: String::new(),
+        pick: 0,
+    });
+    page_header(ui, dc, "Components", "Every piece the screens are built from.");
+    group(ui, dc, Some("Buttons"), Some("Primary, secondary, text and danger; then one that can't be used."), |g| {
+        g.row("Buttons", Some("Hover, press and Tab to each"), |ui| {
+            theme::button(ui, dc, "Disabled", ButtonKind::Secondary, false);
+            theme::button(ui, dc, "Delete", ButtonKind::Danger, true);
+            theme::button(ui, dc, "Text", ButtonKind::Text, true);
+            theme::button(ui, dc, "Secondary", ButtonKind::Secondary, true);
+            theme::button(ui, dc, "Primary", ButtonKind::Primary, true);
+        });
+    });
+    group(ui, dc, Some("Choices"), None, |g| {
+        g.row("Switch", Some("On and off"), |ui| {
+            toggle(ui, dc, &mut s.off);
+            toggle(ui, dc, &mut s.on);
+        });
+        g.row("Segmented control", None, |ui| {
+            segmented(ui, dc, &mut s.choice, &[(0, "One"), (1, "Two"), (2, "Three")]);
+        });
+        g.row("Drop-down", None, |ui| {
+            let names = ["First", "Second", "Third"];
+            dropdown(ui, "gallery-drop", names[usize::from(s.pick)], |ui| {
+                for (i, name) in names.iter().enumerate() {
+                    ui.selectable_value(&mut s.pick, i as u8, *name);
+                }
+            });
+        });
+        g.row("Chips", None, |ui| {
+            chip(ui, dc, "Chosen", true);
+            chip(ui, dc, "Plain", false);
+        });
+    });
+    group(ui, dc, Some("Values"), None, |g| {
+        g.row("Slider, percent", None, |ui| {
+            slider_pct(ui, dc, &mut s.pct, 0.0..=1.0);
+        });
+        g.row("Slider, steps", None, |ui| {
+            slider_range(ui, dc, &mut s.steps, 5..=60, 5, " min");
+        });
+        g.row("Field", Some("Filled, and empty with its hint"), |ui| {
+            field(ui, dc, &mut s.empty, "Hint", 120.0);
+            field(ui, dc, &mut s.text, "Hint", 120.0);
+        });
+    });
+    group(ui, dc, Some("Notes"), Some("A footnote under a group reads like this."), |g| {
+        g.row("Status", None, |ui| {
+            status(ui, C_BAD, "Problem");
+            status(ui, C_ATTENTION, "Attention");
+            status(ui, C_GOOD, "Good");
+        });
+        g.row("Needs VANTA", None, |ui| {
+            needs_vanta_badge(ui, dc);
+        });
+    });
+    callout(ui, dc, C_WARN, "A callout says one thing the user should know before going on.");
+    ui.ctx().data_mut(|d| d.insert_temp(id, s));
 }
 
 /// A segmented control: one of a few short options, all visible at once.

@@ -32,6 +32,14 @@ pub fn is_listed(drive_type: u32, usb_bus: bool, is_system: bool) -> bool {
     !is_system && (drive_type == DRIVE_REMOVABLE || (drive_type == DRIVE_FIXED && usb_bus))
 }
 
+/// Whether the device a disk hangs from is one to eject: a USB device,
+/// by Windows' name for it. A disk whose parent is anything else (a card
+/// reader built into the PC, a disk controller) is left alone: asking
+/// Windows to eject that would take away more than the drive.
+pub fn is_usb_device(id: &str) -> bool {
+    id.get(..4).is_some_and(|head| head.eq_ignore_ascii_case(r"USB\"))
+}
+
 /// A size as it is read: "14.9 GB", "512 MB".
 pub fn size(bytes: u64) -> String {
     const GB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -340,7 +348,7 @@ mod win {
                 CM_Get_Parent(&mut parent, disk, 0) == CR_SUCCESS
                     && CM_Get_Device_IDW(parent, &mut id, 0) == CR_SUCCESS
             };
-            if !known {
+            if !known || !super::is_usb_device(&from_wide(&id)) {
                 continue;
             }
             let mut label = [0u16; 261];
@@ -399,6 +407,17 @@ mod tests {
         assert!(!is_listed(DRIVE_FIXED, false, false), "an inner disk");
         assert!(!is_listed(DRIVE_FIXED, true, true), "Windows on a USB disk");
         assert!(!is_listed(5, true, false), "a disc drive");
+    }
+
+    #[test]
+    fn only_a_usb_device_is_ever_ejected() {
+        assert!(is_usb_device(r"USB\VID_0781&PID_5581\4C530001"));
+        assert!(is_usb_device(r"usb\vid_0781"));
+        // A disk controller, a card reader on the PCI bus, a hub by its
+        // class name, nothing at all.
+        for id in [r"PCI\VEN_8086&DEV_A352", r"SCSI\DISK&VEN_NVME", r"USBSTOR\DISK", r"ACPI\PNP0A08", "", "USB"] {
+            assert!(!is_usb_device(id), "{id}");
+        }
     }
 
     #[test]

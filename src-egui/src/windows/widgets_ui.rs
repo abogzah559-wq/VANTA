@@ -90,12 +90,7 @@ pub fn section(ui: &mut egui::Ui, dc: &DialogColors, draft: &Settings) {
                         if crate::theme::dialog_btn_secondary(ui, tr("Choose a file…"), dc).clicked() {
                             pick_calendar(ui.ctx().clone());
                         }
-                        ui.add(
-                            egui::TextEdit::singleline(&mut saved.calendar)
-                                .hint_text(tr("https://… or a file"))
-                                .text_color(dc.text)
-                                .desired_width(230.0),
-                        );
+                        ui_kit::field(ui, dc, &mut saved.calendar, tr("https://… or a file"), 230.0);
                     });
                 },
             );

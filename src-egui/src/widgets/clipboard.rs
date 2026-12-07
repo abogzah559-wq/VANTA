@@ -288,13 +288,15 @@ mod win {
         }
     }
 
-    fn run() {
+    /// Listens until told to stop. Gives back its window, or 0 when it
+    /// never had one.
+    fn run() -> isize {
         // SAFETY: a window class and a message-only window of this thread,
         // asked to be told of clipboard changes, and this thread's message
         // loop, which sleeps until a message comes.
         unsafe {
             let Ok(instance) = GetModuleHandleW(None) else {
-                return;
+                return 0;
             };
             let class = WNDCLASSW {
                 lpfnWndProc: Some(proc),
@@ -318,11 +320,11 @@ mod win {
                 Some(instance.into()),
                 None,
             ) else {
-                return;
+                return 0;
             };
             if AddClipboardFormatListener(hwnd).is_err() {
                 let _ = DestroyWindow(hwnd);
-                return;
+                return 0;
             }
             // Turned off while this thread was starting: stop at once.
             if WINDOW
@@ -335,7 +337,23 @@ mod win {
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 DispatchMessageW(&msg);
             }
+            hwnd.0 as isize
         }
+    }
+
+    /// What the listening thread leaves behind as it ends: nothing, unless
+    /// the mark is still its own. Turned off and on again quickly, a new
+    /// thread's mark is already there and must stay.
+    fn ended(window: &AtomicIsize, own: isize) {
+        // With a window, its mark; without, the "starting" mark it never
+        // got past.
+        let mine = if own == 0 { -1 } else { own };
+        let _ = window.compare_exchange(mine, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    #[cfg(test)]
+    pub fn ended_for_test(window: &AtomicIsize, own: isize) {
+        ended(window, own);
     }
 
     pub fn listen(on: bool) {
@@ -348,8 +366,8 @@ mod win {
                 let started = std::thread::Builder::new()
                     .name("clipboard".into())
                     .spawn(|| {
-                        run();
-                        WINDOW.store(0, Ordering::Release);
+                        let own = run();
+                        ended(&WINDOW, own);
                     });
                 if started.is_err() {
                     WINDOW.store(0, Ordering::Release);
@@ -376,6 +394,29 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_listener_that_ends_late_leaves_the_next_ones_mark() {
+        use std::sync::atomic::{AtomicIsize, Ordering};
+        // Its own window's mark is cleared.
+        let w = AtomicIsize::new(500);
+        win::ended_for_test(&w, 500);
+        assert_eq!(w.load(Ordering::Acquire), 0);
+        // It never had a window and nothing came after: cleared.
+        let w = AtomicIsize::new(-1);
+        win::ended_for_test(&w, 0);
+        assert_eq!(w.load(Ordering::Acquire), 0);
+        // Turned off and on again while it was ending: the new listener's
+        // window stays marked.
+        let w = AtomicIsize::new(700);
+        win::ended_for_test(&w, 500);
+        assert_eq!(w.load(Ordering::Acquire), 700);
+        // The same while the new one is still starting.
+        let w = AtomicIsize::new(-1);
+        win::ended_for_test(&w, 500);
+        assert_eq!(w.load(Ordering::Acquire), -1);
+    }
 
     #[test]
     fn newest_first_none_twice_and_only_so_many() {

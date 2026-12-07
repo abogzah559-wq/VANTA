@@ -110,7 +110,7 @@ Graphics drivers	برامج تشغيل بطاقة الرسومات
 Green	أخضر
 Hardware	العتاد
 Hardware details	تفاصيل العتاد
-Hardware monitor and control center for Windows	مراقبة العتاد ومركز تحكم لWindows
+Hardware monitor and control center for Windows	مراقبة العتاد ومركز تحكم لـ Windows
 Header	الترويسة
 Headset	السماعة
 Health	الصحة
@@ -203,7 +203,7 @@ Peak {} GB	الذروة {} GB
 Performance	الأداء
 Picture	الصورة
 Pictures	الصور
-Ping (ms)	البنق (ms)
+Ping (ms)	زمن الاستجابة (ms)
 Pinned recordings are never deleted automatically	التسجيلات المثبتة لا تُحذف تلقائياً أبداً
 Position	المكان
 Power	الطاقة
@@ -219,10 +219,10 @@ Program	البرنامج
 Programs	البرامج
 Purple	بنفسجي
 Quit	خروج
-RAM USAGE	استخدام الرام
-RAM Used (GB)	الرام المستخدمة (GB)
-RAM used	الرام المستخدمة
-RAM used (%)	الرام المستخدمة (%)
+RAM USAGE	استخدام الذاكرة
+RAM Used (GB)	الذاكرة المستخدمة (GB)
+RAM used	الذاكرة المستخدمة
+RAM used (%)	الذاكرة المستخدمة (%)
 Read	قراءة
 Recording	التسجيل
 Recordings	التسجيلات
@@ -291,7 +291,7 @@ The Windows background shows until you start it again	تظهر خلفية Window
 The desktop background in {}.	خلفية سطح المكتب في {}.
 The language of the whole app	لغة البرنامج كاملاً
 The last command to Wallpaper Engine failed. The details are in the log.	فشل آخر أمر لـ Wallpaper Engine. التفاصيل في السجل.
-The one Windows uses for calls, or a specific one — if it isn't connected, the one for calls	الذي يستخدمه Windows للمكالمات أو ميكروفون محدد — وإذا لم يكن موصولاً فالميكروفون المكالمات
+The one Windows uses for calls, or a specific one — if it isn't connected, the one for calls	الذي يستخدمه Windows للمكالمات أو ميكروفون محدد — وإذا لم يكن موصولاً فميكروفون المكالمات
 The processor's power limits in {}.	حدود طاقة المعالج في {}.
 The space between panels	المسافة بين اللوحات
 Thmanyah is used when it is installed on this PC	يُستخدم خط ثمانية إذا كان مثبّتاً على هذا الجهاز

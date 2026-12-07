@@ -444,11 +444,7 @@ pub fn page(
     // ── Windows tweaks ───────────────────────────────────────────────
     let mut st = state().lock_safe();
     ui_kit::row(ui, |ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut st.filter)
-                .hint_text(tr("Search the tweaks"))
-                .desired_width(260.0),
-        );
+        ui_kit::field(ui, dc, &mut st.filter, tr("Search the tweaks"), 260.0);
         if st.reading {
             ui.spinner();
         }

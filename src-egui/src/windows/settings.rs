@@ -461,6 +461,11 @@ fn general_page(
     mic: &mut MicPanel,
     saved_at: &mut Option<std::time::Instant>,
 ) {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("TZT_RIG_GALLERY").is_some() {
+        ui_kit::gallery(ui, dc);
+        return;
+    }
     ui_kit::page_header(
         ui,
         dc,

@@ -174,6 +174,8 @@ mod win {
             unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) as usize == inputs.len() }
         };
         if !send(&[key(VK_LCONTROL, false), key(VK_LWIN, false)]) {
+            // One of the two may have gone down: neither is left held.
+            send(&[key(VK_LWIN, true), key(VK_LCONTROL, true)]);
             return false;
         }
         let mut ok = true;

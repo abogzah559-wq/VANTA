@@ -472,12 +472,16 @@ impl DialogColors {
     }
 
     /// Apply egui native widget visuals matching this palette to `ctx`.
-    /// No-op if `ctx` is already in the correct dark/light mode — avoids the
-    /// per-frame repaint loop that causes jerky window dragging.
+    /// Done once for each mode (setting them every frame repaints every
+    /// frame, which makes dragging the window jerky). egui starts out dark
+    /// with its own colours, so "already dark" is not "already ours": what
+    /// was applied is remembered in the context itself.
     pub fn apply_to_ctx(&self, ctx: &egui::Context) {
-        if ctx.global_style().visuals.dark_mode == self.is_dark {
+        let applied = egui::Id::unique("dialog-visuals-applied");
+        if ctx.data(|d| d.get_temp::<bool>(applied)) == Some(self.is_dark) {
             return;
         }
+        ctx.data_mut(|d| d.insert_temp(applied, self.is_dark));
         let mut vis = if self.is_dark {
             egui::Visuals::dark()
         } else {
@@ -490,7 +494,9 @@ impl DialogColors {
         vis.window_stroke = Stroke::new(1.0, self.card_border);
         vis.window_corner_radius = CornerRadius::same(12);
         vis.menu_corner_radius = CornerRadius::same(10);
-        vis.selection.bg_fill = self.toggle_on.gamma_multiply(0.45);
+        // One accent: a slider's filled part and selected text are the
+        // colour of a switch that is on.
+        vis.selection.bg_fill = self.toggle_on.gamma_multiply(0.85);
         vis.selection.stroke = Stroke::new(1.0, self.toggle_on);
         vis.hyperlink_color = self.link;
         for w in [
@@ -501,10 +507,21 @@ impl DialogColors {
         ] {
             w.corner_radius = CornerRadius::same(8);
         }
-        vis.widgets.inactive.weak_bg_fill = self.btn_sec_fill;
-        vis.widgets.inactive.bg_fill = self.btn_sec_fill;
-        vis.widgets.hovered.weak_bg_fill = self.btn_sec_hover;
+        // Drop-downs sit on the same inset plate as a text field, with
+        // its edge; a slider's rail is the switch's off colour.
+        let edge = Stroke::new(1.0_f32, self.btn_sec_border);
+        vis.widgets.inactive.weak_bg_fill = self.inset;
+        vis.widgets.inactive.bg_fill = self.toggle_off;
+        vis.widgets.inactive.bg_stroke = edge;
+        vis.widgets.hovered.weak_bg_fill = self.inner;
         vis.widgets.hovered.bg_fill = self.btn_sec_hover;
+        vis.widgets.hovered.bg_stroke = edge;
+        vis.widgets.active.weak_bg_fill = self.inner;
+        vis.widgets.active.bg_stroke = Stroke::new(1.0_f32, self.toggle_on);
+        vis.widgets.open.weak_bg_fill = self.inner;
+        vis.widgets.open.bg_stroke = Stroke::new(1.0_f32, self.toggle_on);
+        vis.widgets.inactive.fg_stroke.color = self.text;
+        vis.widgets.hovered.fg_stroke.color = self.title;
         ctx.set_visuals(vis);
     }
 }
@@ -563,78 +580,225 @@ const DBTN_SEC_ACT_DARKEN: u8 = 10; // how much to darken fill for active state
 const DBTN_MIN_SIZE: Vec2 = Vec2::new(90.0, 28.0);
 const DBTN_RADIUS: u8 = 8;
 
-fn with_btn_visuals<R>(
+/// What a button is for; it decides the button's colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// The one thing the screen is for.
+    Primary,
+    /// Everything else.
+    Secondary,
+    /// A quiet action beside others: words only until the pointer is on it.
+    Text,
+    /// Deletes or resets something.
+    Danger,
+}
+
+const DBTN_DANGER: Color32 = Color32::from_rgb(214, 62, 62);
+const DBTN_DANGER_HOV: Color32 = Color32::from_rgb(230, 80, 78);
+const DBTN_DANGER_ACT: Color32 = Color32::from_rgb(190, 50, 52);
+
+/// A button's fill at rest, under the pointer and pressed, its border and
+/// its text.
+fn button_colours(kind: ButtonKind, dc: &DialogColors) -> ([Color32; 3], Color32, Color32) {
+    match kind {
+        ButtonKind::Primary => (
+            [DBTN_PRIMARY, DBTN_PRIMARY_HOV, DBTN_PRIMARY_ACT],
+            DBTN_PRIMARY_BORDER,
+            Color32::WHITE,
+        ),
+        ButtonKind::Danger => (
+            [DBTN_DANGER, DBTN_DANGER_HOV, DBTN_DANGER_ACT],
+            DBTN_DANGER_ACT,
+            Color32::WHITE,
+        ),
+        ButtonKind::Secondary => {
+            let fill = dc.btn_sec_fill;
+            let pressed = Color32::from_rgb(
+                fill.r().saturating_sub(DBTN_SEC_ACT_DARKEN),
+                fill.g().saturating_sub(DBTN_SEC_ACT_DARKEN),
+                fill.b().saturating_sub(DBTN_SEC_ACT_DARKEN),
+            );
+            (
+                [fill, dc.btn_sec_hover, pressed],
+                dc.btn_sec_border,
+                dc.btn_sec_text,
+            )
+        }
+        ButtonKind::Text => (
+            [Color32::TRANSPARENT, dc.btn_sec_fill, dc.btn_sec_hover],
+            Color32::TRANSPARENT,
+            dc.link,
+        ),
+    }
+}
+
+/// The app's button, drawn here so every one looks and moves alike: the
+/// fill eases under the pointer and when pressed, the keyboard's focus
+/// shows as a ring, and a button that can't be used is faded and takes no
+/// click.
+pub fn button(
     ui: &mut Ui,
-    fill: Color32,
-    fill_hov: Color32,
-    fill_act: Color32,
-    border: Color32,
-    f: impl FnOnce(&mut Ui) -> R,
-) -> R {
-    ui.scope(|ui| {
-        let cr = CornerRadius::same(DBTN_RADIUS);
-        let w = &mut ui.visuals_mut().widgets;
-        w.inactive.bg_fill = fill;
-        w.inactive.weak_bg_fill = fill;
-        w.inactive.bg_stroke = Stroke::new(1.0_f32, border);
-        w.inactive.corner_radius = cr;
-        w.hovered.bg_fill = fill_hov;
-        w.hovered.weak_bg_fill = fill_hov;
-        w.hovered.bg_stroke = Stroke::new(1.0_f32, border);
-        w.hovered.corner_radius = cr;
-        w.active.bg_fill = fill_act;
-        w.active.weak_bg_fill = fill_act;
-        w.active.bg_stroke = Stroke::new(1.0_f32, border);
-        w.active.corner_radius = cr;
-        f(ui)
-    })
-    .inner
+    dc: &DialogColors,
+    label: &str,
+    kind: ButtonKind,
+    enabled: bool,
+) -> egui::Response {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let ([rest, hover, pressed], border, text) = button_colours(kind, dc);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, text);
+    let min_w = if kind == ButtonKind::Text {
+        0.0
+    } else {
+        DBTN_MIN_SIZE.x
+    };
+    let size = Vec2::new(
+        (galley.size().x + tokens::SPACE_L * 2.0).max(min_w),
+        DBTN_MIN_SIZE.y,
+    );
+    let enabled = enabled && ui.is_enabled();
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, enabled, label)
+    });
+    if !ui.is_rect_visible(rect) {
+        return resp;
+    }
+    let over = ui.ctx().animate_bool_with_time(
+        resp.id.with("over"),
+        enabled && resp.hovered(),
+        tokens::MOTION_FAST,
+    );
+    let down = ui.ctx().animate_bool_with_time(
+        resp.id.with("down"),
+        enabled && resp.is_pointer_button_down_on(),
+        tokens::MOTION_FAST * 0.5,
+    );
+    let fade = if enabled { 1.0 } else { 0.45 };
+    let fill = rest
+        .lerp_to_gamma(hover, over)
+        .lerp_to_gamma(pressed, down)
+        .gamma_multiply(fade);
+    let p = ui.painter();
+    let radius = CornerRadius::same(DBTN_RADIUS);
+    p.rect_filled(rect, radius, fill);
+    if border != Color32::TRANSPARENT {
+        p.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0_f32, border.gamma_multiply(fade)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if resp.has_focus() {
+        p.rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(DBTN_RADIUS + 2),
+            Stroke::new(1.5_f32, dc.toggle_on),
+            egui::StrokeKind::Outside,
+        );
+    }
+    p.galley_with_override_text_color(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        text.gamma_multiply(fade),
+    );
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+/// The palette for the mode `ui` is drawn in, for the buttons that are not
+/// handed one.
+fn colours_of(ui: &Ui) -> DialogColors {
+    if ui.visuals().dark_mode {
+        DialogColors::dark()
+    } else {
+        DialogColors::light()
+    }
 }
 
 /// The main button: 3zT violet with white text.
 pub fn dialog_btn_primary(ui: &mut Ui, label: &str) -> egui::Response {
-    with_btn_visuals(
-        ui,
-        DBTN_PRIMARY,
-        DBTN_PRIMARY_HOV,
-        DBTN_PRIMARY_ACT,
-        DBTN_PRIMARY_BORDER,
-        |ui| {
-            ui.visuals_mut().override_text_color = Some(Color32::WHITE);
-            ui.add(egui::Button::new(label).min_size(DBTN_MIN_SIZE))
-        },
-    )
+    let dc = colours_of(ui);
+    button(ui, &dc, label, ButtonKind::Primary, true)
 }
 
-/// Windows 11-style secondary button — colours adapt to `dc` (dark or light mode).
+/// The ordinary button; its colours follow `dc` (dark or light mode).
 pub fn dialog_btn_secondary(ui: &mut Ui, label: &str, dc: &DialogColors) -> egui::Response {
-    let fill = dc.btn_sec_fill;
-    let hover = dc.btn_sec_hover;
-    // Active: darken by clamped subtraction on each channel
-    let act = Color32::from_rgb(
-        fill.r().saturating_sub(DBTN_SEC_ACT_DARKEN),
-        fill.g().saturating_sub(DBTN_SEC_ACT_DARKEN),
-        fill.b().saturating_sub(DBTN_SEC_ACT_DARKEN),
-    );
-    let border = dc.btn_sec_border;
-    let text_col = dc.btn_sec_text;
-    with_btn_visuals(ui, fill, hover, act, border, |ui| {
-        ui.visuals_mut().override_text_color = Some(text_col);
-        ui.add(egui::Button::new(label).min_size(DBTN_MIN_SIZE))
-    })
+    button(ui, dc, label, ButtonKind::Secondary, true)
 }
 
-/// Disabled variant of the secondary button (grayed out, unclickable).
+/// The ordinary button where it can't be used now: faded, takes no click.
 pub fn dialog_btn_secondary_disabled(ui: &mut Ui, label: &str, dc: &DialogColors) {
-    let fill = dc.btn_sec_fill;
-    let border = dc.btn_sec_border;
-    let text_col = dc.btn_sec_text;
-    with_btn_visuals(ui, fill, fill, fill, border, |ui| {
-        ui.visuals_mut().override_text_color = Some(text_col);
-        ui.add_enabled(false, egui::Button::new(label).min_size(DBTN_MIN_SIZE))
-    });
+    button(ui, dc, label, ButtonKind::Secondary, false);
 }
 
+/// A button for deleting or resetting.
+pub fn dialog_btn_danger(ui: &mut Ui, label: &str, dc: &DialogColors) -> egui::Response {
+    button(ui, dc, label, ButtonKind::Danger, true)
+}
+
+/// A quiet button: words in the accent colour, a plate only under the
+/// pointer.
+pub fn dialog_btn_text(ui: &mut Ui, label: &str, dc: &DialogColors) -> egui::Response {
+    button(ui, dc, label, ButtonKind::Text, true)
+}
+
+/// The measures every screen is built from, in one place: spacing on a
+/// grid of four, the corner radii, the type sizes and how long things take
+/// to move.
+pub mod tokens {
+    /// Spacing.
+    pub const SPACE_XS: f32 = 4.0;
+    pub const SPACE_S: f32 = 8.0;
+    pub const SPACE_M: f32 = 12.0;
+    pub const SPACE_L: f32 = 16.0;
+    pub const SPACE_XL: f32 = 24.0;
+    pub const SPACE_XXL: f32 = 32.0;
+    pub const SPACING: [f32; 6] = [SPACE_XS, SPACE_S, SPACE_M, SPACE_L, SPACE_XL, SPACE_XXL];
+
+    /// Corners: a control, a card, a window.
+    pub const RADIUS_CONTROL: u8 = 8;
+    pub const RADIUS_CARD: u8 = 12;
+    pub const RADIUS_WINDOW: u8 = 12;
+
+    /// Type sizes, smallest to largest: a caption under something, a
+    /// label, body text, a card's title, a page's title.
+    pub const TYPE_CAPTION: f32 = 11.5;
+    pub const TYPE_LABEL: f32 = 12.5;
+    pub const TYPE_BODY: f32 = 13.5;
+    pub const TYPE_TITLE: f32 = 17.0;
+    pub const TYPE_PAGE: f32 = 24.0;
+    pub const TYPE_SCALE: [f32; 5] = [TYPE_CAPTION, TYPE_LABEL, TYPE_BODY, TYPE_TITLE, TYPE_PAGE];
+
+    /// Motion, in seconds: a hover, a switch or a choice, a panel opening.
+    pub const MOTION_FAST: f32 = 0.15;
+    pub const MOTION: f32 = 0.18;
+    pub const MOTION_SLOW: f32 = 0.22;
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn spacing_is_on_the_grid_and_the_scales_rise() {
+            assert!(SPACING.iter().all(|s| s % 4.0 == 0.0));
+            assert!(SPACING.windows(2).all(|w| w[0] < w[1]));
+            assert!(TYPE_SCALE.windows(2).all(|w| w[0] < w[1]));
+            // Every movement is inside the range the eye reads as smooth.
+            for m in [MOTION_FAST, MOTION, MOTION_SLOW] {
+                assert!((0.15..=0.22).contains(&m));
+            }
+        }
+    }
+}
 /// Small L-shaped brackets at TL and BR corners of the panel.
 fn draw_corner_brackets(painter: &egui::Painter, rect: egui::Rect, accent: Color32, opacity: f32) {
     let bracket_a = (128.0 * opacity) as u8;
