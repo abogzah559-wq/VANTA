@@ -589,7 +589,7 @@ Windows sends Microsoft as little usage data as it allows, and its tracking serv
 Turn off activity history	إيقاف سجل النشاط
 Windows stops keeping (and sending) a timeline of the apps and files you use.	يتوقف Windows عن حفظ وإرسال سجل زمني بالتطبيقات والملفات التي تستخدمها.
 Turn off location	إيقاف الموقع
-Apps and Windows can no longer ask where you are.	لا يعود بإمكان التطبيقات وWindows معرفة موقعك.
+Apps and Windows can no longer ask where you are.	لا يعود بإمكان التطبيقات و Windows معرفة موقعك.
 Turn off the advertising ID	إيقاف معرّف الإعلانات
 Apps can no longer use an ID to show you ads based on what you do.	لا تستطيع التطبيقات استخدام معرّف لعرض إعلانات مبنية على نشاطك.
 No tailored experiences	بلا تجارب مخصّصة
@@ -874,7 +874,7 @@ Screen size	حجم الشاشة
 Show notifications	إظهار الإشعارات
 Show the overlay	إظهار طبقة الأداء
 Temperature	حرارة اللون
-The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in VANTA.	تطبيق NVIDIA يستخدم Alt+F9 وAlt+F10 وAlt+F1 أيضاً. أطفئ اختصاراته، أو غيّر هذه من VANTA.
+The NVIDIA app uses Alt+F9, Alt+F10 and Alt+F1 too. Turn its shortcuts off, or change these in VANTA.	تطبيق NVIDIA يستخدم Alt+F9 و Alt+F10 و Alt+F1 أيضاً. أطفئ اختصاراته، أو غيّر هذه من VANTA.
 Unknown	غير معروف
 Video capture	تسجيل الفيديو
 Videos are encoded on the graphics card (H.264), so games keep their frame rate.	يُرمَّز الفيديو على بطاقة الرسومات (H.264)، فتحافظ الألعاب على معدل إطاراتها.
@@ -890,7 +890,7 @@ Where it sits	مكانها
 Turned off	مُطفأة
 The overlay opens wherever it sits and whatever its shape: what's playing with its controls, the volume as it changes, saved clips, and quick actions when you point at it	تنفتح طبقة الأداء أينما كانت وبأي شكل: ما يُشغَّل الآن مع أزرار التحكم، والصوت عند تغييره، والمقاطع المحفوظة، واختصارات سريعة عند الإشارة إليها
 Aesthetics	جمالية
-How the taskbar, the desktop and Windows look. Pick, see it in the preview, then apply.	شكل شريط المهام وسطح المكتب وWindows. اختر، وشاهد النتيجة في المعاينة، ثم طبّق.
+How the taskbar, the desktop and Windows look. Pick, see it in the preview, then apply.	شكل شريط المهام وسطح المكتب و Windows. اختر، وشاهد النتيجة في المعاينة، ثم طبّق.
 Clear shows the desktop through it; blur and acrylic frost it	الشفاف يُظهر سطح المكتب من خلاله، والضبابي والأكريليك يجعلانه كالزجاج المصنفر
 Taskbar alignment	محاذاة شريط المهام
 Taskbar buttons	أزرار شريط المهام
@@ -931,9 +931,9 @@ Drag the picture to move it; scroll over it to zoom.	اسحب الصورة لت�
 Zoom in first: at this size the picture fills the screen's width exactly	كبّر أولاً: بهذا الحجم تملأ الصورة عرض الشاشة تماماً
 Zoom in first: at this size the picture fills the screen's height exactly	كبّر أولاً: بهذا الحجم تملأ الصورة ارتفاع الشاشة تماماً
 Windows Security blocked the save	أمان Windows منع الحفظ
-Open VANTA → Capture and press “Allow VANTA to save”	افتح VANTA ← التصوير، واضغط «السماح لـ VANTA بالحفظ»
+Open VANTA → Capture and press “Allow VANTA to save”	افتح VANTA ← التسجيل، واضغط «السماح لـ VANTA بالحفظ»
 Windows Security (controlled folder access) is stopping VANTA from saving clips and screenshots.	أمان Windows (الوصول المتحكَّم فيه للمجلدات) يمنع VANTA من حفظ المقاطع ولقطات الشاشة.
-Allowed — clips and screenshots save again.	تم السماح — المقاطع واللقطات تنحفظ الحين.
+Allowed — clips and screenshots save again.	تم السماح — المقاطع واللقطات تُحفظ الآن.
 Allow VANTA to save	السماح لـ VANTA بالحفظ
 Light and contrast	الإضاءة والتباين
 Channels	القنوات
@@ -942,93 +942,93 @@ Hue	تدرّج اللون
 Saturation	التشبّع
 Reset every adjustment	إعادة كل التعديلات للافتراضي
 Reset everything VANTA changed	إعادة كل ما غيّره VANTA
-What VANTA changes in Windows stays when VANTA is closed or removed. This puts all of it back: every tweak, the taskbar and the colours, the background and the filters.	تعديلات VANTA على Windows تبقى حتى لو قفلته أو حذفته. هذا الزر يرجّعها كلها: كل التويكس، وشريط المهام والألوان، والخلفية والفلاتر.
-Reset everything	إعادة ضبط كل شي
+What VANTA changes in Windows stays when VANTA is closed or removed. This puts all of it back: every tweak, the taskbar and the colours, the background and the filters.	ما يغيّره VANTA في Windows يبقى حتى بعد إغلاقه أو حذفه. هذا الزر يعيده كله: كل التويكس، وشريط المهام والألوان، والخلفية والفلاتر.
+Reset everything	إعادة ضبط كل شيء
 Yes, reset	نعم، أعد الضبط
-Everything goes back to how Windows was before VANTA. Sure?	كل شي بيرجع مثل ما كان Windows قبل VANTA. متأكد؟
-Done — Windows is back to how it was.	تم — رجع Windows مثل ما كان.
+Everything goes back to how Windows was before VANTA. Sure?	سيعود كل شيء كما كان Windows قبل VANTA. هل أنت متأكد؟
+Done — Windows is back to how it was.	تم — عاد Windows كما كان.
 Screen light and colour	إضاءة الشاشة والألوان
-Each screen's brightness, contrast and colour, HDR, and test patterns to judge them. Changes show while you move the slider and stay after VANTA is closed.	سطوع كل شاشة وتباينها وألوانها، وHDR، واختبارات تحكم فيها بعينك. التغيير يبان وأنت تحرك الشريط، ويبقى حتى لو قفلت VANTA.
-Asking the screens…	جاري سؤال الشاشات…
-No screen answered.	ما ردّت أي شاشة.
+Each screen's brightness, contrast and colour, HDR, and test patterns to judge them. Changes show while you move the slider and stay after VANTA is closed.	سطوع كل شاشة وتباينها وألوانها، و HDR، واختبارات تحكم عليها بعينك. يظهر التغيير وأنت تحرّك الشريط، ويبقى بعد إغلاق VANTA.
+Asking the screens…	يُسأل عن الشاشات…
+No screen answered.	لم تستجب أي شاشة.
 Screen light	الإضاءة
-This screen doesn't answer	هذي الشاشة ما تستجيب
-Sent to the screen itself (DDC/CI): it keeps them even without VANTA. If nothing moves, turn on DDC/CI in the screen's own menu.	ينرسل للشاشة نفسها (DDC/CI)، وتحفظه حتى بدون VANTA. لو ما تغيّر شي، فعّل DDC/CI من قائمة الشاشة.
+This screen doesn't answer	هذه الشاشة لا تستجيب
+Sent to the screen itself (DDC/CI): it keeps them even without VANTA. If nothing moves, turn on DDC/CI in the screen's own menu.	يُرسل إلى الشاشة نفسها (DDC/CI) فتحفظه حتى بدون VANTA. إن لم يتغيّر شيء، فعّل DDC/CI من قائمة الشاشة.
 Gamma	الجاما
 Black level	مستوى الأسود
-Back to plain	رجوع للافتراضي
-Applied by the graphics card for this screen only, and kept by Windows in a colour profile it loads at every sign-in.	تطبّقه بطاقة الرسومات على هذي الشاشة فقط، ويحفظه Windows في ملف ألوان يحمّله كل ما تسجّل دخول.
+Back to plain	العودة للافتراضي
+Applied by the graphics card for this screen only, and kept by Windows in a colour profile it loads at every sign-in.	تطبّقه بطاقة الرسومات على هذه الشاشة فقط، ويحفظه Windows في ملف ألوان يحمّله عند كل تسجيل دخول.
 HDR	HDR
-HDR on this screen	HDR على هذي الشاشة
-Windows' own HDR switch for this screen. Colour changes above don't apply while HDR is on.	مفتاح HDR الأصلي في Windows لهذي الشاشة. تعديلات الألوان فوق ما تنطبق وقت ما HDR شغّال.
-Windows didn't change HDR on this screen	Windows ما غيّر HDR على هذي الشاشة
+HDR on this screen	HDR على هذه الشاشة
+Windows' own HDR switch for this screen. Colour changes above don't apply while HDR is on.	مفتاح HDR الأصلي في Windows لهذه الشاشة. تعديلات الألوان أعلاه لا تُطبَّق ما دام HDR يعمل.
+Windows didn't change HDR on this screen	لم يغيّر Windows وضع HDR على هذه الشاشة
 Test patterns	اختبارات المعايرة
-Full screen on this screen. Click or press → for the next one, Esc to close.	تفتح بملء هذي الشاشة. انقر أو اضغط → للي بعده، وEsc للإغلاق.
+Full screen on this screen. Click or press → for the next one, Esc to close.	تُفتح بملء هذه الشاشة. انقر أو اضغط → للتالي، و Esc للإغلاق.
 White level	مستوى الأبيض
 Grey balance	توازن الرمادي
 Colours	الألوان
-Black level: you should just make out the second square	مستوى الأسود: لازم تقدر تميّز المربع الثاني بالكاد
-White level: every square should still stand apart	مستوى الأبيض: كل المربعات لازم تبان منفصلة
-Gamma: from a step back, the middle should melt into the lines	الجاما: من بعيد شوي، لازم المربع اللي بالنص يذوب في الخطوط
-Grey balance: no band should look tinted	توازن الرمادي: ولا شريط لازم يبان فيه لون
-Colours: each ramp should climb smoothly with no steps	الألوان: كل تدرّج لازم يكون ناعم بدون درجات
-Click or → for the next · Esc to close	انقر أو → للي بعده · Esc للإغلاق
+Black level: you should just make out the second square	مستوى الأسود: يجب أن تميّز المربع الثاني بالكاد
+White level: every square should still stand apart	مستوى الأبيض: يجب أن يظهر كل مربع منفصلاً
+Gamma: from a step back, the middle should melt into the lines	الجاما: من مسافة قليلة، يجب أن يذوب المربع الأوسط في الخطوط
+Grey balance: no band should look tinted	توازن الرمادي: يجب ألا يظهر لون في أي شريط
+Colours: each ramp should climb smoothly with no steps	الألوان: يجب أن يكون كل تدرّج ناعماً بلا درجات
+Click or → for the next · Esc to close	انقر أو → للتالي · Esc للإغلاق
 Sharpen	الحدّة
 Details	التفاصيل
 Vignette	تظليل الأطراف
 Film grain	حبيبات الفيلم
 Effects	المؤثرات
-Sharpen and details read the screen and draw it again: about 1–2 % of the graphics card and one frame of delay, which fast competitive games may feel. They don't show in clips or screenshots. Vignette and grain cost next to nothing.	الحدّة والتفاصيل تقرأ الشاشة وتعيد رسمها: تاخذ تقريباً 1–2% من بطاقة الرسومات وتأخير إطار واحد، ويمكن يحسّه اللي يلعب ألعاب تنافسية سريعة. وما تطلع في المقاطع ولقطات الشاشة. أما تظليل الأطراف والحبيبات فتكلفتها شبه صفر.
+Sharpen and details read the screen and draw it again: about 1–2 % of the graphics card and one frame of delay, which fast competitive games may feel. They don't show in clips or screenshots. Vignette and grain cost next to nothing.	الحدّة والتفاصيل تقرآن الشاشة وتعيدان رسمها: نحو 1–2% من بطاقة الرسومات وتأخير إطار واحد قد يشعر به لاعبو الألعاب التنافسية السريعة، ولا تظهران في المقاطع ولقطات الشاشة. أما تظليل الأطراف والحبيبات فتكلفتهما شبه معدومة.
 Next	التالي
 Previous	السابق
 Show in the folder	عرض في المجلد
-Press again to delete it for good	اضغط مرة ثانية عشان ينحذف نهائياً
-Favour the app in front	أولوية للبرنامج اللي قدامك
-Windows gives the window you are using (the game) longer turns on the processor than what runs behind it.	Windows يعطي النافذة اللي تستخدمها (اللعبة) وقت أطول على المعالج من البرامج اللي تشتغل بالخلفية.
+Press again to delete it for good	اضغط مرة أخرى لحذفه نهائياً
+Favour the app in front	الأولوية للبرنامج الذي أمامك
+Windows gives the window you are using (the game) longer turns on the processor than what runs behind it.	يمنح Windows النافذة التي تستخدمها (اللعبة) وقتاً أطول على المعالج من البرامج العاملة في الخلفية.
 Fewer service processes	عمليات خدمات أقل
-Windows' services share a few processes instead of one each: less memory and fewer threads to schedule.	خدمات Windows تتشارك عمليات قليلة بدل عملية لكل خدمة: ذاكرة أقل ومهام أقل للمعالج.
+Windows' services share a few processes instead of one each: less memory and fewer threads to schedule.	تتشارك خدمات Windows عمليات قليلة بدل عملية لكل خدمة: ذاكرة أقل ومهام أقل للمعالج.
 Fastest key repeat	أسرع تكرار للمفاتيح
 A held key repeats at once and at the fastest rate.	المفتاح المضغوط يتكرر فوراً وبأعلى سرعة.
-Faster hover	تمرير أسرع
-Tips and previews show as soon as the pointer rests, not after almost half a second.	التلميحات والمعاينات تطلع أول ما يوقف المؤشر، مو بعد نص ثانية تقريباً.
-No size limit on network folders (WebDAV)	بدون حد لحجم ملفات مجلدات الشبكة (WebDAV)
-Files over 50 MB can be copied from web folders opened in File Explorer.	تقدر تنسخ ملفات أكبر من 50 ميغا من مجلدات الويب في المستكشف.
+Faster hover	استجابة أسرع للمؤشر
+Tips and previews show as soon as the pointer rests, not after almost half a second.	تظهر التلميحات والمعاينات فور توقف المؤشر، لا بعد نصف ثانية تقريباً.
+No size limit on network folders (WebDAV)	بلا حد لحجم ملفات مجلدات الشبكة (WebDAV)
+Files over 50 MB can be copied from web folders opened in File Explorer.	يمكن نسخ ملفات أكبر من 50 ميغابايت من مجلدات الويب في مستكشف الملفات.
 Hide Start's Recommended section (Windows 11)	إخفاء قسم «المقترحة» في قائمة ابدأ (Windows 11)
-Start shows your pinned apps only, without recent files and suggestions under them.	قائمة ابدأ تعرض برامجك المثبّتة فقط، بدون الملفات الأخيرة والاقتراحات تحتها.
-No Microsoft account offers in Settings	بدون عروض حساب Microsoft في الإعدادات
-Settings stops showing Microsoft 365 and account suggestions at the top.	الإعدادات ما عاد تعرض اقتراحات Microsoft 365 والحساب فوق.
+Start shows your pinned apps only, without recent files and suggestions under them.	تعرض قائمة ابدأ تطبيقاتك المثبّتة فقط، بلا الملفات الأخيرة والاقتراحات تحتها.
+No Microsoft account offers in Settings	بلا عروض حساب Microsoft في الإعدادات
+Settings stops showing Microsoft 365 and account suggestions at the top.	تتوقف الإعدادات عن عرض اقتراحات Microsoft 365 والحساب في أعلاها.
 Pause updates for longer	إيقاف التحديثات لمدة أطول
-Windows Update's pause can be stretched far beyond five weeks; updates still install when you resume.	إيقاف التحديثات يصير لمدة أطول بكثير من خمس أسابيع، والتحديثات تنزل لما ترجّعها.
+Windows Update's pause can be stretched far beyond five weeks; updates still install when you resume.	يمكن تمديد إيقاف التحديثات أكثر بكثير من خمسة أسابيع، وتُثبَّت التحديثات عند استئنافها.
 Turn off Find my device	إيقاف «العثور على جهازي»
-The PC stops sending its location to Microsoft for Find my device.	الجهاز ما عاد يرسل موقعه لـ Microsoft عشان «العثور على جهازي».
+The PC stops sending its location to Microsoft for Find my device.	يتوقف الجهاز عن إرسال موقعه إلى Microsoft لميزة «العثور على جهازي».
 Stop the diagnostics logger	إيقاف مسجّل التشخيص
-The background log that collects diagnostic data from the moment Windows starts no longer runs.	السجل اللي يجمع بيانات التشخيص من أول ما يشتغل Windows ما عاد يشتغل.
+The background log that collects diagnostic data from the moment Windows starts no longer runs.	يتوقف السجل الذي يجمع بيانات التشخيص منذ بدء تشغيل Windows.
 Turn off Click to Do (Windows 11)	إيقاف Click to Do ‏(Windows 11)
-The AI actions that read what is on the screen are turned off.	ميزات الذكاء الاصطناعي اللي تقرأ محتوى الشاشة تتوقف.
+The AI actions that read what is on the screen are turned off.	تتوقف ميزات الذكاء الاصطناعي التي تقرأ محتوى الشاشة.
 Turn off unused map and demo services	إيقاف خدمات الخرائط ووضع العرض غير المستخدمة
-The offline maps updater and the store demo mode no longer run in the background.	محدّث الخرائط ووضع العرض في المحلات ما عاد يشتغلون بالخلفية.
+The offline maps updater and the store demo mode no longer run in the background.	يتوقف محدّث الخرائط ووضع العرض في المتاجر عن العمل في الخلفية.
 Quick	سريع
 Deep	عميق
-One click for games: cleans what Windows piles up and sets it up for play.	ضغطة وحدة للألعاب: ينظّف اللي يتكدّس في Windows ويجهّزه للعب.
-Empties the temporary files, Prefetch and the graphics card's shader cache	يفضّي الملفات المؤقتة وPrefetch وذاكرة مظللات بطاقة الرسومات
-Game Mode on, Game Bar recording off	وضع الألعاب شغّال، وتسجيل Game Bar متوقف
+One click for games: cleans what Windows piles up and sets it up for play.	ضغطة واحدة للألعاب: ينظّف ما يتراكم في Windows ويجهّزه للّعب.
+Empties the temporary files, Prefetch and the graphics card's shader cache	يفرّغ الملفات المؤقتة و Prefetch وذاكرة مظلّلات بطاقة الرسومات
+Game Mode on, Game Bar recording off	تشغيل وضع الألعاب، وإيقاف تسجيل Game Bar
 SysMain and search indexing off	إيقاف SysMain وفهرسة البحث
-Restore puts every setting back	«استعادة» يرجّع كل الإعدادات
-Optimise now	حسّن الحين
+Restore puts every setting back	«استعادة» تعيد كل الإعدادات
+Optimise now	حسّن الآن
 Clean only	تنظيف فقط
 Restore	استعادة
-Safe changes for speed and privacy, chosen together ({} of {} on).	تعديلات آمنة للسرعة والخصوصية تختارها مرة وحدة ({} من {} مفعّلة).
-The app in front gets the processor first	البرنامج اللي قدامك ياخذ المعالج أول
-Fewer background apps, services and processes	برامج وخدمات وعمليات أقل بالخلفية
+Safe changes for speed and privacy, chosen together ({} of {} on).	تعديلات آمنة للسرعة والخصوصية تختارها دفعة واحدة ({} من {} مفعّلة).
+The app in front gets the processor first	البرنامج الذي أمامك يأخذ المعالج أولاً
+Fewer background apps, services and processes	برامج وخدمات وعمليات أقل في الخلفية
 Telemetry, ads and suggestions off	إيقاف جمع البيانات والإعلانات والاقتراحات
-Faster menus, hover and key repeat	قوائم وتمرير وتكرار مفاتيح أسرع
-Updates can be paused for longer	تقدر توقف التحديثات لمدة أطول
+Faster menus, hover and key repeat	قوائم ومؤشر وتكرار مفاتيح أسرع
+Updates can be paused for longer	إيقاف التحديثات لمدة أطول
 Choose all	اختيار الكل
-Undo all	تراجع عن الكل
-Every tweak, one by one ({}), for when you know exactly what you want.	كل التويكس واحد واحد ({})، لما تعرف بالضبط وش تبي.
-The full list is below.	القائمة الكاملة تحت.
-Choosing a level marks its changes; nothing changes until you press Apply at the bottom. Every change can be turned off again in the list.	اختيار المستوى يحدّد تعديلاته، وما يتغيّر شي إلا لما تضغط «تطبيق» تحت. وكل تعديل تقدر ترجّعه من القائمة.
-Working…	جاري العمل…
+Undo all	التراجع عن الكل
+Every tweak, one by one ({}), for when you know exactly what you want.	كل التويكس واحداً واحداً ({})، لمن يعرف ما يريده بالضبط.
+The full list is below.	القائمة الكاملة في الأسفل.
+Choosing a level marks its changes; nothing changes until you press Apply at the bottom. Every change can be turned off again in the list.	اختيار المستوى يحدّد تعديلاته، ولا يتغيّر شيء حتى تضغط «تطبيق» في الأسفل. ويمكن إلغاء أي تعديل من القائمة.
+Working…	يعمل…
 Windows and colours	النوافذ والألوان
 Taskbar	شريط المهام
 Dock	الشريط السفلي
@@ -1136,7 +1136,7 @@ VANTA's notifications	تنبيهات VANTA
 Notifications from VANTA are turned off in Windows, so alerts won't show. Everything else keeps working. Turn VANTA back on under Notifications in Windows settings.	إشعارات VANTA مطفأة في Windows، فلن تظهر التنبيهات. كل شيء آخر يعمل كالمعتاد. شغّل VANTA من جديد في قسم الإشعارات بإعدادات Windows.
 Notifications are turned off for all apps in Windows, so VANTA's alerts won't show either. Everything else keeps working. Turn notifications back on in Windows settings.	الإشعارات مطفأة لكل التطبيقات في Windows، فلن تظهر تنبيهات VANTA أيضاً. كل شيء آخر يعمل كالمعتاد. أعد تشغيل الإشعارات من إعدادات Windows.
 Your organisation's policy turns notifications off on this PC, so VANTA's alerts won't show. Everything else keeps working. Ask whoever manages this PC.	سياسة مؤسستك تطفئ الإشعارات على هذا الجهاز، فلن تظهر تنبيهات VANTA. كل شيء آخر يعمل كالمعتاد. راجع المسؤول عن هذا الجهاز.
-Needs VANTA running	يحتاج VANTA شغّالاً
+Needs VANTA running	يحتاج إلى VANTA وهو يعمل
 VANTA draws this while it runs. Close or remove VANTA and Windows shows its own look again; your choice is kept for the next start.	يرسمه VANTA ما دام يعمل. إذا أغلقت VANTA أو حذفته عاد Windows إلى شكله الأصلي، ويبقى اختيارك محفوظاً للتشغيل القادم.
 Everything VANTA tells you: alerts, the microphone and capture notices	كل ما ينبّهك به VANTA: التحذيرات والميكروفون وإشعارات التسجيل
 Open VANTA	فتح VANTA
@@ -1543,7 +1543,7 @@ How long each app was in front today, kept on this PC	كم بقي كل تطبي�
 The icons Windows tucks behind the arrow, and which to keep out	الأيقونات التي يخفيها Windows خلف السهم، وأيّها يبقى ظاهراً
 Move between desktops and add one	تنقّل بين أسطح المكتب وأضف واحداً
 Listens while on	يستمع ما دام مفعّلاً
-Needs VANTA running. Off, the panel takes no key and nothing of it runs.	تحتاج VANTA شغّالاً. وهي مطفأة لا تحجز أي اختصار ولا يعمل منها شيء.
+Needs VANTA running. Off, the panel takes no key and nothing of it runs.	تحتاج إلى VANTA وهو يعمل. وهي مطفأة لا تحجز أي اختصار ولا يعمل منها شيء.
 A panel of small tools at the screen's edge. {} opens it (change the key in Shortcuts).	لوحة أدوات صغيرة عند حافة الشاشة. يفتحها {} (غيّر المفتاح من الاختصارات).
 A panel of small tools at the screen's edge. Give it a key in Shortcuts to open it.	لوحة أدوات صغيرة عند حافة الشاشة. خصّص لها مفتاحاً من الاختصارات لفتحها.
 A piece that is off does nothing. The rest work only while the panel is open, but for the two marked as listening: they sleep until Windows tells them something.	القطعة المطفأة لا تفعل شيئاً. والبقية تعمل واللوحة مفتوحة فقط، عدا القطعتين الموسومتين بالاستماع: تنامان حتى يخبرهما Windows بشيء.
