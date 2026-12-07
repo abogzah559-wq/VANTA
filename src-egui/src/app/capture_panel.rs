@@ -1049,9 +1049,17 @@ impl TztRigApp {
             let rtl = tzt_rig::windows::ui_kit::rtl();
             let sign = if rtl { -1.0 } else { 1.0 };
             let offset = (1.0 - ease) * 60.0 * dir * sign;
+            // The panel's ground runs the whole height, but what is in it ends
+            // above the taskbar, which Windows draws over everything.
+            let foot = tzt_rig::win_opacity::work_area()
+                .map_or(0.0, |w| (screen[1] + screen[3]) - (w[1] + w[3]))
+                .clamp(0.0, 120.0)
+                / k;
+            let mut inner = rect.translate(egui::vec2(offset, 0.0));
+            inner.max.y -= foot;
             let mut content = ui.new_child(
                 egui::UiBuilder::new()
-                    .max_rect(rect.translate(egui::vec2(offset, 0.0)))
+                    .max_rect(inner)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             content.set_clip_rect(rect);

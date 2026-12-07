@@ -636,12 +636,15 @@ impl Island {
             egui::vec2(text_w, area.height()),
         );
         let p = painter.with_clip_rect(clip);
+        // One line, ending in an ellipsis where it would run under the buttons.
         let one = |s: &str, size: f32, color: egui::Color32| {
-            painter.layout_no_wrap(
+            let mut job = egui::text::LayoutJob::simple_singleline(
                 s.to_owned(),
                 egui::FontId::proportional(size * scale),
                 color,
-            )
+            );
+            job.wrap = egui::text::TextWrapping::truncate_at_width(text_w - 6.0 * scale);
+            painter.layout_job(job)
         };
         let t = one(&now.track.title, 13.5, text);
         let a = one(&now.track.artist, 11.5, dim);
