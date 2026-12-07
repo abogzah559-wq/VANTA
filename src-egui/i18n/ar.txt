@@ -169,7 +169,7 @@ No data recorded yet for this session.	لا توجد بيانات مسجلة ل�
 No graphics driver information available.	لا توجد معلومات عن برنامج تشغيل بطاقة الرسومات.
 No longer in your library — choose another	لم يعد في مكتبتك — اختر غيره
 No microphone	لا يوجد ميكروفون
-No recordings yet. Choose Start Recording in the tray menu to make one.	لا توجد تسجيلات بعد. اختر بدء التسجيل من قائمة الأيقونة.
+No recordings yet	لا توجد تسجيلات بعد
 No release notes available.	لا توجد ملاحظات إصدار.
 Normal	افتراضي
 Not answering	لا يستجيب
@@ -1680,3 +1680,5 @@ Where to start	من أين تبدأ
 Automatic follows Windows' light or dark mode	«تلقائي» يتبع وضع Windows الفاتح أو الداكن
 Interface size	حجم الواجهة
 How large VANTA's windows and panels are drawn; the overlay keeps its own size	حجم نوافذ VANTA ولوحاته؛ وطبقة الأداء تحتفظ بحجمها الخاص
+Choose Start Recording in the tray menu to make one.	اختر «بدء التسجيل» من قائمة الأيقونة بجانب الساعة لإنشاء أول تسجيل.
+No recording chosen	لم يُختر تسجيل

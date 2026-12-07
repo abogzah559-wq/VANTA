@@ -182,11 +182,7 @@ fn render_session_list(
 ) {
     if st.sessions.is_empty() {
         ui.add_space(8.0);
-        ui_kit::footnote(
-            ui,
-            dc,
-            "No recordings yet. Choose Start Recording in the tray menu to make one.",
-        );
+        ui_kit::footnote(ui, dc, "No recordings yet");
         return;
     }
     egui::ScrollArea::vertical()
@@ -697,16 +693,18 @@ pub fn show(
                     detail_header(ui, dc, &st, meta, &mut rename_draft, &mut actions);
                     render_detail(ui, dc, meta, &st.rows);
                 }
-                None => {
-                    ui.add_space(40.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            egui::RichText::new("Choose a recording to see its charts.")
-                                .size(13.0)
-                                .color(dc.muted),
-                        );
-                    });
-                }
+                None if st.sessions.is_empty() => ui_kit::empty_state(
+                    ui,
+                    dc,
+                    "No recordings yet",
+                    "Choose Start Recording in the tray menu to make one.",
+                ),
+                None => ui_kit::empty_state(
+                    ui,
+                    dc,
+                    "No recording chosen",
+                    "Choose a recording to see its charts.",
+                ),
             }
         });
 

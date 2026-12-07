@@ -1409,6 +1409,53 @@ pub fn nav_header(ui: &mut Ui, dc: &DialogColors, text: &str) {
     ui.add_space(2.0);
 }
 
+/// What a list or pane shows while it has nothing: a quiet drawn mark, what
+/// is missing, and what to do about it — in the middle of the room left.
+pub fn empty_state(ui: &mut Ui, dc: &DialogColors, title: &str, hint: &str) {
+    let room = ui.available_rect_before_wrap();
+    let width = room.width().min(340.0);
+    let top = room.top() + ((room.height() - 150.0) * 0.38).max(16.0);
+    let column = Rect::from_min_size(
+        pos2((room.center().x - width / 2.0).round(), top),
+        vec2(width, 150.0),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
+        ui.vertical_centered(|ui| {
+            let (mark, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
+            let p = ui.painter();
+            p.circle_filled(mark.center(), 28.0, dc.inner);
+            p.circle_stroke(mark.center(), 28.0, Stroke::new(1.0, dc.card_border));
+            // Three rising bars: something will be drawn here.
+            for (i, h) in [8.0_f32, 14.0, 20.0].into_iter().enumerate() {
+                let x = mark.center().x - 9.0 + i as f32 * 9.0;
+                p.rect_filled(
+                    Rect::from_min_max(
+                        pos2(x - 2.5, mark.center().y + 10.0 - h),
+                        pos2(x + 2.5, mark.center().y + 10.0),
+                    ),
+                    CornerRadius::same(2),
+                    dc.muted.gamma_multiply(0.7),
+                );
+            }
+            ui.add_space(12.0);
+            ui.label(
+                egui::RichText::new(crate::i18n::tr(title))
+                    .font(crate::fonts::medium(15.0))
+                    .color(dc.title),
+            );
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(crate::i18n::tr(hint))
+                        .size(12.5)
+                        .color(dc.muted),
+                )
+                .wrap(),
+            );
+        });
+    });
+}
+
 /// A sidebar item: coloured icon and label, filled while selected.
 pub fn nav_item(
     ui: &mut Ui,
@@ -1418,9 +1465,21 @@ pub fn nav_item(
     selected: bool,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(resp.id.with("hover"), resp.hovered(), motion::QUICK);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let rtl = rtl();
+        if resp.has_focus() {
+            p.rect_stroke(
+                rect.shrink(1.0),
+                CornerRadius::same(8),
+                Stroke::new(1.5_f32, dc.toggle_on),
+                StrokeKind::Inside,
+            );
+        }
         if selected {
             // A soft wash of the brand colour and a short bar at the
             // reading side: chosen, without shouting.
@@ -1441,8 +1500,8 @@ pub fn nav_item(
                 ],
                 Stroke::new(3.0, dc.tab_active),
             );
-        } else if resp.hovered() {
-            p.rect_filled(rect, CornerRadius::same(8), dc.inner);
+        } else if hover > 0.0 {
+            p.rect_filled(rect, CornerRadius::same(8), dc.inner.gamma_multiply(hover));
         }
         let badge_x = if rtl {
             rect.right() - 20.0
