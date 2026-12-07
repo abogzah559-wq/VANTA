@@ -34,6 +34,7 @@ pub mod game_watch;
 #[cfg(windows)]
 pub mod game_window;
 pub mod geometry;
+pub mod glass;
 pub mod glyph_icon;
 pub mod gpu_guard;
 pub mod gpu_process;
@@ -64,9 +65,12 @@ pub mod ring;
 #[cfg(test)]
 mod rtl_tests;
 pub mod runtime;
+pub mod sample_icons;
 pub mod screen_color;
 pub mod screen_fx;
 pub mod screen_results;
+#[cfg(windows)]
+pub mod setup;
 pub mod shell_guard;
 pub mod shell_hosts;
 pub mod shell_mods;
@@ -74,14 +78,12 @@ pub mod shell_select;
 #[cfg(windows)]
 pub mod single_instance;
 pub mod spark;
-pub mod sample_icons;
 pub mod steam_icons;
 pub mod store_apps;
 pub mod system_reset;
 pub mod taskbar_clock;
-pub mod glass;
-pub mod taskbar_look;
 pub mod taskbar_extras;
+pub mod taskbar_look;
 pub mod tempcolor;
 #[cfg(all(test, windows))]
 mod test_win;
@@ -103,9 +105,9 @@ pub mod win32_wallpaper;
 #[cfg(windows)]
 pub mod win_opacity;
 pub mod window_look;
-pub mod windows_sensors;
 pub mod window_snap;
 pub mod windows;
+pub mod windows_sensors;
 
 // Re-exported so the modules (and the binaries) can refer to `crate::PollStats`.
 pub use poll::PollStats;

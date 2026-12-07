@@ -1,3 +1,4 @@
+mod installer;
 mod release;
 
 use std::{
@@ -17,6 +18,7 @@ fn main() {
         "setup" => task_setup(),
         "verify" => task_verify(),
         "notices" => task_notices(),
+        "installer" => installer::task_installer(),
         "update-key" => release::task_update_key(),
         "sign-update" => release::task_sign_update(),
         _ => {
@@ -30,6 +32,7 @@ fn main() {
             eprintln!("  setup      — install lefthook git hooks (run once after cloning)");
             eprintln!("  verify     — full pipeline (tests + clippy + fmt-check + audit)");
             eprintln!("  notices    — regenerate THIRD-PARTY-NOTICES.txt (needs cargo-about)");
+            eprintln!("  installer  — pack the release build into VANTA's own installer");
             eprintln!("  update-key — print the update signing public key (TZT_RIG_UPDATE_KEY)");
             eprintln!("  sign-update <latest.json> — sign the installer entry of a manifest");
             exit(1);

@@ -21,6 +21,10 @@ path = "src/bin/video.rs"
 name = "vanta-dock"
 path = "src/bin/dock.rs"
 
+[[bin]]
+name = "vanta-setup"
+path = "src/bin/setup.rs"
+
 [dependencies]
 # Frame rates from the vanta-fps service (the overlay's FPS).
 tzt-fps = { path = "../fps-service" }
