@@ -823,9 +823,17 @@ mod tests {
             let (x0, y0, x1, y1) = drawn(&out).unwrap();
             let want = o.2.max(o.3);
             proptest::prop_assert!((x1 - x0).max(y1 - y0).abs_diff(want) <= 1);
-            // The shape is kept: the sides' ratio is the new picture's.
-            let (a, b) = ((x1 - x0) as f32 / (y1 - y0) as f32, n.2 as f32 / n.3 as f32);
-            proptest::prop_assert!((a / b - 1.0).abs() < 0.2, "{a} against {b}");
+            // The shape is kept: the shorter side is what the new picture's
+            // shape asks for, to a pixel (a side of two or three pixels
+            // cannot be nearer than that).
+            let long = (x1 - x0).max(y1 - y0) as f32;
+            let short = (x1 - x0).min(y1 - y0) as f32;
+            let asked = long * n.2.min(n.3) as f32 / n.2.max(n.3) as f32;
+            proptest::prop_assert!((short - asked).abs() <= 1.0, "{short} against {asked}");
+            // And it lies the same way round.
+            if n.2.abs_diff(n.3) > 2 {
+                proptest::prop_assert_eq!(x1 - x0 > y1 - y0, n.2 > n.3);
+            }
         }
     }
 
