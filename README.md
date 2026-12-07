@@ -204,6 +204,14 @@ you can see and turn off:
 - Wi-Fi, Bluetooth and "eject" pieces of the tools panel were written
   against Windows' documentation and could not be tried on real hardware
   yet.
+- Developed and tried on one Windows 11 PC. On Windows 10 the Windows 11
+  options are hidden and the rest uses the same code, but this release has
+  not been run on a real Windows 10 install or installed on a clean PC yet.
+- The tweaks that change the whole PC (services, policies, power plan) are
+  written to be undone and are covered by tests of what they write, but
+  only the per-user ones were switched on and off again on a real PC for
+  this release. "What VANTA changed" lists each one with an undo, and
+  "Reset everything" undoes them all.
 
 ## Feedback
 
