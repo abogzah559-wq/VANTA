@@ -39,9 +39,12 @@ pub fn drag(paths: Vec<String>) -> bool {
     }
     #[cfg(windows)]
     {
+        // The thread the pointer's button was pressed on: the drag reads
+        // the button through it.
+        let pressed_on = win::this_thread();
         std::thread::Builder::new()
             .name("file-drag".into())
-            .spawn(move || win::run(&paths))
+            .spawn(move || win::run(&paths, pressed_on))
             .is_ok()
     }
     #[cfg(not(windows))]
@@ -87,7 +90,13 @@ mod win {
         }
     }
 
-    pub fn run(paths: &[String]) {
+    pub fn this_thread() -> u32 {
+        // SAFETY: no arguments, no failure.
+        unsafe { windows::Win32::System::Threading::GetCurrentThreadId() }
+    }
+
+    pub fn run(paths: &[String], pressed_on: u32) {
+        use windows::Win32::System::Threading::AttachThreadInput;
         // SAFETY: OLE is started and ended on this thread; each id list
         // made here is freed here; the interfaces are released when
         // dropped.
@@ -95,6 +104,11 @@ mod win {
             if OleInitialize(None).is_err() {
                 return;
             }
+            // Windows tells each thread about the keys and buttons pressed
+            // on it only: without sharing the pressing thread's, the drag
+            // would see no button held and end as it starts.
+            let own = this_thread();
+            let shared = AttachThreadInput(own, pressed_on, true).as_bool();
             let ids: Vec<*const ITEMIDLIST> = paths
                 .iter()
                 .map(|p| ILCreateFromPathW(&HSTRING::from(p.as_str())).cast_const())
@@ -118,6 +132,9 @@ mod win {
                         &mut effect,
                     );
                 }
+            }
+            if shared {
+                let _ = AttachThreadInput(own, pressed_on, false);
             }
             OleUninitialize();
         }

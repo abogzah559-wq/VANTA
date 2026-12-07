@@ -462,4 +462,25 @@ mod tests {
         assert_eq!(clipboard::list().first().map(String::as_str), Some("vanta clipboard test"));
         clipboard::listen(false);
     }
+
+    /// Keeps the tray icon named in `VANTA_TRAY_NAME` out on the taskbar,
+    /// or with `VANTA_TRAY_NAME=reset` puts back all VANTA switched: run by
+    /// hand to see that Windows follows at once.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "switches a tray icon on this PC"]
+    fn tray_on_this_pc() {
+        let name = std::env::var("VANTA_TRAY_NAME").unwrap_or_default();
+        if name == "reset" {
+            tray_icons::reset();
+            return;
+        }
+        let rows = tray_icons::list();
+        let row = rows
+            .iter()
+            .find(|r| r.name.eq_ignore_ascii_case(&name))
+            .expect("no such icon");
+        println!("{} was shown: {}", row.name, row.shown);
+        assert!(tray_icons::show_all(&row.ids, true));
+    }
 }
