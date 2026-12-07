@@ -30,7 +30,7 @@ fn main() {
             let stop = std::sync::Arc::clone(&stop);
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(secs));
-                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                etw::request_stop(&stop);
             });
         }
         if let Err(e) = etw::run(&stop, true) {
@@ -67,7 +67,9 @@ mod etw {
         CreateFileMappingW, MapViewOfFile, UnmapViewOfFile, FILE_MAP_ALL_ACCESS, PAGE_READWRITE,
     };
     use windows::Win32::System::SystemInformation::GetTickCount64;
-    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+    use windows::Win32::System::Threading::{
+        CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE,
+    };
 
     use tzt_fps::stats::FrameLog;
     use tzt_fps::{Block, MAPPING_NAME, MAX_APPS};
@@ -256,6 +258,28 @@ mod etw {
         }
     }
 
+    /// Set with `stop`, so a service at rest sleeps until it is wanted or
+    /// told to end, and never wakes just to look.
+    fn stop_event() -> Option<HANDLE> {
+        static EVENT: OnceLock<usize> = OnceLock::new();
+        let raw = *EVENT.get_or_init(|| {
+            // SAFETY: an unnamed manual-reset event, kept for the life of
+            // the process.
+            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
+                .map_or(0, |h| h.0 as usize)
+        });
+        (raw != 0).then_some(HANDLE(raw as *mut core::ffi::c_void))
+    }
+
+    /// Asks [`run`] to end.
+    pub fn request_stop(stop: &AtomicBool) {
+        stop.store(true, Ordering::Relaxed);
+        if let Some(event) = stop_event() {
+            // SAFETY: the event made above.
+            let _ = unsafe { SetEvent(event) };
+        }
+    }
+
     /// Runs until `stop` is set. `print` writes each second's rates to the
     /// console.
     pub fn run(stop: &Arc<AtomicBool>, print: bool) -> Result<(), String> {
@@ -263,11 +287,19 @@ mod etw {
         let wanted = wanted_event()?;
         // SAFETY: the event created above, for each wait and at the end.
         let asked = |wait_ms: u32| unsafe { WaitForSingleObject(wanted, wait_ms) == WAIT_OBJECT_0 };
+        let ending = stop_event();
         let mut result = Ok(());
         while !stop.load(Ordering::Relaxed) {
-            // At rest: nothing is traced until a reader says it wants
-            // frame rates (the wait ends now and then only to see `stop`).
-            if !asked(2_000) {
+            // At rest: nothing is traced, and the thread sleeps until a
+            // reader says it wants frame rates or the service is told to end.
+            let is_wanted = match ending {
+                // SAFETY: two live events of this process.
+                Some(ending) => unsafe {
+                    WaitForMultipleObjects(&[wanted, ending], false, INFINITE) == WAIT_OBJECT_0
+                },
+                None => asked(2_000),
+            };
+            if !is_wanted {
                 continue;
             }
             result = measure(stop, print, &mut shared, &asked);
@@ -381,8 +413,19 @@ mod etw {
                 let handles = [PROCESSTRACE_HANDLE { Value: trace.Value }];
                 // SAFETY: blocks delivering events until the session stops.
                 let _ = unsafe { ProcessTrace(&handles, None, None) };
-            })
-            .map_err(|e| e.to_string())?;
+            });
+        let consumer = match consumer {
+            Ok(c) => c,
+            Err(e) => {
+                // Nothing would read the session: it is not left running.
+                stop_session();
+                // SAFETY: closing the consumer handle opened above, once.
+                unsafe {
+                    let _ = CloseTrace(PROCESSTRACE_HANDLE { Value: trace.Value });
+                }
+                return Err(e.to_string());
+            }
+        };
 
         // Event times are system time; the block uses GetTickCount64. The
         // offset between the two is taken once per publish.
@@ -437,7 +480,7 @@ mod etw {
 
 #[cfg(windows)]
 mod service {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, OnceLock};
 
     use windows::core::{PCWSTR, PWSTR};
@@ -491,7 +534,7 @@ mod service {
         match control {
             SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
                 report(SERVICE_STOP_PENDING, 0);
-                stop_flag().store(true, Ordering::Relaxed);
+                super::etw::request_stop(stop_flag());
                 NO_ERROR.0
             }
             SERVICE_CONTROL_INTERROGATE => NO_ERROR.0,

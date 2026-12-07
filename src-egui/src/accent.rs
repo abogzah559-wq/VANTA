@@ -197,7 +197,7 @@ pub fn epoch() -> u32 {
 pub fn set(saved: &Saved) {
     *NOW.lock_safe() = Some(saved.clone());
     if let (Some(p), Ok(text)) = (path(), serde_json::to_vec_pretty(saved)) {
-        let _ = std::fs::write(p, text);
+        let _ = tzt_core::settings::write_whole(p, text);
     }
     let saved = saved.clone();
     std::thread::spawn(move || apply(&saved));
@@ -298,7 +298,7 @@ mod win {
             was.insert(format!("{key}|{name}"), value);
         }
         if let Ok(text) = serde_json::to_vec(&was) {
-            let _ = std::fs::write(file, text);
+            let _ = tzt_core::settings::write_whole(file, text);
         }
     }
 

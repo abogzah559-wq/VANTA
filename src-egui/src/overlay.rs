@@ -1118,16 +1118,27 @@ pub fn draw_overlay(
     let block = block_size(&widths, columns, line_h, font_id.size);
     let col_w = grid_column_widths(&widths, columns);
 
-    // The background's size follows the text, eased so a value gaining a
-    // digit doesn't make it jump.
+    // The background's width follows the text, but holds the widest it
+    // was lately: readings gain and lose a digit all the time (9% to 10%
+    // and back), and following each one would redraw the overlay ten
+    // times a second for a move nobody can see. The few changes left are
+    // eased so the background doesn't jump.
     let inset = content_inset(look);
     let gap = edge_space(look);
     let text_w = block.x + 2.0 * inset.x;
-    let eased_w = ui.ctx().animate_value_with_time(
-        ui.scope_id().with("overlay_bg_w"),
-        text_w.min(area.width()),
-        0.12,
-    );
+    let held_id = ui
+        .scope_id()
+        .with(("overlay_bg_held", cells.len(), columns, font_id.size.to_bits()));
+    let now = ui.input(|i| i.time);
+    let want_w = text_w.min(area.width());
+    let held = ui.ctx().data_mut(|d| {
+        let held = d.get_temp_mut_or(held_id, (want_w, now));
+        *held = held_width(*held, want_w, now);
+        held.0
+    });
+    let eased_w =
+        ui.ctx()
+            .animate_value_with_time(ui.scope_id().with("overlay_bg_w"), held, 0.12);
     let bg_w = eased_w.max(grow.x).min(area.width());
     let text_h = block.y + 2.0 * inset.y;
     let x = if anchor.contains("right") {
@@ -1248,8 +1259,47 @@ fn charge_color(pct: u8, charging: bool, charge_warn: u8, charge_crit: u8) -> eg
     }
 }
 
+/// How long the background keeps a width its text no longer fills.
+const HOLD_WIDTH_SECS: f64 = 12.0;
+
+/// The background's width and when its text last filled it: it grows at
+/// once, and narrows only after the text has been narrower for
+/// [`HOLD_WIDTH_SECS`].
+fn held_width(held: (f32, f64), want: f32, now: f64) -> (f32, f64) {
+    let (width, filled_at) = held;
+    if want >= width - 0.5 {
+        (want.max(width), now)
+    } else if now - filled_at >= HOLD_WIDTH_SECS || now < filled_at {
+        (want, now)
+    } else {
+        (width, filled_at)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_background_holds_its_width_while_a_reading_gains_and_loses_a_digit() {
+        use super::{held_width, HOLD_WIDTH_SECS};
+        // Wider text is followed at once.
+        let mut held = held_width((338.0, 0.0), 346.0, 1.0);
+        assert_eq!(held, (346.0, 1.0));
+        // A digit lost and gained each second: the width never moves.
+        for s in 2..40 {
+            let want = if s % 2 == 0 { 338.0 } else { 346.0 };
+            held = held_width(held, want, f64::from(s));
+            assert_eq!(held.0, 346.0, "second {s}");
+        }
+        // Narrower for good: followed once the hold is over, not before.
+        let since = held.1;
+        held = held_width(held, 300.0, since + HOLD_WIDTH_SECS - 0.1);
+        assert_eq!(held.0, 346.0);
+        held = held_width(held, 300.0, since + HOLD_WIDTH_SECS);
+        assert_eq!(held, (300.0, since + HOLD_WIDTH_SECS));
+        // A clock that went back never leaves it stuck wide.
+        assert_eq!(held_width((346.0, 100.0), 300.0, 5.0), (300.0, 5.0));
+    }
+
     use super::*;
     use crate::tempcolor::{color_hot, color_ok, color_warn};
 

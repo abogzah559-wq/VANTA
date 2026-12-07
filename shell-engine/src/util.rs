@@ -8,6 +8,30 @@ use windows::Win32::System::Registry::{
 
 /// A line in `%TEMP%\vanta-shell.log`, for when the look doesn't show.
 pub(crate) fn log(line: &str) {
+    // Each line opens the file from one of Explorer's own threads: after
+    // so many, nothing more is written until the look is read again.
+    match LINES_LEFT.fetch_update(
+        std::sync::atomic::Ordering::AcqRel,
+        std::sync::atomic::Ordering::Acquire,
+        |n| n.checked_sub(1),
+    ) {
+        Ok(1) => return log_line("(quiet until the look changes)"),
+        Ok(_) => {}
+        Err(_) => return,
+    }
+    log_line(line);
+}
+
+/// How many lines the log takes between two readings of the look.
+const LINES: u32 = 600;
+static LINES_LEFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(LINES);
+
+/// The look is read again: the log takes lines again.
+pub(crate) fn log_again() {
+    LINES_LEFT.store(LINES, std::sync::atomic::Ordering::Release);
+}
+
+fn log_line(line: &str) {
     use std::io::Write;
     let path = notes_dir().join("vanta-shell.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024) {
@@ -154,18 +178,30 @@ pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-/// The text VANTA keeps as `name` under `HKCU\Software\VANTA\Shell`.
-/// Sleeps until something under VANTA's key in the registry changes. False
-/// when the key cannot be waited on (the caller looks on a timer then).
-pub(crate) fn wait_for_rules_change() -> bool {
+/// Sleeps until the rules of this process may have changed: VANTA's key in
+/// the registry was written, or (in an app container, whose rules are a
+/// file beside the library) that folder was. The watch is set first and
+/// `changed_already` asked after, so a change made in between is not
+/// slept through. False when nothing can be waited on (the caller looks on
+/// a timer then).
+pub(crate) fn wait_for_rules_change(changed_already: impl FnOnce() -> bool) -> bool {
+    match home() {
+        Home::Explorer | Home::Files => wait_for_key(changed_already),
+        _ => wait_for_folder(changed_already),
+    }
+}
+
+fn wait_for_key(changed_already: impl FnOnce() -> bool) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows::Win32::System::Registry::{
         RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, KEY_NOTIFY,
         REG_NOTIFY_CHANGE_LAST_SET,
     };
+    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
     let key = wide(KEY);
     let mut opened = HKEY::default();
-    // SAFETY: a key opened for notices only, waited on once (the call
-    // returns when a value under it is written) and closed.
+    // SAFETY: a key opened for notices only and an event of our own that
+    // Windows sets when a value under the key is written; both closed here.
     unsafe {
         if RegOpenKeyExW(
             HKEY_CURRENT_USER,
@@ -178,13 +214,54 @@ pub(crate) fn wait_for_rules_change() -> bool {
         {
             return false;
         }
+        let Ok(event) = CreateEventW(None, false, false, PCWSTR::null()) else {
+            let _ = RegCloseKey(opened);
+            return false;
+        };
+        let watching = RegNotifyChangeKeyValue(
+            opened,
+            false,
+            REG_NOTIFY_CHANGE_LAST_SET,
+            Some(event),
+            true,
+        )
+        .is_ok();
         let waited =
-            RegNotifyChangeKeyValue(opened, false, REG_NOTIFY_CHANGE_LAST_SET, None, false).is_ok();
+            watching && (changed_already() || WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0);
         let _ = RegCloseKey(opened);
+        let _ = CloseHandle(event);
         waited
     }
 }
 
+fn wait_for_folder(changed_already: impl FnOnce() -> bool) -> bool {
+    use windows::Win32::Foundation::WAIT_OBJECT_0;
+    use windows::Win32::Storage::FileSystem::{
+        FindCloseChangeNotification, FindFirstChangeNotificationW, FILE_NOTIFY_CHANGE_FILE_NAME,
+        FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
+    };
+    use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+    let Some(dir) = own_dir() else {
+        return false;
+    };
+    let dir = wide(&dir.to_string_lossy());
+    // SAFETY: a watch on the library's own folder (not what is under it),
+    // waited on once and closed.
+    unsafe {
+        let Ok(watch) = FindFirstChangeNotificationW(
+            PCWSTR(dir.as_ptr()),
+            false,
+            FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE,
+        ) else {
+            return false;
+        };
+        let waited = changed_already() || WaitForSingleObject(watch, INFINITE) == WAIT_OBJECT_0;
+        let _ = FindCloseChangeNotification(watch);
+        waited
+    }
+}
+
+/// The text VANTA keeps as `name` under `HKCU\Software\VANTA\Shell`.
 pub(crate) fn reg_text(name: &str) -> Option<String> {
     let key = wide(KEY);
     let name = wide(name);

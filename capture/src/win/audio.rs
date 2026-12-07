@@ -210,6 +210,7 @@ fn start_mic(stop: Arc<AtomicBool>, rate: u32) -> Option<MicQueue> {
                     None,
                     windows::Win32::System::Com::COINIT_MULTITHREADED,
                 );
+                let opened = std::cell::Cell::new(false);
                 let run = || -> Result<()> {
                     let devices: IMMDeviceEnumerator =
                         CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -237,6 +238,7 @@ fn start_mic(stop: Arc<AtomicBool>, rate: u32) -> Option<MicQueue> {
                     let capture: IAudioCaptureClient = client.GetService()?;
                     client.Start()?;
                     let _ = ok_tx.send(true);
+                    opened.set(true);
                     let mut raw = Vec::new();
                     let mut conv = Vec::new();
                     while !stop.load(Ordering::Relaxed) {
@@ -283,8 +285,15 @@ fn start_mic(stop: Arc<AtomicBool>, rate: u32) -> Option<MicQueue> {
                     let _ = client.Stop();
                     Ok(())
                 };
-                if run().is_err() {
-                    let _ = ok_tx.send(false);
+                // A microphone unplugged or changed mid-capture: the one
+                // that is the default now is opened, a second later.
+                while run().is_err() && !stop.load(Ordering::Relaxed) {
+                    if !opened.get() {
+                        let _ = ok_tx.send(false);
+                        break;
+                    }
+                    q.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                    std::thread::sleep(Duration::from_secs(1));
                 }
             }
         })
@@ -307,6 +316,48 @@ fn mix_in(pcm: &mut [i16], mic: &MicQueue, gain: f32) {
     }
 }
 
+/// What the PC plays, as Windows hands it over: the default output opened
+/// for loopback (not started yet), and the shape of its samples.
+///
+/// # Safety
+/// COM must be initialised on the calling thread.
+unsafe fn open_loopback() -> Result<(IAudioClient, IAudioCaptureClient, Format)> {
+    // SAFETY: WASAPI set-up on objects owned here; the mix format is read
+    // while it is alive and freed once.
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+        let mix = client.GetMixFormat()?;
+        let wf = *mix;
+        let float = if wf.wFormatTag == 0xFFFE {
+            let ext = std::ptr::read_unaligned(mix.cast::<WAVEFORMATEXTENSIBLE>());
+            let sub: GUID = ext.SubFormat;
+            sub == IEEE_FLOAT
+        } else {
+            wf.wFormatTag == 3
+        };
+        let fmt = Format {
+            rate: wf.nSamplesPerSec,
+            channels: usize::from(wf.nChannels),
+            float,
+            bits: wf.wBitsPerSample,
+        };
+        let made = client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_LOOPBACK,
+            2_000_000,
+            0,
+            mix,
+            None,
+        );
+        CoTaskMemFree(Some(mix.cast()));
+        made?;
+        let capture: IAudioCaptureClient = client.GetService()?;
+        Ok((client, capture, fmt))
+    }
+}
+
 /// Runs the sound side until `stop`. `ready` gets the sample rate the
 /// encoder runs at. `mic` mixes the default microphone in at that gain.
 pub fn run(
@@ -319,34 +370,7 @@ pub fn run(
     // SAFETY: WASAPI set-up and the capture loop on objects owned here;
     // every buffer taken from the capture client is released.
     unsafe {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
-        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        let mix = client.GetMixFormat()?;
-        let wf = *mix;
-        let float = if wf.wFormatTag == 0xFFFE {
-            let ext = *(mix.cast::<WAVEFORMATEXTENSIBLE>());
-            let sub: GUID = ext.SubFormat;
-            sub == IEEE_FLOAT
-        } else {
-            wf.wFormatTag == 3
-        };
-        let fmt = Format {
-            rate: wf.nSamplesPerSec,
-            channels: usize::from(wf.nChannels),
-            float,
-            bits: wf.wBitsPerSample,
-        };
-        client.Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_LOOPBACK,
-            2_000_000,
-            0,
-            mix,
-            None,
-        )?;
-        CoTaskMemFree(Some(mix.cast()));
-        let capture: IAudioCaptureClient = client.GetService()?;
+        let (mut client, mut capture, mut fmt) = open_loopback()?;
         let enc = encoder_rate(fmt.rate);
         let aac = Aac::new(enc).map_err(|e| fail(&format!("AAC encoder: {e}")))?;
         let mic_queue = mic.and_then(|gain| start_mic(Arc::clone(stop), enc).map(|q| (q, gain)));
@@ -361,6 +385,7 @@ pub fn run(
         let mut frames_out: i64 = 0;
         let mut pcm: Vec<i16> = Vec::with_capacity(48_000);
         let block = 1024usize;
+        let mut reopen_at = std::time::Instant::now();
         while !stop.load(Ordering::Relaxed) {
             if clock::paused() {
                 // The capture's clock stands still: no sound is taken, and
@@ -368,49 +393,62 @@ pub fn run(
                 let _ = client.Stop();
                 clock::wait_while_paused();
                 let _ = client.Reset();
-                client.Start()?;
+                let _ = client.Start();
             }
             std::thread::sleep(ROUND);
-            loop {
-                let n = capture.GetNextPacketSize()?;
-                if n == 0 {
-                    break;
-                }
-                let mut data = std::ptr::null_mut();
-                let mut frames = 0u32;
-                let mut flags = 0u32;
-                let mut qpc = 0u64;
-                capture.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))?;
-                // Where this packet belongs on the shared clock.
-                let at = ((clock::of(qpc as i64) - start).max(0) * rate) / 10_000_000;
-                let queued = fed + (pcm.len() / 2) as i64;
-                // Sound from a pause that began a moment ago, or from
-                // before one that just ended: not part of the capture
-                // (kept, it would push the sound late a little each time).
-                if clock::paused() || at + rate / 25 < queued {
-                    capture.ReleaseBuffer(frames)?;
-                    continue;
-                }
-                if at > queued + rate / 50 {
-                    // A gap (nothing played): silence up to here.
-                    pcm.resize(pcm.len() + 2 * (at - queued) as usize, 0);
-                }
-                let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
-                if silent || data.is_null() || !system {
-                    let n = u64::from(frames) * u64::from(enc) / u64::from(fmt.rate.max(1));
-                    pcm.resize(pcm.len() + 2 * n as usize, 0);
-                } else {
-                    let bytes = frames as usize * fmt.channels * usize::from(fmt.bits / 8);
-                    let slice = std::slice::from_raw_parts(data, bytes);
-                    if fmt.rate == enc {
-                        to_stereo_i16(&fmt, slice, frames as usize, &mut pcm);
+            let mut take = || -> Result<()> {
+                loop {
+                    let n = capture.GetNextPacketSize()?;
+                    if n == 0 {
+                        return Ok(());
+                    }
+                    let mut data = std::ptr::null_mut();
+                    let mut frames = 0u32;
+                    let mut flags = 0u32;
+                    let mut qpc = 0u64;
+                    capture.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))?;
+                    // Where this packet belongs on the shared clock.
+                    let at = ((clock::of(qpc as i64) - start).max(0) * rate) / 10_000_000;
+                    let queued = fed + (pcm.len() / 2) as i64;
+                    // Sound from a pause that began a moment ago, or from
+                    // before one that just ended: not part of the capture
+                    // (kept, it would push the sound late a little each time).
+                    if clock::paused() || at + rate / 25 < queued {
+                        capture.ReleaseBuffer(frames)?;
+                        continue;
+                    }
+                    if at > queued + rate / 50 {
+                        // A gap (nothing played): silence up to here.
+                        pcm.resize(pcm.len() + 2 * (at - queued) as usize, 0);
+                    }
+                    let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+                    if silent || data.is_null() || !system {
+                        let n = u64::from(frames) * u64::from(enc) / u64::from(fmt.rate.max(1));
+                        pcm.resize(pcm.len() + 2 * n as usize, 0);
                     } else {
-                        raw.clear();
-                        to_stereo_i16(&fmt, slice, frames as usize, &mut raw);
-                        resample(&raw, fmt.rate, enc, &mut pcm);
+                        let bytes = frames as usize * fmt.channels * usize::from(fmt.bits / 8);
+                        let slice = std::slice::from_raw_parts(data, bytes);
+                        if fmt.rate == enc {
+                            to_stereo_i16(&fmt, slice, frames as usize, &mut pcm);
+                        } else {
+                            raw.clear();
+                            to_stereo_i16(&fmt, slice, frames as usize, &mut raw);
+                            resample(&raw, fmt.rate, enc, &mut pcm);
+                        }
+                    }
+                    capture.ReleaseBuffer(frames)?;
+                }
+            };
+            // The output went away (headphones unplugged, another one
+            // chosen): what is the default now is opened, looked for once a
+            // second; until then silence keeps the sound in step below.
+            if take().is_err() && std::time::Instant::now() >= reopen_at {
+                reopen_at = std::time::Instant::now() + Duration::from_secs(1);
+                if let Ok(next) = open_loopback() {
+                    if next.0.Start().is_ok() {
+                        (client, capture, fmt) = next;
                     }
                 }
-                capture.ReleaseBuffer(frames)?;
             }
             // Nothing playing: keep the clock moving with silence, a little
             // behind real time so late packets still fit.

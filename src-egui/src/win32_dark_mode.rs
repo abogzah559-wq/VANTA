@@ -163,7 +163,9 @@ fn read_apps_use_light_theme_hkcu() -> Option<u32> {
 
 /// Set the DWM title bar theme for the given HWND.
 /// Pass `dark = true` for a dark title bar, `false` for the OS-default light bar.
-/// Idempotent — safe to call every frame; no-op when `hwnd` is 0.
+/// Safe to call every frame: Windows is told only when the value is not
+/// the one the window has (each telling makes Windows announce the window
+/// to every listening program). No-op when `hwnd` is 0.
 pub fn apply_titlebar_theme(hwnd: isize, dark: bool) {
     if hwnd == 0 {
         return;
@@ -171,17 +173,24 @@ pub fn apply_titlebar_theme(hwnd: isize, dark: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
     let value: u32 = if dark { 1 } else { 0 };
+    const NOTE: windows::core::PCWSTR = windows::core::w!("VantaDarkTitle");
+    if crate::win_opacity::already_set(hwnd, NOTE, value) {
+        return;
+    }
     // SAFETY: `value` is a 4-byte BOOL-sized value that lives across the
     // call and its exact size is passed; DWM validates `hwnd` (a stale one
     // just fails).
-    unsafe {
+    let set = unsafe {
         crate::counters::count("windows: window attribute");
-        let _ = DwmSetWindowAttribute(
+        DwmSetWindowAttribute(
             HWND(hwnd as *mut _),
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             &value as *const u32 as *const _,
             std::mem::size_of::<u32>() as u32,
-        );
+        )
+    };
+    if set.is_ok() {
+        crate::win_opacity::note_set(hwnd, NOTE, value);
     }
 }
 

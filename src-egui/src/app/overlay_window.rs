@@ -116,6 +116,7 @@ impl TztRigApp {
             0.22,
         );
         let island_hovered = island_on && self.island.as_ref().is_some_and(|i| i.hovered());
+
         let opacity = look.opacity;
         // At the top or bottom centre the window itself touches the screen
         // edge: the shape decides how far in it is drawn (overlay::EDGE_GAP),
@@ -304,6 +305,7 @@ impl TztRigApp {
             egui::ViewportId::from_hash_of("overlay"),
             vp_builder,
             |child_ui, _class| {
+                tzt_rig::counters::count_input(child_ui.ctx(), "overlay");
                 #[cfg(windows)]
                 {
                     if dcomp_available {

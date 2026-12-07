@@ -303,14 +303,39 @@ pub fn set_no_redirection_bitmap(hwnd: isize) {
     }
 }
 
+/// Whether VANTA already gave this window `value` for the setting it
+/// notes under `name`. The note is kept on the window itself (a window
+/// property), so it goes with the window and a new window that gets the
+/// same handle starts without it. The window manager will not say what
+/// these settings are, and setting one again makes Windows announce the
+/// window to every program that listens: hence the note.
+pub(crate) fn already_set(hwnd: isize, name: windows::core::PCWSTR, value: u32) -> bool {
+    // SAFETY: a window handle (validated by user32) and a constant name.
+    let noted = unsafe { windows::Win32::UI::WindowsAndMessaging::GetPropW(as_hwnd(hwnd), name) };
+    noted.0 as usize == value as usize + 1
+}
+
+/// Notes on the window that `value` was set (see [`already_set`]).
+pub(crate) fn note_set(hwnd: isize, name: windows::core::PCWSTR, value: u32) {
+    let note = windows::Win32::Foundation::HANDLE((value as usize + 1) as *mut _);
+    // SAFETY: a window handle (validated by user32), a constant name and a
+    // plain number kept as the property's value: nothing is pointed at.
+    unsafe {
+        let _ =
+            windows::Win32::UI::WindowsAndMessaging::SetPropW(as_hwnd(hwnd), name, Some(note));
+    }
+}
+
 /// Turn off DWM's show/hide/close animations for `hwnd`
 /// (`DWMWA_TRANSITIONS_FORCEDISABLED`). DWM animates those from a snapshot
 /// of the window, which for our flip-model swap chains is often the blank
 /// (white) redirection surface rather than what we rendered — a white flash
 /// when a dialog closes, most visible on a slow (power-saving) GPU where the
-/// animation runs longer. Idempotent; no-op when `hwnd` is 0.
+/// animation runs longer. Safe to call every frame (Windows is told only
+/// when it isn't so already); no-op when `hwnd` is 0.
 pub fn disable_dwm_transitions(hwnd: isize) {
-    if hwnd == 0 {
+    const NOTE: windows::core::PCWSTR = windows::core::w!("VantaNoTransitions");
+    if hwnd == 0 || already_set(hwnd, NOTE, 1) {
         return;
     }
     // BOOL TRUE
@@ -318,14 +343,17 @@ pub fn disable_dwm_transitions(hwnd: isize) {
     // SAFETY: `disabled` is a BOOL (i32) that lives across the call and its
     // exact size is passed, as DWMWA_TRANSITIONS_FORCEDISABLED expects; DWM
     // validates `hwnd` (module doc).
-    unsafe {
+    let set = unsafe {
         crate::counters::count("windows: window attribute");
-        let _ = DwmSetWindowAttribute(
+        DwmSetWindowAttribute(
             as_hwnd(hwnd),
             DWMWA_TRANSITIONS_FORCEDISABLED,
             &disabled as *const i32 as *const _,
             std::mem::size_of::<i32>() as u32,
-        );
+        )
+    };
+    if set.is_ok() {
+        note_set(hwnd, NOTE, 1);
     }
 }
 
@@ -414,6 +442,22 @@ mod tests {
         w.record_ex_style_requests();
         set_no_redirection_bitmap(w.raw());
         assert_eq!(w.ex_style_requests(), [before | NOREDIR.0]);
+    }
+
+    #[test]
+    fn a_setting_noted_on_a_window_is_not_set_twice_and_goes_with_the_window() {
+        const NOTE: windows::core::PCWSTR = windows::core::w!("VantaTestNote");
+        let w = TestWindow::visible("note");
+        assert!(!already_set(w.raw(), NOTE, 1));
+        note_set(w.raw(), NOTE, 1);
+        assert!(already_set(w.raw(), NOTE, 1));
+        // Another value is news; so is the same value on another window.
+        assert!(!already_set(w.raw(), NOTE, 0));
+        note_set(w.raw(), NOTE, 0);
+        assert!(already_set(w.raw(), NOTE, 0) && !already_set(w.raw(), NOTE, 1));
+        let other = TestWindow::visible("note-2");
+        assert!(!already_set(other.raw(), NOTE, 0));
+        assert!(!already_set(0, NOTE, 0));
     }
 
     #[test]

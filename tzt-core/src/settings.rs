@@ -1567,6 +1567,31 @@ pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), 
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+/// Writes a file whole or not at all, for anything VANTA must be able to
+/// read back (what Windows looked like before a change, above all): the
+/// bytes go to a file beside it, are flushed to the disk, and take the
+/// name only then. A crash or a power cut leaves the old file or the new
+/// one, never half of one.
+pub fn write_whole(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::io::Write;
+    let path = path.as_ref();
+    let mut name = path
+        .file_name()
+        .map(std::ffi::OsString::from)
+        .unwrap_or_default();
+    name.push(".tmp");
+    let tmp = path.with_file_name(name);
+    let written = fs::File::create(&tmp).and_then(|mut file| {
+        file.write_all(bytes.as_ref())?;
+        file.sync_all()
+    });
+    if let Err(e) = written.and_then(|()| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
+}
+
 pub fn persist_settings(dir: &Path, settings: &Settings) -> Result<(), String> {
     let path = settings_path(dir);
     if let Some(parent) = path.parent() {
@@ -1580,6 +1605,23 @@ pub fn persist_settings(dir: &Path, settings: &Settings) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_is_written_whole_and_leaves_nothing_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("before.json");
+        super::write_whole(&path, b"first").unwrap();
+        super::write_whole(&path, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["before.json"]);
+        // A folder that is not there: an error, and the old file untouched.
+        assert!(super::write_whole(dir.path().join("no").join("x.json"), b"x").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+    }
+
     #[test]
     fn a_neutral_filter_changes_nothing() {
         let mut f = super::ScreenFilter::default();

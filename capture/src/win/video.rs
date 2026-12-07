@@ -74,6 +74,11 @@ struct Screen {
     hotspot: Option<(isize, i32, i32)>,
     /// The pointer was on this screen at the last look.
     pointer_shown: bool,
+    /// The size of the pictures Windows hands over, as first seen.
+    mode: Option<(u32, u32)>,
+    /// The screen now has another size (a game changed the resolution):
+    /// its pictures no longer fit the textures and the encoder made here.
+    resized: bool,
 }
 
 impl Screen {
@@ -176,6 +181,8 @@ impl Screen {
                 origin: (left, top),
                 hotspot: None,
                 pointer_shown: false,
+                mode: None,
+                resized: false,
             };
             screen.duplicate()?;
             Ok(screen)
@@ -185,7 +192,15 @@ impl Screen {
     fn duplicate(&mut self) -> Result<()> {
         self.dup = None;
         // SAFETY: the output and device are live.
-        self.dup = Some(unsafe { self.output.DuplicateOutput(&self.device)? });
+        let dup = unsafe { self.output.DuplicateOutput(&self.device)? };
+        // SAFETY: a live duplication, asked what its pictures are.
+        let desc = unsafe { dup.GetDesc() };
+        let mode = (desc.ModeDesc.Width, desc.ModeDesc.Height);
+        match self.mode {
+            None => self.mode = Some(mode),
+            Some(first) => self.resized |= first != mode,
+        }
+        self.dup = Some(dup);
         Ok(())
     }
 
@@ -601,7 +616,7 @@ impl Encoder {
                 set(&CODECAPI_AVEncCommonMeanBitRate, bitrate);
                 set(
                     &CODECAPI_AVEncCommonMaxBitRate,
-                    bitrate.saturating_mul(3) / 2,
+                    crate::protocol::peak_bitrate(bitrate),
                 );
                 // A key frame every two seconds: a clip starts at most 2 s early.
                 set(&CODECAPI_AVEncMPVGOPSize, fps * 2);
@@ -827,6 +842,12 @@ pub fn run(
                 // One look a frame: Windows hands over the newest picture,
                 // however many the game drew since.
                 changed |= screen.grab(0, opts.cursor)?;
+                // Another resolution: this capture ends here (what it kept
+                // and a recording running are saved by the caller), and
+                // VANTA starts one for the new size.
+                if screen.resized {
+                    break 'run;
+                }
                 if changed || clock::now() - last >= STILL {
                     break;
                 }

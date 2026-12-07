@@ -323,7 +323,7 @@ fn keep(path: &std::path::Path, text: &str) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::write(path, text);
+    let _ = tzt_core::settings::write_whole(path, text);
 }
 
 /// The shapes for `query`. A kept answer younger than a week is used as it

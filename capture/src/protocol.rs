@@ -180,10 +180,18 @@ pub fn place(
     (memory, if memory { seconds.min(fits) } else { seconds })
 }
 
-/// What a second of replay takes, bytes: the video's bitrate and the
-/// sound's.
+/// The most the encoder may spend in a busy second, for a mean bitrate:
+/// half as much again. A game is a busy picture, so this is what a replay
+/// of one really takes (measured: a 20 minute clip of a game at a mean of
+/// 13.3 Mbit/s came to 21 Mbit/s).
+pub fn peak_bitrate(mean: u32) -> u32 {
+    (u64::from(mean) * 3 / 2).min(u64::from(u32::MAX)) as u32
+}
+
+/// What a second of replay takes, bytes: the video at its peak bitrate
+/// (what is promised to fit must fit a busy game) and the sound.
 pub fn bytes_per_sec(video_bitrate: u32, sound: bool) -> u64 {
-    (u64::from(video_bitrate) + if sound { 160_000 } else { 0 }) / 8
+    (u64::from(peak_bitrate(video_bitrate)) + if sound { 160_000 } else { 0 }) / 8
 }
 
 /// The size the video is encoded at: the screen's, scaled down to
@@ -389,14 +397,16 @@ mod tests {
 
     #[test]
     fn a_replay_goes_to_memory_while_it_fits() {
-        // 1440p60 at the standard quality: 13.3 Mbit/s and sound.
+        // 1440p60 at the standard quality: 13.3 Mbit/s (20 at its peak)
+        // and sound.
         let per = bytes_per_sec(13_271_040, true);
+        assert_eq!(per, (19_906_560 + 160_000) / 8);
         assert_eq!(place(Keep::Auto, true, 180, per, 512), (true, 180));
         // Twenty minutes do not fit in 512 MB: the drive.
         assert_eq!(place(Keep::Auto, true, 1200, per, 512), (false, 1200));
         // With no folder, or when memory is asked for, it is kept shorter.
         let (memory, secs) = place(Keep::Auto, false, 1200, per, 512);
-        assert!(memory && (200..300).contains(&secs), "{secs}");
+        assert!(memory && (150..200).contains(&secs), "{secs}");
         assert_eq!(place(Keep::Memory, true, 1200, per, 512), (true, secs));
         assert_eq!(place(Keep::Drive, true, 60, per, 512), (false, 60));
         // Never more than the limit, the extra piece counted.
@@ -486,11 +496,13 @@ mod tests {
             }
         }
 
-        /// What a second takes: the video's bits and, with sound, 160 kbit.
+        /// What a second takes: the video's bits at their peak and, with
+        /// sound, 160 kbit.
         #[test]
         fn a_second_of_replay_is_its_bits_over_eight(bits in 0u32..=MAX_BITRATE, sound in proptest::bool::ANY) {
             let per = bytes_per_sec(bits, sound);
-            proptest::prop_assert_eq!(per, (u64::from(bits) + if sound { 160_000 } else { 0 }) / 8);
+            proptest::prop_assert_eq!(per, (u64::from(bits) * 3 / 2 + if sound { 160_000 } else { 0 }) / 8);
+            proptest::prop_assert!(peak_bitrate(bits) >= bits);
             proptest::prop_assert!(bytes_per_sec(bits, true) >= bytes_per_sec(bits, false));
         }
     }

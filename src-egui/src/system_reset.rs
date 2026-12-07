@@ -37,7 +37,7 @@ pub fn remember_looks(dir: &Path) {
         "accentTitles": l.accent_titles,
         "seconds": l.seconds,
     });
-    let _ = std::fs::write(file, json.to_string());
+    let _ = tzt_core::settings::write_whole(file, json.to_string());
 }
 
 /// How Windows looked before VANTA, or Windows' own defaults.

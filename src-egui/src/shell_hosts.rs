@@ -151,9 +151,11 @@ fn engine_copy() -> Option<PathBuf> {
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs());
-    let dst = open_dir()?.join(format!("vanta_shell-{}-{stamp}.dll", meta.len()));
+    let dir = open_dir()?;
+    let dst = dir.join(format!("vanta_shell-{}-{stamp}.dll", meta.len()));
     if !dst.exists() {
         std::fs::copy(&src, &dst).ok()?;
+        crate::shell_mods::drop_old_copies(&dir, &dst);
     }
     Some(dst)
 }

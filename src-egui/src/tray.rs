@@ -213,17 +213,34 @@ pub fn draw_capture_mark(rgba: &mut [u8], w: u32, h: u32) {
 }
 
 /// The app icon as egui IconData, for the title bar and taskbar of the
-/// dialog windows (the same picture as the .exe's).
-pub fn load_app_icon() -> egui::IconData {
-    let bytes = include_bytes!("../../assets/icon-256.png");
-    let img = image::load_from_memory(bytes)
-        .expect("icon-256.png")
-        .to_rgba8();
-    let (w, h) = img.dimensions();
-    egui::IconData {
-        rgba: img.into_raw(),
-        width: w,
-        height: h,
+/// dialog windows (the same picture as the .exe's). Read once and the
+/// same one handed out after: a window is built anew each frame, and egui
+/// gives a window its icon again whenever it is handed a different one
+/// (which makes Windows redraw its taskbar button and tell every program
+/// that listens).
+pub fn load_app_icon() -> std::sync::Arc<egui::IconData> {
+    static ICON: std::sync::OnceLock<std::sync::Arc<egui::IconData>> = std::sync::OnceLock::new();
+    std::sync::Arc::clone(ICON.get_or_init(|| {
+        let bytes = include_bytes!("../../assets/icon-256.png");
+        let img = image::load_from_memory(bytes)
+            .expect("icon-256.png")
+            .to_rgba8();
+        let (w, h) = img.dimensions();
+        std::sync::Arc::new(egui::IconData {
+            rgba: img.into_raw(),
+            width: w,
+            height: h,
+        })
+    }))
+}
+
+#[cfg(test)]
+mod icon_tests {
+    #[test]
+    fn the_app_icon_is_read_once_and_the_same_one_is_handed_out() {
+        let first = super::load_app_icon();
+        assert!(std::sync::Arc::ptr_eq(&first, &super::load_app_icon()));
+        assert_eq!((first.width, first.height), (256, 256));
     }
 }
 

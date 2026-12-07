@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// A new segment is started at the first key frame after this long.
 const SEGMENT: i64 = crate::protocol::SEGMENT_SECS as i64 * 10_000_000;
@@ -23,7 +24,12 @@ struct Entry {
 }
 
 enum Store {
-    Memory(Vec<u8>),
+    /// Each packet on its own: a clip shares them with the ring, so
+    /// saving one copies nothing while the capture waits.
+    Memory {
+        packets: Vec<Arc<[u8]>>,
+        len: u64,
+    },
     Disk {
         path: PathBuf,
         file: BufWriter<File>,
@@ -40,9 +46,11 @@ struct Segment {
 impl Segment {
     fn append(&mut self, data: &[u8]) -> io::Result<u64> {
         match &mut self.store {
-            Store::Memory(buf) => {
-                let at = buf.len() as u64;
-                buf.extend_from_slice(data);
+            Store::Memory { packets, len } => {
+                // Its place is its number among the segment's packets.
+                let at = packets.len() as u64;
+                packets.push(Arc::from(data));
+                *len += data.len() as u64;
                 Ok(at)
             }
             Store::Disk { file, len, .. } => {
@@ -56,8 +64,7 @@ impl Segment {
 
     fn bytes(&self) -> u64 {
         match &self.store {
-            Store::Memory(buf) => buf.len() as u64,
-            Store::Disk { len, .. } => *len,
+            Store::Memory { len, .. } | Store::Disk { len, .. } => *len,
         }
     }
 }
@@ -152,7 +159,10 @@ impl Ring {
     fn open_segment(&mut self, start: i64) -> io::Result<Segment> {
         self.seq += 1;
         let store = match &self.dir {
-            None => Store::Memory(Vec::with_capacity(8 << 20)),
+            None => Store::Memory {
+                packets: Vec::new(),
+                len: 0,
+            },
             Some(dir) => {
                 let path = dir.join(format!("replay-{}-{}.bin", std::process::id(), self.seq));
                 let file = OpenOptions::new()
@@ -249,10 +259,11 @@ impl Ring {
                 continue;
             };
             let chunk = match &mut seg.store {
-                Store::Memory(buf) => {
-                    // Only the part the clip needs, with offsets from it.
+                Store::Memory { packets, .. } => {
+                    // Only the packets the clip needs, counted from the
+                    // first of them; shared with the ring, not copied.
                     let base = head.offset;
-                    let bytes = buf[base as usize..].to_vec();
+                    let shared = packets[base as usize..].to_vec();
                     let entries = entries
                         .iter()
                         .map(|e| Entry {
@@ -260,7 +271,7 @@ impl Ring {
                             ..*e
                         })
                         .collect();
-                    parts.push((Chunk::Bytes(bytes), entries));
+                    parts.push((Chunk::Packets(shared), entries));
                     continue;
                 }
                 Store::Disk { path, file, .. } => {
@@ -282,7 +293,7 @@ impl Ring {
 }
 
 enum Chunk {
-    Bytes(Vec<u8>),
+    Packets(Vec<Arc<[u8]>>),
     File(File),
 }
 
@@ -297,28 +308,24 @@ impl Snapshot {
     pub fn write<W: Write + Seek>(&self, out: &mut Mp4Writer<W>) -> io::Result<()> {
         let mut buf = Vec::new();
         for (chunk, entries) in &self.parts {
-            let mut file: Option<&File> = match chunk {
-                Chunk::File(f) => Some(f),
-                Chunk::Bytes(_) => None,
-            };
             for e in entries {
-                match (chunk, &mut file) {
-                    (Chunk::Bytes(bytes), _) => {
-                        let at = e.offset as usize;
-                        buf.clear();
-                        buf.extend_from_slice(&bytes[at..at + e.len as usize]);
-                    }
-                    (Chunk::File(_), Some(f)) => {
-                        f.seek(SeekFrom::Start(e.offset))?;
+                let data: &[u8] = match chunk {
+                    Chunk::Packets(packets) => match packets.get(e.offset as usize) {
+                        Some(packet) => packet,
+                        None => continue,
+                    },
+                    Chunk::File(file) => {
+                        let mut file: &File = file;
+                        file.seek(SeekFrom::Start(e.offset))?;
                         buf.resize(e.len as usize, 0);
-                        f.read_exact(&mut buf)?;
+                        file.read_exact(&mut buf)?;
+                        &buf
                     }
-                    (Chunk::File(_), None) => continue,
-                }
+                };
                 if e.video {
-                    out.write_video(e.time, e.key, &buf)?;
+                    out.write_video(e.time, e.key, data)?;
                 } else {
-                    out.write_audio(e.time, &buf)?;
+                    out.write_audio(e.time, data)?;
                 }
             }
         }

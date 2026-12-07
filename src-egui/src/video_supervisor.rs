@@ -231,7 +231,10 @@ fn run(settings: &Arc<Mutex<settings::Settings>>, dir: &Path) {
             let s = settings.lock_safe();
             (
                 wanted(&s),
-                s.wallpaper_full_quality,
+                // Windows' own setting is changed only while VANTA shows a
+                // picture: with the background given back to Windows (the
+                // reset does that) the setting goes back too.
+                s.wallpaper_full_quality && s.desktop_background.is_some(),
                 s.desktop_background.clone(),
             )
         };

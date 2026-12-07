@@ -253,7 +253,7 @@ pub fn set(saved: &Saved) {
             let _ = std::fs::create_dir_all(d);
         }
         if let Ok(b) = serde_json::to_vec_pretty(saved) {
-            let _ = std::fs::write(p, b);
+            let _ = tzt_core::settings::write_whole(p, b);
         }
     }
     *NOW.lock_safe() = Some(saved.clone());

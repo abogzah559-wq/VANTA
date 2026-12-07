@@ -758,8 +758,9 @@ mod tests {
         let s = settings::Settings::default();
         let per = bytes_per_sec(&s, (2560, 1440));
         assert!(per[0] < per[1] && per[1] < per[2]);
-        // 1440p60 at the standard quality: 13.3 Mbit/s and sound, 1.7 MB/s.
-        assert_eq!(per[0], (13_271_040 + 160_000) / 8);
+        // 1440p60 at the standard quality: 13.3 Mbit/s (20 at its peak)
+        // and sound, 2.5 MB/s.
+        assert_eq!(per[0], (19_906_560 + 160_000) / 8);
         // A smaller picture takes less.
         let mut small = settings::Settings::default();
         small.capture_max_height = 720;

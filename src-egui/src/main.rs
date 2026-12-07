@@ -830,6 +830,8 @@ impl eframe::App for TztRigApp {
         };
         tzt_rig::poll::set_needs(self.recording.active, alerts);
         tzt_rig::counters::count("frame");
+        // A development build says what asked for each frame.
+        tzt_rig::counters::count_input(ui.ctx(), "host");
     }
 }
 
@@ -1139,7 +1141,12 @@ fn main() {
                 // one taking the whole screen.
                 {
                     let ctx = cc.egui_ctx.clone();
-                    tzt_rig::poll::on_sample(move || ctx.request_repaint());
+                    // New readings are drawn once: asked for "in a moment"
+                    // rather than "now", which egui answers with two frames
+                    // (the second to let input settle; readings are not input).
+                    tzt_rig::poll::on_sample(move || {
+                        ctx.request_repaint_after(Duration::from_millis(1));
+                    });
                     let ctx = cc.egui_ctx.clone();
                     settings::on_change(move || ctx.request_repaint());
                     let ctx = cc.egui_ctx.clone();

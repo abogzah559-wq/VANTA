@@ -391,6 +391,12 @@ mod app {
         while !video_thread.is_finished() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
+        // The replay's pieces on the drive go with the replay, now: the
+        // process ends without waiting for the sound and video threads,
+        // which would otherwise still hold them.
+        if let Ok(empty) = Ring::new(None, opts.seconds) {
+            state.lock().unwrap_or_else(|e| e.into_inner()).ring = empty;
+        }
         code
     }
 }

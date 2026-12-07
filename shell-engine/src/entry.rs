@@ -63,7 +63,8 @@ impl IObjectWithSite_Impl for Tap_Impl {
         // SAFETY: free-threaded, see `Engine`.
         unsafe impl Send for SendVts {}
         let v = SendVts(vts);
-        std::thread::spawn(move || {
+        // (A thread that can't be made is no reason to take Explorer down.)
+        let _ = std::thread::Builder::new().spawn(move || {
             let v = v;
             load_rules();
             let cb: IVisualTreeServiceCallback2 = Watcher { idx }.into();
@@ -85,7 +86,7 @@ impl IObjectWithSite_Impl for Tap_Impl {
                 loop {
                     // Asleep until VANTA's key in the registry changes
                     // (where that cannot be waited on: a look now and then).
-                    if !crate::util::wait_for_rules_change() {
+                    if !crate::util::wait_for_rules_change(|| crate::util::rules_text() != read) {
                         std::thread::sleep(std::time::Duration::from_millis(1000));
                     }
                     let now = crate::util::rules_text();
@@ -463,9 +464,14 @@ pub unsafe extern "system" fn VantaCallWndHook(
     if code >= 0 && lparam.0 != 0 {
         // SAFETY: for WH_CALLWNDPROC, lparam points at a CWPSTRUCT.
         let msg = unsafe { (*(lparam.0 as *const CWPSTRUCT)).message };
-        let name = wide(super::LOAD_MESSAGE);
-        // SAFETY: a NUL-terminated name.
-        let ours = unsafe { RegisterWindowMessageW(PCWSTR(name.as_ptr())) };
+        // Asked of Windows once: the hook sees every message of the thread
+        // while it is set.
+        static OURS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        let ours = *OURS.get_or_init(|| {
+            let name = wide(super::LOAD_MESSAGE);
+            // SAFETY: a NUL-terminated name.
+            unsafe { RegisterWindowMessageW(PCWSTR(name.as_ptr())) }
+        });
         if msg == ours {
             if !DONE.with(std::cell::Cell::get) {
                 let started = std::panic::catch_unwind(start_here).unwrap_or(true);

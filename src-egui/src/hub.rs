@@ -92,10 +92,19 @@ pub fn on_window_change(f: impl Fn() + Send + Sync + 'static) {
     MOVES.lock_safe().push(Box::new(f));
 }
 
+/// Runs one listener. Windows calls the hub from its own code, where a
+/// panic would end VANTA: a listener that fails is skipped, and the rest
+/// still hear the news.
+fn tell(f: impl FnOnce()) {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err() {
+        crate::counters::count("hub: a listener failed");
+    }
+}
+
 fn window_changed() {
     crate::counters::count("hub: window change");
     for f in MOVES.lock_safe().iter() {
-        f();
+        tell(f);
     }
 }
 
@@ -109,7 +118,7 @@ pub fn shell_notice_is_news(kind: u32, ours: bool) -> bool {
 fn announce(news: &News) {
     crate::counters::count("hub: news from Windows");
     for f in NEWS.lock_safe().iter() {
-        f(news);
+        tell(|| f(news));
     }
 }
 
@@ -164,7 +173,7 @@ fn publish(now: Front) {
         crate::counters::count("hub: game in front changed");
     }
     for f in LISTENERS.lock_safe().iter() {
-        f(&now);
+        tell(|| f(&now));
     }
 }
 
@@ -334,6 +343,7 @@ mod win {
         _thread: u32,
         _time: u32,
     ) {
+        crate::counters::count("hub: front window notice");
         look();
         // SAFETY: our own window; setting the same timer again restarts it.
         unsafe {
@@ -344,6 +354,7 @@ mod win {
     extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
             APPBAR if wp.0 as u32 == ABN_FULLSCREENAPP => {
+                crate::counters::count("hub: full screen notice");
                 look();
                 LRESULT(0)
             }
@@ -360,6 +371,7 @@ mod win {
                 // flashing is not. VANTA's own windows are never news (or
                 // each of its frames would wake it for another).
                 let kind = wp.0 as u32 & 0x7fff;
+                crate::counters::count_named(|| format!("hub: shell notice {kind}"));
                 let about_a_window = matches!(kind, 1 | 2 | 4);
                 let ours = about_a_window && {
                     let mut pid = 0u32;

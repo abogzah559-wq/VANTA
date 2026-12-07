@@ -264,6 +264,11 @@ pub(crate) fn clear() {
     });
 }
 
+/// The elements that grow on this thread, by their handles.
+pub(crate) fn handles() -> Vec<u64> {
+    HOVERS.with(|hovers| hovers.borrow().keys().copied().collect())
+}
+
 /// Forgets the elements that are gone from the tree.
 pub(crate) fn prune(alive: impl Fn(u64) -> bool) {
     HOVERS.with(|hovers| hovers.borrow_mut().retain(|handle, _| alive(*handle)));

@@ -17,6 +17,50 @@ pub fn count(kind: &'static str) {
     }
 }
 
+/// One more of a kind named as it happens (why a frame was drawn, say).
+/// Each different name is kept for the life of the program, so only for
+/// names of which there are few. Nothing in a release build.
+pub fn count_named(kind: impl FnOnce() -> String) {
+    if cfg!(debug_assertions) {
+        static NAMES: Mutex<BTreeMap<String, &'static str>> = Mutex::new(BTreeMap::new());
+        let kind = kind();
+        let name = *NAMES
+            .lock_safe()
+            .entry(kind)
+            .or_insert_with_key(|k| Box::leak(k.clone().into_boxed_str()));
+        *COUNTS.lock_safe().entry(name).or_insert(0) += 1;
+    }
+}
+
+/// What reached a window this frame (a development build's count of each
+/// kind of input, and of a change in the window's own place or size), to
+/// find what keeps a window drawing.
+pub fn count_input(ctx: &eframe::egui::Context, window: &'static str) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    for cause in ctx.repaint_causes() {
+        count_named(|| format!("{window} frame asked by {cause}"));
+    }
+    ctx.input(|i| {
+        for e in &i.events {
+            let text = format!("{e:?}");
+            let kind: String = text.chars().take_while(|c| c.is_alphanumeric()).collect();
+            count_named(|| format!("{window} input {kind}"));
+        }
+        let v = i.viewport();
+        count_named(|| {
+            format!(
+                "{window} frame: focused {:?} minimized {:?} outer {:?} inner {:?}",
+                v.focused,
+                v.minimized,
+                v.outer_rect.map(|r| (r.min.x as i32, r.min.y as i32, r.width() as i32, r.height() as i32)),
+                v.inner_rect.map(|r| (r.width() as i32, r.height() as i32)),
+            )
+        });
+    });
+}
+
 /// The counts since the last call, as one line ("frame 3, sample 60"), and
 /// starts them over.
 pub fn take_line() -> String {

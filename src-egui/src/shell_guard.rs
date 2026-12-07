@@ -191,7 +191,7 @@ fn with<R>(f: impl FnOnce(&mut Breaker) -> R) -> R {
                 let _ = std::fs::create_dir_all(d);
             }
             if let Ok(json) = serde_json::to_vec_pretty(b) {
-                let _ = std::fs::write(p, json);
+                let _ = tzt_core::settings::write_whole(p, json);
             }
         }
     }

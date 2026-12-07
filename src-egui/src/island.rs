@@ -123,7 +123,13 @@ impl Island {
         }
 
         // Music: a new track opens it for a moment.
-        self.now = self.media.latest();
+        // Not asked for while a game fills the screen: the island cannot
+        // open for it there, and not asking lets the reading thread end.
+        self.now = if calm || held_open {
+            self.media.latest()
+        } else {
+            None
+        };
         let title = self
             .now
             .as_ref()

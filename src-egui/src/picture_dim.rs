@@ -25,7 +25,7 @@ fn load_map(dir: &Path) -> BTreeMap<String, String> {
 fn save_map(dir: &Path, map: &BTreeMap<String, String>) {
     let _ = std::fs::create_dir_all(folder(dir));
     if let Ok(s) = serde_json::to_string_pretty(map) {
-        let _ = std::fs::write(folder(dir).join("dim.json"), s);
+        let _ = tzt_core::settings::write_whole(folder(dir).join("dim.json"), s);
     }
 }
 

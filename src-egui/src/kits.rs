@@ -353,7 +353,7 @@ fn keep(kits: &[Kit]) {
             let _ = std::fs::create_dir_all(d);
         }
         if let Ok(b) = serde_json::to_vec_pretty(kits) {
-            let _ = std::fs::write(p, b);
+            let _ = tzt_core::settings::write_whole(p, b);
         }
     }
     *MINE.lock_safe() = Some(kits.to_vec());

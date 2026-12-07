@@ -145,6 +145,12 @@ impl Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
+        if let Some(event) = self.wanted.take() {
+            // SAFETY: closing the event `want` opened, once.
+            unsafe {
+                let _ = CloseHandle(event);
+            }
+        }
         if let Some((handle, view)) = self.view.take() {
             // SAFETY: unmapping and closing what `open` mapped, once each.
             unsafe {

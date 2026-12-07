@@ -81,9 +81,18 @@ mod win {
         let swallow = Some(LRESULT(1));
         match msg {
             WM_MOUSEWHEEL => {
+                let volume = VOLUME_WHEEL.load(Ordering::Relaxed);
+                let opacity =
+                    WHEEL_OPACITY.load(Ordering::Relaxed) && down(VK_CONTROL.0) && down(VK_SHIFT.0);
+                // Neither wheel choice can apply: the window under the
+                // pointer is not even asked for (that question goes to
+                // another program, and the wheel must not wait on it).
+                if !wheel_needs_window(volume, opacity) {
+                    return None;
+                }
                 let delta = f32::from(((info.mouseData >> 16) & 0xFFFF) as u16 as i16) / 120.0;
                 let root = root_at(info.pt);
-                if VOLUME_WHEEL.load(Ordering::Relaxed)
+                if volume
                     && matches!(
                         class_of(root).as_str(),
                         "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
@@ -93,11 +102,7 @@ mod win {
                     std::thread::spawn(move || tzt_core::microphone::nudge_speakers(delta * 0.02));
                     return swallow;
                 }
-                if WHEEL_OPACITY.load(Ordering::Relaxed)
-                    && down(VK_CONTROL.0)
-                    && down(VK_SHIFT.0)
-                    && !is_shell(root)
-                {
+                if opacity && !is_shell(root) {
                     change_opacity(root, delta);
                     return swallow;
                 }
@@ -301,6 +306,11 @@ mod win {
                             if let Some(h) = held.take() {
                                 let _ =
                                     windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(h);
+                                // A drag or a press cut short by the hook
+                                // going is over: nothing is left half-held
+                                // for when the hook comes back.
+                                DRAGGING.store(0, Ordering::Relaxed);
+                                MIDDLE_HELD.store(false, Ordering::Relaxed);
                             }
                         }
                         if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -315,6 +325,13 @@ mod win {
     static WANTED: AtomicBool = AtomicBool::new(false);
     /// The thread that holds the hook (0: not started).
     static HOOK_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    /// Whether a turn of the wheel needs to know which window is under the
+    /// pointer: only when the volume choice is on, or the see-through one
+    /// with its two keys held.
+    pub(super) fn wheel_needs_window(volume: bool, opacity_with_keys: bool) -> bool {
+        volume || opacity_with_keys
+    }
 
     /// The hook is in place only when a choice needs it and no game is in
     /// front.
@@ -701,5 +718,9 @@ mod tests {
         assert!(!super::win::hook_wanted(true, true));
         assert!(!super::win::hook_wanted(false, false));
         assert!(!super::win::hook_wanted(false, true));
+        // A wheel turn asks about the window under it only when it must.
+        assert!(!super::win::wheel_needs_window(false, false));
+        assert!(super::win::wheel_needs_window(true, false));
+        assert!(super::win::wheel_needs_window(false, true));
     }
 }

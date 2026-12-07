@@ -164,6 +164,47 @@ fn mark_found() {
     let _ = unsafe { CreateEventW(None, true, true, PCWSTR(name.as_ptr())) };
 }
 
+/// Whether the tree is being written out (`vanta-tree.on`, or the
+/// variable). Looked up again at most every two seconds: Explorer adds
+/// elements by the thousand, and each one must not cost a look at the disk.
+fn dumping() -> bool {
+    static SEEN: Mutex<Option<(std::time::Instant, bool)>> = Mutex::new(None);
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match *seen {
+        Some((at, on)) if at.elapsed() < std::time::Duration::from_secs(2) => on,
+        _ => {
+            let on = std::env::var_os("VANTA_SHELL_TREE").is_some()
+                || crate::util::notes_dir().join("vanta-tree.on").exists();
+            *seen = Some((std::time::Instant::now(), on));
+            on
+        }
+    }
+}
+
+/// The elements in `queue` and everything above each of them: all a rule
+/// looks at to decide whether it matches. Copied out for a styling run in
+/// place of the whole tree.
+fn with_ancestors(
+    nodes: &std::collections::HashMap<u64, Node>,
+    queue: &[u64],
+) -> std::collections::HashMap<u64, Node> {
+    let mut out = std::collections::HashMap::new();
+    for &handle in queue {
+        let mut at = handle;
+        for _ in 0..512 {
+            if at == 0 || out.contains_key(&at) {
+                break;
+            }
+            let Some(node) = nodes.get(&at) else { break };
+            out.insert(at, node.clone());
+            at = node.parent;
+        }
+    }
+    out
+}
+
 #[derive(Clone)]
 struct Node {
     ty: String,
@@ -187,6 +228,7 @@ const SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
 /// Reads `HKCU\Software\VANTA\Shell\Rules` (every rule VANTA wants, one
 /// per line) and starts the count of what they match over.
 pub(crate) fn load_rules() {
+    crate::util::log_again();
     let rules = parse_rules(&crate::util::rules_text());
     *RULES
         .lock()
@@ -487,7 +529,8 @@ fn style_now(idx: usize) {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            let (vts, diag, nodes, queue, cleared, reset) = {
+            let growing = crate::hover::handles();
+            let (vts, diag, nodes, queue, cleared, reset, alive) = {
                 let mut guard = ENGINES
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -499,19 +542,28 @@ fn style_now(idx: usize) {
                 } else {
                     Vec::new()
                 };
+                let queue = std::mem::take(&mut e.queue);
+                // Only what the rules will look at leaves the lock: the
+                // queued elements and what is above them, not the tree.
+                let nodes = with_ancestors(&e.nodes, &queue);
+                let alive: std::collections::HashSet<u64> = growing
+                    .into_iter()
+                    .filter(|h| e.nodes.contains_key(h))
+                    .collect();
                 (
                     e.vts.clone(),
                     e.diag.clone(),
-                    e.nodes.clone(),
-                    std::mem::take(&mut e.queue),
+                    nodes,
+                    queue,
                     cleared,
                     reset,
+                    alive,
                 )
             };
             if reset {
                 crate::hover::clear();
             } else {
-                crate::hover::prune(|h| nodes.contains_key(&h));
+                crate::hover::prune(|h| alive.contains(&h));
             }
             for a in cleared {
                 let before = match (&a.before_object, diag.as_ref()) {
@@ -619,10 +671,7 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
                         let depth = e.nodes.get(&_relation.parent).map_or(0, |p| p.depth + 1);
                         let ty = text(element.type_name);
                         let nm = text(element.name);
-                        if std::env::var_os("VANTA_SHELL_TREE").is_some()
-                            || std::path::Path::new(&crate::util::notes_dir().join("vanta-tree.on"))
-                                .exists()
-                        {
+                        if dumping() {
                             tree_log(&format!("{}{ty}#{nm}", "  ".repeat(depth as usize)));
                         }
                         e.nodes.insert(
@@ -697,7 +746,7 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
             static FIRST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             let ty = text(element.type_name);
             if (ty.starts_with("Taskbar.") || !name.is_empty())
-                && FIRST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 4000
+                && FIRST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 400
             {
                 log(&format!("tree[{}] m{mutation}: {ty} {name}", self.idx));
             }
@@ -712,8 +761,37 @@ impl IVisualTreeServiceCallback_Impl for Watcher_Impl {
 
 #[cfg(test)]
 mod tests {
-    use super::unmatched_lines;
+    use super::{unmatched_lines, with_ancestors, Node};
     use crate::rules::parse_rules;
+
+    #[test]
+    fn a_styling_run_takes_the_queued_elements_and_what_is_above_them() {
+        let node = |parent: u64, depth: u32| Node {
+            ty: "T".into(),
+            name: String::new(),
+            parent,
+            depth,
+        };
+        // 1 > 2 > 3, and 1 > 4 > 5 beside it.
+        let nodes: std::collections::HashMap<u64, Node> = [
+            (1, node(0, 0)),
+            (2, node(1, 1)),
+            (3, node(2, 2)),
+            (4, node(1, 1)),
+            (5, node(4, 2)),
+        ]
+        .into_iter()
+        .collect();
+        let got = with_ancestors(&nodes, &[3]);
+        let mut keys: Vec<u64> = got.keys().copied().collect();
+        keys.sort_unstable();
+        assert_eq!(keys, vec![1, 2, 3]);
+        // An element that is gone, or a parent that loops, ends the walk.
+        assert!(with_ancestors(&nodes, &[9]).is_empty());
+        let looped: std::collections::HashMap<u64, Node> =
+            [(1, node(2, 0)), (2, node(1, 0))].into_iter().collect();
+        assert_eq!(with_ancestors(&looped, &[1]).len(), 2);
+    }
 
     #[test]
     fn a_rule_that_set_nothing_is_reported_once() {

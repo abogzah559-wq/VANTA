@@ -220,7 +220,7 @@ fn save(adjust: &BTreeMap<String, ColorAdjust>) {
         if let Some(d) = f.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        let _ = std::fs::write(f, serde_json::to_string_pretty(adjust).unwrap_or_default());
+        let _ = tzt_core::settings::write_whole(f, serde_json::to_string_pretty(adjust).unwrap_or_default());
     }
 }
 

@@ -168,7 +168,7 @@ fn load_backup(dir: &Path) -> Backup {
 
 fn save_backup(dir: &Path, b: &Backup) {
     if let Ok(s) = serde_json::to_string_pretty(b) {
-        let _ = std::fs::write(backup_path(dir), s);
+        let _ = crate::settings::write_whole(backup_path(dir), s);
     }
 }
 
@@ -308,7 +308,7 @@ pub fn run_request(dir: &Path, request_file: &Path) -> i32 {
     } else {
         apply(dir, &req.changes)
     };
-    let _ = std::fs::write(
+    let _ = crate::settings::write_whole(
         &result_file,
         serde_json::to_string(&failed).unwrap_or_default(),
     );

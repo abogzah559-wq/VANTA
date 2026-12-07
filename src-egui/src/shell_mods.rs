@@ -549,7 +549,7 @@ fn save(m: &Mods) {
             let _ = std::fs::create_dir_all(d);
         }
         if let Ok(b) = serde_json::to_vec_pretty(m) {
-            let _ = std::fs::write(p, b);
+            let _ = tzt_core::settings::write_whole(p, b);
         }
     }
 }
@@ -1030,13 +1030,59 @@ fn engine_copy() -> Option<std::path::PathBuf> {
     let _one = COPYING.lock_safe();
     if !dst.exists() {
         std::fs::copy(&src, &dst).ok()?;
+        drop_old_copies(&dir, &dst);
     }
     Some(dst)
+}
+
+/// Removes the engine's copies of earlier builds from `dir`, keeping
+/// `keep`. One that a program still has loaded cannot be removed by
+/// Windows and is left for the next time.
+pub(crate) fn drop_old_copies(dir: &std::path::Path, keep: &std::path::Path) {
+    let Ok(all) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in all.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if path != keep && name.starts_with("vanta_shell-") && name.ends_with(".dll") {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_engines_older_copies_are_removed() {
+        let dir = std::env::temp_dir().join(format!("vanta-engine-copies-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let keep = dir.join("vanta_shell-10-2.dll");
+        for name in [
+            "vanta_shell-10-1.dll",
+            "vanta_shell-10-2.dll",
+            "vanta-start.rules",
+            "other.dll",
+        ] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        std::fs::create_dir(dir.join("log")).unwrap();
+        drop_old_copies(&dir, &keep);
+        let mut left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            left,
+            ["log", "other.dll", "vanta-start.rules", "vanta_shell-10-2.dll"]
+        );
+    }
 
     /// Whatever is chosen together, no two rules set the same property of
     /// the same element: the later one would silently win.
