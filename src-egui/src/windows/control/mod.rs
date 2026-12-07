@@ -86,19 +86,10 @@ pub fn show(
         egui::CentralPanel::default()
             .frame(ui_kit::dialog_frame(dc).inner_margin(egui::Margin::symmetric(24, 8)))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let avail = ui.available_rect_before_wrap();
-                        let w = avail.width().min(760.0);
-                        let rect = egui::Rect::from_min_size(
-                            egui::pos2((avail.center().x - w / 2.0).round(), avail.top()),
-                            egui::vec2(w, avail.height().max(1.0)),
-                        );
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                            crate::windows::tour::show(ui, dc);
-                        });
-                    });
+                // Its last screen can send the user straight to a page.
+                if let Some(page) = crate::windows::tour::show(ui, dc) {
+                    ui_state.tab = page;
+                }
             });
     }
     if !touring {

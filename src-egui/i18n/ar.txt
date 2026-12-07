@@ -1673,3 +1673,7 @@ Vancouver	فانكوفر
 Majority	الجمهور
 Switched on	يعمل
 Switched off	متوقف
+Numbers over your games	أرقام الأداء فوق ألعابك
+Clips, recordings and screenshots	مقاطع وتسجيلات ولقطات شاشة
+The taskbar, the desktop and Windows	شريط المهام وسطح المكتب و Windows
+Where to start	من أين تبدأ
