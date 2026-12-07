@@ -506,7 +506,10 @@ const REST: Duration = Duration::from_millis(350);
 fn fitted(source: (i32, i32)) -> egui::Vec2 {
     let (w, h) = (source.0.max(1) as f32, source.1.max(1) as f32);
     let k = (SHOT_BOX.x / w).min(SHOT_BOX.y / h);
-    vec2((w * k).clamp(64.0, SHOT_BOX.x), (h * k).clamp(36.0, SHOT_BOX.y))
+    vec2(
+        (w * k).clamp(64.0, SHOT_BOX.x),
+        (h * k).clamp(36.0, SHOT_BOX.y),
+    )
 }
 
 /// The cards' whole width and height for pictures of these sizes.
@@ -1030,10 +1033,8 @@ impl eframe::App for Dock {
                 let left = (base_x - cards.x / 2.0)
                     .min(full.right() - 6.0 - cards.x)
                     .max(full.left() + 6.0);
-                let all = Rect::from_min_size(
-                    pos2(left, full.bottom() - low_h - 6.0 - cards.y),
-                    cards,
-                );
+                let all =
+                    Rect::from_min_size(pos2(left, full.bottom() - low_h - 6.0 - cards.y), cards);
                 let icon = Rect::from_center_size(
                     pos2(base_x, bar.center().y),
                     vec2(size + gap, bar_h + grow * 2.0),
@@ -1064,10 +1065,7 @@ impl eframe::App for Dock {
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     let lit = resp.hovered();
                     let hole = Rect::from_center_size(
-                        pos2(
-                            card.center().x,
-                            card.top() + SHOT_PAD + SHOT_BOX.y / 2.0,
-                        ),
+                        pos2(card.center().x, card.top() + SHOT_PAD + SHOT_BOX.y / 2.0),
                         shot.size,
                     );
                     // The plate is laid around the picture, never under

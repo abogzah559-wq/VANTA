@@ -87,8 +87,16 @@ const KEYS: &[(Action, &str)] = &[
 
 /// Where the last screen can lead: a page, what it is called and what is there.
 const STARTS: &[(Page, &str, &str)] = &[
-    (Page::Overlay, "Performance overlay", "Numbers over your games"),
-    (Page::Capture, "Capture", "Clips, recordings and screenshots"),
+    (
+        Page::Overlay,
+        "Performance overlay",
+        "Numbers over your games",
+    ),
+    (
+        Page::Capture,
+        "Capture",
+        "Clips, recordings and screenshots",
+    ),
     (
         Page::Aesthetics,
         "Aesthetics",
@@ -345,14 +353,27 @@ fn colour_preview(ui: &mut egui::Ui, dc: &DialogColors) {
     // Beside it: a switch that is on, a link and a button.
     let side = win.left() + 12.0 + list_w + 28.0;
     bar(side, win.top() + 46.0, 110.0, faint);
-    let sw = egui::Rect::from_min_size(pos2(win.right() - 58.0, win.top() + 38.0), vec2(40.0, 22.0));
+    let sw =
+        egui::Rect::from_min_size(pos2(win.right() - 58.0, win.top() + 38.0), vec2(40.0, 22.0));
     p.rect_filled(sw, 11.0, accent);
-    p.circle_filled(pos2(sw.right() - 11.0, sw.center().y), 8.0, egui::Color32::WHITE);
+    p.circle_filled(
+        pos2(sw.right() - 11.0, sw.center().y),
+        8.0,
+        egui::Color32::WHITE,
+    );
     bar(side, win.top() + 80.0, 150.0, faint);
     bar(side, win.top() + 96.0, 64.0, accent);
-    let btn = egui::Rect::from_min_size(pos2(win.right() - 108.0, win.bottom() - 40.0), vec2(92.0, 26.0));
+    let btn = egui::Rect::from_min_size(
+        pos2(win.right() - 108.0, win.bottom() - 40.0),
+        vec2(92.0, 26.0),
+    );
     p.rect_filled(btn, 7.0, accent);
-    bar(btn.center().x - 22.0, btn.center().y - 3.0, 44.0, egui::Color32::WHITE);
+    bar(
+        btn.center().x - 22.0,
+        btn.center().y - 3.0,
+        44.0,
+        egui::Color32::WHITE,
+    );
 
     // The taskbar: a few apps, the one running underlined.
     let task = egui::Rect::from_min_max(
@@ -370,7 +391,10 @@ fn colour_preview(ui: &mut egui::Ui, dc: &DialogColors) {
         dc.inset,
     );
     for i in 0..5 {
-        let c = pos2(rect.center().x + (i as f32 - 2.0) * 34.0, task.center().y - 1.0);
+        let c = pos2(
+            rect.center().x + (i as f32 - 2.0) * 34.0,
+            task.center().y - 1.0,
+        );
         let icon = egui::Rect::from_center_size(c, vec2(20.0, 20.0));
         p.rect_filled(icon, 5.0, if i == 0 { accent } else { faint });
         if i == 2 {
@@ -394,7 +418,10 @@ fn tray_picture(ui: &mut egui::Ui, dc: &DialogColors) {
         egui::Stroke::new(1.0, dc.card_border),
         egui::StrokeKind::Inside,
     );
-    let task = egui::Rect::from_center_size(rect.center(), vec2(360.0_f32.min(rect.width() - 40.0), 48.0));
+    let task = egui::Rect::from_center_size(
+        rect.center(),
+        vec2(360.0_f32.min(rect.width() - 40.0), 48.0),
+    );
     p.rect_filled(task, 12.0, dc.inset);
     p.rect_stroke(
         task,
@@ -471,9 +498,11 @@ fn starts(ui: &mut egui::Ui, dc: &DialogColors) -> Option<Page> {
             .interact(rect, egui::Id::unique("tour_start").with(i), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(name)));
-        let lit = ui
-            .ctx()
-            .animate_bool_with_time(resp.id, resp.hovered() || resp.has_focus(), ui_kit::motion::QUICK);
+        let lit = ui.ctx().animate_bool_with_time(
+            resp.id,
+            resp.hovered() || resp.has_focus(),
+            ui_kit::motion::QUICK,
+        );
         ui.painter()
             .rect_filled(rect, 12.0, dc.card.lerp_to_gamma(dc.inner, lit));
         ui.painter().rect_stroke(

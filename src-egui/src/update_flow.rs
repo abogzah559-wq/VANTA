@@ -52,7 +52,11 @@ fn stamp_path(dir: &std::path::Path) -> std::path::PathBuf {
 /// When the background check last ran (Unix seconds), kept in the data
 /// folder so a restart does not check again.
 pub fn last_checked(dir: &std::path::Path) -> Option<u64> {
-    std::fs::read_to_string(stamp_path(dir)).ok()?.trim().parse().ok()
+    std::fs::read_to_string(stamp_path(dir))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// Remembers that the background check ran at `now`.
@@ -173,9 +177,18 @@ mod tests {
     #[test]
     fn the_background_check_waits_out_the_rest_of_a_day() {
         assert_eq!(wait_before_check(None, 1_000_000), 0);
-        assert_eq!(wait_before_check(Some(1_000_000), 1_000_000), CHECK_EVERY_SECS);
-        assert_eq!(wait_before_check(Some(1_000_000), 1_000_600), CHECK_EVERY_SECS - 600);
-        assert_eq!(wait_before_check(Some(1_000_000), 1_000_000 + CHECK_EVERY_SECS), 0);
+        assert_eq!(
+            wait_before_check(Some(1_000_000), 1_000_000),
+            CHECK_EVERY_SECS
+        );
+        assert_eq!(
+            wait_before_check(Some(1_000_000), 1_000_600),
+            CHECK_EVERY_SECS - 600
+        );
+        assert_eq!(
+            wait_before_check(Some(1_000_000), 1_000_000 + CHECK_EVERY_SECS),
+            0
+        );
         assert_eq!(wait_before_check(Some(1_000_000), 9_000_000), 0);
         // The clock went back: check now, not in years.
         assert_eq!(wait_before_check(Some(1_000_000), 500), 0);
@@ -184,7 +197,10 @@ mod tests {
     #[test]
     fn nothing_is_checked_while_a_game_is_in_front() {
         // Due, but a game is in front: wait and ask again.
-        assert_eq!(next_step(None, 1_000_000, true), Step::Sleep(GAME_WAIT_SECS));
+        assert_eq!(
+            next_step(None, 1_000_000, true),
+            Step::Sleep(GAME_WAIT_SECS)
+        );
         assert_eq!(next_step(None, 1_000_000, false), Step::Check);
         // Not due: the rest of the day, game or not.
         let rest = Step::Sleep(CHECK_EVERY_SECS - 600);

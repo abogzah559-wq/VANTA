@@ -155,7 +155,11 @@ pub fn work_out(text: &str) -> Option<f64> {
         })
         .collect();
     let plain = plain.trim().trim_end_matches('=').trim();
-    if plain.len() > 200 || !plain.chars().any(|c| "+-*/^%(x".contains(c) || c.is_alphabetic()) {
+    if plain.len() > 200
+        || !plain
+            .chars()
+            .any(|c| "+-*/^%(x".contains(c) || c.is_alphabetic())
+    {
         return None;
     }
     if !plain.chars().any(|c| c.is_ascii_digit()) && !plain.eq_ignore_ascii_case("pi") {
@@ -181,9 +185,7 @@ pub fn show(value: f64) -> String {
     let text = format!("{rounded:.6}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     let (whole, rest) = text.split_once('.').map_or((text, ""), |(w, r)| (w, r));
-    let (sign, digits) = whole
-        .strip_prefix('-')
-        .map_or(("", whole), |d| ("-", d));
+    let (sign, digits) = whole.strip_prefix('-').map_or(("", whole), |d| ("-", d));
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
@@ -191,7 +193,11 @@ pub fn show(value: f64) -> String {
         }
         out.push(c);
     }
-    let sign = if out == "0" && rest.is_empty() { "" } else { sign };
+    let sign = if out == "0" && rest.is_empty() {
+        ""
+    } else {
+        sign
+    };
     if rest.is_empty() {
         format!("{sign}{out}")
     } else {
@@ -229,8 +235,21 @@ mod tests {
     #[test]
     fn what_is_not_a_sum_is_left_to_the_search() {
         for text in [
-            "", "42", "chrome", "notepad++", "c++", "1+", "(1+2", "1/0", "x", "of", "3 apples",
-            "2 +* 3", "sqrt", "--", "1 2",
+            "",
+            "42",
+            "chrome",
+            "notepad++",
+            "c++",
+            "1+",
+            "(1+2",
+            "1/0",
+            "x",
+            "of",
+            "3 apples",
+            "2 +* 3",
+            "sqrt",
+            "--",
+            "1 2",
         ] {
             assert_eq!(work_out(text), None, "{text}");
         }

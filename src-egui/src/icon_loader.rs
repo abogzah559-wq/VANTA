@@ -205,10 +205,17 @@ mod tests {
 
     #[test]
     fn shapes_are_grouped_by_collection_each_once() {
-        let ids: Vec<String> = ["mdi:home", "tabler:home", "mdi:account", "mdi:home", "bad id", "a:../x"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
+        let ids: Vec<String> = [
+            "mdi:home",
+            "tabler:home",
+            "mdi:account",
+            "mdi:home",
+            "bad id",
+            "a:../x",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
         let got = by_collection(&ids);
         assert_eq!(got.len(), 2);
         assert_eq!(got["mdi"], ["home", "account"]);
@@ -217,14 +224,21 @@ mod tests {
 
     #[test]
     fn each_collection_is_a_job_of_its_own() {
-        let jobs = split(wants(&["tabler:a", "mdi:b", "odd", "tabler:c", "mdi:d", "logos:e"]));
+        let jobs = split(wants(&[
+            "tabler:a", "mdi:b", "odd", "tabler:c", "mdi:d", "logos:e",
+        ]));
         let ids: Vec<Vec<&str>> = jobs
             .iter()
             .map(|j| j.iter().map(|(i, _)| i.as_str()).collect())
             .collect();
         assert_eq!(
             ids,
-            [vec!["tabler:a", "tabler:c"], vec!["mdi:b", "mdi:d"], vec!["logos:e"], vec!["odd"]]
+            [
+                vec!["tabler:a", "tabler:c"],
+                vec!["mdi:b", "mdi:d"],
+                vec!["logos:e"],
+                vec!["odd"]
+            ]
         );
         assert!(split(Vec::new()).is_empty());
     }
@@ -235,11 +249,21 @@ mod tests {
         let singles = Mutex::new(Vec::new());
         let mut got = Vec::new();
         work(
-            &wants(&["mdi:a", "mdi:kept", "tabler:b", "mdi:c", "mdi:lost", "not an id"]),
+            &wants(&[
+                "mdi:a",
+                "mdi:kept",
+                "tabler:b",
+                "mdi:c",
+                "mdi:lost",
+                "not an id",
+            ]),
             16,
             &|id| (id == "mdi:kept").then(|| SVG.to_owned()),
             &|prefix, names| {
-                asked.lock().unwrap().push((prefix.to_owned(), names.join(",")));
+                asked
+                    .lock()
+                    .unwrap()
+                    .push((prefix.to_owned(), names.join(",")));
                 // The batch brings all but "lost".
                 names
                     .iter()
@@ -259,11 +283,21 @@ mod tests {
         let order: Vec<&str> = got.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(
             order,
-            ["mdi:kept", "mdi:a", "mdi:c", "mdi:lost", "tabler:b", "not an id"]
+            [
+                "mdi:kept",
+                "mdi:a",
+                "mdi:c",
+                "mdi:lost",
+                "tabler:b",
+                "not an id"
+            ]
         );
         assert_eq!(
             *asked.lock().unwrap(),
-            [("mdi".to_owned(), "a,c,lost".to_owned()), ("tabler".to_owned(), "b".to_owned())]
+            [
+                ("mdi".to_owned(), "a,c,lost".to_owned()),
+                ("tabler".to_owned(), "b".to_owned())
+            ]
         );
         // Only what the batch did not bring is asked for alone.
         assert_eq!(*singles.lock().unwrap(), ["mdi:lost"]);
@@ -316,7 +350,11 @@ mod tests {
             },
         );
         assert_eq!(given, 1);
-        assert_eq!(*fetched.lock().unwrap(), 0, "the library is not asked for a closed sheet");
+        assert_eq!(
+            *fetched.lock().unwrap(),
+            0,
+            "the library is not asked for a closed sheet"
+        );
     }
 
     #[test]
@@ -334,7 +372,10 @@ mod tests {
                 true
             },
         );
-        assert_eq!(got[0].thumb.as_ref().unwrap().get_pixel(8, 8).0, [255, 0, 0, 255]);
+        assert_eq!(
+            got[0].thumb.as_ref().unwrap().get_pixel(8, 8).0,
+            [255, 0, 0, 255]
+        );
     }
 
     #[test]

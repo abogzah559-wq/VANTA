@@ -112,7 +112,13 @@ mod tests {
 
     #[test]
     fn dimming_holds_back_more_of_what_is_behind() {
-        let at = |dim| Glass { dim, ..Glass::default() }.light_share();
+        let at = |dim| {
+            Glass {
+                dim,
+                ..Glass::default()
+            }
+            .light_share()
+        };
         assert!(at(0) < at(50) && at(50) < at(100));
         assert!((at(100) - 1.0).abs() < 1e-6);
         assert!(at(0) > 0.0);

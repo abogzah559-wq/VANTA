@@ -176,7 +176,10 @@ pub fn forget() {
 pub fn day_and_minute(start: i64, now: i64, offset: i64) -> (i64, i64) {
     let local = start + offset;
     let today = (now + offset).div_euclid(86_400);
-    (local.div_euclid(86_400) - today, local.rem_euclid(86_400) / 60)
+    (
+        local.div_euclid(86_400) - today,
+        local.rem_euclid(86_400) / 60,
+    )
 }
 
 /// [`day_and_minute`] for now, here.
@@ -210,7 +213,11 @@ mod tests {
     #[test]
     fn a_file_is_read_and_a_missing_one_fails() {
         let path = std::env::temp_dir().join(format!("vanta-cal-test-{}.ics", std::process::id()));
-        std::fs::write(&path, "BEGIN:VEVENT\nDTSTART:20990101T100000Z\nSUMMARY:Far\nEND:VEVENT\n").unwrap();
+        std::fs::write(
+            &path,
+            "BEGIN:VEVENT\nDTSTART:20990101T100000Z\nSUMMARY:Far\nEND:VEVENT\n",
+        )
+        .unwrap();
         let text = load(&Source::File(path.display().to_string())).unwrap();
         assert_eq!(ics::coming(&text, 0, 0, 5)[0].title, "Far");
         let _ = std::fs::remove_file(&path);
@@ -225,7 +232,10 @@ mod tests {
         let now = 100 * day + 22 * 3600;
         let off = 3 * 3600;
         // 23:30 UTC the same day is 02:30 today here.
-        assert_eq!(day_and_minute(100 * day + 23 * 3600 + 1800, now, off), (0, 150));
+        assert_eq!(
+            day_and_minute(100 * day + 23 * 3600 + 1800, now, off),
+            (0, 150)
+        );
         assert_eq!(day_and_minute(101 * day + 22 * 3600, now, off), (1, 60));
         assert_eq!(day_and_minute(100 * day, now, off), (-1, 180));
     }

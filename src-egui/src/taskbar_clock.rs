@@ -296,10 +296,7 @@ pub fn preview_at_right(clock: &Clock, scale: f32) -> Option<(image::RgbaImage, 
 /// The weather as `w` sets it, as it comes out on this PC's taskbar: with
 /// the reading there is, or a fair day when there is none yet. And whether
 /// the taskbar is light.
-pub fn preview_weather(
-    w: &crate::weather::Saved,
-    scale: f32,
-) -> Option<(image::RgbaImage, bool)> {
+pub fn preview_weather(w: &crate::weather::Saved, scale: f32) -> Option<(image::RgbaImage, bool)> {
     use crate::clock_face::{Setting, Type};
     let r = crate::weather::reading().unwrap_or(crate::weather::FAIR);
     let families = w.font.families();
@@ -1138,11 +1135,7 @@ mod win {
                             }
                             let left = (widget.left + widget.right) / 2 < (at.left + at.right) / 2;
                             (
-                                if left {
-                                    widget.left
-                                } else {
-                                    widget.right - w
-                                },
+                                if left { widget.left } else { widget.right - w },
                                 widget.top + ((widget.bottom - widget.top) - h) / 2,
                             )
                         }
@@ -1266,7 +1259,10 @@ mod tests {
         let p = |stick, others: &[(i32, i32)]| place(stick, bar, button, 120, 8, 20, others);
         // Its own end: against the edge, the picture's empty room off-screen.
         let edge = p(Stick::Edge, &all);
-        assert_eq!((edge.x, edge.at_left, edge.moved, edge.taken), (-8, true, false, false));
+        assert_eq!(
+            (edge.x, edge.at_left, edge.moved, edge.taken),
+            (-8, true, false, false)
+        );
         assert_eq!(p(Stick::Left, &all), edge);
         // Where Windows' is.
         assert_eq!(p(Stick::InPlace, &all).x, 12);
@@ -1276,7 +1272,10 @@ mod tests {
         // Without the weather it goes there.
         let free = [sliver, button, tray, apps];
         let right = p(Stick::Right, &free);
-        assert_eq!((right.x, right.at_left, right.moved, right.taken), (2560 - 120 + 8, false, true, false));
+        assert_eq!(
+            (right.x, right.at_left, right.moved, right.taken),
+            (2560 - 120 + 8, false, true, false)
+        );
         // Something real between Windows' clock and the edge: in place.
         let bell = [(0, 40), button, tray];
         let b2 = (52, 172);
@@ -1284,7 +1283,15 @@ mod tests {
         assert_eq!((kept.x, kept.moved), (52, false));
         // A left-to-right Windows mirrors it all.
         let button = (2428, 2548);
-        let edge = place(Stick::Edge, bar, button, 120, 8, 20, &[(2548, 2560), button]);
+        let edge = place(
+            Stick::Edge,
+            bar,
+            button,
+            120,
+            8,
+            20,
+            &[(2548, 2560), button],
+        );
         assert_eq!((edge.x, edge.at_left), (2560 - 120 + 8, false));
     }
 

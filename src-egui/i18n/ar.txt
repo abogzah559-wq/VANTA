@@ -238,7 +238,7 @@ Repeat at most every	التكرار كل
 Revert	تراجع
 Rules	القواعد
 Running	يعمل
-Rust, egui and eframe, sysinfo, WMI, LibreHardwareMonitor and resvg. The icon library in Apps is Iconify's open collections (MIT, Apache 2.0, CC0 and ISC only). Weather data by Open-Meteo.com (CC BY 4.0), places from GeoNames, weather pictures Meteocons by Bas Milius (MIT).	يعتمد على Rust و egui و eframe و sysinfo و WMI و LibreHardwareMonitor و resvg. مكتبة الأيقونات في صفحة «التطبيقات» هي مجموعات Iconify المفتوحة (برخص MIT و Apache 2.0 و CC0 و ISC فقط). بيانات الطقس من Open-Meteo.com (CC BY 4.0)، وأسماء الأماكن من GeoNames، وصور الطقس Meteocons من Bas Milius (MIT).
+Rust, egui and eframe, sysinfo, WMI and resvg. The icon library in Apps is Iconify's open collections (MIT, Apache 2.0, CC0 and ISC only). Weather data by Open-Meteo.com (CC BY 4.0), places from GeoNames, weather pictures Meteocons by Bas Milius (MIT).	يعتمد على Rust و egui و eframe و sysinfo و WMI و resvg. مكتبة الأيقونات في صفحة «التطبيقات» هي مجموعات Iconify المفتوحة (برخص MIT و Apache 2.0 و CC0 و ISC فقط). بيانات الطقس من Open-Meteo.com (CC BY 4.0)، وأسماء الأماكن من GeoNames، وصور الطقس Meteocons من Bas Milius (MIT).
 Save	حفظ
 Save failed: {}	فشل الحفظ: {}
 Saved	تم الحفظ

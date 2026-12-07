@@ -91,31 +91,34 @@ impl PowerMeter {
     /// The first meter that counts a processor package, if the PC has one.
     pub fn open() -> Option<Self> {
         let paths = meter_paths();
-        paths.split(|c| *c == 0).filter(|p| !p.is_empty()).find_map(|path| {
-            let mut name = path.to_vec();
-            name.push(0);
-            // SAFETY: `name` is a NUL-terminated path that outlives the call.
-            let handle = unsafe {
-                CreateFileW(
-                    name.as_ptr(),
-                    GENERIC_READ,
-                    SHARE_READ_WRITE,
-                    std::ptr::null(),
-                    OPEN_EXISTING,
-                    0,
-                    std::ptr::null(),
-                )
-            };
-            if handle == INVALID_HANDLE || handle == 0 {
-                return None;
-            }
-            let meter = Self::describe(handle);
-            if meter.is_none() {
-                // SAFETY: the handle was opened above and is not kept.
-                unsafe { CloseHandle(handle) };
-            }
-            meter
-        })
+        paths
+            .split(|c| *c == 0)
+            .filter(|p| !p.is_empty())
+            .find_map(|path| {
+                let mut name = path.to_vec();
+                name.push(0);
+                // SAFETY: `name` is a NUL-terminated path that outlives the call.
+                let handle = unsafe {
+                    CreateFileW(
+                        name.as_ptr(),
+                        GENERIC_READ,
+                        SHARE_READ_WRITE,
+                        std::ptr::null(),
+                        OPEN_EXISTING,
+                        0,
+                        std::ptr::null(),
+                    )
+                };
+                if handle == INVALID_HANDLE || handle == 0 {
+                    return None;
+                }
+                let meter = Self::describe(handle);
+                if meter.is_none() {
+                    // SAFETY: the handle was opened above and is not kept.
+                    unsafe { CloseHandle(handle) };
+                }
+                meter
+            })
     }
 
     fn describe(handle: isize) -> Option<Self> {
@@ -140,9 +143,8 @@ impl PowerMeter {
     pub fn read(&mut self) -> Option<f64> {
         let mut raw = vec![0u64; self.channels * 2];
         // SAFETY: a `u64` slice seen as its own bytes, for the call below.
-        let bytes = unsafe {
-            std::slice::from_raw_parts_mut(raw.as_mut_ptr().cast::<u8>(), raw.len() * 8)
-        };
+        let bytes =
+            unsafe { std::slice::from_raw_parts_mut(raw.as_mut_ptr().cast::<u8>(), raw.len() * 8) };
         control(self.handle, IOCTL_EMI_GET_MEASUREMENT, bytes)?;
         let now = self.packages.iter().fold((0u64, 0u64), |sum, i| {
             (sum.0.wrapping_add(raw[i * 2]), sum.1.max(raw[i * 2 + 1]))
@@ -163,9 +165,8 @@ impl Drop for PowerMeter {
 fn meter_paths() -> Vec<u16> {
     let mut len = 0u32;
     // SAFETY: `len` is a valid out pointer; a null device means all devices.
-    let sized = unsafe {
-        CM_Get_Device_Interface_List_SizeW(&mut len, &ENERGY_METER, std::ptr::null(), 0)
-    };
+    let sized =
+        unsafe { CM_Get_Device_Interface_List_SizeW(&mut len, &ENERGY_METER, std::ptr::null(), 0) };
     if sized != 0 || len <= 1 {
         return Vec::new();
     }
@@ -223,16 +224,23 @@ fn channel_names(version: u16, metadata: &[u8]) -> Vec<String> {
         // unit (4), maker (32), model (32), revision (2), name size (2).
         return metadata.get(72..).map(wide_text).into_iter().collect();
     }
-    let Some(count) = metadata.get(66..68).map(|b| u16::from_le_bytes([b[0], b[1]])) else {
+    let Some(count) = metadata
+        .get(66..68)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+    else {
         return Vec::new();
     };
     let mut names = Vec::new();
     let mut at = 68usize;
     for _ in 0..count {
         // unit (4), name size (2), then the name.
-        let Some(size) = metadata.get(at + 4..at + 6) else { break };
+        let Some(size) = metadata.get(at + 4..at + 6) else {
+            break;
+        };
         let size = usize::from(u16::from_le_bytes([size[0], size[1]]));
-        let Some(name) = metadata.get(at + 6..at + 6 + size) else { break };
+        let Some(name) = metadata.get(at + 6..at + 6 + size) else {
+            break;
+        };
         names.push(wide_text(name));
         at += 6 + size;
     }
@@ -372,7 +380,10 @@ impl CardSensors {
         } else {
             0
         };
-        Some(Self { handle, max_fan_rpm })
+        Some(Self {
+            handle,
+            max_fan_rpm,
+        })
     }
 
     pub fn read(&self) -> Option<CardReading> {
@@ -417,7 +428,10 @@ mod tests {
     use super::*;
 
     fn wide(s: &str) -> Vec<u8> {
-        s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+        s.encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect()
     }
 
     #[test]
@@ -483,7 +497,10 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(500));
         let w = meter.read().expect("watts");
         assert!((1.0..400.0).contains(&w), "{w} W");
-        let card = CardSensors::open().expect("a card").read().expect("a reading");
+        let card = CardSensors::open()
+            .expect("a card")
+            .read()
+            .expect("a reading");
         let t = card.temp.expect("a temperature");
         assert!((10.0..110.0).contains(&t), "{t} C");
         println!("package {w:.1} W, card {t:.1} C, fan {:?} %", card.fan);

@@ -56,6 +56,10 @@ pub(crate) fn native_options(dcomp_available: bool) -> eframe::NativeOptions {
         .with_decorations(false)
         // No DWM frame behind a transparent window (third_party/egui-winit).
         .with_has_shadow(false)
+        // Never the window in front: it is not seen, and the keyboard must
+        // stay with what the user was doing (a game closing hands the
+        // front back to the window that had it before).
+        .with_active(false)
         .with_taskbar(false);
 
     let wgpu_options = if dcomp_available {

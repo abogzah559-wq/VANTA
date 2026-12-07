@@ -593,6 +593,10 @@ impl eframe::App for TztRigApp {
         #[cfg(windows)]
         if self.hwnd == 0 {
             self.hwnd = win_opacity::find_hwnd(tzt_rig::HOST_TITLE);
+            // Never the window in front: it is not seen, and when a game
+            // closes Windows would hand it the keyboard, where what is
+            // typed next goes nowhere.
+            win_opacity::set_no_activate(self.hwnd);
         }
 
         self.refresh_font_atlas_after_minimize(ui.ctx());
@@ -605,9 +609,8 @@ impl eframe::App for TztRigApp {
                 static WIDGETS: std::sync::Once = std::sync::Once::new();
                 WIDGETS.call_once(|| {
                     self.toggle_widgets_panel();
-                    self.widgets_panel.type_in(
-                        &std::env::var("TZT_RIG_OPEN_WIDGETS").unwrap_or_default(),
-                    );
+                    self.widgets_panel
+                        .type_in(&std::env::var("TZT_RIG_OPEN_WIDGETS").unwrap_or_default());
                 });
             }
             if std::env::var_os("TZT_RIG_OPEN_PANEL").is_some() {
@@ -936,7 +939,7 @@ fn main() {
                 tzt_rig::shell_mods::leave();
                 tzt_rig::taskbar_extras::leave();
                 tzt_rig::window_look::leave();
-                    tzt_rig::widgets::watch::close();
+                tzt_rig::widgets::watch::close();
                 std::process::exit(0);
             });
         }
@@ -1274,7 +1277,7 @@ fn main() {
     tzt_rig::shell_mods::leave();
     tzt_rig::taskbar_extras::leave();
     tzt_rig::window_look::leave();
-                    tzt_rig::widgets::watch::close();
+    tzt_rig::widgets::watch::close();
     debug::append_debug_log(&dir, "shutdown: clean");
     runtime.shutdown_background();
 }

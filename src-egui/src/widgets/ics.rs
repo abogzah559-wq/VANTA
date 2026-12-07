@@ -68,7 +68,9 @@ fn number(text: &str) -> Option<i64> {
 /// whether it is a whole day.
 fn when(value: &str, local_offset: i64) -> Option<(i64, bool)> {
     let value = value.trim();
-    let (date, time) = value.split_once('T').map_or((value, None), |(d, t)| (d, Some(t)));
+    let (date, time) = value
+        .split_once('T')
+        .map_or((value, None), |(d, t)| (d, Some(t)));
     if date.len() != 8 {
         return None;
     }
@@ -85,9 +87,7 @@ fn when(value: &str, local_offset: i64) -> Option<(i64, bool)> {
         // A whole day is this PC's day.
         return Some((day - local_offset, true));
     };
-    let (time, utc) = time
-        .strip_suffix('Z')
-        .map_or((time, false), |t| (t, true));
+    let (time, utc) = time.strip_suffix('Z').map_or((time, false), |t| (t, true));
     if time.len() != 6 {
         return None;
     }
@@ -341,7 +341,11 @@ mod tests {
         // The stand-up is still going; the cancelled one is not shown.
         assert_eq!(
             titles,
-            ["Stand-up, team", "A very long title that is folded over two lines", "Every other week"]
+            [
+                "Stand-up, team",
+                "A very long title that is folded over two lines",
+                "Every other week"
+            ]
         );
         assert_eq!(got[0].place, "Room 2");
         assert!(got[1].all_day && got[1].end - got[1].start == 86_400);
@@ -362,17 +366,24 @@ mod tests {
 
     #[test]
     fn repeats_end_and_skip_days_that_dont_exist() {
-        let monthly = "BEGIN:VEVENT\nDTSTART:20260131T100000Z\nRRULE:FREQ=MONTHLY\nSUMMARY:m\nEND:VEVENT\n";
+        let monthly =
+            "BEGIN:VEVENT\nDTSTART:20260131T100000Z\nRRULE:FREQ=MONTHLY\nSUMMARY:m\nEND:VEVENT\n";
         // After 31 January the next 31st is in March.
         assert_eq!(
             coming(monthly, at(2026, 2, 1, 0, 0), 0, 1)[0].start,
             at(2026, 3, 31, 10, 0)
         );
         let counted = "BEGIN:VEVENT\nDTSTART:20260101T100000Z\nRRULE:FREQ=DAILY;COUNT=3\nSUMMARY:c\nEND:VEVENT\n";
-        assert_eq!(coming(counted, at(2026, 1, 2, 11, 0), 0, 1)[0].start, at(2026, 1, 3, 10, 0));
+        assert_eq!(
+            coming(counted, at(2026, 1, 2, 11, 0), 0, 1)[0].start,
+            at(2026, 1, 3, 10, 0)
+        );
         assert!(coming(counted, at(2026, 1, 4, 0, 0), 0, 1).is_empty());
         let until = "BEGIN:VEVENT\nDTSTART:20260101T100000Z\nRRULE:FREQ=YEARLY;UNTIL=20270601T000000Z\nSUMMARY:u\nEND:VEVENT\n";
-        assert_eq!(coming(until, at(2026, 6, 1, 0, 0), 0, 1)[0].start, at(2027, 1, 1, 10, 0));
+        assert_eq!(
+            coming(until, at(2026, 6, 1, 0, 0), 0, 1)[0].start,
+            at(2027, 1, 1, 10, 0)
+        );
         assert!(coming(until, at(2027, 6, 1, 0, 0), 0, 1).is_empty());
     }
 

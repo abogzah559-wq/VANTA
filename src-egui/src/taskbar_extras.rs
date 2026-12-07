@@ -366,8 +366,8 @@ mod win {
         out
     }
 
-    /// True while a window fills a screen that has a taskbar.
-    fn a_window_fills_a_screen() -> bool {
+    /// The windows filling a screen that has a taskbar.
+    fn windows_filling_a_screen() -> Vec<isize> {
         // SAFETY: read-only window queries.
         unsafe {
             let screens: Vec<isize> = taskbars()
@@ -383,7 +383,8 @@ mod win {
                     .then(|| std::env::var("TZT_RIG_FILL_ONLY").ok())
                     .flatten()
             });
-            all_windows().into_iter().any(|h| {
+            let fills = |h: &HWND| {
+                let h = *h;
                 if let Some(part) = only {
                     let mut buf = [0u16; 128];
                     let n = GetWindowTextW(h, &mut buf).max(0) as usize;
@@ -397,7 +398,12 @@ mod win {
                     && !cloaked(h)
                     && screens
                         .contains(&(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize))
-            })
+            };
+            all_windows()
+                .into_iter()
+                .filter(fills)
+                .map(|h| h.0 as isize)
+                .collect()
         }
     }
 
@@ -429,7 +435,13 @@ mod win {
     pub fn set_hide(on: bool) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         let was = HIDE.swap(on, Ordering::Relaxed);
+        if was != on {
+            // A window made large by its own button gives no notice of
+            // its own: the hub listens to the one in front for it.
+            crate::hub::follow_front_size(on);
+        }
         if was && !on {
+            crate::hub::follow_sizes_of(Vec::new());
             show_again();
         }
         // Called each frame: only the turning on is news.
@@ -461,7 +473,11 @@ mod win {
             .spawn(move || {
                 let look = || {
                     if HIDE.load(Ordering::Relaxed) {
-                        let filled = a_window_fills_a_screen();
+                        let filling = windows_filling_a_screen();
+                        let filled = !filling.is_empty();
+                        // One of them going back to its size is news
+                        // Windows gives no notice of.
+                        crate::hub::follow_sizes_of(filling);
                         let ours = SWITCHED.load(Ordering::Relaxed);
                         if filled && !ours && !auto_hide() {
                             switch(true);

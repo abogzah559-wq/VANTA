@@ -97,7 +97,9 @@ impl Kind {
             Kind::Prayer => "Today's times for the weather's city, worked out on this PC",
             Kind::World => "The time in the cities you choose",
             Kind::Timer => "Work and break rounds, and a stopwatch",
-            Kind::Clipboard => "The last things copied, kept until VANTA closes; password managers are left out",
+            Kind::Clipboard => {
+                "The last things copied, kept until VANTA closes; password managers are left out"
+            }
             Kind::Notes => "A page to jot on, saved as you type",
             Kind::Shelf => "Hold files here and drag them out where they are wanted",
             Kind::Usb => "Remove a USB drive safely",
@@ -459,7 +461,10 @@ mod tests {
         assert!(clipboard::copy_text("vanta clipboard test"));
         std::thread::sleep(std::time::Duration::from_millis(600));
         println!("clipboard: {:?}", clipboard::list());
-        assert_eq!(clipboard::list().first().map(String::as_str), Some("vanta clipboard test"));
+        assert_eq!(
+            clipboard::list().first().map(String::as_str),
+            Some("vanta clipboard test")
+        );
         clipboard::listen(false);
     }
 

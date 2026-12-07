@@ -119,7 +119,11 @@ pub fn options(ui: &mut egui::Ui, dc: &DialogColors) {
     ui.add_space(8.0);
     city_rows(ui, dc, &mut w);
     if w.city.is_some() && weather::reading().is_none() {
-        small(ui, "Waiting for the first reading. It shows on the taskbar as soon as it arrives.", dc.muted);
+        small(
+            ui,
+            "Waiting for the first reading. It shows on the taskbar as soon as it arrives.",
+            dc.muted,
+        );
     }
     if crate::taskbar_clock::weather_has_no_room() {
         small(

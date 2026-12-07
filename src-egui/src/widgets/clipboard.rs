@@ -379,12 +379,8 @@ mod win {
                 // SAFETY: our own window, on its own thread; if it is gone
                 // already the message goes nowhere.
                 unsafe {
-                    let _ = PostMessageW(
-                        Some(HWND(hwnd as *mut _)),
-                        WM_CLOSE,
-                        WPARAM(0),
-                        LPARAM(0),
-                    );
+                    let _ =
+                        PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
             }
         }

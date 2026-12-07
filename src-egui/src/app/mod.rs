@@ -2,7 +2,6 @@
 
 pub(crate) mod background;
 pub(crate) mod capture_panel;
-pub(crate) mod widgets_panel;
 pub(crate) mod desktop_background;
 mod dialogs;
 mod overlay_window;
@@ -13,3 +12,4 @@ pub(crate) mod state;
 pub(crate) mod toast;
 mod tray_actions;
 pub(crate) mod tray_card;
+pub(crate) mod widgets_panel;

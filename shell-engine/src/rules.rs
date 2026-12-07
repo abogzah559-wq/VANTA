@@ -129,7 +129,10 @@ mod tests {
         (
             "([A-Z][A-Za-z0-9]{0,8}\\.){0,2}[A-Z][A-Za-z0-9]{0,10}",
             "([A-Z][A-Za-z0-9_]{0,10})?",
-            proptest::option::of(("[A-Z][A-Za-z.]{0,14}", "[A-Za-z0-9#]([A-Za-z0-9 #,.]{0,10}[A-Za-z0-9#])?")),
+            proptest::option::of((
+                "[A-Z][A-Za-z.]{0,14}",
+                "[A-Za-z0-9#]([A-Za-z0-9 #,.]{0,10}[A-Za-z0-9#])?",
+            )),
             any::<bool>(),
         )
             .prop_map(|(ty, name, filter, direct)| super::Part {

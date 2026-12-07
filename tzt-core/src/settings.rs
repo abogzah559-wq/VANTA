@@ -1809,7 +1809,12 @@ mod tests {
         let (a, b) = (a.as_object().unwrap(), b.as_object().unwrap());
         a.iter()
             .filter(|(k, v)| b.get(*k) != Some(v))
-            .map(|(k, v)| format!("{k}: {v} / {}", b.get(k).unwrap_or(&serde_json::Value::Null)))
+            .map(|(k, v)| {
+                format!(
+                    "{k}: {v} / {}",
+                    b.get(k).unwrap_or(&serde_json::Value::Null)
+                )
+            })
             .collect()
     }
 

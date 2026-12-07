@@ -183,7 +183,11 @@ pub fn name_words(name: &str) -> Vec<String> {
         .collect();
     outside
         .split(|c: char| c.is_whitespace() || matches!(c, '|' | ':' | '-' | '_' | '.' | ','))
-        .map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
+        .map(|w| {
+            w.chars()
+                .filter(|c| c.is_alphanumeric())
+                .collect::<String>()
+        })
         .filter(|w| !w.is_empty() && !NOISE.contains(&w.as_str()) && !is_numeral(w))
         .collect()
 }
@@ -304,7 +308,10 @@ pub(crate) fn fetch(url: &str) -> Result<String, Failed> {
     let mut answer = agent().get(url).call().map_err(|_| Failed::Offline)?;
     let status = answer.status().as_u16();
     if !(200..300).contains(&status) {
-        let said = answer.headers().get("retry-after").and_then(|v| v.to_str().ok());
+        let said = answer
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok());
         let rest = rest_after(status, said);
         if rest > 0 {
             RESTING_UNTIL.store(now() + rest, Ordering::Relaxed);
@@ -561,7 +568,9 @@ mod tests {
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M1 1"/></svg>"#
         );
         assert_eq!(got[0].1, got[1].1, "an alias is its parent's picture");
-        assert!(got[2].1.contains(r#"width="48" height="24" viewBox="-4 2 48 24""#));
+        assert!(got[2]
+            .1
+            .contains(r#"width="48" height="24" viewBox="-4 2 48 24""#));
         for (_, svg) in &got {
             assert!(is_svg(svg));
             assert!(crate::glyph_icon::draw_svg(svg, Some([255, 255, 255]), 32).is_some());
@@ -597,18 +606,26 @@ mod tests {
             steps("OBS Studio (64bit)"),
             ["obs studio (64bit)", "obs studio", "obs"]
         );
-        assert_eq!(
-            steps("Blender 5.1"),
-            ["blender 5.1", "blender"]
-        );
+        assert_eq!(steps("Blender 5.1"), ["blender 5.1", "blender"]);
         assert_eq!(
             steps("Sekiro™ Shadows Die Twice"),
-            ["sekiro™ shadows die twice", "sekiro shadows die twice", "sekiro shadows", "sekiro"]
+            [
+                "sekiro™ shadows die twice",
+                "sekiro shadows die twice",
+                "sekiro shadows",
+                "sekiro"
+            ]
         );
         // A first word too short to mean anything is not searched alone.
         assert_eq!(steps("S H - Chrome"), ["s h - chrome", "s h chrome", "s h"]);
-        assert_eq!(steps("Grand Theft Auto V"), ["grand theft auto v", "grand theft", "grand"]);
-        assert_eq!(steps("ELDEN RING NIGHTREIGN"), ["elden ring nightreign", "elden ring", "elden"]);
+        assert_eq!(
+            steps("Grand Theft Auto V"),
+            ["grand theft auto v", "grand theft", "grand"]
+        );
+        assert_eq!(
+            steps("ELDEN RING NIGHTREIGN"),
+            ["elden ring nightreign", "elden ring", "elden"]
+        );
         // Nothing to search.
         assert!(steps("").is_empty());
         assert!(steps("  ™ ").is_empty());

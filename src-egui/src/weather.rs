@@ -642,7 +642,10 @@ mod tests {
             ..full
         };
         let f = face(&styled, &FAIR, &s).unwrap();
-        assert!(f.body.starts_with("<rect x=\"3.00\""), "the plate is behind");
+        assert!(
+            f.body.starts_with("<rect x=\"3.00\""),
+            "the plate is behind"
+        );
         assert!(f.body.contains("fill=\"#ff0000\"") && f.body.contains("fill=\"#00ff00\""));
         assert!(f.body.contains("font-weight=\"900\"") && f.body.contains("font-weight=\"600\""));
         assert_eq!(f.width, usual.width);

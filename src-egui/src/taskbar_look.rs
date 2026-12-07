@@ -229,7 +229,10 @@ fn part(pct: u8) -> u8 {
 /// A colour shown at `strength` with black over it at `dim`, as the one
 /// colour that looks the same: its alpha and its red, green, blue.
 pub fn wash(colour: Rgb, strength: u8, dim: u8) -> (u8, Rgb) {
-    let (s, d) = (f32::from(strength.min(100)) / 100.0, f32::from(dim.min(100)) / 100.0);
+    let (s, d) = (
+        f32::from(strength.min(100)) / 100.0,
+        f32::from(dim.min(100)) / 100.0,
+    );
     // Black at `d` over the colour at `s`.
     let alpha = d + s * (1.0 - d);
     if alpha <= 0.0 {
@@ -336,7 +339,11 @@ impl TaskbarLook {
                 add(PLATE, "CornerRadius", &corner.to_string());
                 add(PLATE, "Margin", "2,4,2,4");
                 if self.button_border > 0 {
-                    add(PLATE, "BorderThickness", &self.button_border.min(3).to_string());
+                    add(
+                        PLATE,
+                        "BorderThickness",
+                        &self.button_border.min(3).to_string(),
+                    );
                     add(PLATE, "BorderBrush", &argb(shown.saturating_add(40), ink));
                 }
                 add(START, "CornerRadius", &corner.to_string());
@@ -346,7 +353,11 @@ impl TaskbarLook {
                 add(PLATE, "Background", &argb(shown / 4, ink));
                 add(PLATE, "CornerRadius", &corner.to_string());
                 add(PLATE, "Margin", "2,4,2,4");
-                add(PLATE, "BorderThickness", &self.button_border.clamp(1, 3).to_string());
+                add(
+                    PLATE,
+                    "BorderThickness",
+                    &self.button_border.clamp(1, 3).to_string(),
+                );
                 add(PLATE, "BorderBrush", &argb(shown, ink));
                 add(START, "CornerRadius", &corner.to_string());
             }
@@ -440,18 +451,29 @@ mod tests {
             mark: Mark::Hidden,
             ..base.clone()
         };
-        assert_eq!(hidden.rules(), "TaskListButton > Rectangle#RunningIndicator | Opacity=0\n");
+        assert_eq!(
+            hidden.rules(),
+            "TaskListButton > Rectangle#RunningIndicator | Opacity=0\n"
+        );
         let pink = TaskbarLook {
             mark_colour: Some([255, 0, 128]),
             ..base
         };
-        assert_eq!(pink.rules(), "TaskListButton > Rectangle#RunningIndicator | Fill=#FFFF0080\n");
+        assert_eq!(
+            pink.rules(),
+            "TaskListButton > Rectangle#RunningIndicator | Fill=#FFFF0080\n"
+        );
     }
 
     #[test]
     fn a_gradient_is_two_colours_and_glass_frosts_the_window() {
         let look = theme("dusk").unwrap();
-        assert!(look.rules().contains("| Fill=gradient(#D918142C,#D9462456)\n"), "{}", look.rules());
+        assert!(
+            look.rules()
+                .contains("| Fill=gradient(#D918142C,#D9462456)\n"),
+            "{}",
+            look.rules()
+        );
         assert_eq!(theme("glass").unwrap().effect(), "acrylic");
         assert_eq!(theme("midnight").unwrap().effect(), "clear");
     }
@@ -474,13 +496,32 @@ mod tests {
 
     fn any_look() -> impl Strategy<Value = TaskbarLook> {
         (
-            (0u8..5, any::<[u8; 3]>(), any::<[u8; 3]>(), any::<u8>(), any::<u8>(), any::<bool>()),
+            (
+                0u8..5,
+                any::<[u8; 3]>(),
+                any::<[u8; 3]>(),
+                any::<u8>(),
+                any::<u8>(),
+                any::<bool>(),
+            ),
             (any::<u8>(), any::<u8>()),
-            (0u8..5, any::<u8>(), any::<u8>(), any::<u8>(), proptest::option::of(any::<[u8; 3]>())),
+            (
+                0u8..5,
+                any::<u8>(),
+                any::<u8>(),
+                any::<u8>(),
+                proptest::option::of(any::<[u8; 3]>()),
+            ),
             (any::<bool>(), proptest::option::of(any::<[u8; 3]>())),
         )
             .prop_map(|(b, bar, btn, m)| TaskbarLook {
-                back: [Back::Windows, Back::Clear, Back::Glass, Back::Colour, Back::Gradient][b.0 as usize],
+                back: [
+                    Back::Windows,
+                    Back::Clear,
+                    Back::Glass,
+                    Back::Colour,
+                    Back::Gradient,
+                ][b.0 as usize],
                 back_colour: b.1,
                 back_colour2: b.2,
                 back_strength: b.3,
@@ -488,8 +529,13 @@ mod tests {
                 line: b.5,
                 bar_corner: bar.0,
                 bar_inset: bar.1,
-                button: [Button::Windows, Button::None, Button::Square, Button::Pill, Button::Outline]
-                    [btn.0 as usize],
+                button: [
+                    Button::Windows,
+                    Button::None,
+                    Button::Square,
+                    Button::Pill,
+                    Button::Outline,
+                ][btn.0 as usize],
                 button_corner: btn.1,
                 button_border: btn.2,
                 button_opacity: btn.3,

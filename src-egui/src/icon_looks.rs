@@ -980,8 +980,14 @@ mod tests {
         // A deep blue: lighter, still blue, just past the line.
         let blue = readable([10.0, 10.0, 160.0], dark);
         assert!(contrast(blue, dark) >= MIN_CONTRAST);
-        assert!(contrast(blue, dark) < MIN_CONTRAST + 0.3, "no further than needed");
-        assert!(blue[2] > blue[0] + 60.0 && blue[2] > blue[1] + 60.0, "{blue:?}");
+        assert!(
+            contrast(blue, dark) < MIN_CONTRAST + 0.3,
+            "no further than needed"
+        );
+        assert!(
+            blue[2] > blue[0] + 60.0 && blue[2] > blue[1] + 60.0,
+            "{blue:?}"
+        );
         // On a light ground the same rule darkens.
         let light = [230.0, 230.0, 235.0];
         let yellow = readable([250.0, 240.0, 120.0], light);
@@ -998,16 +1004,32 @@ mod tests {
     fn hard_icons_stay_readable_in_every_dark_look() {
         let hard: [(&str, RgbaImage); 6] = [
             ("a black logo", free([0, 0, 0], [0, 0, 0], 0.0, 64)),
-            ("a dark grey logo", free([38, 38, 40], [38, 38, 40], 0.0, 64)),
+            (
+                "a dark grey logo",
+                free([38, 38, 40], [38, 38, 40], 0.0, 64),
+            ),
             ("a navy logo", free([8, 12, 70], [8, 12, 70], 0.0, 64)),
-            ("a black logo with a thin white edge", free([0, 0, 0], [255, 255, 255], 2.0, 64)),
-            ("a deep blue symbol on a black tile", tile_of([0, 0, 0], [0, 0, 150], 64)),
-            ("a deep purple symbol on a white tile", tile_of([255, 255, 255], [60, 0, 110], 64)),
+            (
+                "a black logo with a thin white edge",
+                free([0, 0, 0], [255, 255, 255], 2.0, 64),
+            ),
+            (
+                "a deep blue symbol on a black tile",
+                tile_of([0, 0, 0], [0, 0, 150], 64),
+            ),
+            (
+                "a deep purple symbol on a white tile",
+                tile_of([255, 255, 255], [60, 0, 110], 64),
+            ),
         ];
         for (name, img) in &hard {
             for mode in DARK_LOOKS {
                 for (hue, strength) in [(0.0, 1.0), (0.66, 1.0), (0.66, 0.2), (0.3, 0.0)] {
-                    let look = Look { mode, hue, strength };
+                    let look = Look {
+                        mode,
+                        hue,
+                        strength,
+                    };
                     let out = restyle(img, &look);
                     if tile_colour(img).is_some() {
                         let (rim, mid) = (rgb(out.get_pixel(1, 32)), rgb(out.get_pixel(32, 32)));
@@ -1035,7 +1057,12 @@ mod tests {
             if x < 12 && y < 12 {
                 Rgba([10, 10, 10, 255])
             } else {
-                Rgba([200, (x * 3) as u8, (y * 3) as u8, if (x + y) % 9 == 0 { 0 } else { 255 }])
+                Rgba([
+                    200,
+                    (x * 3) as u8,
+                    (y * 3) as u8,
+                    if (x + y) % 9 == 0 { 0 } else { 255 },
+                ])
             }
         });
         assert!(tile_colour(&art).is_none());
@@ -1047,7 +1074,10 @@ mod tests {
             },
         );
         for (a, b) in art.pixels().zip(out.pixels()) {
-            assert!(luminance(rgb(b)) <= luminance(rgb(a)) + 0.01, "{a:?} became {b:?}");
+            assert!(
+                luminance(rgb(b)) <= luminance(rgb(a)) + 0.01,
+                "{a:?} became {b:?}"
+            );
         }
         // A lift keeps light and shade apart: the white edge of a black
         // logo stays lighter than its body.
@@ -1076,13 +1106,29 @@ mod tests {
             let Ok(img) = image::open(entry.path()) else {
                 continue;
             };
-            let img = image::imageops::resize(&img.to_rgba8(), 96, 96, image::imageops::FilterType::Triangle);
+            let img = image::imageops::resize(
+                &img.to_rgba8(),
+                96,
+                96,
+                image::imageops::FilterType::Triangle,
+            );
             seen += 1;
             for mode in DARK_LOOKS {
-                let out = restyle(&img, &Look { mode, hue: 0.66, strength: 0.9 });
+                let out = restyle(
+                    &img,
+                    &Look {
+                        mode,
+                        hue: 0.66,
+                        strength: 0.9,
+                    },
+                );
                 if tile_colour(&img).is_none() && seen_share(&out) < READABLE_SHARE {
                     weak += 1;
-                    println!("{} in {mode:?}: {:.2}", entry.path().display(), seen_share(&out));
+                    println!(
+                        "{} in {mode:?}: {:.2}",
+                        entry.path().display(),
+                        seen_share(&out)
+                    );
                 }
             }
         }

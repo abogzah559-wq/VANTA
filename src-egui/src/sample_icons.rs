@@ -76,7 +76,10 @@ mod tests {
             assert_eq!(rim[3], 255, "{kind}");
             let colour = icon_looks::main_colour(img).expect("a colour");
             assert!(
-                rim.0[..3].iter().zip(colour).all(|(a, b)| a.abs_diff(b) <= 6),
+                rim.0[..3]
+                    .iter()
+                    .zip(colour)
+                    .all(|(a, b)| a.abs_diff(b) <= 6),
                 "{kind}: {rim:?} against {colour:?}"
             );
             let white = img

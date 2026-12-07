@@ -56,7 +56,6 @@ struct BaseBoardInfo {
     product: Option<String>,
 }
 
-
 #[cfg(windows)]
 #[derive(Deserialize, Debug)]
 #[serde(rename = "Win32_PhysicalMemory")]

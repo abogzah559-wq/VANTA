@@ -1,8 +1,49 @@
 # Third-party notices
 
-VANTA is written from scratch. Where code or an idea came from another
-project, it is named here with its licence.
+VANTA is written for this project. Where code, data or an idea came from
+somewhere else, it is named here with its licence. The licences of the Rust
+libraries VANTA is built with are collected by `cargo xtask notices` into
+`THIRD-PARTY-NOTICES.txt`, which ships with the app.
 
+## RIGStats
+
+VANTA started from RIGStats 1.54.0 (https://github.com/dvalfrid/rigstats)
+by Daniel Valfridsson, under the MIT licence. Its copyright line is kept in
+[LICENSE](LICENSE).
+
+## PawnIO
+
+The processor's temperature and power are read through the PawnIO driver
+(https://pawnio.eu), which the installer offers as an optional choice and
+installs with PawnIO's own, unmodified setup. Two signed modules from
+PawnIO.Modules (https://github.com/namazso/PawnIO.Modules, `IntelMSR.bin`
+and `AMDFamily17.bin`, LGPL-2.1-or-later) are used unmodified; they can be
+replaced with any compatible build.
+
+## Iconify
+
+The icon library in Apps searches the open icon collections published by
+Iconify (https://iconify.design) and fetches an icon's shape from Iconify's
+public API when it is shown. Only collections under MIT, Apache-2.0, CC0-1.0
+or ISC are offered. The list of their icons' names ships with the app
+(`assets/icon-names.zip`); each icon stays under its collection's licence.
+
+## Open-Meteo and GeoNames
+
+The weather piece uses weather data by Open-Meteo.com
+(https://open-meteo.com/), licensed under CC BY 4.0, for a city found
+through Open-Meteo's search, whose location data is based on GeoNames
+(https://www.geonames.org, CC BY 4.0).
+
+## Meteocons
+
+The weather pictures in `src-egui/assets/weather/` are Meteocons by Bas
+Milius (https://github.com/basmilius/weather-icons), under the MIT licence.
+
+## opentaskbar
+
+The dock (`src-egui/src/bin/dock.rs`) follows the idea of opentaskbar (MIT).
+No code was taken from it.
 ## Lucent
 
 Parts of VANTA's widgets panel are adapted from Lucent

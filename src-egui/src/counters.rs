@@ -54,7 +54,12 @@ pub fn count_input(ctx: &eframe::egui::Context, window: &'static str) {
                 "{window} frame: focused {:?} minimized {:?} outer {:?} inner {:?}",
                 v.focused,
                 v.minimized,
-                v.outer_rect.map(|r| (r.min.x as i32, r.min.y as i32, r.width() as i32, r.height() as i32)),
+                v.outer_rect.map(|r| (
+                    r.min.x as i32,
+                    r.min.y as i32,
+                    r.width() as i32,
+                    r.height() as i32
+                )),
                 v.inner_rect.map(|r| (r.width() as i32, r.height() as i32)),
             )
         });

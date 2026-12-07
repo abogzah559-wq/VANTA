@@ -1126,9 +1126,12 @@ pub fn draw_overlay(
     let inset = content_inset(look);
     let gap = edge_space(look);
     let text_w = block.x + 2.0 * inset.x;
-    let held_id = ui
-        .scope_id()
-        .with(("overlay_bg_held", cells.len(), columns, font_id.size.to_bits()));
+    let held_id = ui.scope_id().with((
+        "overlay_bg_held",
+        cells.len(),
+        columns,
+        font_id.size.to_bits(),
+    ));
     let now = ui.input(|i| i.time);
     let want_w = text_w.min(area.width());
     let held = ui.ctx().data_mut(|d| {
@@ -1136,9 +1139,9 @@ pub fn draw_overlay(
         *held = held_width(*held, want_w, now);
         held.0
     });
-    let eased_w =
-        ui.ctx()
-            .animate_value_with_time(ui.scope_id().with("overlay_bg_w"), held, 0.12);
+    let eased_w = ui
+        .ctx()
+        .animate_value_with_time(ui.scope_id().with("overlay_bg_w"), held, 0.12);
     let bg_w = eased_w.max(grow.x).min(area.width());
     let text_h = block.y + 2.0 * inset.y;
     let x = if anchor.contains("right") {

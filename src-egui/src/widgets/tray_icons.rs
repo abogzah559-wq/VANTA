@@ -207,8 +207,14 @@ mod tests {
     #[test]
     fn an_icon_is_called_by_its_tooltip_or_its_program() {
         assert_eq!(title("Steam\nOnline", r"C:\x\steam.exe"), "Steam");
-        assert_eq!(title("  ", r"C:\Program Files\Foo\Foo Helper.exe"), "Foo Helper");
-        assert_eq!(title("", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Bar\bar.exe"), "bar");
+        assert_eq!(
+            title("  ", r"C:\Program Files\Foo\Foo Helper.exe"),
+            "Foo Helper"
+        );
+        assert_eq!(
+            title("", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Bar\bar.exe"),
+            "bar"
+        );
         assert_eq!(title("", ""), "");
         assert_eq!(file_of(r"{GUID}\Bar\bar.exe"), "bar.exe");
     }

@@ -643,6 +643,105 @@ mod tests {
         assert!(clashes.is_empty(), "{}", clashes.join("\n"));
     }
 
+    /// Every tweak that only changes the signed-in user's own values, on
+    /// this PC: turned on, read back from Windows, turned off, and every
+    /// value compared with what was there before. One that is already on
+    /// is left alone. Run by hand:
+    /// `cargo test -p tzt-core --lib on_this_pc -- --ignored --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "changes this PC's own settings for a moment"]
+    fn user_tweaks_go_on_and_come_back_on_this_pc() {
+        let dir = tempfile::tempdir().unwrap();
+        let eleven = match sys::read(
+            Hive::Machine,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "CurrentBuildNumber",
+        ) {
+            Val::Sz(build) => build.trim().parse::<u32>().is_ok_and(|b| b >= 22000),
+            _ => false,
+        };
+        // The page leaves out what is for the other Windows.
+        let other = if eleven {
+            "(Windows 10)"
+        } else {
+            "(Windows 11)"
+        };
+        let mut bad = Vec::new();
+        let mut done = 0;
+        for t in catalog::all() {
+            if t.title.contains(other) {
+                println!("not here   {}", t.id);
+                continue;
+            }
+            let values: Vec<(Hive, &str, &str, Val)> = t
+                .ops
+                .iter()
+                .filter_map(|op| match op {
+                    Op::Reg {
+                        hive: Hive::User,
+                        path,
+                        name,
+                        on,
+                        ..
+                    } => Some((Hive::User, *path, *name, on.clone())),
+                    _ => None,
+                })
+                .collect();
+            if t.check.is_some() || values.len() != t.ops.len() {
+                // The whole PC's settings, services and commands are only read
+                // here; they are changed on a test machine.
+                let reads = match is_on(&t) {
+                    Some(true) => "reads on",
+                    Some(false) => "reads off",
+                    None => "cannot be read",
+                };
+                println!("elsewhere  {} ({reads})", t.id);
+                continue;
+            }
+            // One that is on here already is tried the other way round:
+            // off, then on again.
+            let Some(was_on) = is_on(&t) else {
+                bad.push(format!("{}: cannot be read", t.id));
+                continue;
+            };
+            let before: Vec<Val> = values
+                .iter()
+                .map(|(h, p, n, _)| sys::read(*h, p, n))
+                .collect();
+            let mut failed = apply(dir.path(), &[(t.id.to_owned(), !was_on)]);
+            let changed = is_on(&t) == Some(!was_on);
+            failed.extend(apply(dir.path(), &[(t.id.to_owned(), was_on)]));
+            let mut back = true;
+            for ((h, p, n, _), was) in values.iter().zip(&before) {
+                if sys::read(*h, p, n) != *was {
+                    back = false;
+                    let _ = sys::write(*h, p, n, was);
+                }
+            }
+            if changed && back && failed.is_empty() {
+                done += 1;
+                println!(
+                    "ok         {} ({})",
+                    t.id,
+                    if was_on {
+                        "off and on again"
+                    } else {
+                        "on and off again"
+                    }
+                );
+            } else {
+                bad.push(format!(
+                    "{}: changed {changed}, back {back}, {}",
+                    t.id,
+                    failed.join("; ")
+                ));
+            }
+        }
+        println!("{done} changed and came back");
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
     #[test]
     fn user_only_tweaks_need_no_admin() {
         let t = catalog::find("show_file_extensions").unwrap();

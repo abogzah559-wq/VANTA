@@ -101,6 +101,24 @@ fn tell(f: impl FnOnce()) {
     }
 }
 
+/// Has the hub also say when the window in front is made large or goes
+/// back to its own size (asked for only by what needs it: it is heard
+/// from that one window, and never from a game).
+pub fn follow_front_size(on: bool) {
+    #[cfg(windows)]
+    win::follow_front_size(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// The same for these windows, wherever they are (none: an empty list).
+pub fn follow_sizes_of(windows: Vec<isize>) {
+    #[cfg(windows)]
+    win::follow_sizes_of(windows);
+    #[cfg(not(windows))]
+    let _ = windows;
+}
+
 fn window_changed() {
     crate::counters::count("hub: window change");
     for f in MOVES.lock_safe().iter() {
@@ -213,13 +231,14 @@ mod win {
         GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_NEW, ABN_FULLSCREENAPP, APPBARDATA};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
-        GetWindowThreadProcessId, KillTimer, RegisterClassW, RegisterShellHookWindow,
-        RegisterWindowMessageW, SetTimer, EVENT_SYSTEM_FOREGROUND, MSG, WINEVENT_OUTOFCONTEXT,
-        WM_APP, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+        GetWindowThreadProcessId, IsZoomed, KillTimer, PostMessageW, RegisterClassW,
+        RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, EVENT_OBJECT_LOCATIONCHANGE,
+        EVENT_SYSTEM_FOREGROUND, MSG, WINEVENT_OUTOFCONTEXT, WM_APP, WM_SETTINGCHANGE, WM_TIMER,
+        WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
     };
 
     /// The app bar notice's message.
@@ -236,6 +255,120 @@ mod win {
     /// The number Windows gave the "taskbar made again" broadcast.
     static TASKBAR_MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+    /// Asks the hub's thread to listen again for the sizes it follows.
+    const SIZE_AGAIN: u32 = WM_APP + 2;
+    /// Somebody wants to hear when the window in front is made large or
+    /// goes back to its size (Windows gives no notice of its own for that).
+    static FOLLOW_SIZE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    /// Other windows to hear the same of (the ones filling a screen now).
+    static FOLLOW_TOO: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+    /// The window in front, when it is to be listened to (0: not).
+    static FRONT_WINDOW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+    /// The windows listened to: the window, its listener, whether it was
+    /// large when last seen. Only the hub's thread changes the list.
+    static SIZES: Mutex<Vec<(isize, isize, bool)>> = Mutex::new(Vec::new());
+
+    fn ask_again() {
+        let hwnd = window();
+        if !hwnd.is_invalid() {
+            // SAFETY: a message posted to the hub's own window.
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), SIZE_AGAIN, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    pub fn follow_front_size(on: bool) {
+        if FOLLOW_SIZE.swap(on, std::sync::atomic::Ordering::Relaxed) != on {
+            ask_again();
+        }
+    }
+
+    pub fn follow_sizes_of(windows: Vec<isize>) {
+        let mut too = FOLLOW_TOO.lock_safe();
+        if *too != windows {
+            *too = windows;
+            drop(too);
+            ask_again();
+        }
+    }
+
+    /// Listens to the window in front (while that is asked for and it is
+    /// not a game) and to the windows named, each on its own thread only:
+    /// nothing is heard from the rest of the PC, nor from a game.
+    fn listen_for_sizes() {
+        let mut want: Vec<isize> = FOLLOW_TOO.lock_safe().clone();
+        let front = FRONT_WINDOW.load(std::sync::atomic::Ordering::Relaxed);
+        if front != 0 && !want.contains(&front) {
+            want.push(front);
+        }
+        let mut sizes = SIZES.lock_safe();
+        // SAFETY: hooks this thread made are taken away; the new ones are
+        // out of context (nothing is loaded into the other program) and
+        // each hears one thread of one program.
+        unsafe {
+            sizes.retain(|(w, hook, _)| {
+                let keep = want.contains(w);
+                if !keep {
+                    let _ = UnhookWinEvent(HWINEVENTHOOK(*hook as *mut _));
+                }
+                keep
+            });
+            for w in want {
+                if sizes.iter().any(|(have, ..)| *have == w) {
+                    continue;
+                }
+                let hwnd = HWND(w as *mut _);
+                let mut pid = 0u32;
+                let thread = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if thread == 0 || pid == 0 || pid == GetCurrentProcessId() {
+                    continue;
+                }
+                let hook = SetWinEventHook(
+                    EVENT_OBJECT_LOCATIONCHANGE,
+                    EVENT_OBJECT_LOCATIONCHANGE,
+                    None,
+                    Some(on_size),
+                    pid,
+                    thread,
+                    WINEVENT_OUTOFCONTEXT,
+                );
+                if !hook.is_invalid() {
+                    sizes.push((w, hook.0 as isize, IsZoomed(hwnd).as_bool()));
+                }
+            }
+        }
+    }
+
+    unsafe extern "system" fn on_size(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        hwnd: HWND,
+        object: i32,
+        child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        crate::counters::count("hub: size notice");
+        // The window itself, not its parts or the pointer.
+        if object != 0 || child != 0 {
+            return;
+        }
+        let changed = {
+            let mut sizes = SIZES.lock_safe();
+            let Some(seen) = sizes.iter_mut().find(|(w, ..)| *w == hwnd.0 as isize) else {
+                return;
+            };
+            // SAFETY: a plain question about a window (gone: not large).
+            let large = unsafe { IsZoomed(hwnd) }.as_bool();
+            // Moved or sized without becoming large or leaving it: not news.
+            std::mem::replace(&mut seen.2, large) != large
+        };
+        if changed {
+            crate::counters::count("hub: a window large or not");
+            super::window_changed();
+        }
+    }
     /// The name that came with a changed setting (none: empty).
     fn setting_name(lp: LPARAM) -> String {
         if lp.0 == 0 {
@@ -310,6 +443,8 @@ mod win {
         }
         // SAFETY: no arguments.
         if pid == 0 || pid == unsafe { GetCurrentProcessId() } {
+            FRONT_WINDOW.store(0, std::sync::atomic::Ordering::Relaxed);
+            listen_for_sizes();
             publish(Front::default());
             return;
         }
@@ -319,7 +454,14 @@ mod win {
             && SETTINGS
                 .get()
                 .is_some_and(|s| s.lock_safe().game_profiles.iter().any(|g| g.exe == exe));
-        publish(if is_game(&exe, fills, profile) {
+        let game = is_game(&exe, fills, profile);
+        let follow = FOLLOW_SIZE.load(std::sync::atomic::Ordering::Relaxed) && !game;
+        FRONT_WINDOW.store(
+            if follow { hwnd.0 as isize } else { 0 },
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        listen_for_sizes();
+        publish(if game {
             Front {
                 game: true,
                 pid,
@@ -390,6 +532,10 @@ mod win {
             }
             m if m != 0 && m == TASKBAR_MADE.load(std::sync::atomic::Ordering::Relaxed) => {
                 announce(&News::Taskbar);
+                LRESULT(0)
+            }
+            SIZE_AGAIN => {
+                look();
                 LRESULT(0)
             }
             WM_TIMER if wp.0 == LOOK_AGAIN => {

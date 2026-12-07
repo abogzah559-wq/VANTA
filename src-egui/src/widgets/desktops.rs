@@ -45,7 +45,12 @@ pub fn id_key(b: &[u8; 16]) -> String {
 /// Where `current` is in the packed list of ids (the first when unknown).
 pub fn current_index(ids: &[u8], current: Option<&[u8]>) -> usize {
     current
-        .and_then(|c| ids.as_chunks::<16>().0.iter().position(|id| id.as_slice() == c))
+        .and_then(|c| {
+            ids.as_chunks::<16>()
+                .0
+                .iter()
+                .position(|id| id.as_slice() == c)
+        })
         .unwrap_or(0)
 }
 
@@ -171,7 +176,9 @@ mod win {
     fn chord(keys: &[VIRTUAL_KEY]) -> bool {
         let send = |inputs: &[INPUT]| {
             // SAFETY: whole INPUT structures and their size.
-            unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) as usize == inputs.len() }
+            unsafe {
+                SendInput(inputs, std::mem::size_of::<INPUT>() as i32) as usize == inputs.len()
+            }
         };
         if !send(&[key(VK_LCONTROL, false), key(VK_LWIN, false)]) {
             // One of the two may have gone down: neither is left held.

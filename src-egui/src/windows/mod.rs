@@ -7,8 +7,6 @@ pub mod apps_store;
 pub mod apps_suggest;
 pub mod capture_page;
 pub mod clock_ui;
-pub mod weather_ui;
-pub mod widgets_ui;
 pub mod control;
 pub mod display_page;
 pub mod history;
@@ -23,6 +21,8 @@ pub mod tour;
 pub mod tweaks_page;
 pub mod ui_kit;
 pub mod updater;
+pub mod weather_ui;
+pub mod widgets_ui;
 
 use std::sync::{Arc, Mutex};
 
@@ -112,7 +112,7 @@ fn is_safe_link(url: &str) -> bool {
 
 /// Debug builds only: `TZT_RIG_OPEN=control:<page>`, `settings:<page>`,
 /// `about`, `status`, `updates` or `history` opens that dialog at start-up, so a page can be screenshotted without
-/// clicking through the tray (`/verifier-gui`). Pages are the sidebar's
+/// clicking through the tray. Pages are the sidebar's
 /// names in lower case, e.g. `control:overview`, `settings:display`.
 pub fn dev_open_request() -> Option<OpenRequest> {
     if !cfg!(debug_assertions) {

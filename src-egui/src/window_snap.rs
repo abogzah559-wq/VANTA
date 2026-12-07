@@ -769,11 +769,13 @@ mod tests {
 
     fn rect() -> impl proptest::strategy::Strategy<Value = Rect> {
         use proptest::prelude::*;
-        (-3000i32..3000, -3000i32..3000, 1i32..2500, 1i32..2500).prop_map(|(left, top, w, h)| Rect {
-            left,
-            top,
-            right: left + w,
-            bottom: top + h,
+        (-3000i32..3000, -3000i32..3000, 1i32..2500, 1i32..2500).prop_map(|(left, top, w, h)| {
+            Rect {
+                left,
+                top,
+                right: left + w,
+                bottom: top + h,
+            }
         })
     }
 

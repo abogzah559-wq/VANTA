@@ -120,8 +120,9 @@ mod win {
                 for id in &ids {
                     ILFree(Some(*id));
                 }
-                let data: Option<IDataObject> =
-                    array.ok().and_then(|a| a.BindToHandler(None, &BHID_DataObject).ok());
+                let data: Option<IDataObject> = array
+                    .ok()
+                    .and_then(|a| a.BindToHandler(None, &BHID_DataObject).ok());
                 if let Some(data) = data {
                     let source: IDropSource = Source.into();
                     let mut effect = DROPEFFECT::default();
@@ -161,7 +162,15 @@ mod tests {
         assert_eq!(shelf, [b.clone(), a.clone()]);
         // Dropped again: moved to the top, not kept twice. A file that
         // isn't there is not kept.
-        add(&mut shelf, &[a.to_uppercase(), dir.join("gone").display().to_string(), String::new()], 10);
+        add(
+            &mut shelf,
+            &[
+                a.to_uppercase(),
+                dir.join("gone").display().to_string(),
+                String::new(),
+            ],
+            10,
+        );
         assert_eq!(shelf.len(), 2);
         assert!(shelf[0].eq_ignore_ascii_case(&a));
         add(&mut shelf, std::slice::from_ref(&c), 2);

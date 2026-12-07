@@ -102,7 +102,10 @@ impl Saved {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = tzt_core::settings::write_whole(p, serde_json::to_vec_pretty(self).unwrap_or_default());
+            let _ = tzt_core::settings::write_whole(
+                p,
+                serde_json::to_vec_pretty(self).unwrap_or_default(),
+            );
         }
     }
 
@@ -175,7 +178,10 @@ fn remember_applied(saved: &Saved) {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = tzt_core::settings::write_whole(p, serde_json::to_vec_pretty(saved).unwrap_or_default());
+        let _ = tzt_core::settings::write_whole(
+            p,
+            serde_json::to_vec_pretty(saved).unwrap_or_default(),
+        );
     }
 }
 
@@ -229,7 +235,8 @@ fn save_befores(b: &BTreeMap<String, Before>) {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = tzt_core::settings::write_whole(p, serde_json::to_vec_pretty(b).unwrap_or_default());
+        let _ =
+            tzt_core::settings::write_whole(p, serde_json::to_vec_pretty(b).unwrap_or_default());
     }
 }
 
@@ -1221,9 +1228,8 @@ fn drop_frame(img: &mut RgbaImage) {
         return;
     }
     let in_band = |x: u32, y: u32| x < BAND || y < BAND || x >= w - BAND || y >= h - BAND;
-    let in_middle = |x: u32, y: u32| {
-        (w / 4..w - w / 4).contains(&x) && (h / 4..h - h / 4).contains(&y)
-    };
+    let in_middle =
+        |x: u32, y: u32| (w / 4..w - w / 4).contains(&x) && (h / 4..h - h / 4).contains(&y);
     let mut line = false;
     for (x, y, p) in img.enumerate_pixels() {
         if p[3] <= 8 || in_middle(x, y) {

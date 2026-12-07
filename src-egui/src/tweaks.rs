@@ -606,10 +606,19 @@ pub fn set_hide_start(on: bool) {
     let _ = on;
 }
 
-/// Windows' build number (22000 and up is Windows 11), read once.
+/// Windows' build number (22000 and up is Windows 11), read once. A debug
+/// build can be shown as another Windows (`TZT_RIG_AS_BUILD=19045`), to see
+/// which options that Windows gets; nothing should be applied that way.
 pub fn windows_build() -> u32 {
     static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *BUILD.get_or_init(|| {
+        #[cfg(debug_assertions)]
+        if let Some(b) = std::env::var("TZT_RIG_AS_BUILD")
+            .ok()
+            .and_then(|b| b.parse().ok())
+        {
+            return b;
+        }
         #[cfg(windows)]
         {
             use winreg::enums::HKEY_LOCAL_MACHINE;

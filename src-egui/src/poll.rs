@@ -226,8 +226,8 @@ pub struct PollStats {
     pub uptime_secs: u64,
     pub hostname: String,
     pub cpu_model: String,
-    pub model_name: String,   // product model, e.g. "ROG GM700TZ"
-    pub gpu_name: String,     // GPU display name, e.g. "AMD Radeon RX 9070 XT"
+    pub model_name: String, // product model, e.g. "ROG GM700TZ"
+    pub gpu_name: String,   // GPU display name, e.g. "AMD Radeon RX 9070 XT"
     // Meta
     pub sensors_connected: bool,
 }
@@ -547,7 +547,11 @@ pub async fn poll_loop(
         &dir,
         &format!(
             "windows sensors: power meter {}, card {}",
-            if power_meter.is_some() { "found" } else { "none" },
+            if power_meter.is_some() {
+                "found"
+            } else {
+                "none"
+            },
             match (&nvml, &card_sensors) {
                 (Some(_), _) => "from NVML",
                 (None, Some(_)) => "from the display driver",

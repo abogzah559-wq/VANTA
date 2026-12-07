@@ -397,58 +397,12 @@ fn collect_and_open_diagnostics_impl(dir: &Path) -> std::io::Result<PathBuf> {
         .unwrap_or_else(|_| "(failed to enumerate displays)".to_string())
     };
 
-    let sidecar_log = std::fs::read(
-        PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.vanta.app")
-            .join("vanta-service.log"),
-    )
-    .unwrap_or_else(|_| b"(sidecar log not found)".to_vec());
-
-    let sensor_tree = std::fs::read(
-        PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.vanta.app")
-            .join("sensor-tree.txt"),
-    )
-    .unwrap_or_else(|_| b"(sensor-tree.txt not found)".to_vec());
-
-    // Written by the service at start (#212): the lighting devices it drives,
-    // with firmware / config tables / LampArray layout, and every HID
-    // collection on the machine — so a user's export is enough to add or
-    // fix support for their board, monitor or keyboard.
-    let lighting_devices = std::fs::read(
-        PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.vanta.app")
-            .join("lighting-devices.json"),
-    )
-    .unwrap_or_else(|_| b"(lighting-devices.json not found)".to_vec());
-
-    // Written by the service at start (#210): what NVML reports for each
-    // NVIDIA GPU — raw power limits and whether it is offered.
-    let gpu_power = std::fs::read(
-        PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.vanta.app")
-            .join("gpu-power.json"),
-    )
-    .unwrap_or_else(|_| b"(gpu-power.json not found)".to_vec());
-
     let install_log = std::fs::read(
         PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
             .join("com.vanta.app")
             .join("vanta-install.log"),
     )
     .unwrap_or_else(|_| b"(install log not found)".to_vec());
-
-    // Control Center (#187) profile store. The control pipe's own log lines
-    // already land in `vanta-service.log` (shared `SidecarLog` writer on
-    // the service side, see `sensor-sidecar/Control/SidecarLog.cs`), so
-    // that's covered by the existing `sidecar_log` entry above — no separate
-    // control-log entry needed.
-    let profiles_json = std::fs::read(
-        PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()))
-            .join("com.vanta.app")
-            .join("profiles.json"),
-    )
-    .unwrap_or_else(|_| b"(profiles.json not found)".to_vec());
 
     let hardware_json = run_ps_capture(concat!(
         "try{",
@@ -473,8 +427,8 @@ fn collect_and_open_diagnostics_impl(dir: &Path) -> std::io::Result<PathBuf> {
     let service_txt = {
         let mut out = String::new();
         for (label, args) in &[
-            ("sc query vanta-service", vec!["query", "vanta-service"]),
-            ("sc qc vanta-service", vec!["qc", "vanta-service"]),
+            ("sc query vanta-fps", vec!["query", "vanta-fps"]),
+            ("sc qc vanta-fps", vec!["qc", "vanta-fps"]),
         ] {
             let _ = writeln!(out, "=== {label} ===");
             match tzt_core::debug::run_hidden_command("sc", args) {
@@ -499,10 +453,7 @@ fn collect_and_open_diagnostics_impl(dir: &Path) -> std::io::Result<PathBuf> {
             "PROCESSOR_ARCHITECTURE",
             "PROCESSOR_IDENTIFIER",
             "NUMBER_OF_PROCESSORS",
-            "COMPUTERNAME",
             "SystemRoot",
-            "USERNAME",
-            "USERDOMAIN",
             "USERPROFILE",
             "APPDATA",
             "LOCALAPPDATA",
@@ -624,18 +575,6 @@ fn collect_and_open_diagnostics_impl(dir: &Path) -> std::io::Result<PathBuf> {
         if ($s) { $s | Format-Table -AutoSize -Wrap | Out-String -Width 300 } else { 'None.' }",
     );
 
-    let gpu_worker_txt = gpu_worker_status(
-        std::fs::read_to_string(
-            PathBuf::from(
-                std::env::var_os("PROGRAMDATA").unwrap_or_else(|| "C:\\ProgramData".into()),
-            )
-            .join("com.vanta.app")
-            .join("gpu-worker-crash.marker"),
-        )
-        .ok()
-        .as_deref(),
-    );
-
     // Raw PDH `\GPU Engine(*)` instances + DXGI adapter list — the exact input
     // `gpu_process::parse_instance`/`aggregate` consume, so a capture doubles as
     // a ready-made fixture for `src-egui/fixtures/gpu-engine/` (see its README).
@@ -657,12 +596,7 @@ fn collect_and_open_diagnostics_impl(dir: &Path) -> std::io::Result<PathBuf> {
         ("debug-prev.log", &debug_log_prev),
         ("install.log", &install_log),
         ("settings.json", settings_json.as_bytes()),
-        ("sidecar-log.txt", &sidecar_log),
-        ("sensor-tree.txt", &sensor_tree),
-        ("sidecar-service.txt", service_txt.as_bytes()),
-        ("profiles.json", &profiles_json),
-        ("lighting-devices.json", &lighting_devices),
-        ("gpu-power.json", &gpu_power),
+        ("frame-service.txt", service_txt.as_bytes()),
         ("hardware.json", hardware_json.as_bytes()),
         ("environment.txt", env_txt.as_bytes()),
         ("sysinfo.json", sysinfo_json.as_bytes()),
@@ -671,7 +605,6 @@ fn collect_and_open_diagnostics_impl(dir: &Path) -> std::io::Result<PathBuf> {
         ("gpu-engine.txt", gpu_engine_txt.as_bytes()),
         ("wallpaper-engine.txt", wallpaper_engine_txt.as_bytes()),
         ("driver-updates.txt", driver_updates_txt.as_bytes()),
-        ("gpu-worker.txt", gpu_worker_txt.as_bytes()),
     ];
 
     for (name, data) in entries {
@@ -700,23 +633,6 @@ fn diagnostics_folder(user_profile: Option<&Path>) -> Option<PathBuf> {
         .iter()
         .map(|name| profile.join(name))
         .find(|folder| folder.is_dir())
-}
-
-/// The GPU worker's crash memory (#370) in words for `gpu-worker.txt`:
-/// the service's marker is "boot time|driver files|reason".
-fn gpu_worker_status(marker: Option<&str>) -> String {
-    match marker.map(str::trim).filter(|m| !m.is_empty()) {
-        None => "No GPU worker crash recorded: the graphics driver library ran normally, or hasn't been used since the last restart.\n".to_owned(),
-        Some(m) => match m.splitn(3, '|').collect::<Vec<_>>()[..] {
-            [boot, drivers, reason] => format!(
-                "The GPU worker crashed or hung in the Windows session that started {boot} (UTC).\n\
-                 Driver files: {drivers}\n\
-                 Reason: {reason}\n\
-                 GPU power limits stay off until Windows restarts or the driver is updated.\n"
-            ),
-            _ => format!("Unreadable GPU worker crash marker: {m}\n"),
-        },
-    }
 }
 
 /// How the last diagnostics collection ended, for Status to show (#373).
@@ -961,8 +877,8 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::{
-        driver_age_label, gpu_driver_support, gpu_worker_status, C_GOOD, C_WARN, DEP_SYSINFO_VER,
-        DEP_WMI_VER, DRIVER_STALE_DAYS,
+        driver_age_label, gpu_driver_support, C_GOOD, C_WARN, DEP_SYSINFO_VER, DEP_WMI_VER,
+        DRIVER_STALE_DAYS,
     };
 
     #[test]
@@ -1013,27 +929,6 @@ mod tests {
         assert_eq!(
             super::diagnostics_folder(Some(home.path())),
             Some(home.path().join("Downloads"))
-        );
-    }
-
-    #[test]
-    fn gpu_worker_txt_says_whether_and_why_the_driver_library_was_turned_off() {
-        assert!(gpu_worker_status(None).starts_with("No GPU worker crash recorded"));
-        assert!(gpu_worker_status(Some(
-            "  
-"
-        ))
-        .starts_with("No GPU worker crash recorded"));
-
-        let text = gpu_worker_status(Some(
-            "2026-10-15T16:31:35.0000000+00:00|amdadlx64.dll 1.5.0.124; nvml.dll -|GPU power limits are off: the graphics driver crashed (exit code 0xC0000005). They are tried again | later.",
-        ));
-        assert!(text.contains("session that started 2026-10-15T16:31:35"));
-        assert!(text.contains("Driver files: amdadlx64.dll 1.5.0.124; nvml.dll -"));
-        assert!(text.contains("exit code 0xC0000005). They are tried again | later.")); // a '|' in the reason survives
-
-        assert!(
-            gpu_worker_status(Some("garbage")).starts_with("Unreadable GPU worker crash marker")
         );
     }
 

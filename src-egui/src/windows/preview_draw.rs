@@ -245,7 +245,10 @@ fn wallpaper(p: &Painter, screen: Rect, clip: Rect, sharp: bool) {
         for i in 0..=NX {
             let (u, v) = (i as f32 / NX as f32, j as f32 / NY as f32);
             mesh.colored_vertex(
-                pos2(screen.left() + u * screen.width(), screen.top() + v * screen.height()),
+                pos2(
+                    screen.left() + u * screen.width(),
+                    screen.top() + v * screen.height(),
+                ),
                 sky(u, v),
             );
         }
@@ -268,7 +271,10 @@ fn wallpaper(p: &Painter, screen: Rect, clip: Rect, sharp: bool) {
         (0.86, 0.80, 0.07),
     ];
     for (x, y, strength) in bands {
-        let from = pos2(screen.left() + x * screen.width(), screen.top() + y * screen.height());
+        let from = pos2(
+            screen.left() + x * screen.width(),
+            screen.top() + y * screen.height(),
+        );
         let to = from + vec2(screen.width() * 0.34, -screen.height() * 0.62);
         if sharp {
             p.line_segment(
@@ -489,7 +495,10 @@ fn start_mark(p: &Painter, c: Pos2, side: f32, d: &Desk) {
 fn magnifier(p: &Painter, c: Pos2, r: f32, colour: Color32, z: f32) {
     let st = Stroke::new((1.6 * z).max(1.0), colour);
     p.circle_stroke(c + vec2(-r * 0.15, -r * 0.15), r * 0.62, st);
-    p.line_segment([c + vec2(r * 0.32, r * 0.32), c + vec2(r * 0.85, r * 0.85)], st);
+    p.line_segment(
+        [c + vec2(r * 0.32, r * 0.32), c + vec2(r * 0.85, r * 0.85)],
+        st,
+    );
 }
 
 /// Where VANTA's own clock goes on the taskbar of `screen`: the far end,
@@ -673,7 +682,13 @@ pub fn taskbar(p: &Painter, screen: Rect, d: &Desk) {
         1.0,
         ink,
     );
-    p.line_segment([pos2(tx + 3.0 * z, cy - 4.0 * z), pos2(tx + 3.0 * z, cy + 4.0 * z)], st);
+    p.line_segment(
+        [
+            pos2(tx + 3.0 * z, cy - 4.0 * z),
+            pos2(tx + 3.0 * z, cy + 4.0 * z),
+        ],
+        st,
+    );
     tx -= 24.0 * z;
     // Network: three arcs as bars.
     for k in 0..3 {
@@ -688,8 +703,14 @@ pub fn taskbar(p: &Painter, screen: Rect, d: &Desk) {
         );
     }
     tx -= 26.0 * z;
-    p.line_segment([pos2(tx - 4.0 * z, cy + 2.0 * z), pos2(tx, cy - 2.0 * z)], st);
-    p.line_segment([pos2(tx, cy - 2.0 * z), pos2(tx + 4.0 * z, cy + 2.0 * z)], st);
+    p.line_segment(
+        [pos2(tx - 4.0 * z, cy + 2.0 * z), pos2(tx, cy - 2.0 * z)],
+        st,
+    );
+    p.line_segment(
+        [pos2(tx, cy - 2.0 * z), pos2(tx + 4.0 * z, cy + 2.0 * z)],
+        st,
+    );
 
     // The weather, on the near side when the apps are in the middle.
     if d.weather && d.centre && d.own_weather <= 0.0 {
@@ -697,7 +718,11 @@ pub fn taskbar(p: &Painter, screen: Rect, d: &Desk) {
         let faint = if d.weather_soft { 0.55 } else { 1.0 };
         let mut tx = wx;
         if d.weather_icon {
-            p.circle_filled(pos2(wx + 10.0 * z, cy), 8.0 * z, Color32::from_rgb(255, 196, 64));
+            p.circle_filled(
+                pos2(wx + 10.0 * z, cy),
+                8.0 * z,
+                Color32::from_rgb(255, 196, 64),
+            );
             tx += 26.0 * z;
         }
         if d.weather_text {
@@ -741,7 +766,10 @@ fn shortcut(p: &Painter, c: Pos2, tex: egui::TextureId, d: &Desk) {
         p.line_segment([tip, tip + vec2(0.0, a.height() * 0.34)], st);
     }
     p.rect_filled(
-        Rect::from_center_size(c + vec2(0.0, side * 0.78), vec2(side * 0.9, (4.0 * z).max(2.0))),
+        Rect::from_center_size(
+            c + vec2(0.0, side * 0.78),
+            vec2(side * 0.9, (4.0 * z).max(2.0)),
+        ),
         2.0,
         Color32::from_white_alpha(210),
     );
@@ -783,12 +811,22 @@ pub fn window(p: &Painter, screen: Rect, r: Rect, d: &Desk) {
         Title::Windows => {}
         // A deeper tint of the desktop behind it.
         Title::DeepMica => {
-            wallpaper(&p.with_clip_rect(title.intersect(p.clip_rect())), screen, title, false);
+            wallpaper(
+                &p.with_clip_rect(title.intersect(p.clip_rect())),
+                screen,
+                title,
+                false,
+            );
             p.rect_filled(title, top, body.gamma_multiply(0.62));
         }
         // Frosted glass: the desktop shows through more.
         Title::Acrylic => {
-            wallpaper(&p.with_clip_rect(title.intersect(p.clip_rect())), screen, title, false);
+            wallpaper(
+                &p.with_clip_rect(title.intersect(p.clip_rect())),
+                screen,
+                title,
+                false,
+            );
             p.rect_filled(title, top, body.gamma_multiply(0.30));
         }
     }
@@ -803,7 +841,12 @@ pub fn window(p: &Painter, screen: Rect, r: Rect, d: &Desk) {
             );
         }
         Edge::Colour(c) => {
-            p.rect_stroke(r, corner, Stroke::new((1.6 * z).max(1.2), c), StrokeKind::Inside);
+            p.rect_stroke(
+                r,
+                corner,
+                Stroke::new((1.6 * z).max(1.2), c),
+                StrokeKind::Inside,
+            );
         }
     }
     if d.accent_titles {
@@ -883,7 +926,10 @@ pub fn window(p: &Painter, screen: Rect, r: Rect, d: &Desk) {
         p.rect_filled(
             Rect::from_min_size(
                 pos2(side.left() + 18.0 * z, y - 2.0 * z),
-                vec2(side.width() * (0.42 + 0.09 * ((i * 3) % 4) as f32), (4.0 * z).max(2.0)),
+                vec2(
+                    side.width() * (0.42 + 0.09 * ((i * 3) % 4) as f32),
+                    (4.0 * z).max(2.0),
+                ),
             ),
             2.0,
             text.gamma_multiply(if i == 1 { 0.9 } else { 0.5 }),
@@ -901,7 +947,10 @@ pub fn window(p: &Painter, screen: Rect, r: Rect, d: &Desk) {
             break;
         }
         p.rect_filled(
-            Rect::from_min_size(pos2(page.left(), y), vec2(page.width() * w, (4.0 * z).max(2.0))),
+            Rect::from_min_size(
+                pos2(page.left(), y),
+                vec2(page.width() * w, (4.0 * z).max(2.0)),
+            ),
             2.0,
             text.gamma_multiply(0.38),
         );
@@ -970,7 +1019,10 @@ pub fn scene(p: &Painter, r: Rect, d: &Desk) {
                 if d.snap > 0 {
                     let st = Stroke::new((2.0 * z).max(1.2), d.accent);
                     pc.line_segment(
-                        [pos2(room.right() - 1.0, room.top()), pos2(room.right() - 1.0, room.bottom())],
+                        [
+                            pos2(room.right() - 1.0, room.top()),
+                            pos2(room.right() - 1.0, room.bottom()),
+                        ],
                         st,
                     );
                     if d.snap > 1 {
@@ -992,18 +1044,30 @@ pub fn scene(p: &Painter, r: Rect, d: &Desk) {
             }
         }
         Open::Start(sheet) => {
-            let size = vec2((room.width() * 0.46).min(560.0 * z), (room.height() * 0.84).min(600.0 * z));
+            let size = vec2(
+                (room.width() * 0.46).min(560.0 * z),
+                (room.height() * 0.84).min(600.0 * z),
+            );
             let at = Rect::from_min_size(
-                pos2(room.center().x - size.x / 2.0, room.bottom() - size.y - 10.0 * z),
+                pos2(
+                    room.center().x - size.x / 2.0,
+                    room.bottom() - size.y - 10.0 * z,
+                ),
                 size,
             );
             menu_sheet(&pc, r, at, d, sheet);
             start_content(&pc, at, d);
         }
         Open::Panel(sheet) => {
-            let size = vec2((room.width() * 0.34).min(360.0 * z), (room.height() * 0.76).min(380.0 * z));
+            let size = vec2(
+                (room.width() * 0.34).min(360.0 * z),
+                (room.height() * 0.76).min(380.0 * z),
+            );
             let at = Rect::from_min_size(
-                pos2(room.right() - size.x - 12.0 * z, room.bottom() - size.y - 10.0 * z),
+                pos2(
+                    room.right() - size.x - 12.0 * z,
+                    room.bottom() - size.y - 10.0 * z,
+                ),
                 size,
             );
             menu_sheet(&pc, r, at, d, sheet);
@@ -1034,7 +1098,11 @@ fn menu_sheet(p: &Painter, screen: Rect, at: Rect, d: &Desk, sheet: Sheet) {
             } else {
                 Color32::from_rgb(243, 243, 245)
             };
-            p.rect_filled(at, corner, solid.gamma_multiply(if d.transparency { 0.86 } else { 1.0 }));
+            p.rect_filled(
+                at,
+                corner,
+                solid.gamma_multiply(if d.transparency { 0.86 } else { 1.0 }),
+            );
         }
         Sheet::Clear => {
             p.rect_filled(at, corner, Color32::from_black_alpha(51));
@@ -1093,7 +1161,13 @@ fn start_content(p: &Painter, at: Rect, d: &Desk) {
     let inner = at.shrink(22.0 * z);
     let field = Rect::from_min_size(inner.min, vec2(inner.width(), 30.0 * z));
     p.rect_filled(field, field.height() / 2.0, ink.gamma_multiply(0.08));
-    magnifier(p, pos2(field.left() + 18.0 * z, field.center().y), 7.0 * z, ink, z);
+    magnifier(
+        p,
+        pos2(field.left() + 18.0 * z, field.center().y),
+        7.0 * z,
+        ink,
+        z,
+    );
     let apps = app_icons(p.ctx());
     let (cols, rows) = (6usize, 3usize);
     let cell = inner.width() / cols as f32;
@@ -1115,7 +1189,10 @@ fn start_content(p: &Painter, at: Rect, d: &Desk) {
                 Color32::WHITE,
             );
             p.rect_filled(
-                Rect::from_center_size(c + vec2(0.0, side * 0.86), vec2(side * 1.1, (3.5 * z).max(2.0))),
+                Rect::from_center_size(
+                    c + vec2(0.0, side * 0.86),
+                    vec2(side * 1.1, (3.5 * z).max(2.0)),
+                ),
                 2.0,
                 ink.gamma_multiply(0.55),
             );
@@ -1123,9 +1200,16 @@ fn start_content(p: &Painter, at: Rect, d: &Desk) {
     }
     // The foot: who is signed in, and the power button.
     let foot = at.bottom() - 26.0 * z;
-    p.circle_filled(pos2(inner.left() + 12.0 * z, foot), 11.0 * z, ink.gamma_multiply(0.30));
+    p.circle_filled(
+        pos2(inner.left() + 12.0 * z, foot),
+        11.0 * z,
+        ink.gamma_multiply(0.30),
+    );
     p.rect_filled(
-        Rect::from_min_size(pos2(inner.left() + 32.0 * z, foot - 2.0 * z), vec2(70.0 * z, (4.0 * z).max(2.0))),
+        Rect::from_min_size(
+            pos2(inner.left() + 32.0 * z, foot - 2.0 * z),
+            vec2(70.0 * z, (4.0 * z).max(2.0)),
+        ),
         2.0,
         ink.gamma_multiply(0.7),
     );
@@ -1154,7 +1238,11 @@ fn panel_content(p: &Painter, at: Rect, d: &Desk) {
         p.rect_filled(
             at,
             5.0 * z,
-            if on { d.accent } else { ink.gamma_multiply(0.09) },
+            if on {
+                d.accent
+            } else {
+                ink.gamma_multiply(0.09)
+            },
         );
         p.rect_filled(
             Rect::from_center_size(
@@ -1175,7 +1263,13 @@ fn panel_content(p: &Painter, at: Rect, d: &Desk) {
             pos2(inner.right(), y + 2.0 * z),
         );
         p.rect_filled(line, 2.0, ink.gamma_multiply(0.22));
-        let fill = Rect::from_min_max(line.min, pos2(line.left() + line.width() * (0.7 - 0.25 * k as f32), line.bottom()));
+        let fill = Rect::from_min_max(
+            line.min,
+            pos2(
+                line.left() + line.width() * (0.7 - 0.25 * k as f32),
+                line.bottom(),
+            ),
+        );
         p.rect_filled(fill, 2.0, d.accent);
         p.circle_filled(fill.right_center(), 7.0 * z, d.accent);
         p.circle_stroke(
@@ -1203,7 +1297,10 @@ fn files_bars(p: &Painter, screen: Rect, win: Rect, d: &Desk, wash: Wash) {
         Wash::Windows => {
             pc.rect_filled(bars, 0.0, text.gamma_multiply(0.07));
             pc.line_segment(
-                [pos2(bars.left(), bars.center().y), pos2(bars.right(), bars.center().y)],
+                [
+                    pos2(bars.left(), bars.center().y),
+                    pos2(bars.right(), bars.center().y),
+                ],
                 Stroke::new(1.0, text.gamma_multiply(0.10)),
             );
         }
@@ -1250,7 +1347,10 @@ fn files_bars(p: &Painter, screen: Rect, win: Rect, d: &Desk, wash: Wash) {
     for i in 0..6 {
         pc.rect_filled(
             Rect::from_center_size(
-                pos2(bars.left() + (22.0 + 30.0 * i as f32) * z, bars.bottom() - 15.0 * z),
+                pos2(
+                    bars.left() + (22.0 + 30.0 * i as f32) * z,
+                    bars.bottom() - 15.0 * z,
+                ),
                 vec2(14.0 * z, 14.0 * z),
             ),
             3.0 * z,
@@ -1601,10 +1701,7 @@ pub fn put(d: &mut Desk, kind: &str, value: &str) -> Option<View> {
 /// "search-2", "win-corners-square"…): the model as `base` has it, with
 /// that one option as named. `false` when the name is nobody's.
 pub fn named(p: &Painter, r: Rect, name: &str, base: &Desk) -> bool {
-    let Some((kind, value)) = name
-        .rsplit_once('-')
-        .filter(|(kind, _)| !kind.is_empty())
-    else {
+    let Some((kind, value)) = name.rsplit_once('-').filter(|(kind, _)| !kind.is_empty()) else {
         return false;
     };
     let mut d = base.clone();
@@ -1649,20 +1746,79 @@ mod tests {
     #[test]
     fn every_options_picture_is_drawn() {
         let names = [
-            "align-0", "align-1", "combine-0", "combine-1", "combine-2", "search-0", "search-1",
-            "search-2", "search-3", "seconds-0", "seconds-1", "start-hidden", "start-shown",
-            "system-0", "system-1", "taskview-0", "taskview-1", "clock-", "clock-bold",
-            "clock-big", "clock-time", "clock-light", "weather-", "weather-soft", "weather-icon",
-            "weather-text", "weather-hidden", "dock-0", "dock-1", "icons-", "icons-small",
-            "icons-large", "spacing-", "spacing-tight", "spacing-wide", "startmenu-",
-            "startmenu-clear", "startmenu-glass", "startmenu-midnight", "panel-", "panel-glass",
-            "panel-midnight", "files-", "files-seamless", "files-accent", "settings-",
-            "settings-midnight", "settings-accent", "transparency-0", "transparency-1",
-            "snap-off", "snap-edges", "snap-windows", "win-corners-windows", "win-corners-small",
-            "win-corners-square", "win-border-windows", "win-border-hidden", "win-border-accent",
-            "win-border-colour", "win-title-windows", "win-title-micaalt", "win-title-acrylic",
-            "arrows-0", "arrows-1", "apps-0", "apps-1", "style-normal", "style-clear",
-            "style-blur", "style-acrylic", "files-glass", "settings-glass",
+            "align-0",
+            "align-1",
+            "combine-0",
+            "combine-1",
+            "combine-2",
+            "search-0",
+            "search-1",
+            "search-2",
+            "search-3",
+            "seconds-0",
+            "seconds-1",
+            "start-hidden",
+            "start-shown",
+            "system-0",
+            "system-1",
+            "taskview-0",
+            "taskview-1",
+            "clock-",
+            "clock-bold",
+            "clock-big",
+            "clock-time",
+            "clock-light",
+            "weather-",
+            "weather-soft",
+            "weather-icon",
+            "weather-text",
+            "weather-hidden",
+            "dock-0",
+            "dock-1",
+            "icons-",
+            "icons-small",
+            "icons-large",
+            "spacing-",
+            "spacing-tight",
+            "spacing-wide",
+            "startmenu-",
+            "startmenu-clear",
+            "startmenu-glass",
+            "startmenu-midnight",
+            "panel-",
+            "panel-glass",
+            "panel-midnight",
+            "files-",
+            "files-seamless",
+            "files-accent",
+            "settings-",
+            "settings-midnight",
+            "settings-accent",
+            "transparency-0",
+            "transparency-1",
+            "snap-off",
+            "snap-edges",
+            "snap-windows",
+            "win-corners-windows",
+            "win-corners-small",
+            "win-corners-square",
+            "win-border-windows",
+            "win-border-hidden",
+            "win-border-accent",
+            "win-border-colour",
+            "win-title-windows",
+            "win-title-micaalt",
+            "win-title-acrylic",
+            "arrows-0",
+            "arrows-1",
+            "apps-0",
+            "apps-1",
+            "style-normal",
+            "style-clear",
+            "style-blur",
+            "style-acrylic",
+            "files-glass",
+            "settings-glass",
         ];
         let themes: Vec<String> = crate::taskbar_look::THEMES
             .iter()
@@ -1674,7 +1830,11 @@ mod tests {
             let p = &ctx.layer_painter(egui::LayerId::background());
             for size in [vec2(190.0, 84.0), vec2(12.0, 6.0), vec2(760.0, 300.0)] {
                 let r = Rect::from_min_size(pos2(10.0, 10.0), size);
-                for name in names.iter().copied().chain(themes.iter().map(String::as_str)) {
+                for name in names
+                    .iter()
+                    .copied()
+                    .chain(themes.iter().map(String::as_str))
+                {
                     assert!(named(p, r, name, &Desk::default()), "{name}");
                     drawn += 1;
                 }
@@ -1696,7 +1856,10 @@ mod tests {
         let mut worst = 0i32;
         for j in 0..=40 {
             for i in 0..40 {
-                let (a, b) = (sky(i as f32 / 40.0, j as f32 / 40.0), sky((i + 1) as f32 / 40.0, j as f32 / 40.0));
+                let (a, b) = (
+                    sky(i as f32 / 40.0, j as f32 / 40.0),
+                    sky((i + 1) as f32 / 40.0, j as f32 / 40.0),
+                );
                 for (x, y) in [(a.r(), b.r()), (a.g(), b.g()), (a.b(), b.b())] {
                     worst = worst.max((i32::from(x) - i32::from(y)).abs());
                 }

@@ -386,3 +386,57 @@ mod owned_values {
         }
     }
 }
+
+#[cfg(all(test, windows))]
+mod on_this_pc {
+    use super::{apply, read, Looks};
+
+    /// Every look that is the user's own setting, on this PC: changed,
+    /// read back from Windows, changed back, read again. The shortcut
+    /// arrow is left out (it is the whole PC's and needs Explorer started
+    /// again). Run by hand:
+    /// `cargo test -p tzt-rig-app --lib looks_go_and_come_back -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "changes this PC's own settings for a moment"]
+    fn looks_go_and_come_back() {
+        type Flip = (&'static str, fn(&mut Looks));
+        let flips: [Flip; 12] = [
+            ("align", |l| l.align = u32::from(l.align == 0)),
+            ("combine", |l| {
+                l.combine = if l.combine == 0 { 2 } else { 0 }
+            }),
+            ("search", |l| l.search = if l.search == 0 { 1 } else { 0 }),
+            ("task view", |l| l.task_view = !l.task_view),
+            ("auto hide", |l| l.auto_hide = !l.auto_hide),
+            ("small icons", |l| l.small_icons = !l.small_icons),
+            ("desktop icons", |l| l.desktop_icons = !l.desktop_icons),
+            ("dark apps", |l| l.dark_apps = !l.dark_apps),
+            ("dark system", |l| l.dark_system = !l.dark_system),
+            ("transparency", |l| l.transparency = !l.transparency),
+            ("accent titles", |l| l.accent_titles = !l.accent_titles),
+            ("seconds", |l| l.seconds = !l.seconds),
+        ];
+        let wait = || std::thread::sleep(std::time::Duration::from_millis(700));
+        let start = read();
+        let mut bad = Vec::new();
+        for (name, flip) in flips {
+            let have = read();
+            let mut want = have.clone();
+            flip(&mut want);
+            apply(&have, &want);
+            wait();
+            let went = read() == want;
+            apply(&read(), &have);
+            wait();
+            let back = read() == have;
+            println!("{name}: changed {went}, back {back}");
+            if !(went && back) {
+                bad.push(name);
+            }
+        }
+        apply(&read(), &start);
+        wait();
+        assert_eq!(read(), start, "this PC is not as it was");
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+}

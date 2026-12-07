@@ -563,7 +563,11 @@ pub fn face(c: &Clock, now: &Now, s: &Setting, flip: Option<&Flip>) -> Face {
             }
             // The time's own width, so it hugs the bar whatever the figures.
             let now_w = pen.wide(&time, tt);
-            let edge = if side == BarSide::Outer { PAD + bar } else { PAD };
+            let edge = if side == BarSide::Outer {
+                PAD + bar
+            } else {
+                PAD
+            };
             // Figures first from the left; the letters of AM/PM follow them
             // in an English clock and lead them in an Arabic one.
             let lead = ampm.is_some() && s.arabic;

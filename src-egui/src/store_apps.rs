@@ -86,7 +86,8 @@ fn remember_at(file: &Path, path: &Path) {
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = tzt_core::settings::write_whole(file, serde_json::to_vec_pretty(&all).unwrap_or_default());
+    let _ =
+        tzt_core::settings::write_whole(file, serde_json::to_vec_pretty(&all).unwrap_or_default());
 }
 
 /// Removes the shortcuts remembered in `file` (only shortcuts, and only

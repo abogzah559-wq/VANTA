@@ -6,9 +6,9 @@
 use crate::desktop_icons::{App, Choice, Saved};
 use crate::glyph_icon::{self, Glyph, Shape};
 use crate::i18n::{tr, trf};
-use crate::icon_looks::{self, Look, Mode};
 use crate::icon_index::{self, Index};
 use crate::icon_loader::{Loader, Want};
+use crate::icon_looks::{self, Look, Mode};
 use crate::iconify::{self, Failed, Hit};
 use crate::theme::{self, DialogColors};
 use crate::windows::ui_kit::{self, Icon};
@@ -274,7 +274,9 @@ impl Editor {
                         {
                             self.step += 1;
                         }
-                        Ok(hits) => self.search = Search::Found(iconify::merged(&self.local, &hits)),
+                        Ok(hits) => {
+                            self.search = Search::Found(iconify::merged(&self.local, &hits))
+                        }
                         // What this PC found stays when the library can't
                         // be reached.
                         Err(why) if self.local.is_empty() => self.search = Search::Failed(why),
@@ -316,7 +318,9 @@ impl Editor {
                 Search::Found(self.local.clone())
             };
         }
-        if words.is_empty() || self.remote_asked.as_ref() == Some(&words) || self.search_rx.is_some()
+        if words.is_empty()
+            || self.remote_asked.as_ref() == Some(&words)
+            || self.search_rx.is_some()
         {
             return;
         }
@@ -865,7 +869,11 @@ fn library_tab(
     let searched = ed.words();
     if ed.auto && ed.step > 0 {
         // The full name found nothing: say what the shapes are for.
-        note(ui, dc, &trf("{} shapes for “{}”", &[&hits.len(), &searched]));
+        note(
+            ui,
+            dc,
+            &trf("{} shapes for “{}”", &[&hits.len(), &searched]),
+        );
     } else {
         note(ui, dc, &trf("{} shapes", &[&hits.len()]));
     }
@@ -933,7 +941,11 @@ fn library_tab(
                     id,
                     Rect::from_center_size(slot.center(), vec2(34.0, 34.0)),
                     UV,
-                    if hit.palette { Color32::WHITE } else { dc.title },
+                    if hit.palette {
+                        Color32::WHITE
+                    } else {
+                        dc.title
+                    },
                 );
             }
             None => {
@@ -973,8 +985,17 @@ fn library_tab(
         if cfg!(debug_assertions) {
             if let Some(file) = std::env::var_os("TZT_RIG_APP_TIMING") {
                 use std::io::Write;
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
-                    let _ = writeln!(f, "{searched}\t{} ms\t{} shapes", took.as_millis(), hits.len());
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(file)
+                {
+                    let _ = writeln!(
+                        f,
+                        "{searched}\t{} ms\t{} shapes",
+                        took.as_millis(),
+                        hits.len()
+                    );
                 }
             }
         }

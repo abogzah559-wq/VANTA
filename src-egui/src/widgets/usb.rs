@@ -37,7 +37,8 @@ pub fn is_listed(drive_type: u32, usb_bus: bool, is_system: bool) -> bool {
 /// reader built into the PC, a disk controller) is left alone: asking
 /// Windows to eject that would take away more than the drive.
 pub fn is_usb_device(id: &str) -> bool {
-    id.get(..4).is_some_and(|head| head.eq_ignore_ascii_case(r"USB\"))
+    id.get(..4)
+        .is_some_and(|head| head.eq_ignore_ascii_case(r"USB\"))
 }
 
 /// A size as it is read: "14.9 GB", "512 MB".
@@ -200,7 +201,11 @@ mod win {
             return false;
         }
         // SAFETY: Windows filled at least a whole descriptor (checked).
-        let desc = unsafe { buf.as_ptr().cast::<STORAGE_DEVICE_DESCRIPTOR>().read_unaligned() };
+        let desc = unsafe {
+            buf.as_ptr()
+                .cast::<STORAGE_DEVICE_DESCRIPTOR>()
+                .read_unaligned()
+        };
         desc.BusType == BusTypeUsb
     }
 
@@ -235,8 +240,14 @@ mod win {
                     cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
                     ..Default::default()
                 };
-                if SetupDiEnumDeviceInterfaces(set.0, None, &GUID_DEVINTERFACE_DISK, index, &mut iface)
-                    .is_err()
+                if SetupDiEnumDeviceInterfaces(
+                    set.0,
+                    None,
+                    &GUID_DEVINTERFACE_DISK,
+                    index,
+                    &mut iface,
+                )
+                .is_err()
                 {
                     break;
                 }
@@ -361,15 +372,30 @@ mod win {
                     Some(&mut total),
                     Some(&mut free),
                 );
-                GetVolumeInformationW(PCWSTR(root.as_ptr()), Some(&mut label), None, None, None, None)
-                    .is_ok()
+                GetVolumeInformationW(
+                    PCWSTR(root.as_ptr()),
+                    Some(&mut label),
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .is_ok()
             };
-            let label = if labelled { from_wide(&label) } else { String::new() };
+            let label = if labelled {
+                from_wide(&label)
+            } else {
+                String::new()
+            };
             out.push((
                 Drive {
                     id: from_wide(&id),
                     letter: format!("{letter}:"),
-                    label: if label.trim().is_empty() { friendly } else { label },
+                    label: if label.trim().is_empty() {
+                        friendly
+                    } else {
+                        label
+                    },
                     free,
                     total,
                 },
@@ -415,7 +441,14 @@ mod tests {
         assert!(is_usb_device(r"usb\vid_0781"));
         // A disk controller, a card reader on the PCI bus, a hub by its
         // class name, nothing at all.
-        for id in [r"PCI\VEN_8086&DEV_A352", r"SCSI\DISK&VEN_NVME", r"USBSTOR\DISK", r"ACPI\PNP0A08", "", "USB"] {
+        for id in [
+            r"PCI\VEN_8086&DEV_A352",
+            r"SCSI\DISK&VEN_NVME",
+            r"USBSTOR\DISK",
+            r"ACPI\PNP0A08",
+            "",
+            "USB",
+        ] {
             assert!(!is_usb_device(id), "{id}");
         }
     }

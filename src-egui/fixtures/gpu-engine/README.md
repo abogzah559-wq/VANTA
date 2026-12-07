@@ -18,11 +18,8 @@ corpus lets us:
 - exercise multi-GPU LUID attribution (`adapter_luid_map`) with real DXGI
   adapter lists instead of only synthetic ones.
 
-This is the same corpus pattern as `sensor-sidecar.Tests/fixtures/` (LHM
-sensor trees), applied to a different data source: PDH GPU Engine counters
-and DXGI, read directly by the Rust side (`gpu_process.rs`) — this data never
-goes through the sensor sidecar. See that folder's README for the sibling
-corpus if you're looking for LHM sensor data instead.
+The data source is PDH GPU Engine counters and DXGI, read directly by
+`gpu_process.rs`.
 
 ## Where the data comes from
 
@@ -54,10 +51,7 @@ kebab slug:
 <board>-<cpu>-<gpu>[-<discriminator>]
 ```
 
-**Reuse the same slug as the machine's `sensor-sidecar.Tests/fixtures/` entry
-when one exists** — same machine, same identity, easier to cross-reference.
-Otherwise follow that corpus's README naming rules directly (they're
-identical here): pick a cause-naming `<discriminator>` (`adl<ver>`/`drv<ver>`,
+Pick a cause-naming `<discriminator>` (`adl<ver>`/`drv<ver>`,
 `bios<ver>`, a GPU boot/runtime state label, or a collection date) over a bare
 `-2`/`-3`.
 
@@ -66,8 +60,7 @@ hardware) — keep it as living documentation.
 
 ## Dedup rule — when to add a sibling vs. when to skip
 
-Same rule as the sidecar corpus, applied to the engine-type *set* instead of
-the sensor tree shape:
+The rule goes by the engine-type *set*:
 
 - **Same engine-type strings, same adapter shape** (only PIDs/LUIDs/values
   differ — those are always volatile) → **do not add a duplicate.** Bump
@@ -102,9 +95,9 @@ the sensor tree shape:
 | --- | --- |
 | `gpu_driver` | Driver version if known (from Status → drivers card or `hardware.json` in the same diagnostics ZIP), else `null`. |
 | `adapters` | Human-readable adapter list, for skimming the index without opening every `gpu-engine.txt`. |
-| `gpu_state` | Boot/runtime adapter state, mirroring the sidecar corpus's field: e.g. `single-gpu`, `dual-active`, `igpu-only`, `dgpu-only`, `egpu-attached`. High-value when it differs — exercises multi-adapter LUID attribution with a real DXGI list. |
+| `gpu_state` | Boot/runtime adapter state: e.g. `single-gpu`, `dual-active`, `igpu-only`, `dgpu-only`, `egpu-attached`. High-value when it differs — exercises multi-adapter LUID attribution with a real DXGI list. |
 | `confirmed_by` | How many machines produced the same engine-type set (bump instead of adding a duplicate; default 1). |
-| `variant_of` / `differs` | Same meaning as the sidecar corpus: sibling relationship + one line on what changed. |
+| `variant_of` / `differs` | Sibling relationship + one line on what changed. |
 
 ## How the test uses these
 
@@ -118,8 +111,7 @@ machine produced an instance-name shape `parse_instance`/`compact_engine`
 doesn't handle yet. Fix the parser first (a `fix(gpu)` commit extending
 `compact_engine`'s match table or `parse_instance`'s shape-matching, with a
 unit test reproducing the new shape), confirm the fixture test passes, *then*
-commit the fixture alongside the fix — same order as the sidecar corpus's
-"logic fix is a separate commit, review before committing" rule.
+commit the fixture alongside the fix.
 
 ### To contribute a machine
 

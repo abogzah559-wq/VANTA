@@ -248,6 +248,23 @@ pub fn force_repaint(hwnd: isize) {
     }
 }
 
+/// Has Windows never put this window in front (a click on it still
+/// works): `false` when there is no such window yet.
+pub fn set_no_activate(hwnd: isize) -> bool {
+    const NO_ACTIVATE: i32 = 0x0800_0000;
+    if hwnd == 0 {
+        return false;
+    }
+    let hwnd = HWND(hwnd as *mut _);
+    // SAFETY: a style bit on a window of this process.
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        if style & NO_ACTIVATE == 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, style | NO_ACTIVATE);
+        }
+    }
+    true
+}
 /// Apply window-level opacity (0.0 = invisible, 1.0 = fully opaque) via
 /// WS_EX_LAYERED + LWA_ALPHA. No-op if hwnd is 0.
 pub fn set_opacity(hwnd: isize, opacity: f32) {
@@ -321,8 +338,7 @@ pub(crate) fn note_set(hwnd: isize, name: windows::core::PCWSTR, value: u32) {
     // SAFETY: a window handle (validated by user32), a constant name and a
     // plain number kept as the property's value: nothing is pointed at.
     unsafe {
-        let _ =
-            windows::Win32::UI::WindowsAndMessaging::SetPropW(as_hwnd(hwnd), name, Some(note));
+        let _ = windows::Win32::UI::WindowsAndMessaging::SetPropW(as_hwnd(hwnd), name, Some(note));
     }
 }
 

@@ -1,18 +1,15 @@
-# Measures what VANTA costs the PC it runs on (#463, part of #462).
-# Read-only: it only reads Windows' performance counters — no WMI while
-# measuring (WmiPrvSE is one of the processes measured), nothing changed.
+# Measures what VANTA costs the PC it runs on.
+# Read-only: it only reads Windows' performance counters, nothing changed.
 #
 #   pwsh -File tools\measure-resources.ps1 -Minutes 30 -Label release-normal
 #
-# Every -Interval seconds it samples each vanta* process and WmiPrvSE:
-# CPU (% of one core, averaged over the whole interval by Windows), working
-# set, private bytes, threads, handles — and for the app (vanta.exe) its
-# GPU dedicated memory and GPU engine utilization. Writes one CSV row per
-# process per sample to -Out and prints a summary per process at the end:
-# average and peak CPU, min/max working set, private bytes and GPU memory,
-# and handle drift (last minus first). The sensor service's three processes
-# are told apart by their command line when Windows lets this shell read it
-# (else by pid).
+# Every -Interval seconds it samples each vanta* process: CPU (% of one
+# core, averaged over the whole interval by Windows), working set, private
+# bytes, threads, handles, and for the app (vanta.exe) its GPU dedicated
+# memory and GPU engine utilization. Writes one CSV row per process per
+# sample to -Out and prints a summary per process at the end: average and
+# peak CPU, min/max working set, private bytes and GPU memory, and handle
+# drift (last minus first).
 param(
     [double]$Minutes = 10,
     [int]$Interval = 10,
@@ -21,29 +18,10 @@ param(
 )
 
 $cores = [Environment]::ProcessorCount
-$names = @('vanta', 'vanta-wallpaper', 'vanta-service', 'wmiprvse')
+$names = @('vanta', 'vanta-capture', 'vanta-fps', 'vanta-video', 'vanta-dock')
 
-# Roles of the service's processes, read once (CIM is WMI — not in the loop).
-$roles = @{}
-try {
-    Get-CimInstance Win32_Process -Filter "Name LIKE 'vanta%'" -ErrorAction Stop | ForEach-Object {
-        $role = switch -Regex ($_.CommandLine) {
-            '--hardware-worker' { 'sensor-hardware-worker' }
-            '--gpu-worker' { 'sensor-gpu-worker' }
-            'vanta-service' { 'sensor-service' }
-            default { $null }
-        }
-        if ($role) { $roles[[int]$_.ProcessId] = $role }
-    }
-} catch { }
-
-function Name-Of([string]$proc, [int]$id) {
-    if ($proc -eq 'vanta-service') { if ($roles.ContainsKey($id)) { return $roles[$id] } return "sensor-$id" }
-    if ($proc -eq 'wmiprvse') { return "WmiPrvSE-$id" }
-    return $proc
-}
-
-# "\\pc\process(vanta-service#1)\working set" -> ("vanta-service#1", "working set").
+function Name-Of([string]$proc, [int]$id) { return $proc }
+# "\\pc\process(vanta#1)\working set" -> ("vanta#1", "working set").
 # The instance comes from the path: InstanceName drops the "#1" that tells
 # same-named processes apart.
 function Split-Path-Of([string]$path) {

@@ -71,16 +71,60 @@ const BROWSER: &str = "tabler:world";
 
 /// Last words that say which edition of an app it is, not which app.
 const EDITIONS: [&str; 30] = [
-    "canary", "beta", "alpha", "dev", "nightly", "insiders", "insider", "preview", "ptb", "stable",
-    "client", "desktop", "player", "hub", "installer", "updater", "pro", "lite", "free",
-    "portable", "classic", "community", "enterprise", "professional", "personal", "edition",
-    "studio", "browser", "messenger", "for",
+    "canary",
+    "beta",
+    "alpha",
+    "dev",
+    "nightly",
+    "insiders",
+    "insider",
+    "preview",
+    "ptb",
+    "stable",
+    "client",
+    "desktop",
+    "player",
+    "hub",
+    "installer",
+    "updater",
+    "pro",
+    "lite",
+    "free",
+    "portable",
+    "classic",
+    "community",
+    "enterprise",
+    "professional",
+    "personal",
+    "edition",
+    "studio",
+    "browser",
+    "messenger",
+    "for",
 ];
 
 /// Words after a maker's name that are not its name ("Valve Corporation").
 const FORMS: [&str; 20] = [
-    "inc", "llc", "ltd", "limited", "corporation", "corp", "co", "gmbh", "sa", "ab", "bv", "srl",
-    "sro", "oy", "pty", "plc", "ag", "kg", "company", "the",
+    "inc",
+    "llc",
+    "ltd",
+    "limited",
+    "corporation",
+    "corp",
+    "co",
+    "gmbh",
+    "sa",
+    "ab",
+    "bv",
+    "srl",
+    "sro",
+    "oy",
+    "pty",
+    "plc",
+    "ag",
+    "kg",
+    "company",
+    "the",
 ];
 
 /// Words a maker's name often ends with that its mark is not listed under
@@ -265,7 +309,9 @@ pub fn pick(names: &Names<'_>, about: &About) -> Option<Pick> {
         let kept = step.split(' ').count();
         if words.len().saturating_sub(kept) <= 1 {
             if let Some(hit) = names.exact(&step, true) {
-                let edition = words.get(kept).is_some_and(|w| EDITIONS.contains(&w.as_str()));
+                let edition = words
+                    .get(kept)
+                    .is_some_and(|w| EDITIONS.contains(&w.as_str()));
                 return found(hit, if edition { How::Close } else { How::Part });
             }
         }
@@ -290,7 +336,10 @@ pub fn pick(names: &Names<'_>, about: &About) -> Option<Pick> {
         Kind::Browser => BROWSER,
         Kind::Other => return None,
     };
-    names.index.hit(drawing).and_then(|hit| found(hit, How::Kind))
+    names
+        .index
+        .hit(drawing)
+        .and_then(|hit| found(hit, How::Kind))
 }
 
 #[cfg(test)]
@@ -327,7 +376,11 @@ mod tests {
                         "valve",
                     ],
                 ),
-                set("logos", true, &["discord-icon", "visual-studio", "visual-studio-code"]),
+                set(
+                    "logos",
+                    true,
+                    &["discord-icon", "visual-studio", "visual-studio-code"],
+                ),
                 set(
                     "tabler",
                     false,
@@ -362,26 +415,53 @@ mod tests {
 
     #[test]
     fn an_apps_own_mark_under_its_whole_name_is_the_surest() {
-        assert_eq!(got(&about("Discord")), is("simple-icons:discord", How::Name));
+        assert_eq!(
+            got(&about("Discord")),
+            is("simple-icons:discord", How::Name)
+        );
         // The program, not the kitchen one.
-        assert_eq!(got(&about("Blender 5.1")), is("simple-icons:blender", How::Name));
+        assert_eq!(
+            got(&about("Blender 5.1")),
+            is("simple-icons:blender", How::Name)
+        );
         // Words the library writes as one, or with dashes.
-        assert_eq!(got(&about("Epic Games Launcher")), is("simple-icons:epicgames", How::Name));
-        assert_eq!(got(&about("OBS Studio (64bit)")), is("simple-icons:obsstudio", How::Name));
-        assert_eq!(got(&about("Visual Studio Code")), is("logos:visual-studio-code", How::Name));
+        assert_eq!(
+            got(&about("Epic Games Launcher")),
+            is("simple-icons:epicgames", How::Name)
+        );
+        assert_eq!(
+            got(&about("OBS Studio (64bit)")),
+            is("simple-icons:obsstudio", How::Name)
+        );
+        assert_eq!(
+            got(&about("Visual Studio Code")),
+            is("logos:visual-studio-code", How::Name)
+        );
     }
 
     #[test]
     fn a_shorter_name_or_a_drawing_of_the_name_is_close() {
         // Without its last word.
-        assert_eq!(got(&about("Discord Canary")), is("simple-icons:discord", How::Close));
-        assert_eq!(got(&about("Visual Studio Installer")), is("logos:visual-studio", How::Close));
+        assert_eq!(
+            got(&about("Discord Canary")),
+            is("simple-icons:discord", How::Close)
+        );
+        assert_eq!(
+            got(&about("Visual Studio Installer")),
+            is("logos:visual-studio", How::Close)
+        );
         // Without a last word that may make it another thing: offered, but
         // not switched on unasked.
-        assert_eq!(got(&about("Origin Kingdom")), is("simple-icons:origin", How::Part));
+        assert_eq!(
+            got(&about("Origin Kingdom")),
+            is("simple-icons:origin", How::Part)
+        );
         assert!(!How::Part.sure());
         // No mark, but a drawing called exactly what the app is called.
-        assert_eq!(got(&about("Calculator")), is("tabler:calculator", How::Close));
+        assert_eq!(
+            got(&about("Calculator")),
+            is("tabler:calculator", How::Close)
+        );
     }
 
     #[test]
@@ -437,7 +517,10 @@ mod tests {
     fn a_makers_name_is_tried_without_its_form_and_trade() {
         assert_eq!(maker_names("Valve Corporation"), ["valve"]);
         assert_eq!(maker_names("Riot Games, Inc."), ["riot games", "riot"]);
-        assert_eq!(maker_names("Brave Software, Inc."), ["brave software", "brave"]);
+        assert_eq!(
+            maker_names("Brave Software, Inc."),
+            ["brave software", "brave"]
+        );
         // A trade alone is a name ("Games"), and nothing is nothing.
         assert_eq!(maker_names("Studios Ltd."), ["studios"]);
         assert!(maker_names("Inc.").is_empty());
@@ -447,20 +530,43 @@ mod tests {
     #[test]
     fn the_kind_is_read_from_where_the_shortcut_leads() {
         let p = |s: &'static str| kind_of(Some(s), None);
-        assert_eq!(p(r"D:\SteamLibrary\steamapps\common\Game\Game.exe"), Kind::Game);
+        assert_eq!(
+            p(r"D:\SteamLibrary\steamapps\common\Game\Game.exe"),
+            Kind::Game
+        );
         assert_eq!(p(r"C:\Riot Games\VALORANT\live\VALORANT.exe"), Kind::Game);
         assert_eq!(p(r"C:\XboxGames\Forza\Content\forza.exe"), Kind::Game);
-        assert_eq!(p(r"C:\Program Files\Epic Games\Fortnite\Binaries\Fortnite.exe"), Kind::Game);
+        assert_eq!(
+            p(r"C:\Program Files\Epic Games\Fortnite\Binaries\Fortnite.exe"),
+            Kind::Game
+        );
         // The store's own launcher is no game.
         assert_eq!(
-            p(r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"),
+            p(
+                r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"
+            ),
             Kind::Other
         );
-        assert_eq!(p(r"C:\Program Files\Google\Chrome\Application\chrome.exe"), Kind::Browser);
-        assert_eq!(p(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\BRAVE.EXE"), Kind::Browser);
+        assert_eq!(
+            p(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+            Kind::Browser
+        );
+        assert_eq!(
+            p(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\BRAVE.EXE"),
+            Kind::Browser
+        );
         assert_eq!(p(r"C:\Windows\notepad.exe"), Kind::Other);
-        assert_eq!(kind_of(None, Some("[InternetShortcut]\nURL=steam://rungameid/730\n")), Kind::Game);
-        assert_eq!(kind_of(None, Some("[InternetShortcut]\nURL=https://example.com\n")), Kind::Other);
+        assert_eq!(
+            kind_of(
+                None,
+                Some("[InternetShortcut]\nURL=steam://rungameid/730\n")
+            ),
+            Kind::Game
+        );
+        assert_eq!(
+            kind_of(None, Some("[InternetShortcut]\nURL=https://example.com\n")),
+            Kind::Other
+        );
         assert_eq!(kind_of(None, None), Kind::Other);
     }
 
@@ -518,7 +624,12 @@ mod tests {
             let p = pick(&names, &about(name)).unwrap_or_else(|| panic!("{name}"));
             assert_eq!((p.hit.id.as_str(), p.how), (id, how), "{name}");
         }
-        for name in ["Call of Duty®", "Dying Light: The Beast", "3zT Downloader", "S H - Chrome"] {
+        for name in [
+            "Call of Duty®",
+            "Dying Light: The Beast",
+            "3zT Downloader",
+            "S H - Chrome",
+        ] {
             assert_eq!(pick(&names, &about(name)), None, "{name}");
         }
         // The drawings for a kind are in the list.

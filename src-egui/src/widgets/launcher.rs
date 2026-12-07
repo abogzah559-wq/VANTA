@@ -60,9 +60,18 @@ pub fn search<'a>(apps: &'a [App], typed: &str, most: usize) -> Vec<&'a App> {
 /// read-mes, links to web pages.
 pub fn is_noise(name: &str) -> bool {
     let n = name.to_lowercase();
-    ["uninstall", "readme", "read me", "license", "website", "help", "release notes", "documentation"]
-        .iter()
-        .any(|w| n.contains(w))
+    [
+        "uninstall",
+        "readme",
+        "read me",
+        "license",
+        "website",
+        "help",
+        "release notes",
+        "documentation",
+    ]
+    .iter()
+    .any(|w| n.contains(w))
 }
 
 /// The apps named by the shortcut files under `folders`, each name once.
@@ -208,7 +217,15 @@ mod tests {
             .map(|a| a.name.as_str())
             .collect();
         // Starts with it (shorter first), then a later word, then inside one.
-        assert_eq!(names, ["Codex", "Code Compare", "Visual Studio Code", "Barcode Reader"]);
+        assert_eq!(
+            names,
+            [
+                "Codex",
+                "Code Compare",
+                "Visual Studio Code",
+                "Barcode Reader"
+            ]
+        );
         assert_eq!(search(&apps, "cod", 2).len(), 2);
         assert!(search(&apps, "", 10).is_empty());
         assert!(search(&apps, "zzz", 10).is_empty());
@@ -230,7 +247,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("a").join("Sub")).unwrap();
         std::fs::create_dir_all(dir.join("b")).unwrap();
-        for f in [r"a\Paint.lnk", r"a\Sub\Notes.LNK", r"a\Sub\Uninstall Notes.lnk", r"a\note.txt", r"b\paint.lnk"] {
+        for f in [
+            r"a\Paint.lnk",
+            r"a\Sub\Notes.LNK",
+            r"a\Sub\Uninstall Notes.lnk",
+            r"a\note.txt",
+            r"b\paint.lnk",
+        ] {
             std::fs::write(dir.join(f), b"").unwrap();
         }
         let apps = from_folders(&[dir.join("a"), dir.join("b"), dir.join("missing")]);
@@ -243,7 +266,12 @@ mod tests {
     #[test]
     fn only_what_the_list_holds_is_opened() {
         // A program's path, a command, a web address: never run from here.
-        for target in [r"C:\Windows\System32\cmd.exe", "cmd /c calc", "https://example.com", ""] {
+        for target in [
+            r"C:\Windows\System32\cmd.exe",
+            "cmd /c calc",
+            "https://example.com",
+            "",
+        ] {
             assert!(!open(&App {
                 name: "x".into(),
                 target: target.into()

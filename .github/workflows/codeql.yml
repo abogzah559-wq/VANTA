@@ -24,8 +24,6 @@ jobs:
         include:
         - language: actions
           build-mode: none
-        - language: csharp
-          build-mode: none
         # Rust is analysed in codeql-rust.yml — it takes ~20 min, so pull
         # requests only run it when Rust code changed.
 

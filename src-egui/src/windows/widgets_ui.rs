@@ -99,7 +99,8 @@ pub fn section(ui: &mut egui::Ui, dc: &DialogColors, draft: &Settings) {
             let city = crate::weather::current().city;
             let place = match &city {
                 Some(c) => trf("For {}, the weather's city.", &[&c.name]),
-                None => tr("Choose the weather's city (Weather, above): the times are for it.").to_owned(),
+                None => tr("Choose the weather's city (Weather, above): the times are for it.")
+                    .to_owned(),
             };
             ui_kit::group(ui, dc, Some("Prayer times"), Some(&place), |g| {
                 g.row("Calculation", None, |ui| {

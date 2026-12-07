@@ -471,7 +471,12 @@ pub(super) fn picture_rows<T: PartialEq + Copy>(
 }
 
 /// A name on the reading side and its control at the far end.
-pub(super) fn option_row(ui: &mut egui::Ui, dc: &DialogColors, name: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn option_row(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    name: &str,
+    add: impl FnOnce(&mut egui::Ui),
+) {
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), 44.0),
         ui_kit::row_layout(),
@@ -492,7 +497,12 @@ pub(super) fn option_row(ui: &mut egui::Ui, dc: &DialogColors, name: &str, add: 
 
 /// A colour for a piece of the clock; none chosen follows the taskbar
 /// (white on a dark one, dark on a light one).
-pub(super) fn colour_row(ui: &mut egui::Ui, dc: &DialogColors, name: &str, value: &mut Option<[u8; 3]>) {
+pub(super) fn colour_row(
+    ui: &mut egui::Ui,
+    dc: &DialogColors,
+    name: &str,
+    value: &mut Option<[u8; 3]>,
+) {
     colours(ui, dc, name, value, true);
 }
 

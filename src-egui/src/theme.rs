@@ -664,9 +664,7 @@ pub fn button(
         egui::Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, enabled, label)
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     if !ui.is_rect_visible(rect) {
         return resp;
     }

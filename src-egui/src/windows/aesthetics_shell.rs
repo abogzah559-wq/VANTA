@@ -222,7 +222,11 @@ pub fn taskbar_parts(ui: &mut egui::Ui, dc: &DialogColors, e: &mut Edit) {
             let tinted = matches!(t.back, Back::Glass | Back::Colour | Back::Gradient);
             if tinted {
                 g.block(|ui| {
-                    let name = if t.back == Back::Glass { "Tint" } else { "Colour" };
+                    let name = if t.back == Back::Glass {
+                        "Tint"
+                    } else {
+                        "Colour"
+                    };
                     colour(ui, dc, name, &mut t.back_colour);
                     if t.back == Back::Gradient {
                         colour(ui, dc, "Second colour", &mut t.back_colour2);
@@ -328,24 +332,30 @@ pub fn taskbar_more(ui: &mut egui::Ui, dc: &DialogColors, e: &mut Edit) {
                 note(ui, ui_kit::C_WARN, NO_EFFECT);
             }
         });
-        live_block(ui, dc, "Icon size", "The apps' icons on the taskbar", |ui| {
-            if let Some(v) = id_options(
-                ui,
-                dc,
-                "shell-icons",
-                "icons",
-                &mut e.m.icon_size,
-                shell_mods::ICON_SIZES,
-            ) {
-                e.over = Some(Mods {
-                    icon_size: v,
-                    ..e.m.clone()
-                });
-            }
-            if e.broken.icons && !e.m.icon_size.is_empty() {
-                note(ui, ui_kit::C_WARN, NO_EFFECT);
-            }
-        });
+        live_block(
+            ui,
+            dc,
+            "Icon size",
+            "The apps' icons on the taskbar",
+            |ui| {
+                if let Some(v) = id_options(
+                    ui,
+                    dc,
+                    "shell-icons",
+                    "icons",
+                    &mut e.m.icon_size,
+                    shell_mods::ICON_SIZES,
+                ) {
+                    e.over = Some(Mods {
+                        icon_size: v,
+                        ..e.m.clone()
+                    });
+                }
+                if e.broken.icons && !e.m.icon_size.is_empty() {
+                    note(ui, ui_kit::C_WARN, NO_EFFECT);
+                }
+            },
+        );
         live_block(ui, dc, "Space between icons", "", |ui| {
             if let Some(v) = id_options(
                 ui,
@@ -537,7 +547,11 @@ fn tint_row(ui: &mut egui::Ui, dc: &DialogColors, value: &mut [u8; 3]) {
         let c = pos2(x, rect.center().y);
         let r = Rect::from_center_size(c, vec2(26.0, 26.0));
         let resp = ui
-            .interact(r, ui.scope_id().with(("glass-tint", i)), egui::Sense::click())
+            .interact(
+                r,
+                ui.scope_id().with(("glass-tint", i)),
+                egui::Sense::click(),
+            )
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(tr(label));
         let [red, green, blue] = *tint;

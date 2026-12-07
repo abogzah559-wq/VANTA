@@ -26,10 +26,7 @@ struct Entry {
 enum Store {
     /// Each packet on its own: a clip shares them with the ring, so
     /// saving one copies nothing while the capture waits.
-    Memory {
-        packets: Vec<Arc<[u8]>>,
-        len: u64,
-    },
+    Memory { packets: Vec<Arc<[u8]>>, len: u64 },
     Disk {
         path: PathBuf,
         file: BufWriter<File>,

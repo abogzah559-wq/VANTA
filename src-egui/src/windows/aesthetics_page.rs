@@ -167,7 +167,11 @@ pub(super) fn picture_options<T: PartialEq + Clone>(
                 rect.left() + 26.0
             };
             let c = pos2(mark_x, rect.center().y);
-            p.circle_stroke(c, 8.5, Stroke::new(1.5, dc.muted.gamma_multiply(1.0 - ring)));
+            p.circle_stroke(
+                c,
+                8.5,
+                Stroke::new(1.5, dc.muted.gamma_multiply(1.0 - ring)),
+            );
             if ring > 0.0 {
                 p.circle_filled(c, 9.0, ACCENT.gamma_multiply(ring));
                 p.circle_filled(c, 3.5 * ring, Color32::WHITE);
@@ -193,9 +197,7 @@ pub(super) fn picture_options<T: PartialEq + Clone>(
             if preview_draw::named(&p, r, picture, &base) {
                 // What the picture stands on: the card, lit a little under
                 // the pointer.
-                let around = dc
-                    .card
-                    .lerp_to_gamma(Color32::WHITE, 10.0 * hover / 255.0);
+                let around = dc.card.lerp_to_gamma(Color32::WHITE, 10.0 * hover / 255.0);
                 preview_draw::round_off(
                     &p,
                     r,
@@ -251,7 +253,11 @@ fn nav(
     for (i, (id, name)) in shown.iter().enumerate() {
         let r = slot(i);
         let resp = ui
-            .interact(r, ui.scope_id().with(("aesthetics-nav", *id)), egui::Sense::click())
+            .interact(
+                r,
+                ui.scope_id().with(("aesthetics-nav", *id)),
+                egui::Sense::click(),
+            )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let hover = ui
             .ctx()
@@ -382,14 +388,7 @@ fn span(cat: usize) -> f32 {
 
 /// Paints a section's preview: in its place at the section's top, and held
 /// at the top of the view (shorter) once the section scrolled past it.
-fn preview(
-    ui: &mut egui::Ui,
-    dc: &DialogColors,
-    slot: Rect,
-    lowest: f32,
-    d: &Desk,
-    span: f32,
-) {
+fn preview(ui: &mut egui::Ui, dc: &DialogColors, slot: Rect, lowest: f32, d: &Desk, span: f32) {
     let clip = ui.clip_rect();
     let top = slot.top().max(clip.top());
     let bottom = slot
@@ -430,7 +429,9 @@ fn preview(
     let saved = crate::taskbar_clock::current();
     let own = saved
         .on
-        .then(|| super::clock_ui::clock_picture_at_right(ui.ctx(), "aesthetics-preview", &saved.clock))
+        .then(|| {
+            super::clock_ui::clock_picture_at_right(ui.ctx(), "aesthetics-preview", &saved.clock)
+        })
         .flatten();
     if let Some((t, _)) = &own {
         d.own_clock = t.size_vec2().x / ui.ctx().pixels_per_point();
@@ -610,7 +611,10 @@ pub fn page(ui: &mut egui::Ui, dc: &DialogColors, draft: &mut settings::Settings
     let (nav_left, content) = if rtl {
         (
             full.right() - NAV_W,
-            Rect::from_min_max(full.min, pos2(full.right() - NAV_W - NAV_GAP, full.bottom())),
+            Rect::from_min_max(
+                full.min,
+                pos2(full.right() - NAV_W - NAV_GAP, full.bottom()),
+            ),
         )
     } else {
         (

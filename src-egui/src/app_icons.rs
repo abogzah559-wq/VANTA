@@ -340,7 +340,10 @@ pub fn file_description(path: &str) -> Option<String> {
 /// Who made the program and what product it is part of, from its version
 /// information (`CompanyName`, `ProductName`).
 pub fn maker_and_product(path: &str) -> (Option<String>, Option<String>) {
-    (version_text(path, "CompanyName"), version_text(path, "ProductName"))
+    (
+        version_text(path, "CompanyName"),
+        version_text(path, "ProductName"),
+    )
 }
 
 /// One text of the program's version information.

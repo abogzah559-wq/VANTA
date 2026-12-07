@@ -195,7 +195,10 @@ mod tests {
         assert_eq!(f.left(l, t0), Duration::from_secs(25 * 60));
         f.start(t0);
         assert_eq!(f.step(l, t0 + Duration::from_secs(60)), None);
-        assert_eq!(f.step(l, t0 + Duration::from_secs(25 * 60)), Some(Part::Work));
+        assert_eq!(
+            f.step(l, t0 + Duration::from_secs(25 * 60)),
+            Some(Part::Work)
+        );
         assert_eq!((f.part, f.running()), (Part::Break, false));
         let mut parts = Vec::new();
         for _ in 0..7 {
@@ -242,9 +245,15 @@ mod tests {
         s.toggle(t0);
         assert_eq!(s.shown(t0 + Duration::from_secs(5)), Duration::from_secs(5));
         s.toggle(t0 + Duration::from_secs(5));
-        assert_eq!(s.shown(t0 + Duration::from_secs(60)), Duration::from_secs(5));
+        assert_eq!(
+            s.shown(t0 + Duration::from_secs(60)),
+            Duration::from_secs(5)
+        );
         s.toggle(t0 + Duration::from_secs(60));
-        assert_eq!(s.shown(t0 + Duration::from_secs(62)), Duration::from_secs(7));
+        assert_eq!(
+            s.shown(t0 + Duration::from_secs(62)),
+            Duration::from_secs(7)
+        );
         s.reset();
         assert_eq!(s.shown(t0 + Duration::from_secs(99)), Duration::ZERO);
     }

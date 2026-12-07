@@ -827,9 +827,7 @@ pub fn toggle(ui: &mut Ui, dc: &DialogColors, on: &mut bool) -> Response {
         *on = !*on;
         resp.mark_changed();
     }
-    resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, "")
-    });
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, ""));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect.expand(2.0),
@@ -871,7 +869,13 @@ pub fn toggle(ui: &mut Ui, dc: &DialogColors, on: &mut bool) -> Response {
 /// A one-line text field `width` wide and as tall as the other controls:
 /// an inset plate whose edge turns to the accent colour while it is typed
 /// in. `hint` shows while it is empty (already in the user's language).
-pub fn field(ui: &mut Ui, dc: &DialogColors, text: &mut String, hint: &str, width: f32) -> Response {
+pub fn field(
+    ui: &mut Ui,
+    dc: &DialogColors,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::hover());
     // The plate is painted under the text, with what the text then says
     // about focus.
@@ -943,23 +947,39 @@ pub fn gallery(ui: &mut Ui, dc: &DialogColors) {
         empty: String::new(),
         pick: 0,
     });
-    page_header(ui, dc, "Components", "Every piece the screens are built from.");
-    group(ui, dc, Some("Buttons"), Some("Primary, secondary, text and danger; then one that can't be used."), |g| {
-        g.row("Buttons", Some("Hover, press and Tab to each"), |ui| {
-            theme::button(ui, dc, "Disabled", ButtonKind::Secondary, false);
-            theme::button(ui, dc, "Delete", ButtonKind::Danger, true);
-            theme::button(ui, dc, "Text", ButtonKind::Text, true);
-            theme::button(ui, dc, "Secondary", ButtonKind::Secondary, true);
-            theme::button(ui, dc, "Primary", ButtonKind::Primary, true);
-        });
-    });
+    page_header(
+        ui,
+        dc,
+        "Components",
+        "Every piece the screens are built from.",
+    );
+    group(
+        ui,
+        dc,
+        Some("Buttons"),
+        Some("Primary, secondary, text and danger; then one that can't be used."),
+        |g| {
+            g.row("Buttons", Some("Hover, press and Tab to each"), |ui| {
+                theme::button(ui, dc, "Disabled", ButtonKind::Secondary, false);
+                theme::button(ui, dc, "Delete", ButtonKind::Danger, true);
+                theme::button(ui, dc, "Text", ButtonKind::Text, true);
+                theme::button(ui, dc, "Secondary", ButtonKind::Secondary, true);
+                theme::button(ui, dc, "Primary", ButtonKind::Primary, true);
+            });
+        },
+    );
     group(ui, dc, Some("Choices"), None, |g| {
         g.row("Switch", Some("On and off"), |ui| {
             toggle(ui, dc, &mut s.off);
             toggle(ui, dc, &mut s.on);
         });
         g.row("Segmented control", None, |ui| {
-            segmented(ui, dc, &mut s.choice, &[(0, "One"), (1, "Two"), (2, "Three")]);
+            segmented(
+                ui,
+                dc,
+                &mut s.choice,
+                &[(0, "One"), (1, "Two"), (2, "Three")],
+            );
         });
         g.row("Drop-down", None, |ui| {
             let names = ["First", "Second", "Third"];
@@ -986,17 +1006,28 @@ pub fn gallery(ui: &mut Ui, dc: &DialogColors) {
             field(ui, dc, &mut s.text, "Hint", 120.0);
         });
     });
-    group(ui, dc, Some("Notes"), Some("A footnote under a group reads like this."), |g| {
-        g.row("Status", None, |ui| {
-            status(ui, C_BAD, "Problem");
-            status(ui, C_ATTENTION, "Attention");
-            status(ui, C_GOOD, "Good");
-        });
-        g.row("Needs VANTA", None, |ui| {
-            needs_vanta_badge(ui, dc);
-        });
-    });
-    callout(ui, dc, C_WARN, "A callout says one thing the user should know before going on.");
+    group(
+        ui,
+        dc,
+        Some("Notes"),
+        Some("A footnote under a group reads like this."),
+        |g| {
+            g.row("Status", None, |ui| {
+                status(ui, C_BAD, "Problem");
+                status(ui, C_ATTENTION, "Attention");
+                status(ui, C_GOOD, "Good");
+            });
+            g.row("Needs VANTA", None, |ui| {
+                needs_vanta_badge(ui, dc);
+            });
+        },
+    );
+    callout(
+        ui,
+        dc,
+        C_WARN,
+        "A callout says one thing the user should know before going on.",
+    );
     ui.ctx().data_mut(|d| d.insert_temp(id, s));
 }
 
@@ -1466,9 +1497,9 @@ pub fn nav_item(
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
-    let hover = ui
-        .ctx()
-        .animate_bool_with_time(resp.id.with("hover"), resp.hovered(), motion::QUICK);
+    let hover =
+        ui.ctx()
+            .animate_bool_with_time(resp.id.with("hover"), resp.hovered(), motion::QUICK);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let rtl = rtl();

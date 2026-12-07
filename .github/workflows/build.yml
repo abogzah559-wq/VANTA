@@ -43,29 +43,12 @@ jobs:
       - name: Build release binaries
         run: cargo xtask build
 
-      - name: Install NSIS
-        shell: pwsh
-        run: |
-          # Pinned: the installer is built by it (#224). Bump both lines together.
-          choco install nsis --version=3.13.0 --allow-downgrade --no-progress -y
-          $makensis = Get-ChildItem "C:\Program Files*\NSIS\makensis.exe" | Select-Object -First 1
-          $nsisVersion = & $makensis.FullName /VERSION
-          if ($nsisVersion -notmatch '^v3\.13(\.0)?$') { throw "Expected NSIS v3.13, got '$nsisVersion'." }
-          echo "$($makensis.DirectoryName)" >> $env:GITHUB_PATH
+      - name: Build installer
+        run: cargo xtask installer
 
-      - name: Build NSIS installer
-        shell: pwsh
-        run: |
-          # Only the package's own `version = "…"` line — dependency tables like
-          # `tokio = { version = "1", … }` match too, and several matches made an
-          # array that PowerShell turned into "System.Object[]".
-          $version = (Select-String -Path "src-egui/Cargo.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          if (-not $version) { throw "No package version in src-egui/Cargo.toml." }
-          & makensis /DVERSION=$version build\installer.nsi
-
-      - name: Upload NSIS installer
+      - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vanta-nsis
-          path: target\release\VANTA_*_x64-setup.exe
+          name: vanta-installer
+          path: target\release\VANTA_*_x64-installer.exe
           if-no-files-found: error

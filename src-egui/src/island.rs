@@ -29,6 +29,9 @@ pub struct Shared {
     /// Where pointing opens the island, in screen pixels (left, top,
     /// right, bottom); `None` while it can't open.
     zone: Mutex<Option<[i32; 4]>>,
+    /// Rung when the zone is set: the pointer's watcher sleeps on it while
+    /// there is nowhere to open.
+    zone_bell: std::sync::Condvar,
     /// The pointer is in the zone.
     hover: AtomicBool,
     /// The speakers' volume and mute, and when they last changed.
@@ -91,7 +94,11 @@ impl Island {
 
     /// Sets where pointing opens it (screen pixels), or `None`.
     pub fn set_zone(&self, zone: Option<[i32; 4]>) {
-        *self.shared.zone.lock_safe() = zone;
+        let mut now = self.shared.zone.lock_safe();
+        if *now != zone {
+            *now = zone;
+            self.shared.zone_bell.notify_all();
+        }
     }
 
     /// The pointer is over it (or was a moment ago).
@@ -847,7 +854,18 @@ fn spawn_pointer(shared: Arc<Shared>, ctx: egui::Context) {
                 }
                 continue;
             }
-            let zone = *shared.zone.lock_safe();
+            // Nowhere to open (the island or the overlay is off): asleep
+            // until there is.
+            let zone = {
+                let guard = shared.zone.lock_safe();
+                if guard.is_none() && shared.hover.swap(false, Ordering::Relaxed) {
+                    ctx.request_repaint();
+                }
+                *shared
+                    .zone_bell
+                    .wait_while(guard, |zone| zone.is_none())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            };
             let inside = match (zone, crate::win_opacity::cursor_position()) {
                 (Some([l, t, r, b]), Some([x, y])) => x >= l && x < r && y >= t && y < b,
                 _ => false,
@@ -856,8 +874,8 @@ fn spawn_pointer(shared: Arc<Shared>, ctx: egui::Context) {
                 ctx.request_repaint();
             }
             // Quick while the island could open and the pointer is in use
-            // (or on it); slow while nobody touches the PC or it can't open.
-            let quick = zone.is_some() && (inside || crate::win_opacity::input_idle_ms() < 1000);
+            // (or on it); slow while nobody touches the PC.
+            let quick = inside || crate::win_opacity::input_idle_ms() < 1000;
             std::thread::sleep(Duration::from_millis(if quick { 60 } else { 400 }));
         });
 }

@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-    SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+    IsZoomed, SetWindowDisplayAffinity, GWL_STYLE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_CAPTION,
 };
 
 /// The desktop and the taskbar are not games, even when they fill a screen.
@@ -32,6 +32,13 @@ pub fn covers(window: [i32; 4], monitor: [i32; 4]) -> bool {
         && window[3] >= monitor[3]
 }
 
+/// An ordinary window made large (its title bar still on it) is not full
+/// screen, though it covers the whole screen when the taskbar hides
+/// itself. A game without a title bar is, large or not.
+pub fn large_with_a_title_bar(large: bool, style: u32) -> bool {
+    const TITLE_BAR: u32 = 0x00C0_0000;
+    large && style & TITLE_BAR == TITLE_BAR
+}
 /// True while the window in front is full screen (a game, a video) and is
 /// not the desktop, the taskbar or one of this app's own windows.
 pub fn foreground_is_fullscreen() -> bool {
@@ -58,6 +65,17 @@ pub fn foreground_fullscreen_screen() -> Option<[i32; 4]> {
     let n = unsafe { GetClassNameW(hwnd, &mut class) };
     let class = String::from_utf16_lossy(&class[..n.max(0) as usize]);
     if SHELL_CLASSES.contains(&class.as_str()) {
+        return None;
+    }
+    // SAFETY: plain questions about a window from the system.
+    let (large, style) = unsafe {
+        (
+            IsZoomed(hwnd).as_bool(),
+            GetWindowLongW(hwnd, GWL_STYLE) as u32,
+        )
+    };
+    debug_assert_eq!(WS_CAPTION.0, 0x00C0_0000);
+    if large_with_a_title_bar(large, style) {
         return None;
     }
     let mut rect = RECT::default();
@@ -102,6 +120,18 @@ pub fn exclude_from_capture(hwnd: isize, on: bool) -> bool {
 mod tests {
     use super::covers;
 
+    #[test]
+    fn a_window_made_large_is_not_full_screen_but_a_bare_one_is() {
+        use super::large_with_a_title_bar;
+        // An app made large: title bar, frame, the lot.
+        assert!(large_with_a_title_bar(true, 0x14CF_0000));
+        // The same app at its own size, and a game with no title bar
+        // (large or not): the cover check decides those.
+        assert!(!large_with_a_title_bar(false, 0x14CF_0000));
+        assert!(!large_with_a_title_bar(true, 0x9400_0000));
+        // A border alone is not a title bar.
+        assert!(!large_with_a_title_bar(true, 0x1480_0000));
+    }
     #[test]
     fn a_window_covers_its_screen_only_when_it_spans_it() {
         let screen = [0, 0, 2560, 1440];

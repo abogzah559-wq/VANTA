@@ -135,7 +135,12 @@ mod tests {
         let mut t = Tally::default();
         t.switch("chrome.exe", t0, Duration::ZERO, D);
         t.switch("code.exe", t0 + Duration::from_secs(60), Duration::ZERO, D);
-        t.switch("chrome.exe", t0 + Duration::from_secs(90), Duration::ZERO, D);
+        t.switch(
+            "chrome.exe",
+            t0 + Duration::from_secs(90),
+            Duration::ZERO,
+            D,
+        );
         t.switch("", t0 + Duration::from_secs(100), Duration::ZERO, D);
         // Nothing in front: nothing counted until something is.
         t.switch("code.exe", t0 + Duration::from_secs(500), Duration::ZERO, D);
@@ -148,11 +153,20 @@ mod tests {
 
     #[test]
     fn time_away_is_left_out() {
-        assert_eq!(counted(Duration::from_secs(600), Duration::from_secs(10)), Duration::from_secs(600));
+        assert_eq!(
+            counted(Duration::from_secs(600), Duration::from_secs(10)),
+            Duration::from_secs(600)
+        );
         // Away for 400 of the last 600 seconds: 200 count.
-        assert_eq!(counted(Duration::from_secs(600), Duration::from_secs(400)), Duration::from_secs(200));
+        assert_eq!(
+            counted(Duration::from_secs(600), Duration::from_secs(400)),
+            Duration::from_secs(200)
+        );
         // Away longer than the stretch itself: none of it.
-        assert_eq!(counted(Duration::from_secs(600), Duration::from_secs(9000)), Duration::ZERO);
+        assert_eq!(
+            counted(Duration::from_secs(600), Duration::from_secs(9000)),
+            Duration::ZERO
+        );
     }
 
     #[test]
@@ -173,7 +187,10 @@ mod tests {
         // Read back from a file: sorted, trimmed, odd dates dropped.
         let mut days = t.days.clone();
         days.reverse();
-        days.push(Day { date: "x".into(), ..Day::default() });
+        days.push(Day {
+            date: "x".into(),
+            ..Day::default()
+        });
         assert_eq!(Tally::from_days(days).days, t.days);
     }
 

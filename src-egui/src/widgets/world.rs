@@ -117,8 +117,8 @@ pub fn now_in(zone: &str) -> Option<There> {
 #[allow(unsafe_code)] // Win32 calls, each with its reason beside it.
 mod win {
     use super::{there, There};
-    use crate::widgets::ics::days_from_civil;
     use crate::lock_ext::LockSafe;
+    use crate::widgets::ics::days_from_civil;
     use std::sync::Mutex;
     use windows::Win32::Foundation::SYSTEMTIME;
     use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};

@@ -259,6 +259,9 @@ impl TztRigApp {
             .with_resizable(false)
             .with_taskbar(false)
             .with_always_on_top()
+            // Never the window in front: the keyboard stays with the game
+            // or the program under it.
+            .with_active(false)
             .with_transparent(self.dcomp_available)
             // Held hidden until the reapply burst below settles, so the
             // very first frame the user ever sees is already correctly

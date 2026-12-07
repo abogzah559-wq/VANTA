@@ -385,7 +385,10 @@ mod tests {
         assert_eq!(b.own_risk, 0);
         assert!(b.own_risk_failed);
         assert!(!b.tripped);
-        assert_eq!(build_gate(22631, b.own_risk), Err(Blocked::UntestedBuild(22631)));
+        assert_eq!(
+            build_gate(22631, b.own_risk),
+            Err(Blocked::UntestedBuild(22631))
+        );
         // Asking once more starts clean.
         b.try_on(22631);
         assert!(!b.own_risk_failed);

@@ -2,14 +2,13 @@
 
 ## Overview
 
-This document defines the coding, formatting, and architectural standards for this project. All contributors must follow these rules when writing, modifying, or reviewing code. VANTA is a Windows-only native Rust/egui desktop app — there is no web frontend — so these standards cover Rust, the egui dialog design system (`ui_kit.rs`) for secondary windows, and C# for the sensor/control service (`sensor-sidecar/`).
+This document defines the coding, formatting, and architectural standards for this project. All contributors must follow these rules when writing, modifying, or reviewing code. VANTA is a Windows-only native Rust/egui desktop app — there is no web frontend — so these standards cover Rust and the design system (`ui_kit.rs`, `theme.rs`) every window is built from.
 
 ## Contents
 
 - [Tools and commands](#tools-and-commands)
 - [Rust](#rust)
-- [egui (secondary windows)](#egui-secondary-windows)
-- [C# (sensor-sidecar)](#c-sensor-sidecar)
+- [egui](#egui)
 
 ---
 
@@ -21,9 +20,9 @@ This document defines the coding, formatting, and architectural standards for th
 | Check Rust formatting (CI) | `cargo xtask fmt-check` |
 | Lint Rust | `cargo xtask clippy` |
 | Run all Rust tests | `cargo xtask test` |
-| Full verification (sidecar + tests + clippy + fmt-check) | `cargo xtask verify` |
+| Full verification (tests + clippy + fmt-check + audit) | `cargo xtask verify` |
 
-Run `cargo xtask verify` (or at minimum `cargo xtask fmt` + `cargo xtask clippy`) before every commit. See [docs/setup.md](docs/setup.md) for the full command reference, including sidecar and production build commands.
+Run `cargo xtask verify` (or at minimum `cargo xtask fmt` + `cargo xtask clippy`) before every commit. See [docs/setup.md](docs/setup.md) for the full command reference.
 
 ---
 
@@ -42,10 +41,10 @@ Follow Rust conventions without exception:
 
 | Kind | Convention | Example |
 |---|---|---|
-| Functions, variables | `snake_case` | `fetch_lhm`, `gpu_load` |
-| Types, traits, enums | `PascalCase` | `PollStats`, `LhmData` |
+| Functions, variables | `snake_case` | `held_width`, `gpu_load` |
+| Types, traits, enums | `PascalCase` | `PollStats`, `Readings` |
 | Constants, statics | `SCREAMING_SNAKE_CASE` | `CREATE_NO_WINDOW` |
-| Modules | `snake_case` | `lhm_process`, `hardware` |
+| Modules | `snake_case` | `shell_guard`, `readings` |
 
 ### Documentation comments
 
@@ -90,61 +89,18 @@ Keep domain logic in `tzt-core/` — `src-egui/` contains only UI and wiring, no
 
 ---
 
-## egui (secondary windows)
+## egui
 
-Every dialog is built from the design system in `src-egui/src/windows/ui_kit.rs`, documented (with the reasoning) in [egui dialog design system](docs/ui-design-system.md). It follows Apple's Human Interface Guidelines for grouped lists. Key rules:
+Every window and page is built from `src-egui/src/windows/ui_kit.rs` and `theme.rs`, documented in [UI design system](docs/ui-design-system.md). It follows Apple's Human Interface Guidelines for grouped lists. Key rules:
 
-- **One home per setting:** what changes with the activity (gaming, quiet, work) belongs to a Control Center profile; everything app-wide to Settings. Where a setting lives in the other window, add a link row (`windows::OpenRequest`), never a second editor.
+- **One home per setting:** a setting is edited in one place. Where it is also relevant on another page, add a link row (`windows::OpenRequest`), never a second editor.
 - **Layout:** `ui_kit::hero` → footer → sidebar of `nav_item`s → page: `page_header`, then `group`s of `row`s (title and subtitle left, control right). Single-page dialogs keep hero / central / footer.
 - **Controls by the choice:** on/off `toggle`, 2–5 short options `segmented`, longer lists `dropdown`, percentages `slider_pct`, show/hide + order `ordered_rows`. Don't hand-roll frames, toggles or tab buttons; change a value in `ui_kit`, never per dialog.
 - **Words:** plain, sentence case, say what a setting does; a subtitle explains the row, a footnote the group.
-- **Behaviour:** changes preview live; Save keeps, Revert / Cancel / Close undo. A control must never change a value just by being drawn.
-- **Buttons:** `theme::dialog_btn_primary` / `theme::dialog_btn_secondary`; `right_to_left`, primary on the far right.
+- **Behaviour:** a change applies and is saved at once, and anything significant can be undone. A control must never change a value just by being drawn.
+- **Buttons:** `theme::button` (primary, secondary, danger, text); the primary one on the trailing side.
 - **Verify by eye:** open the page in a debug build with `TZT_RIG_OPEN=control:<page>` / `settings:<page>` / `about` / `status` / `updates` / `history` and screenshot it before handing over.
 - **Frame API:** `egui::Frame::new()` / `Frame::NONE` — `Frame::none()` is gone in egui 0.37.
 - **Panels:** `egui::Panel::top/bottom/left/right` and `CentralPanel`, shown in a `&mut Ui` (the viewport's root ui) — egui 0.37 removed the context-level panel API (`TopBottomPanel`, `SidePanel`, `show(ctx, …)`).
 - **Ids:** `egui::Id::unique(…)` for a global id (`Id::new` is deprecated), `ui.scope_id()` instead of `ui.id()`.
 - **Mutex pattern:** extract all view data from the guard into local variables before any `show()` call; `drop(guard)` before applying mutations.
-
----
-
-## C# (sensor-sidecar)
-
-`sensor-sidecar/` is a .NET 10 Windows Service running as **LocalSystem** that writes to real hardware, so its rules are stricter than the app's. Hardware-write safety rules: [docs/hardware-safety.md](docs/hardware-safety.md).
-
-### C# tools
-
-| Purpose | Command |
-|---|---|
-| Build | `dotnet build sensor-sidecar/sensor-sidecar.csproj` |
-| Test (xUnit + NSubstitute) | `dotnet test sensor-sidecar.Tests/sensor-sidecar.Tests.csproj` (also part of `cargo xtask verify`) |
-| Format | `cargo xtask fmt` (Rust and C#; `dotnet format whitespace` per `.editorconfig`); `cargo xtask fmt-check` in `verify` |
-
-Analyzers (#381): both projects build with the SDK's `latest-recommended` rule set and **warnings as errors** (`Directory.Build.props`), like clippy's `-D warnings`. A rule that is wrong for this code is turned off in `.editorconfig` with the reason beside it, not suppressed at the call site. Compare strings with an explicit `StringComparison` and format or parse numbers and dates with `CultureInfo.InvariantCulture` — the service runs with the machine's locale.
-
-### C# style
-
-- File-scoped namespaces (`namespace SensorSidecar.Control;`), 4-space indent, primary constructors for services (`public sealed class ControlPipeWorker(ControlBroker broker, …)`), `sealed` by default.
-- `<Nullable>enable</Nullable>` in both projects. A `!` needs a reason a reader can see.
-- `///` comments in prose with Markdown backticks (not XML tags) — explain *why* and what the hardware does, as in the existing code.
-- No new NuGet packages without approval. `LibreHardwareMonitorLib` is pinned to the same version in both csproj files — bump both together.
-
-### C# error handling and logging
-
-- A background worker derives from `GuardedBackgroundService` (`RunAsync`), not `BackgroundService`: an exception escaping `ExecuteAsync` stops the host (the default `StopHost`), taking telemetry and fan control down with it. The base class logs it (throttled by `RepeatLog`) and starts the worker again. Expected failures are still handled where they happen (see `ControlPipeWorker.AcceptLoopAsync`, which keeps its listening pipe instance open).
-- A broad `catch` needs a comment saying why (typically: best-effort release, one provider must not stop the rest).
-- Log through `SidecarLog.Log("[area] …")`: the message for an explained failure, `e.ToString()` (with stack) for an unexpected one.
-- P/Invoke: `SafeHandle`, `SetLastError = true`, and a comment on what the call is for. Keep FFI in its own class (`HidDevice`, `PawnIoModule`, `AdlxGpuPower`).
-
-### C# security
-
-- Pipe ACLs are part of the contract: `vanta-sensors` is read-only for Users; `vanta-control` is Interactive read/write and every connection goes through `PipeClientVerifier`. New control methods clamp their parameters and never take a file path.
-- Files under `%ProgramData%\com.vanta.app` are trusted only after `DataDirectory.EnsureSecure`. Secrets are DPAPI-encrypted.
-
-### C# tests
-
-- Hardware sits behind an interface (`IPawnIoModule`, `ILightingDevice`, `FakeFanHeader`) so providers are tested without it. Never call real hardware from a test.
-- The test project compiles every `.cs` file of `sensor-sidecar/` except `Program.cs` by glob (the sidecar is a single-file exe a test project can't reference, #381) — a new file needs nothing more.- Data shared with the Rust side goes in `sensor-sidecar.Tests/contract/`, checked by a test on each side.
-- Real-hardware captures go in `sensor-sidecar.Tests/fixtures/` (auto-discovered by `FixtureTests`; see `/sensor-fixture`). Lighting models' `Verified` flags generate `docs/supported-devices.md`; `SupportedDevicesTests` fails on drift — regenerate with `TZT_RIG_UPDATE_SUPPORTED_DEVICES=1`.
-
----

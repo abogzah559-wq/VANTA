@@ -311,7 +311,10 @@ fn score(prefix: &str, name: &str, words: &[&str], glued: &str) -> Option<i32> {
     if iconify::is_brand(prefix, name) {
         s += 60;
     }
-    if name.split('-').any(|t| matches!(t, "outline" | "outlined" | "line")) {
+    if name
+        .split('-')
+        .any(|t| matches!(t, "outline" | "outlined" | "line"))
+    {
         s -= 2;
     }
     Some(s - name.len() as i32 / 8)
@@ -338,7 +341,13 @@ mod tests {
                 set(
                     "simple-icons",
                     false,
-                    &["discord", "blender", "visualstudiocode", "steam", "epicgames"],
+                    &[
+                        "discord",
+                        "blender",
+                        "visualstudiocode",
+                        "steam",
+                        "epicgames",
+                    ],
                 ),
                 set("logos", true, &["discord-icon", "steam", "chrome"]),
                 set(
@@ -356,7 +365,11 @@ mod tests {
                         "phone-call",
                     ],
                 ),
-                set("mdi", false, &["home", "home-outline", "home-account", "discord"]),
+                set(
+                    "mdi",
+                    false,
+                    &["home", "home-outline", "home-account", "discord"],
+                ),
             ],
         }
     }
@@ -374,14 +387,26 @@ mod tests {
             "Bad Name":{"body":""},"secret":{"body":"","hidden":true},
             "arrow-up":{"body":""}},"aliases":{"house":{"parent":"home"}},"width":24}"#;
         let s = parse_package(info, icons).unwrap();
-        assert_eq!((s.prefix.as_str(), s.name.as_str()), ("heroicons", "HeroIcons"));
+        assert_eq!(
+            (s.prefix.as_str(), s.name.as_str()),
+            ("heroicons", "HeroIcons")
+        );
         assert_eq!(s.licence, "MIT");
         assert_eq!(s.names, ["arrow-up", "bolt", "home"]);
         // A licence that asks for credit, or none given: not listed.
-        assert_eq!(parse_package(&info.replace("\"spdx\":\"MIT\"", "\"spdx\":\"CC-BY-4.0\""), icons), None);
+        assert_eq!(
+            parse_package(
+                &info.replace("\"spdx\":\"MIT\"", "\"spdx\":\"CC-BY-4.0\""),
+                icons
+            ),
+            None
+        );
         assert_eq!(parse_package(r#"{"name":"x"}"#, icons), None);
         assert_eq!(parse_package(info, "<html>Bad gateway</html>"), None);
-        assert_eq!(parse_package(info, r#"{"prefix":"heroicons","icons":{}}"#), None);
+        assert_eq!(
+            parse_package(info, r#"{"prefix":"heroicons","icons":{}}"#),
+            None
+        );
     }
 
     #[test]
@@ -440,7 +465,10 @@ mod tests {
             ids(&index.search("Visual Studio Code", 10)),
             ["simple-icons:visualstudiocode"]
         );
-        assert_eq!(ids(&index.search("epic games", 10)), ["simple-icons:epicgames"]);
+        assert_eq!(
+            ids(&index.search("epic games", 10)),
+            ["simple-icons:epicgames"]
+        );
         // "home" exactly before "home-2", "smart-home" and the rest.
         let home = index.search("home", 10);
         assert_eq!(&ids(&home)[..2], ["tabler:home", "mdi:home"]);
@@ -463,8 +491,17 @@ mod tests {
         assert_eq!(order, SETS);
         assert!(index.len() > 50_000, "{} names", index.len());
         for s in &index.sets {
-            assert!(s.names.windows(2).all(|w| w[0] < w[1]), "{} is in order", s.prefix);
-            assert!(iconify::free_licence(&s.licence), "{}: {}", s.prefix, s.licence);
+            assert!(
+                s.names.windows(2).all(|w| w[0] < w[1]),
+                "{} is in order",
+                s.prefix
+            );
+            assert!(
+                iconify::free_licence(&s.licence),
+                "{}: {}",
+                s.prefix,
+                s.licence
+            );
         }
         // Apps people have are found by their names, their own mark first.
         for (asked, first) in [
@@ -480,11 +517,20 @@ mod tests {
         // Quick enough to answer every key pressed (generous: test builds
         // are not optimised and the machine may be busy).
         let t = std::time::Instant::now();
-        for q in ["discord", "home", "call of duty", "a", "epic games launcher"] {
+        for q in [
+            "discord",
+            "home",
+            "call of duty",
+            "a",
+            "epic games launcher",
+        ] {
             let _ = index.search(q, 120);
         }
         let five = t.elapsed();
-        println!("{} names read in {read:?}; five searches in {five:?}", index.len());
+        println!(
+            "{} names read in {read:?}; five searches in {five:?}",
+            index.len()
+        );
         assert!(read.as_secs() < 5 && five.as_secs() < 5);
         // Not a list at all: nothing, and no panic.
         assert_eq!(unpack(b"not a zip"), None);
@@ -544,13 +590,17 @@ mod tests {
     #[ignore = "rewrites assets/icon-names.zip"]
     fn the_bundled_list_is_rebuilt() {
         use std::io::Write;
-        let dir = std::path::PathBuf::from(std::env::var_os("VANTA_ICON_SETS").expect("the folder"));
+        let dir =
+            std::path::PathBuf::from(std::env::var_os("VANTA_ICON_SETS").expect("the folder"));
         let read = |name: String| std::fs::read_to_string(dir.join(name)).expect("a package file");
         let sets: Vec<Set> = SETS
             .iter()
             .map(|p| {
-                let set = parse_package(&read(format!("{p}.info.json")), &read(format!("{p}.icons.json")))
-                    .unwrap_or_else(|| panic!("{p} is a free collection"));
+                let set = parse_package(
+                    &read(format!("{p}.info.json")),
+                    &read(format!("{p}.icons.json")),
+                )
+                .unwrap_or_else(|| panic!("{p} is a free collection"));
                 assert_eq!(set.prefix, *p);
                 println!("{p}: {} names, {}", set.names.len(), set.licence);
                 set
@@ -567,6 +617,11 @@ mod tests {
         zip.start_file(ENTRY, small).expect("an entry");
         zip.write_all(text.as_bytes()).expect("written");
         zip.finish().expect("closed");
-        println!("{} names, {} KB of text, {} KB packed", index.len(), text.len() / 1024, out.metadata().unwrap().len() / 1024);
+        println!(
+            "{} names, {} KB of text, {} KB packed",
+            index.len(),
+            text.len() / 1024,
+            out.metadata().unwrap().len() / 1024
+        );
     }
 }

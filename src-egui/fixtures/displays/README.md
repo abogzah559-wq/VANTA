@@ -10,5 +10,4 @@ the dashboard was placed on (`is_selected`).
 A change to monitor selection that moves a real user's dashboard fails there.
 
 Add the file from every ZIP whose layout isn't here yet: another monitor
-count, size, orientation, or negative coordinates. The list of every corpus is
-in `sensor-sidecar.Tests/fixtures/README.md`.
+count, size, orientation, or negative coordinates.

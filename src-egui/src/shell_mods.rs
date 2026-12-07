@@ -3,8 +3,8 @@
 //! rules written for VANTA; the chosen ones are joined and handed to the
 //! engine, which applies them live (and clears them when turned off).
 
-use crate::lock_ext::LockSafe;
 use crate::glass::Glass;
+use crate::lock_ext::LockSafe;
 use crate::taskbar_look::{self, TaskbarLook};
 use serde::{Deserialize, Serialize};
 
@@ -1080,7 +1080,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
             left,
-            ["log", "other.dll", "vanta-start.rules", "vanta_shell-10-2.dll"]
+            [
+                "log",
+                "other.dll",
+                "vanta-start.rules",
+                "vanta_shell-10-2.dll"
+            ]
         );
     }
 
@@ -1127,16 +1132,32 @@ mod tests {
     #[test]
     fn every_start_theme_has_rules_but_windows() {
         for (id, _) in START_THEMES {
-            assert_eq!(start_menu_rules(id, Glass::default()).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(
+                start_menu_rules(id, Glass::default()).is_empty(),
+                id.is_empty(),
+                "{id}"
+            );
         }
         for (id, _) in FILES_THEMES {
-            assert_eq!(files_rules(id, Glass::default()).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(
+                files_rules(id, Glass::default()).is_empty(),
+                id.is_empty(),
+                "{id}"
+            );
         }
         for (id, _) in PANEL_THEMES {
-            assert_eq!(panel_rules(id, Glass::default()).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(
+                panel_rules(id, Glass::default()).is_empty(),
+                id.is_empty(),
+                "{id}"
+            );
         }
         for (id, _) in SETTINGS_THEMES {
-            assert_eq!(settings_rules(id, Glass::default()).is_empty(), id.is_empty(), "{id}");
+            assert_eq!(
+                settings_rules(id, Glass::default()).is_empty(),
+                id.is_empty(),
+                "{id}"
+            );
         }
     }
 
@@ -1166,7 +1187,8 @@ mod tests {
     #[test]
     fn a_file_from_before_the_parts_takes_its_themes_parts() {
         // Only a theme's name was kept: its parts come with it.
-        let old: Mods = serde_json::from_str(r#"{"taskbar_theme":"pills","hide_start":true}"#).unwrap();
+        let old: Mods =
+            serde_json::from_str(r#"{"taskbar_theme":"pills","hide_start":true}"#).unwrap();
         assert!(!old.taskbar.any());
         let read = old.with_parts();
         assert_eq!(read.taskbar, taskbar_look::theme("pills").unwrap());

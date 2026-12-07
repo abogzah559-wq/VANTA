@@ -136,7 +136,9 @@ pub(crate) fn make_value(
     // A brush that is more than one colour is put together piece by piece.
     if let Some(wanted) = compound(value) {
         if !value_type.ends_with("Brush") {
-            log(&format!("styler: \"{value}\" is a brush, not a {value_type}"));
+            log(&format!(
+                "styler: \"{value}\" is a brush, not a {value_type}"
+            ));
             return None;
         }
         return make_compound(vts, value_type, &wanted);
@@ -254,7 +256,8 @@ fn new_object(vts: &IVisualTreeService, ty: &str) -> Option<u64> {
     let mut h = 0u64;
     // SAFETY: the type's name is alive for the call and lent; no value is
     // given (the object's own defaults), which the service allows.
-    let hr = unsafe { vts.CreateInstance(std::mem::transmute_copy(&ty_b), std::ptr::null(), &mut h) };
+    let hr =
+        unsafe { vts.CreateInstance(std::mem::transmute_copy(&ty_b), std::ptr::null(), &mut h) };
     if hr.is_err() || h == 0 {
         log(&format!("styler: no {ty} (0x{:08x})", hr.0));
         return None;
@@ -274,7 +277,10 @@ fn set_on(vts: &IVisualTreeService, object: u64, name: &str, text: &str) -> bool
     // SAFETY: handles from this service.
     let hr = unsafe { vts.SetProperty(object, v, index) };
     if hr.is_err() {
-        log(&format!("styler: a brush's {name} not set (0x{:08x})", hr.0));
+        log(&format!(
+            "styler: a brush's {name} not set (0x{:08x})",
+            hr.0
+        ));
     }
     hr.is_ok()
 }
@@ -323,7 +329,10 @@ fn make_compound(vts: &IVisualTreeService, brush_type: &str, wanted: &Compound) 
                 // SAFETY: handles from this service.
                 let hr = unsafe { vts.AddChild(stops, stop, i as u32) };
                 if hr.is_err() {
-                    log(&format!("styler: a gradient's stop not added (0x{:08x})", hr.0));
+                    log(&format!(
+                        "styler: a gradient's stop not added (0x{:08x})",
+                        hr.0
+                    ));
                     return None;
                 }
             }
@@ -340,13 +349,15 @@ fn make_compound(vts: &IVisualTreeService, brush_type: &str, wanted: &Compound) 
                 && set_on(vts, brush, "TintColor", tint)
                 && set_on(vts, brush, "TintOpacity", &strength.to_string())
                 && set_on(vts, brush, "FallbackColor", fallback)
-                && light.is_none_or(|l| {
-                    set_on(vts, brush, "TintLuminosityOpacity", &l.to_string())
-                });
+                && light
+                    .is_none_or(|l| set_on(vts, brush, "TintLuminosityOpacity", &l.to_string()));
             if ok {
                 // What the brush holds now, said once: a piece that was
                 // taken but not understood shows here.
-                log(&format!("styler: glass made ({})", describe_brush(vts, brush)));
+                log(&format!(
+                    "styler: glass made ({})",
+                    describe_brush(vts, brush)
+                ));
             }
             ok.then_some(brush)
         }
@@ -387,7 +398,10 @@ mod tests {
             type_to_make("Windows.Foundation.IReference`1<Double>").as_deref(),
             Some("Double")
         );
-        assert_eq!(type_to_make("Windows.Foundation.IReference`1<Windows.UI.Color>"), None);
+        assert_eq!(
+            type_to_make("Windows.Foundation.IReference`1<Windows.UI.Color>"),
+            None
+        );
     }
 
     #[test]

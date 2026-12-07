@@ -265,8 +265,7 @@ mod etw {
         let raw = *EVENT.get_or_init(|| {
             // SAFETY: an unnamed manual-reset event, kept for the life of
             // the process.
-            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
-                .map_or(0, |h| h.0 as usize)
+            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_or(0, |h| h.0 as usize)
         });
         (raw != 0).then_some(HANDLE(raw as *mut core::ffi::c_void))
     }

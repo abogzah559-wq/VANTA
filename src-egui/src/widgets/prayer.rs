@@ -128,7 +128,11 @@ fn sun(d: f64) -> (f64, f64) {
     let q = (280.459 + 0.985_647_36 * d).rem_euclid(360.0);
     let l = (q + 1.915 * sin(g) + 0.020 * sin(2.0 * g)).rem_euclid(360.0);
     let e = 23.439 - 0.000_000_36 * d;
-    let ra = (cos(e) * sin(l)).atan2(cos(l)).to_degrees().rem_euclid(360.0) / 15.0;
+    let ra = (cos(e) * sin(l))
+        .atan2(cos(l))
+        .to_degrees()
+        .rem_euclid(360.0)
+        / 15.0;
     let decl = (sin(e) * sin(l)).asin().to_degrees();
     let mut eqt = q / 15.0 - ra;
     if eqt > 12.0 {
@@ -222,7 +226,15 @@ mod tests {
         // 1 January 2025, Makkah (21.4225 N, 39.8262 E, UTC+3): the
         // published timetable has Fajr 5:38, sunrise 6:58, Dhuhr 12:24,
         // Asr 15:27, Maghrib 17:50, Isha 19:20.
-        let t = times((2025, 1, 1), 21.4225, 39.8262, 180, Method::UmmAlQura, false).unwrap();
+        let t = times(
+            (2025, 1, 1),
+            21.4225,
+            39.8262,
+            180,
+            Method::UmmAlQura,
+            false,
+        )
+        .unwrap();
         assert!(near(t.fajr, 5, 38, 3.0), "fajr {}", t.fajr);
         assert!(near(t.sunrise, 6, 58, 3.0), "sunrise {}", t.sunrise);
         assert!(near(t.dhuhr, 12, 24, 3.0), "dhuhr {}", t.dhuhr);
@@ -233,7 +245,15 @@ mod tests {
 
     #[test]
     fn the_days_order_holds_and_hanafi_asr_is_later() {
-        let t = times((2026, 6, 21), 30.0444, 31.2357, 180, Method::Egyptian, false).unwrap();
+        let t = times(
+            (2026, 6, 21),
+            30.0444,
+            31.2357,
+            180,
+            Method::Egyptian,
+            false,
+        )
+        .unwrap();
         let l = t.list();
         assert!(l.windows(2).all(|w| w[0].1 < w[1].1), "{l:?}");
         let h = times((2026, 6, 21), 30.0444, 31.2357, 180, Method::Egyptian, true).unwrap();

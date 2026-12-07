@@ -4,18 +4,27 @@ Releases are built by `.github/workflows/release.yml` when a tag is pushed.
 
 ## Steps
 
-1. Set the version in `src-egui/Cargo.toml` and
-   `sensor-sidecar/sensor-sidecar.csproj` (they must match — the app and the
-   service compare them), run `cargo build` so `Cargo.lock` follows, and add
-   a `## [x.y.z]` section to `CHANGELOG.md`. Optionally put the highlights
-   for users in `release-highlights.md`.
+1. Set the version in `src-egui/Cargo.toml`, run `cargo build` so
+   `Cargo.lock` follows, and add a `## [x.y.z]` section to `CHANGELOG.md`.
+   Optionally put the highlights for users in `release-highlights.md`.
 2. Commit, then tag and push:
    - a beta: `git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1`
    - the release: `git tag v0.2.0 && git push origin v0.2.0`
-3. The workflow runs `cargo xtask verify`, builds the app, the service and
-   the installer, signs the binaries, writes `latest.json` and signs it,
-   and publishes the GitHub release. A tag with a `-` suffix is published
-   as a pre-release.
+3. The workflow runs `cargo xtask verify`, builds the app and its helpers,
+   signs the binaries, packs them into the installer
+   (`cargo xtask installer`), writes `latest.json` and signs it, and
+   publishes the GitHub release with the installer's SHA-256 in its notes.
+   A tag with a `-` suffix is published as a pre-release.
+
+## Code signing
+
+The binaries are signed with a certificate made for each release, which
+only lets the frame service tell that the app beside it comes from the same
+build; Windows still shows "unknown publisher". The installer itself is not
+signed: its files are packed onto the end of `vanta-setup.exe`, and a
+signature made before that would no longer match. Signing it with a real
+certificate means signing the packed file, and teaching `Payload::open` to
+find the files in front of the signature.
 
 ## Updates
 

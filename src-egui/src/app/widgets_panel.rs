@@ -159,7 +159,13 @@ fn hint(ui: &mut egui::Ui, text: &str) {
 }
 
 /// A small button with words on it.
-fn pill(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, label: &str, strong: bool) -> bool {
+fn pill(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    label: &str,
+    strong: bool,
+) -> bool {
     let resp = ui
         .interact(rect, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -169,13 +175,24 @@ fn pill(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debu
     let base = if strong { ACCENT } else { INSET };
     let fill = base.lerp_to_gamma(Color32::WHITE, 0.10 * t);
     ui.painter().rect_filled(rect, 8.0, fill);
-    ui.painter()
-        .text(rect.center(), Align2::CENTER_CENTER, label, font(12.5), TEXT);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        font(12.5),
+        TEXT,
+    );
     resp.clicked()
 }
 
 /// A small round button with a sign on it: a cross, or an arrow.
-fn round(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, cross: bool, tip: &str) -> bool {
+fn round(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    cross: bool,
+    tip: &str,
+) -> bool {
     let resp = ui
         .interact(rect, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -199,7 +216,11 @@ fn round(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Deb
 }
 
 /// A row that answers the pointer: its rect and whether it was clicked.
-fn press_row(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, h: f32) -> (Rect, egui::Response) {
+fn press_row(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    h: f32,
+) -> (Rect, egui::Response) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let t = ui
@@ -216,7 +237,12 @@ fn press_row(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, h: f
 }
 
 /// A slider drawn by hand, the same on either reading side: 0–1.
-fn slider(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, value: f32) -> Option<f32> {
+fn slider(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    value: f32,
+) -> Option<f32> {
     let resp = ui.interact(
         rect.expand2(vec2(0.0, 8.0)),
         ui.scope_id().with(id),
@@ -288,9 +314,9 @@ impl TztRigApp {
                 let _ = tzt_rig::notify::send(tr(title), tr(message));
             }
             // One look, when the part is due.
-            None => ctx.request_repaint_after(
-                p.focus.left(lengths, now) + Duration::from_millis(50),
-            ),
+            None => {
+                ctx.request_repaint_after(p.focus.left(lengths, now) + Duration::from_millis(50))
+            }
         }
     }
 
@@ -414,7 +440,11 @@ impl TztRigApp {
             let from = if rtl { -1.0 } else { 1.0 };
             let rect = full.translate(vec2(from * (1.0 - slide) * WIDTH, 0.0));
             ui.painter().rect_filled(rect, 0.0, BG);
-            let edge = if rtl { rect.right() - 0.5 } else { rect.left() + 0.5 };
+            let edge = if rtl {
+                rect.right() - 0.5
+            } else {
+                rect.left() + 0.5
+            };
             ui.painter().line_segment(
                 [pos2(edge, rect.top()), pos2(edge, rect.bottom())],
                 Stroke::new(1.0, LINE),
@@ -433,7 +463,14 @@ impl TztRigApp {
             // The head: the day, and the way out.
             let head = row(ui, 34.0);
             let today = tzt_rig::taskbar_clock::now();
-            side.text(ui.painter(), head, 2.0, tr("Widgets"), tzt_rig::fonts::medium(18.0), TEXT);
+            side.text(
+                ui.painter(),
+                head,
+                2.0,
+                tr("Widgets"),
+                tzt_rig::fonts::medium(18.0),
+                TEXT,
+            );
             if round(ui, side.far_slot(head, 26.0, 0), "close", true, "Close") {
                 close = true;
             }
@@ -473,7 +510,10 @@ impl TztRigApp {
                         }
                     }
                     if saved.shown().is_empty() {
-                        hint(ui, "Switch pieces on in Settings \u{203a} Aesthetics \u{203a} Widgets.");
+                        hint(
+                            ui,
+                            "Switch pieces on in Settings \u{203a} Aesthetics \u{203a} Widgets.",
+                        );
                     }
                     ui.add_space(PAD);
                 });
@@ -610,7 +650,14 @@ impl WidgetsPanel {
                 if let Some(value) = calc::work_out(&self.query) {
                     let shown = calc::show(value);
                     let (r, resp) = press_row(ui, "sum", 40.0);
-                    side.text(ui.painter(), r, 2.0, format!("\u{200e}= {shown}"), tzt_rig::fonts::medium(20.0), TEXT);
+                    side.text(
+                        ui.painter(),
+                        r,
+                        2.0,
+                        format!("\u{200e}= {shown}"),
+                        tzt_rig::fonts::medium(20.0),
+                        TEXT,
+                    );
                     side.far_text(ui.painter(), r, 2.0, tr("Click to copy"), font(11.5), SUB);
                     if resp.clicked() || enter {
                         clipboard::copy_text(&shown);
@@ -622,16 +669,28 @@ impl WidgetsPanel {
                 let apps = launcher::apps(move || repaint.request_repaint());
                 let found = launcher::search(&apps, &self.query, 6);
                 if found.is_empty() {
-                    hint(ui, if apps.is_empty() { "Reading your apps…" } else { "Nothing by that name." });
+                    hint(
+                        ui,
+                        if apps.is_empty() {
+                            "Reading your apps…"
+                        } else {
+                            "Nothing by that name."
+                        },
+                    );
                     return;
                 }
                 for (i, app) in found.iter().enumerate() {
                     let (r, resp) = press_row(ui, ("app", i), ROW);
-                    let icon = app
-                        .file()
-                        .and_then(|f| self.icons.get(&ctx, f).1);
+                    let icon = app.file().and_then(|f| self.icons.get(&ctx, f).1);
                     let slot = Rect::from_center_size(
-                        pos2(if side.rtl { r.right() - 12.0 } else { r.left() + 12.0 }, r.center().y),
+                        pos2(
+                            if side.rtl {
+                                r.right() - 12.0
+                            } else {
+                                r.left() + 12.0
+                            },
+                            r.center().y,
+                        ),
                         vec2(20.0, 20.0),
                     );
                     match icon {
@@ -677,27 +736,55 @@ impl WidgetsPanel {
         let rtl = Side::now().rtl;
         for (i, kind) in have.into_iter().enumerate() {
             let n = if rtl { count - 1 - i } else { i };
-            let tile = Rect::from_min_size(pos2(r.left() + n as f32 * (w + 10.0), r.top()), vec2(w, 58.0));
+            let tile = Rect::from_min_size(
+                pos2(r.left() + n as f32 * (w + 10.0), r.top()),
+                vec2(w, 58.0),
+            );
             let state = now.of(kind);
             let resp = ui.interact(tile, ui.scope_id().with(("radio", i)), Sense::click());
             let on = state == Some(true);
-            let t = ui.ctx().animate_bool_with_time(resp.id.with("on"), on, 0.18);
-            let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && state.is_some(), 0.15);
-            let fill = CARD.lerp_to_gamma(ACCENT, t).lerp_to_gamma(Color32::WHITE, 0.06 * h);
+            let t = ui
+                .ctx()
+                .animate_bool_with_time(resp.id.with("on"), on, 0.18);
+            let h = ui.ctx().animate_bool_with_time(
+                resp.id.with("h"),
+                resp.hovered() && state.is_some(),
+                0.15,
+            );
+            let fill = CARD
+                .lerp_to_gamma(ACCENT, t)
+                .lerp_to_gamma(Color32::WHITE, 0.06 * h);
             ui.painter().rect_filled(tile, 12.0, fill);
             let side = Side::now();
             let top = Rect::from_min_max(tile.min, pos2(tile.right(), tile.center().y + 4.0));
             let bottom = Rect::from_min_max(pos2(tile.left(), tile.center().y - 2.0), tile.max);
-            side.text(ui.painter(), top, 12.0, kind.name(), tzt_rig::fonts::medium(13.5), TEXT);
+            side.text(
+                ui.painter(),
+                top,
+                12.0,
+                kind.name(),
+                tzt_rig::fonts::medium(13.5),
+                TEXT,
+            );
             let word = match state {
                 Some(true) => "Switched on",
                 Some(false) => "Switched off",
                 None if now.known => "Not on this PC",
                 None => "…",
             };
-            side.text(ui.painter(), bottom, 12.0, tr(word), font(11.5), TEXT.gamma_multiply(0.7));
+            side.text(
+                ui.painter(),
+                bottom,
+                12.0,
+                tr(word),
+                font(11.5),
+                TEXT.gamma_multiply(0.7),
+            );
             if let Some(is_on) = state {
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
                     let ctx = ui.ctx().clone();
                     radios::switch(kind, !is_on, move || ctx.request_repaint());
                 }
@@ -743,14 +830,27 @@ impl WidgetsPanel {
                 side.far_text(ui.painter(), r, 0.0, format!("{pct:.0}%"), font(12.0), TEXT);
                 let lead = if able.len() > 1 { 110.0 } else { 0.0 };
                 let bar = if side.rtl {
-                    Rect::from_min_max(pos2(r.left() + 44.0, r.center().y - 3.0), pos2(r.right() - lead, r.center().y + 3.0))
+                    Rect::from_min_max(
+                        pos2(r.left() + 44.0, r.center().y - 3.0),
+                        pos2(r.right() - lead, r.center().y + 3.0),
+                    )
                 } else {
-                    Rect::from_min_max(pos2(r.left() + lead, r.center().y - 3.0), pos2(r.right() - 44.0, r.center().y + 3.0))
+                    Rect::from_min_max(
+                        pos2(r.left() + lead, r.center().y - 3.0),
+                        pos2(r.right() - 44.0, r.center().y + 3.0),
+                    )
                 };
-                if let Some(t) = slider(ui, bar, ("bright", i), (value.saturating_sub(min)) as f32 / span) {
+                if let Some(t) = slider(
+                    ui,
+                    bar,
+                    ("bright", i),
+                    (value.saturating_sub(min)) as f32 / span,
+                ) {
                     let v = min + (t * span).round() as u32;
                     if v != value {
-                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("panel-bright", m.hmonitor)), v));
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(egui::Id::unique(("panel-bright", m.hmonitor)), v)
+                        });
                         self.brightness = Some((m.hmonitor, v, Instant::now()));
                         ui.ctx().request_repaint_after(Duration::from_millis(130));
                     }
@@ -763,7 +863,10 @@ impl WidgetsPanel {
         let ctx = ui.ctx().clone();
         let state = calendar::coming(&saved.calendar, 4, move || ctx.request_repaint());
         card(ui, "Calendar", |ui| match state {
-            calendar::State::Unset => hint(ui, "Choose a calendar in Settings \u{203a} Aesthetics \u{203a} Widgets."),
+            calendar::State::Unset => hint(
+                ui,
+                "Choose a calendar in Settings \u{203a} Aesthetics \u{203a} Widgets.",
+            ),
             calendar::State::Reading => hint(ui, "Reading the calendar…"),
             calendar::State::Failed => hint(ui, "The calendar couldn't be read."),
             calendar::State::Ready(events) if events.is_empty() => hint(ui, "Nothing coming up."),
@@ -782,16 +885,30 @@ impl WidgetsPanel {
                     let when = if e.all_day || day < 0 {
                         day_word
                     } else {
-                        format!("{day_word} \u{00b7} {}", prayer::clock(minute as f64, hour24))
+                        format!(
+                            "{day_word} \u{00b7} {}",
+                            prayer::clock(minute as f64, hour24)
+                        )
                     };
-                    let bar_x = if side.rtl { r.right() - 1.5 } else { r.left() + 1.5 };
+                    let bar_x = if side.rtl {
+                        r.right() - 1.5
+                    } else {
+                        r.left() + 1.5
+                    };
                     ui.painter().line_segment(
                         [pos2(bar_x, r.top() + 6.0), pos2(bar_x, r.bottom() - 6.0)],
                         Stroke::new(3.0, ACCENT),
                     );
                     let top = Rect::from_min_max(r.min, pos2(r.right(), r.center().y + 3.0));
                     let bottom = Rect::from_min_max(pos2(r.left(), r.center().y - 1.0), r.max);
-                    let title = clipboard::preview(if e.title.is_empty() { tr("Event") } else { &e.title }, 38);
+                    let title = clipboard::preview(
+                        if e.title.is_empty() {
+                            tr("Event")
+                        } else {
+                            &e.title
+                        },
+                        38,
+                    );
                     side.text(ui.painter(), top, 12.0, title, font(13.5), TEXT);
                     let place = if e.place.is_empty() {
                         when
@@ -829,23 +946,41 @@ impl WidgetsPanel {
             let (h, m) = prayer::away(wait);
             let side = Side::now();
             let head = row(ui, 30.0);
-            side.text(ui.painter(), head, 0.0, tr(next), tzt_rig::fonts::medium(16.0), TEXT);
+            side.text(
+                ui.painter(),
+                head,
+                0.0,
+                tr(next),
+                tzt_rig::fonts::medium(16.0),
+                TEXT,
+            );
             let away = if h > 0 {
                 trf("in {} h {} min", &[&h, &m])
             } else {
                 trf("in {} min", &[&m])
             };
-            side.far_text(ui.painter(), head, 0.0, away, font(12.5), ACCENT.lerp_to_gamma(Color32::WHITE, 0.3));
+            side.far_text(
+                ui.painter(),
+                head,
+                0.0,
+                away,
+                font(12.5),
+                ACCENT.lerp_to_gamma(Color32::WHITE, 0.3),
+            );
             let hour24 = tzt_rig::taskbar_clock::current().clock.hour24;
             let r = row(ui, 44.0);
             let list = times.list();
             let w = r.width() / list.len() as f32;
             for (i, (name, at)) in list.into_iter().enumerate() {
                 let n = if side.rtl { list.len() - 1 - i } else { i };
-                let cell = Rect::from_min_size(pos2(r.left() + n as f32 * w, r.top()), vec2(w, r.height()));
+                let cell = Rect::from_min_size(
+                    pos2(r.left() + n as f32 * w, r.top()),
+                    vec2(w, r.height()),
+                );
                 let is_next = name == next;
                 if is_next {
-                    ui.painter().rect_filled(cell.shrink2(vec2(2.0, 0.0)), 8.0, INSET);
+                    ui.painter()
+                        .rect_filled(cell.shrink2(vec2(2.0, 0.0)), 8.0, INSET);
                 }
                 ui.painter().text(
                     pos2(cell.center().x, cell.top() + 13.0),
@@ -863,14 +998,24 @@ impl WidgetsPanel {
                 );
             }
             let foot = row(ui, 20.0);
-            side.text(ui.painter(), foot, 0.0, format!("{} \u{00b7} {}", city.name, tr(saved.prayer.name())), font(11.0), SUB);
+            side.text(
+                ui.painter(),
+                foot,
+                0.0,
+                format!("{} \u{00b7} {}", city.name, tr(saved.prayer.name())),
+                font(11.0),
+                SUB,
+            );
         });
     }
 
     fn world(&mut self, ui: &mut egui::Ui, saved: &widgets::Saved) {
         card(ui, "World clocks", |ui| {
             if saved.cities.is_empty() {
-                hint(ui, "Choose cities in Settings \u{203a} Aesthetics \u{203a} Widgets.");
+                hint(
+                    ui,
+                    "Choose cities in Settings \u{203a} Aesthetics \u{203a} Widgets.",
+                );
                 return;
             }
             let side = Side::now();
@@ -918,25 +1063,64 @@ impl WidgetsPanel {
             let left = self.focus.left(lengths, now);
             let top = Rect::from_min_max(r.min, pos2(r.right(), r.center().y));
             let bottom = Rect::from_min_max(pos2(r.left(), r.center().y), r.max);
-            side.text(ui.painter(), top, 0.0, tr(self.focus.part.name()), font(11.5), SUB);
-            side.text(ui.painter(), bottom, 0.0, timer::clock(left), tzt_rig::fonts::medium(22.0), TEXT);
-            let label = if self.focus.running() { "Pause" } else { "Start" };
-            if pill(ui, side.far_slot(r, 64.0, 0), "focus-go", tr(label), !self.focus.running()) {
+            side.text(
+                ui.painter(),
+                top,
+                0.0,
+                tr(self.focus.part.name()),
+                font(11.5),
+                SUB,
+            );
+            side.text(
+                ui.painter(),
+                bottom,
+                0.0,
+                timer::clock(left),
+                tzt_rig::fonts::medium(22.0),
+                TEXT,
+            );
+            let label = if self.focus.running() {
+                "Pause"
+            } else {
+                "Start"
+            };
+            if pill(
+                ui,
+                side.far_slot(r, 64.0, 0),
+                "focus-go",
+                tr(label),
+                !self.focus.running(),
+            ) {
                 if self.focus.running() {
                     self.focus.pause(now);
                 } else {
                     self.focus.start(now);
                 }
             }
-            if pill(ui, side.far_slot(r, 64.0, 1), "focus-skip", tr("Skip"), false) {
+            if pill(
+                ui,
+                side.far_slot(r, 64.0, 1),
+                "focus-skip",
+                tr("Skip"),
+                false,
+            ) {
                 self.focus.skip();
             }
-            if pill(ui, side.far_slot(r, 64.0, 2), "focus-reset", tr("Reset"), false) {
+            if pill(
+                ui,
+                side.far_slot(r, 64.0, 2),
+                "focus-reset",
+                tr("Reset"),
+                false,
+            ) {
                 self.focus.reset();
             }
             // How far the part has come.
             let bar = row(ui, 8.0);
-            let track = Rect::from_min_max(pos2(bar.left(), bar.center().y - 1.5), pos2(bar.right(), bar.center().y + 1.5));
+            let track = Rect::from_min_max(
+                pos2(bar.left(), bar.center().y - 1.5),
+                pos2(bar.right(), bar.center().y + 1.5),
+            );
             ui.painter().rect_filled(track, 1.5, INSET);
             let done = track.width() * self.focus.progress(lengths, now);
             let filled = if side.rtl {
@@ -949,12 +1133,29 @@ impl WidgetsPanel {
 
             let r = row(ui, 36.0);
             let shown = self.stopwatch.shown(now);
-            side.text(ui.painter(), r, 0.0, timer::clock(shown), tzt_rig::fonts::medium(18.0), TEXT);
-            let label = if self.stopwatch.running() { "Stop" } else { "Start" };
+            side.text(
+                ui.painter(),
+                r,
+                0.0,
+                timer::clock(shown),
+                tzt_rig::fonts::medium(18.0),
+                TEXT,
+            );
+            let label = if self.stopwatch.running() {
+                "Stop"
+            } else {
+                "Start"
+            };
             if pill(ui, side.far_slot(r, 64.0, 0), "watch-go", tr(label), false) {
                 self.stopwatch.toggle(now);
             }
-            if pill(ui, side.far_slot(r, 64.0, 1), "watch-reset", tr("Reset"), false) {
+            if pill(
+                ui,
+                side.far_slot(r, 64.0, 1),
+                "watch-reset",
+                tr("Reset"),
+                false,
+            ) {
                 self.stopwatch.reset();
             }
         });
@@ -972,7 +1173,14 @@ impl WidgetsPanel {
             for (i, text) in items.iter().enumerate().take(8) {
                 let (r, resp) = press_row(ui, ("clip", i), ROW);
                 let cross = side.far_slot(r, 26.0, 0);
-                side.text(ui.painter(), r, 2.0, clipboard::preview(text, 40), font(13.0), TEXT);
+                side.text(
+                    ui.painter(),
+                    r,
+                    2.0,
+                    clipboard::preview(text, 40),
+                    font(13.0),
+                    TEXT,
+                );
                 if round(ui, cross, ("clip-x", i), true, "Forget this") {
                     clipboard::forget(i);
                 } else if resp.clicked() && clipboard::copy(i) {
@@ -980,7 +1188,13 @@ impl WidgetsPanel {
                 }
             }
             let foot = row(ui, 30.0);
-            if pill(ui, side.far_slot(foot, 84.0, 0), "clip-clear", tr("Forget all"), false) {
+            if pill(
+                ui,
+                side.far_slot(foot, 84.0, 0),
+                "clip-clear",
+                tr("Forget all"),
+                false,
+            ) {
                 clipboard::clear();
             }
         });
@@ -1015,7 +1229,12 @@ impl WidgetsPanel {
         });
     }
 
-    fn shelf(&mut self, ui: &mut egui::Ui, saved: &widgets::Saved, edit: &mut Option<widgets::Saved>) {
+    fn shelf(
+        &mut self,
+        ui: &mut egui::Ui,
+        saved: &widgets::Saved,
+        edit: &mut Option<widgets::Saved>,
+    ) {
         let mut remove: Option<usize> = None;
         let mut drag: Option<String> = None;
         card(ui, "File shelf", |ui| {
@@ -1025,22 +1244,44 @@ impl WidgetsPanel {
             }
             let side = Side::now();
             for (i, path) in saved.shelf.iter().enumerate() {
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                let (r, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
                 let body = if side.rtl {
                     Rect::from_min_max(pos2(r.left() + 34.0, r.top()), r.max)
                 } else {
                     Rect::from_min_max(r.min, pos2(r.right() - 34.0, r.bottom()))
                 };
                 let resp = ui
-                    .interact(body, ui.scope_id().with(("shelf", i)), Sense::click_and_drag())
+                    .interact(
+                        body,
+                        ui.scope_id().with(("shelf", i)),
+                        Sense::click_and_drag(),
+                    )
                     .on_hover_cursor(egui::CursorIcon::Grab)
                     .on_hover_text(path);
                 if resp.hovered() {
-                    ui.painter().rect_filled(r.expand2(vec2(6.0, 0.0)), 8.0, Color32::from_white_alpha(14));
+                    ui.painter().rect_filled(
+                        r.expand2(vec2(6.0, 0.0)),
+                        8.0,
+                        Color32::from_white_alpha(14),
+                    );
                 }
                 let here = std::path::Path::new(path).exists();
-                side.text(ui.painter(), r, 2.0, clipboard::preview(&shelf::name(path), 40), font(13.0), if here { TEXT } else { SUB });
-                if round(ui, side.far_slot(r, 26.0, 0), ("shelf-x", i), true, "Take off the shelf") {
+                side.text(
+                    ui.painter(),
+                    r,
+                    2.0,
+                    clipboard::preview(&shelf::name(path), 40),
+                    font(13.0),
+                    if here { TEXT } else { SUB },
+                );
+                if round(
+                    ui,
+                    side.far_slot(r, 26.0, 0),
+                    ("shelf-x", i),
+                    true,
+                    "Take off the shelf",
+                ) {
                     remove = Some(i);
                 }
                 if resp.drag_started() && here {
@@ -1082,8 +1323,19 @@ impl WidgetsPanel {
                 let r = row(ui, 40.0);
                 let top = Rect::from_min_max(r.min, pos2(r.right(), r.center().y + 3.0));
                 let bottom = Rect::from_min_max(pos2(r.left(), r.center().y - 1.0), r.max);
-                let label = if d.label.is_empty() { tr("Drive").to_owned() } else { clipboard::preview(&d.label, 26) };
-                side.text(ui.painter(), top, 0.0, format!("{label} ({})", d.letter), font(13.5), TEXT);
+                let label = if d.label.is_empty() {
+                    tr("Drive").to_owned()
+                } else {
+                    clipboard::preview(&d.label, 26)
+                };
+                side.text(
+                    ui.painter(),
+                    top,
+                    0.0,
+                    format!("{label} ({})", d.letter),
+                    font(13.5),
+                    TEXT,
+                );
                 side.text(
                     ui.painter(),
                     bottom,
@@ -1092,7 +1344,13 @@ impl WidgetsPanel {
                     font(11.5),
                     SUB,
                 );
-                if pill(ui, side.far_slot(r, 70.0, 0), ("eject", i), tr("Eject"), false) {
+                if pill(
+                    ui,
+                    side.far_slot(r, 70.0, 0),
+                    ("eject", i),
+                    tr("Eject"),
+                    false,
+                ) {
                     eject = Some(d.clone());
                 }
             }
@@ -1113,7 +1371,14 @@ impl WidgetsPanel {
         card(ui, "Screen time", |ui| {
             let side = Side::now();
             let head = row(ui, 32.0);
-            side.text(ui.painter(), head, 0.0, hm(day.total()), tzt_rig::fonts::medium(18.0), TEXT);
+            side.text(
+                ui.painter(),
+                head,
+                0.0,
+                hm(day.total()),
+                tzt_rig::fonts::medium(18.0),
+                TEXT,
+            );
             side.far_text(ui.painter(), head, 0.0, tr("Today"), font(11.5), SUB);
             let most = day.most_used();
             let Some(top) = most.first().map(|(_, s)| *s).filter(|s| *s > 0) else {
@@ -1122,9 +1387,19 @@ impl WidgetsPanel {
             };
             for (exe, seconds) in most.into_iter().take(5) {
                 let r = row(ui, 30.0);
-                side.text(ui.painter(), r, 0.0, clipboard::preview(&screen_time::title(exe), 24), font(12.5), TEXT);
+                side.text(
+                    ui.painter(),
+                    r,
+                    0.0,
+                    clipboard::preview(&screen_time::title(exe), 24),
+                    font(12.5),
+                    TEXT,
+                );
                 side.far_text(ui.painter(), r, 0.0, hm(seconds), font(11.5), SUB);
-                let track = Rect::from_min_max(pos2(r.left(), r.bottom() - 4.0), pos2(r.right(), r.bottom() - 1.0));
+                let track = Rect::from_min_max(
+                    pos2(r.left(), r.bottom() - 4.0),
+                    pos2(r.right(), r.bottom() - 1.0),
+                );
                 ui.painter().rect_filled(track, 1.5, INSET);
                 let w = track.width() * (seconds as f32 / top as f32);
                 let filled = if side.rtl {
@@ -1148,16 +1423,31 @@ impl WidgetsPanel {
             let side = Side::now();
             for (i, icon) in self.tray.iter().enumerate().take(14) {
                 let r = row(ui, ROW);
-                side.text(ui.painter(), r, 0.0, clipboard::preview(&icon.name, 34), font(13.0), TEXT);
+                side.text(
+                    ui.painter(),
+                    r,
+                    0.0,
+                    clipboard::preview(&icon.name, 34),
+                    font(13.0),
+                    TEXT,
+                );
                 let slot = side.far_slot(r, 40.0, 0);
                 let mut on = icon.shown;
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot.expand2(vec2(0.0, 0.0))));
+                let mut child =
+                    ui.new_child(egui::UiBuilder::new().max_rect(slot.expand2(vec2(0.0, 0.0))));
                 if tzt_rig::windows::ui_kit::toggle(&mut child, &dc, &mut on).changed() {
                     switched = Some((i, on));
                 }
             }
             let foot = row(ui, 22.0);
-            side.text(ui.painter(), foot, 0.0, tr("On: kept out on the taskbar."), font(11.0), SUB);
+            side.text(
+                ui.painter(),
+                foot,
+                0.0,
+                tr("On: kept out on the taskbar."),
+                font(11.0),
+                SUB,
+            );
         });
         if let Some((i, on)) = switched {
             if let Some(icon) = self.tray.get_mut(i) {
@@ -1195,10 +1485,23 @@ impl WidgetsPanel {
                 let resp = ui
                     .interact(chip, ui.scope_id().with(("desk", i)), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(if name.is_empty() { trf("Desktop {}", &[&(i + 1)]) } else { name.clone() });
-                let t = ui.ctx().animate_bool_with_time(resp.id.with("on"), current, 0.18);
-                ui.painter().rect_filled(chip, 8.0, INSET.lerp_to_gamma(ACCENT, t));
-                ui.painter().text(chip.center(), Align2::CENTER_CENTER, label, font(13.0), TEXT);
+                    .on_hover_text(if name.is_empty() {
+                        trf("Desktop {}", &[&(i + 1)])
+                    } else {
+                        name.clone()
+                    });
+                let t = ui
+                    .ctx()
+                    .animate_bool_with_time(resp.id.with("on"), current, 0.18);
+                ui.painter()
+                    .rect_filled(chip, 8.0, INSET.lerp_to_gamma(ACCENT, t));
+                ui.painter().text(
+                    chip.center(),
+                    Align2::CENTER_CENTER,
+                    label,
+                    font(13.0),
+                    TEXT,
+                );
                 if resp.clicked() && !current {
                     go = Some(i);
                 }

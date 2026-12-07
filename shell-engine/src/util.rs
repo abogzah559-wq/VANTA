@@ -218,16 +218,11 @@ fn wait_for_key(changed_already: impl FnOnce() -> bool) -> bool {
             let _ = RegCloseKey(opened);
             return false;
         };
-        let watching = RegNotifyChangeKeyValue(
-            opened,
-            false,
-            REG_NOTIFY_CHANGE_LAST_SET,
-            Some(event),
-            true,
-        )
-        .is_ok();
-        let waited =
-            watching && (changed_already() || WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0);
+        let watching =
+            RegNotifyChangeKeyValue(opened, false, REG_NOTIFY_CHANGE_LAST_SET, Some(event), true)
+                .is_ok();
+        let waited = watching
+            && (changed_already() || WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0);
         let _ = RegCloseKey(opened);
         let _ = CloseHandle(event);
         waited

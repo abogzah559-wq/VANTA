@@ -6,9 +6,9 @@
 
 use crate::clock_face::{BarSide, Clock, DateForm, Font, Style, Weight};
 use crate::glass::Glass;
-use crate::taskbar_look::{self, Back, Button, TaskbarLook};
 use crate::icon_looks::{Look, Mode};
 use crate::lock_ext::LockSafe;
+use crate::taskbar_look::{self, Back, Button, TaskbarLook};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -253,7 +253,11 @@ pub fn built_in() -> Vec<Kit> {
             start: "glass".into(),
             panel: "glass".into(),
             glass: Some(Glass::default()),
-            ..kit("Island", "A glass bar that floats off the edges", taskbar_look::CUSTOM)
+            ..kit(
+                "Island",
+                "A glass bar that floats off the edges",
+                taskbar_look::CUSTOM,
+            )
         },
         Kit {
             parts: Some(TaskbarLook {
@@ -288,7 +292,11 @@ pub fn built_in() -> Vec<Kit> {
             },
             start: "midnight".into(),
             panel: "midnight".into(),
-            ..kit("Terminal", "Green on black, fixed-width figures", taskbar_look::CUSTOM)
+            ..kit(
+                "Terminal",
+                "Green on black, fixed-width figures",
+                taskbar_look::CUSTOM,
+            )
         },
         Kit {
             parts: Some(TaskbarLook {
@@ -325,7 +333,11 @@ pub fn built_in() -> Vec<Kit> {
                 tint: [26, 22, 54],
                 ..Glass::default()
             }),
-            ..kit("Aurora", "Violet to teal, floating, bold figures", taskbar_look::CUSTOM)
+            ..kit(
+                "Aurora",
+                "Violet to teal, floating, bold figures",
+                taskbar_look::CUSTOM,
+            )
         },
     ]
 }
@@ -551,7 +563,10 @@ mod tests {
         let on = on_mods(island, before.clone());
         assert_eq!(on.taskbar_theme, taskbar_look::CUSTOM);
         assert_eq!(on.taskbar.bar_inset, 8);
-        assert_eq!((on.start_theme.as_str(), on.panel_theme.as_str()), ("glass", "glass"));
+        assert_eq!(
+            (on.start_theme.as_str(), on.panel_theme.as_str()),
+            ("glass", "glass")
+        );
         // What a kit doesn't speak of stays.
         assert!(on.hide_start && on.icon_size == "large" && on.files_theme == "seamless");
         // A ready-made theme is named as that theme.
@@ -563,14 +578,23 @@ mod tests {
     fn only_a_kits_file_is_taken_and_it_is_made_safe() {
         assert!(unpack("").is_none());
         assert!(unpack("{}").is_none());
-        assert!(unpack(r#"{"name":"x","theme":"clear"}"#).is_none(), "a bare kit is not a file");
-        assert!(unpack(r#"{"vanta_kit":1,"kit":{"name":"  "}}"#).is_none(), "no name");
+        assert!(
+            unpack(r#"{"name":"x","theme":"clear"}"#).is_none(),
+            "a bare kit is not a file"
+        );
+        assert!(
+            unpack(r#"{"vanta_kit":1,"kit":{"name":"  "}}"#).is_none(),
+            "no name"
+        );
         let odd = unpack(
             r#"{"vanta_kit":1,"kit":{"name":"A very long name that would never fit on a card at all","theme":"nope","start":"<script>","panel":"glass"}}"#,
         )
         .unwrap();
         assert_eq!(odd.name.chars().count(), 28);
-        assert_eq!((odd.theme.as_str(), odd.start.as_str(), odd.panel.as_str()), ("", "", "glass"));
+        assert_eq!(
+            (odd.theme.as_str(), odd.start.as_str(), odd.panel.as_str()),
+            ("", "", "glass")
+        );
         // "custom" without parts is Windows' own.
         let bare = unpack(r#"{"vanta_kit":1,"kit":{"name":"x","theme":"custom"}}"#).unwrap();
         assert_eq!(bare.theme, "");

@@ -69,7 +69,11 @@ pub fn selected_gpu_index(names: &[String], preferred: Option<&str>) -> Option<u
     names
         .iter()
         .position(|n| readings::normalize_gpu_name(n) == pref_norm)
-        .or_else(|| names.iter().position(|n| readings::gpu_names_match(n, pref)))
+        .or_else(|| {
+            names
+                .iter()
+                .position(|n| readings::gpu_names_match(n, pref))
+        })
 }
 
 /// The tray "GPU" submenu: an "Automatic" row plus one check row per adapter.

@@ -120,13 +120,7 @@ pub fn start(apps: &[App], saved: &Saved, ctx: &egui::Context) -> Suggest {
             seen.push(name);
             new
         })
-        .map(|a| {
-            (
-                a.key.clone(),
-                a.name.clone(),
-                a.clone(),
-            )
-        })
+        .map(|a| (a.key.clone(), a.name.clone(), a.clone()))
         .collect();
     let (tx, rx) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
