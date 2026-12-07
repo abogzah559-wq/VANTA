@@ -15,7 +15,7 @@ Only the latest release receives security fixes.
 
 Use one of these private channels:
 
-- **GitHub private vulnerability reporting** — [Report a vulnerability](https://github.com/abogzah559-wq/3zT-Rig/security/advisories/new) (preferred)
+- **GitHub private vulnerability reporting** — [Report a vulnerability](https://github.com/abogzah559-wq/VANTA/security/advisories/new) (preferred)
 - **Discord** — https://discord.gg/87m (ask for a private channel)
 
 Include as much of the following as possible:

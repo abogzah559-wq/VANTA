@@ -14,14 +14,14 @@ const LINKS: &[(&str, &str, &str)] = &[
     ("Website", "3zt.pages.dev", "https://3zt.pages.dev"),
     (
         "Source code",
-        "github.com/abogzah559-wq/3zT-Rig",
-        "https://github.com/abogzah559-wq/3zT-Rig",
+        "github.com/abogzah559-wq/VANTA",
+        "https://github.com/abogzah559-wq/VANTA",
     ),
     ("Contact", "Discord", "https://discord.gg/87m"),
     (
         "License",
         "MIT License",
-        "https://github.com/abogzah559-wq/3zT-Rig/blob/main/LICENSE",
+        "https://github.com/abogzah559-wq/VANTA/blob/main/LICENSE",
     ),
 ];
 

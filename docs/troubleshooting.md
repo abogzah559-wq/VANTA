@@ -37,7 +37,7 @@ If the page says the looks were stopped to protect Windows, Explorer closed
 right after they loaded, twice in a row, and VANTA turned them off. This
 usually follows a Windows update that changed the taskbar. Press "Try
 again" once; if it stops again, leave those looks off and
-[open an issue](https://github.com/abogzah559-wq/3zT-Rig/issues) with your
+[open an issue](https://github.com/abogzah559-wq/VANTA/issues) with your
 Windows build number (`winver`).
 
 On Windows 10 these options are not shown at all.
@@ -78,5 +78,5 @@ uninstaller offers the same before it removes the program.
 
 ## Report a problem
 
-Open an [issue](https://github.com/abogzah559-wq/3zT-Rig/issues) with what
+Open an [issue](https://github.com/abogzah559-wq/VANTA/issues) with what
 happened, your Windows build, and the diagnostics ZIP from Status.

@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.0](https://github.com/abogzah559-wq/3zT-Rig/releases/tag/v0.1.0)
+## [0.1.0](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.1.0)
 
 First release of VANTA. It started from RIGStats 1.54.0 and was rebuilt
 around three things: staying out of a game's way, changing how Windows

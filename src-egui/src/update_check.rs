@@ -18,19 +18,19 @@ pub const APP_VERSION: &str = match option_env!("TZT_RIG_VERSION") {
 /// The newest releases, release candidates included — `releases/latest`
 /// skips pre-releases.
 const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/abogzah559-wq/3zT-Rig/releases?per_page=20";
+    "https://api.github.com/repos/abogzah559-wq/VANTA/releases?per_page=20";
 
 /// Set at build time to test the updater against another manifest.
 const CUSTOM_MANIFEST_URL: Option<&str> = option_env!("TZT_RIG_UPDATE_URL");
 
 const LATEST_JSON_URL: &str = match CUSTOM_MANIFEST_URL {
     Some(url) => url,
-    None => "https://github.com/abogzah559-wq/3zT-Rig/releases/latest/download/latest.json",
+    None => "https://github.com/abogzah559-wq/VANTA/releases/latest/download/latest.json",
 };
 
 /// The only place an installer is downloaded from (unless the manifest
 /// itself was replaced at build time).
-const RELEASE_URL_PREFIX: &str = "https://github.com/abogzah559-wq/3zT-Rig/releases/download/";
+const RELEASE_URL_PREFIX: &str = "https://github.com/abogzah559-wq/VANTA/releases/download/";
 
 /// The Ed25519 key every update must be signed with (hex). Its private half
 /// is only in the release workflow's secrets; `cargo xtask update-key`
@@ -574,11 +574,11 @@ mod tests {
     #[test]
     fn the_newest_published_candidate_with_a_manifest_is_taken() {
         const RC2: &str =
-            "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v1.51.0-rc.2/latest.json";
+            "https://github.com/abogzah559-wq/VANTA/releases/download/v1.51.0-rc.2/latest.json";
         const RC1: &str =
-            "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v1.51.0-rc.1/latest.json";
+            "https://github.com/abogzah559-wq/VANTA/releases/download/v1.51.0-rc.1/latest.json";
         const STABLE: &str =
-            "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v1.50.0/latest.json";
+            "https://github.com/abogzah559-wq/VANTA/releases/download/v1.50.0/latest.json";
         let releases = [
             // A release still being built: held back as a pre-release, no manifest yet.
             api_release(true, false, &[("VANTA_1.52.0_x64-setup.exe", "x")]),
@@ -652,7 +652,7 @@ mod tests {
     }
 
     const GOOD_URL: &str =
-        "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v9.9.9/VANTA_9.9.9_x64-setup.exe";
+        "https://github.com/abogzah559-wq/VANTA/releases/download/v9.9.9/VANTA_9.9.9_x64-setup.exe";
     const GOOD_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     #[test]
@@ -697,10 +697,10 @@ mod tests {
     fn manifest_pointing_elsewhere_is_refused() {
         for url in [
             "https://example.com/VANTA_9.9.9_x64-setup.exe",
-            "http://github.com/abogzah559-wq/3zT-Rig/releases/download/v9.9.9/setup.exe",
-            "https://github.com/abogzah559-wq/3zT-Rig/releases/download/../../../other/repo/setup.exe",
-            "https://github.com/abogzah559-wq/3zT-Rig/releases/download/v9.9.9/setup.exe?x=1",
-            "https://github.com/abogzah559-wq/3zT-Rig/releases/download/",
+            "http://github.com/abogzah559-wq/VANTA/releases/download/v9.9.9/setup.exe",
+            "https://github.com/abogzah559-wq/VANTA/releases/download/../../../other/repo/setup.exe",
+            "https://github.com/abogzah559-wq/VANTA/releases/download/v9.9.9/setup.exe?x=1",
+            "https://github.com/abogzah559-wq/VANTA/releases/download/",
         ] {
             let (entry, key) = signed(url, GOOD_HASH);
             assert!(update_info(manifest(entry), false, &key).is_err(), "{url}");

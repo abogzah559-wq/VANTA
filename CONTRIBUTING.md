@@ -10,8 +10,8 @@ Windows 11 machine to build and test it.
 - The Visual Studio C++ Build Tools ("Desktop development with C++").
 
 ```powershell
-git clone https://github.com/abogzah559-wq/3zT-Rig
-cd 3zT-Rig
+git clone https://github.com/abogzah559-wq/VANTA
+cd VANTA
 cargo build
 target\debug\vanta.exe
 ```

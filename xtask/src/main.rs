@@ -210,7 +210,7 @@ const CARGO_ABOUT_HINT: &str =
 const NOTICES_HEADER: &str = "\
 VANTA - third-party notices
 
-VANTA itself is MIT-licensed (LICENSE, https://github.com/abogzah559-wq/3zT-Rig).
+VANTA itself is MIT-licensed (LICENSE, https://github.com/abogzah559-wq/VANTA).
 It includes the open-source components below, each with its licence text.
 ";
 

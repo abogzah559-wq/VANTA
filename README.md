@@ -4,9 +4,9 @@
 
 **A light game overlay, instant replay and Windows customiser for gaming PCs, written in Rust.**
 
-[![Release](https://img.shields.io/github/v/release/abogzah559-wq/3zT-Rig?include_prereleases&label=release)](https://github.com/abogzah559-wq/3zT-Rig/releases)
+[![Release](https://img.shields.io/github/v/release/abogzah559-wq/VANTA?include_prereleases&label=release)](https://github.com/abogzah559-wq/VANTA/releases)
 [![License](https://img.shields.io/badge/license-MIT-3A3130)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://github.com/abogzah559-wq/3zT-Rig/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white)](https://github.com/abogzah559-wq/VANTA/releases)
 
 </div>
 
@@ -96,7 +96,7 @@ went in. The numbers are in [Performance](#performance).
 ## Install
 
 Download the latest installer from the
-[Releases page](https://github.com/abogzah559-wq/3zT-Rig/releases) and run
+[Releases page](https://github.com/abogzah559-wq/VANTA/releases) and run
 it. Every release lists the installer's SHA-256.
 
 Requirements: 64-bit Windows 10 (version 2004 or later) or Windows 11.
@@ -128,7 +128,7 @@ own risk under a safety breaker: if Explorer closes right after the engine
 loads, twice in a row, VANTA turns it off again by itself.
 
 What was tested for this release, and on which builds, is listed in the
-[release notes](https://github.com/abogzah559-wq/3zT-Rig/releases).
+[release notes](https://github.com/abogzah559-wq/VANTA/releases).
 
 ## What antivirus software may notice
 
@@ -176,8 +176,8 @@ You need Rust (the pinned version installs itself) and the Visual Studio
 C++ Build Tools.
 
 ```powershell
-git clone https://github.com/abogzah559-wq/3zT-Rig
-cd 3zT-Rig
+git clone https://github.com/abogzah559-wq/VANTA
+cd VANTA
 cargo xtask build      # release build of the app and its helpers
 cargo xtask verify     # formatting, clippy, tests, audit
 cargo xtask installer  # packs the release build into the installer
@@ -216,7 +216,7 @@ you can see and turn off:
 ## Feedback
 
 Found a bug or want a feature? Open an
-[issue](https://github.com/abogzah559-wq/3zT-Rig/issues), or reach me on
+[issue](https://github.com/abogzah559-wq/VANTA/issues), or reach me on
 [Discord](https://discord.gg/87m).
 
 ## Credits
