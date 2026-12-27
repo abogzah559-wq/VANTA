@@ -1,8 +1,8 @@
 pre-commit:
   commands:
     fmt-rs:
-      glob: "{src-egui,tzt-core}/**/*.rs"
+      glob: "{apps,crates}/**/*.rs"
       run: cargo xtask fmt-check
     clippy:
-      glob: "{src-egui,tzt-core}/**/*.rs"
+      glob: "{apps,crates}/**/*.rs"
       run: cargo xtask clippy

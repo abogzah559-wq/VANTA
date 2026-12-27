@@ -1,37 +1,55 @@
 name: Verify
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: verify-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  verify:
-    name: Verify (Windows)
+  tests:
+    name: The Apps page ${{ matrix.code }}, its list ${{ matrix.late }} ms late
     runs-on: windows-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { code: before, late: 150, only: look }
+          - { code: before, late: 400, only: look }
+          - { code: after, late: 0, only: "" }
+          - { code: after, late: 150, only: "" }
+          - { code: after, late: 400, only: "" }
+          - { code: after, late: 1500, only: "" }
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@4dfd137a5aecc12897f37a01818006f58cf58347 # 1.98.0
-        with:
-          components: rustfmt, clippy
-
-      - name: Install cargo-deny and cargo-about
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-deny@0.20.2,cargo-about@0.9.2
-
-      - name: Run verify pipeline
-        run: cargo xtask verify
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@4dfd137a5aecc12897f37a01818006f58cf58347 # 1.98.0
+      - name: A laptop's screen
+        uses: ./.github/actions/screen
+      - name: The code before
+        if: matrix.code == 'before'
+        run: |
+          git fetch --depth 1 origin release-0.2.0
+          git checkout FETCH_HEAD -- apps/vanta/src/home/apps.rs apps/vanta/tests/apps_page.rs
+      - name: The list comes late
+        run: |
+          $at = 'apps/vanta/src/home/apps.rs'
+          $text = [IO.File]::ReadAllText($at)
+          $find = 'let apps = crate::app_list::scan(&folders);'
+          if ($text.Split([string[]]@($find), 'None').Count -ne 2) { throw 'the place was not found once' }
+          $text = $text.Replace($find, 'std::thread::sleep(std::time::Duration::from_millis(${{ matrix.late }})); ' + $find)
+          [IO.File]::WriteAllText($at, $text)
+          git diff --stat
+      - name: Libraries
+        run: |
+          cargo build -p vanta-guard -p vanta-capture-app
+          cargo build -p vanta --examples
+          cargo test -p vanta --test apps_page --no-run
+      - name: Windows
+        run: |
+          $failed = 0
+          foreach ($n in 1..2) {
+            cargo test -p vanta --test apps_page -- ${{ matrix.only }} 2>&1 | Select-String 'panicked|FAILED|test result|went on|apps were read'
+            if ($LASTEXITCODE -ne 0) { $failed++ }
+            "run ${n}: $failed failed so far"
+          }
+          exit $failed

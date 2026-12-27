@@ -1,0 +1,28 @@
+[package]
+name = "vanta-capture-app"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+description = "VANTA's capture process: runs the capture library in a process of its own."
+
+[[bin]]
+name = "vanta-capture"
+path = "src/main.rs"
+
+[features]
+# Pictures from inside a game: off, and experimental (docs/architecture.md).
+game-hook = ["vanta-capture/game-hook"]
+
+[dependencies]
+vanta-capture = { path = "../../crates/vanta-capture" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_MediaFoundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Performance", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+
+# The guard that ends the tests when the desktop hangs.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_System_Diagnostics_ToolHelp"] }
+
+[lints]
+workspace = true
