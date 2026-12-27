@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc adb65897be5dc07467150be15cc0514f42aae7911717a7d1b5a3b32485c25165 # shrinks to initial = [Missing, Missing, Missing, Missing, Missing], refused = 4, lost = 8, steps = [[Apply(1, [(0, Registry { kind: 4, bytes: [0, 0, 0, 0] })]), Undo(1)]]
+cc 5c1f66cf80394acb88c24eccccac79028815d8cb39c9ad2c840ff405e3062b0f # shrinks to initial = [Missing, Missing, Missing, Missing, Missing], refused = 0, lost = 0, steps = [[Apply(2, [(1, Registry { kind: 4, bytes: [0, 0, 0, 0] })])], [Apply(1, [(1, Missing)])], [Undo(1), Undo(2)]]

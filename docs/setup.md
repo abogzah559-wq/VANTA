@@ -19,18 +19,21 @@
 | Lint (warnings are errors) | `cargo xtask clippy` |
 | Format | `cargo xtask fmt` |
 | Everything CI checks | `cargo xtask verify` |
-| The installer, from a finished release build | `cargo xtask installer` |
+| The installer, from a finished release build | `cargo xtask package` |
+| Is the release build fit to ship (every file, no DLL Windows lacks, sizes) | `cargo xtask check-build` |
+| Strings: every key in both languages, every key used | `cargo xtask i18n-check` |
+| Screen code rules (strings from `locales/`, colours from the tokens) | `cargo xtask ui-lint` |
+| App and tray icons, drawn from `assets/brand/eagle.svg` | `cargo xtask icon` |
+| Resource use of the running app | `cargo xtask measure` (see [performance.md](performance.md)) |
+| Listed words in files, commits and tags | `cargo xtask no-trace --words <file>` |
 | Third-party notices | `cargo xtask notices` (needs `cargo-about`) |
 | Git hooks | `cargo xtask setup` (needs `lefthook`) |
 
 ## Running a local build
 
-A build under `target\` never asks for administrator rights, never
-registers the scheduled task and never installs the frame service. That
-means:
+A build under `target\` never registers its start with Windows and never
+installs the frame service. That means:
 
-- Tweaks that change the whole PC's settings ask for administrator rights
-  each time.
 - Frame rates show only if an installed VANTA has registered the frame
   service (`vanta-fps`), or you run `target\debug\vanta-fps.exe` elevated
   yourself.
@@ -38,20 +41,22 @@ means:
   the build.
 
 Settings and state live in `%APPDATA%\com.vanta.app` for both, so a local
-build sees the installed copy's settings.
+build sees the installed copy's settings. With `VANTA_DATA_DIR` set to
+another folder it keeps to that one, and runs beside the installed copy.
 
-## Seeing one page
+## Seeing the controls
 
-Debug builds open a page at start with `TZT_RIG_OPEN`:
+A development build shows the UI toolkit's Gallery, every control and token,
+instead of the app:
 
 ```powershell
-$env:TZT_RIG_OPEN = 'settings:capture'   # or control:<page>, about, status, updates, history
-target\debug\vanta.exe
+target\debug\vanta.exe --gallery              # --lang ar for Arabic, --light for light
 ```
 
 ## The Windows 11 shell engine
 
-`vanta_shell.dll` is loaded into Explorer. A fault in it takes the taskbar
+`vanta_shell.dll` is loaded into Explorer while Aesthetics → Advanced →
+"Experimental Explorer styling" is on. A fault in it takes the taskbar
 down, so while working on it:
 
 - Explorer keeps the library loaded until Explorer itself restarts. After
@@ -67,9 +72,21 @@ down, so while working on it:
 
 ```powershell
 cargo xtask build
-cargo xtask installer
+cargo xtask package
 ```
 
-writes `target\release\VANTA_<version>_x64-installer.exe`. The installer is
-`vanta-setup.exe` with the release files zipped onto its end; run without
-them, the same program is the uninstaller.
+writes `target\installer\VANTA-Setup.exe`. The installer is
+`vanta-setup.exe` (`apps/vanta-setup`) with the release files pressed onto its
+end; run without them, the same program is the uninstaller. The files are
+listed once, in `crates/vanta-core/src/files.rs`.
+
+Try it in a virtual machine, not on the PC you work on: it installs for
+everyone, adds a service and a sign-in task. `cargo xtask verify-clean
+snapshot <file>` before, and `cargo xtask verify-clean compare <file>` after
+`uninstall.exe /uninstall /S`, tell what of VANTA is left.
+
+For tests: `/S` shows no window, `/D=<folder>` (last) chooses the folder,
+`/user` installs for you alone without administrator rights, `/nomicrophone`,
+`/nocapture`, `/nodesktop` and `/nostart` leave a part out, `/driver` and
+`/taskbar` add one. With `/uninstall`: `/keepwindows` leaves Windows as VANTA
+set it, `/erase` takes your settings away too.

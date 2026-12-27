@@ -1,0 +1,25 @@
+[package]
+name = "vanta-apo"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+description = "VANTA's microphone effect: a library Windows' audio engine loads for the microphone it is registered for."
+
+[lib]
+name = "vanta_apo"
+path = "src/lib.rs"
+# "rlib" only so that the tests have the library built with them.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vanta-audio = { path = "../vanta-audio" }
+vanta-denoise = { path = "../vanta-denoise" }
+
+[target.'cfg(windows)'.dependencies]
+# What `#[implement]` writes names windows-core.
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Apo", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Registry", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"] }
+
+[lints]
+workspace = true

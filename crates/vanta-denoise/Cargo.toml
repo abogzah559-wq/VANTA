@@ -1,0 +1,20 @@
+[package]
+name = "vanta-denoise"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+description = "The models that take the noise out of the microphone's sound: DeepFilterNet 3 and an RNNoise of nnnoiseless."
+
+[dependencies]
+vanta-audio = { path = "../vanta-audio" }
+nnnoiseless = { path = "../../third_party/nnnoiseless" }
+realfft = "3"
+tract-onnx = "0.21"
+tract-pulse = "0.21"
+
+[dev-dependencies]
+vanta-audio = { path = "../vanta-audio", features = ["testing"] }
+
+[lints]
+workspace = true

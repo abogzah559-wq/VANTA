@@ -14,4 +14,10 @@ ignore = [
   # chrono is unmaintained with no fixed release; it comes in through wmi as
   # well as our own code. Moving to `jiff` or `time` is tracked separately.
   { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; replacement planned" },
+  # Three that come with tract, which runs one of the microphone's noise
+  # models. tract-linalg 0.21 fills in its assembly templates with liquid
+  # while it is built, and asks for time below 0.3.42.
+  { id = "RUSTSEC-2026-0009", reason = "time's RFC 2822 parser: only in tract's build script, no date is parsed and none of it ships" },
+  { id = "RUSTSEC-2026-0319", reason = "anymap2 is unmaintained, no vulnerability; comes with liquid" },
+  { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, no vulnerability; a macro of tract's, used while building" },
 ]

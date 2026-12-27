@@ -1,88 +1,118 @@
 # Performance
 
 VANTA runs next to games, so what it costs is measured, not assumed. This
-page says how, and gives the numbers for the current release.
+page says what it may cost, how that is measured, and what came out for the
+current release.
 
-## What is measured
+## What it may cost
 
-The installed release build, in four states, ten minutes each:
+Every state has a budget. A change that goes over it is a bug.
 
-1. **Tray only**: VANTA running, overlay off, instant replay off.
-2. **Overlay on**: the overlay shown on the desktop.
-3. **Instant replay at the desktop**: replay on, set to games only, no game
-   running (it should cost nothing).
-4. **In a full-screen game**: overlay and instant replay on, with a
-   stand-in game in front.
-
-For each VANTA process, and for Explorer (the shell engine lives there):
-
-- CPU, as a percentage of one core, from the process's own CPU time over
-  the whole stretch (not sampled peaks);
-- private memory;
-- bytes written to disk;
-- GPU use;
-- wake-ups per second (context switches of its threads), which is what
-  disturbs a game even when CPU use looks small.
-
-The stand-in game is a small program that draws full screen as fast as it
-can with a load that keeps the graphics card at 100%, and logs every frame
-time. It is run once alone and once with VANTA, which gives the average
-frame rate, the 1% low and the longest frame for both.
-
-## Rules for a fair run
-
-- Nothing is built, tested or opened while a run is in progress.
-- The settings file is put back byte for byte at the end.
-- A run that was disturbed is thrown away and repeated, not averaged in.
-- Numbers are only compared between runs with the same game load.
-
-## Results
-
-One PC: Core i5-14400F, RTX 4070 SUPER, 16 GB, 2560x1440, Windows 11.
-
-| State | VANTA CPU | Private memory | Wake-ups / s |
+| State | Processor, of one core | Wake-ups a second | Private memory |
 |---|---|---|---|
-| 1. Tray only | 1.34% | 380 MB | 221 |
-| 2. Overlay on | 1.56% | 387 MB | 167 |
-| 3. Instant replay at the desktop | 1.13% | 381 MB | 139 |
-| 4. In a full-screen game | 1.17% | 407 MB | 155 |
+| In the notification area, nothing else on | 0.1 % | 2 | 25 MB |
+| The bar with the clock and the weather, nothing moving | 0.3 % | 5 | 45 MB |
+| The overlay on | 0.5 % | 8 | 5 MB more |
+| The settings window open, nothing moving | 0.3 % | - | 110 MB |
+| Instant replay armed | 1 % | - | the replay's size and 60 MB |
+| Microphone, Neural | 6 % | - | 40 MB, in Windows' audio engine |
+| In a game, all of it but the recorder | 1.5 % | 60 | - |
 
-CPU is a percentage of one core (this processor has 16 threads).
+VANTA starts in 400 ms at most, and its window shows in 250 ms.
 
-In state 4 the recorder (`vanta-capture`) is a process of its own: 6.0% of
-one core, 208 MB, 36.5% of the graphics card's video encoder, and 13.8 MB/s
-written for a 20-minute replay of a picture that changes completely every
-frame (a real game writes about a fifth of that; a replay short enough to
-fit in memory writes nothing). The frame-rate service used 0.18% and
-Explorer, with the shell engine in it, 0.02%.
+## What came out
 
-| Stand-in game | Average | 1% low | Longest frame |
+For 0.2.0, on a laptop with an i7-10510U (four cores, 2019) and Windows 11, on
+mains power, three minutes each:
+
+| State | Processor | Wake-ups a second | Private memory |
 |---|---|---|---|
-| Alone | 207.9 fps | 172.3 fps | - |
-| With the overlay and a 20-minute replay | 189.0 fps | 153.8 fps | 11.2 ms |
+| In the notification area, nothing else on | 0.01 % | 1.9 | 10 MB |
+| The same after the settings window was open | 0.00 % | 2.2 | 25 MB |
+| The overlay on, its readings new every second | 0.14 % | 24 | 18 MB |
+| The settings window open on the Overview, its charts moving | 0.35 % | 18 | 83 to 91 MB |
 
-That is 9.1% fewer frames with the graphics card already at 100%.
+VANTA started in 32 to 49 ms (527 ms the first time, when nothing of it was in
+memory yet), and its window showed 76 ms after the click, 65 ms the second
+time.
 
-## What the numbers mean
+A six-hour run of the recorder with a replay on the drive held 171 to 175 MB.
 
-- **At the desktop VANTA is asleep.** It draws when Windows announces
-  something and takes readings only while something shows them.
-- **Instant replay at the desktop costs nothing** when set to games only:
-  nothing is captured and nothing is written.
-- **In a game, the cost is the encoder's.** Recording on the graphics card
-  takes a share of a card that is already at 100%; that is the frame-rate
-  difference. A card with headroom shows less.
-- The test PC's drive stops taking writes for a moment every few minutes,
-  with VANTA stopped as well. The stand-in game normally logs every second
-  from its drawing thread, so it waits for the drive then; the frame
-  figures above are from a run without that log, where no frame took more
-  than 25 ms.
+In a virtual machine with Windows 11, the bar with its clock and the weather
+took 0.03 %, 5.3 wake-ups and 26 MB.
+
+On a gaming PC with an i5-14400F, an RTX 4070 SUPER and three screens, two
+minutes each, by its owner, with the build of a day before the release:
+
+| State | Processor | Wake-ups a second | Private memory |
+|---|---|---|---|
+| In the notification area, nothing else on | 0.00 % | 1.2 | 29 MB |
+| A bar on each screen, the clock and the weather | 0.15 % | 57 | 54 MB |
+| The same and the overlay | 0.97 % | 50 | 55 MB |
+| The settings window open on the Overview | 1.26 % | 33 | 102 MB |
+| Instant replay armed, 60 pictures a second | 5.24 % | 377 | 215 MB |
+| Microphone, Neural, in Windows' audio engine | 11.5 and 28 % | - | 21 MB |
+| Microphone, Lightweight, the same | 14.7 % | - | 9 MB |
+
+In a game held at 120 frames a second the overlay left the
+rate at 120 and the way its frames reach the screen as it was; the bar's part
+was 0.6 %. With the stand-in below, recording 2560x1440 at 60 pictures a
+second took it from 119.8 to 112.8 frames, 5.8 %, with no picture lost.
+
+What is over its budget:
+
+- **The overlay's wake-ups**, 24 for 8. A temperature is asked of the graphics
+  card's driver, which waits several times for its answer, and the plate is
+  drawn by the processor, which leaves the card to the game. They are short:
+  all of them together are the 0.14 %.
+- **The settings window with its charts moving**, 0.35 % for 0.3 %, and the
+  wake-ups after it was open, 2.2 for 2.
+- **On the PC**: the wake-ups of three bars, the overlay's and the settings
+  window's part of the processor, the armed replay and the microphone. The
+  replay's 5.24 % of one core is 0.33 % of that processor: each of the 60
+  pictures a second goes through the card's encoder, which takes the
+  processor just under a millisecond. The microphone's figures are of all that
+  runs in Windows' audio engine, where another program's effects ran too.
+
+## How it is measured
+
+- The release build as the installer puts it, each state for some minutes.
+- The processor's part comes from each process' own time over the whole
+  stretch, not from peaks that were looked at now and then. It is of one
+  core.
+- Memory is private bytes: what only VANTA has.
+- A wake-up is a change of thread. It is what disturbs a game even where the
+  processor's part looks small.
+- For the cost in a game there is a stand-in that draws the same picture
+  with the same work in every frame (`cargo xtask present --fps 120`). VANTA
+  is off, on, off, on over it, and the frames are Windows' own count.
+
+A fair run: nothing is built, tested or opened meanwhile; a run that was
+disturbed is thrown away, not averaged in; figures of two PCs are not
+compared.
+
+## Why it costs little
+
+- **It wakes on events.** Windows says when a window opens, a drive is
+  plugged in or the volume changes; VANTA does not go and look. The few
+  timers there are, each with its reason, are in [timers.md](timers.md).
+- **What nobody sees does not run.** A plate that is hidden, a page that is
+  closed and a widget that is off take no readings and draw nothing.
+- **Movement is Windows' own.** A moving thing is handed to the compositor
+  once; VANTA sleeps while it moves.
+- **The recorder is a program of its own**, there only while something is
+  recorded or a replay is armed. The graphics card's encoder does the work,
+  and a frame that shows nothing new is not encoded again.
 
 ## Measuring it yourself
 
-`tools\measure-resources.ps1` samples every VANTA process with Windows'
-performance counters and prints a summary:
+`cargo xtask measure` weighs every process of VANTA and prints a summary. It
+first waits until the PC has had no input for 10 minutes and nothing fills a
+screen, and stops at the first input; `--no-guard` skips both.
 
 ```powershell
-pwsh -File tools\measure-resources.ps1 -Minutes 10 -Label my-run
+cargo xtask measure --minutes 10 --label my-run
 ```
+
+`cargo xtask soak app --hours 12` uses VANTA for a night and weighs it after
+each round, to see whether anything grows.

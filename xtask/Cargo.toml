@@ -5,9 +5,25 @@ edition = "2021"
 publish = false
 
 [dependencies]
+fluent-syntax = "0.12"
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
+tiny-skia = "0.11"
+vanta-core = { path = "../crates/vanta-core" }
+vanta-capture = { path = "../crates/vanta-capture" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 ring = "0.17"
 serde_json = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+# `measure`: performance counters, input idle time, full-screen state, the
+# desktop compositor's frame counts and where the main display changed;
+# `present`: a stand-in game's window and swap chain (Direct3D 11 or 12);
+# `video`: a video's frames through Media Foundation; `themes`: the themes'
+# loops encoded by it; `soak`: what a process has, and a window that moves.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Performance", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
+# `verify-clean`; the version vanta-core uses.
+winreg = "0.56"
 
 [lints]
 workspace = true

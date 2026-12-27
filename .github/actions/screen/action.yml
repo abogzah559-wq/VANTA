@@ -1,0 +1,43 @@
+name: A laptop's screen
+description: >
+  The runner's screen is 1024 x 768, and Windows makes no window wider than
+  its screen: the tests' windows and pictures are 1120 wide. The size is
+  written as Windows' own setting too: a program that ends its exclusive
+  full screen (the bar's tests start one) gives back the size kept there.
+
+runs:
+  using: composite
+  steps:
+    - name: 1920 x 1080
+      shell: pwsh
+      run: |
+        Add-Type -TypeDefinition @'
+        using System; using System.Runtime.InteropServices;
+        public static class Screen {
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+          static extern bool EnumDisplaySettingsW(string device, int mode, byte[] settings);
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+          static extern int ChangeDisplaySettingsW(byte[] settings, int flags);
+          static byte[] Now() {
+            var s = new byte[220];                    // DEVMODEW
+            BitConverter.GetBytes((ushort)220).CopyTo(s, 68);
+            if (!EnumDisplaySettingsW(null, -1, s)) throw new Exception("no screen");
+            return s;
+          }
+          public static string Size() {
+            var s = Now();
+            return BitConverter.ToInt32(s, 172) + " x " + BitConverter.ToInt32(s, 176);
+          }
+          public static int Set(int width, int height) {
+            var s = Now();
+            BitConverter.GetBytes(0x180000).CopyTo(s, 72); // width and height
+            BitConverter.GetBytes(width).CopyTo(s, 172);
+            BitConverter.GetBytes(height).CopyTo(s, 176);
+            return ChangeDisplaySettingsW(s, 1);          // CDS_UPDATEREGISTRY
+          }
+        }
+        '@
+        "The screen was $([Screen]::Size())."
+        $said = [Screen]::Set(1920, 1080)
+        "The screen is $([Screen]::Size())."
+        if ([Screen]::Size() -ne '1920 x 1080') { throw "Windows refused 1920 x 1080 ($said)." }

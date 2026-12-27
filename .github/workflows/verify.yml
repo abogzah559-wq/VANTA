@@ -33,5 +33,25 @@ jobs:
         with:
           tool: cargo-deny@0.20.2,cargo-about@0.9.2
 
+      - name: A laptop's screen
+        uses: ./.github/actions/screen
+
       - name: Run verify pipeline
         run: cargo xtask verify
+
+  ui-lint:
+    name: UI lint (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4dfd137a5aecc12897f37a01818006f58cf58347 # 1.98.0
+
+      - name: A laptop's screen
+        uses: ./.github/actions/screen
+
+      - name: Strings, design tokens, names, clipped text, golden images
+        run: cargo xtask ui-lint

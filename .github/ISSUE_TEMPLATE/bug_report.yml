@@ -7,8 +7,8 @@ body:
       value: |
         Thanks for taking the time to report a bug. VANTA depends on the Windows build,
         the graphics card and its driver, which vary a lot between machines, so **the
-        diagnostics ZIP below is usually the difference between a fix and a bug we
-        can't reproduce.**
+        report below is usually the difference between a fix and a bug nobody else
+        can see.**
 
   - type: textarea
     id: description
@@ -23,8 +23,8 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Open Settings → ...
-        2. Enable ...
+        1. Open VANTA → ...
+        2. Turn on ...
         3. ...
     validations:
       required: true
@@ -40,8 +40,8 @@ body:
     id: version
     attributes:
       label: VANTA version
-      description: Settings → About, or the Status window.
-      placeholder: e.g. v0.1.0
+      description: General → About.
+      placeholder: e.g. 0.2.0
     validations:
       required: true
 
@@ -56,11 +56,11 @@ body:
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostics ZIP
+      label: The report
       description: >
-        Open the app, go to the **Status** window, click **Collect Diagnostics…**, save
-        the ZIP, then drag it into this box to attach it. It contains the debug log,
-        the settings and a hardware snapshot, and no personal files or credentials.
+        Open VANTA, General → **Diagnostics** → **Export a report**, save the file, then
+        drag it into this box to attach it. It holds the log, the settings and what
+        hardware there is; names and folders are taken out.
     validations:
       required: true
 

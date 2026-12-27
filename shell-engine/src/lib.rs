@@ -31,6 +31,7 @@
 //! is written to `%TEMP%\vanta-tree.log`.
 
 #![allow(unsafe_code, non_snake_case, linker_messages)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 /// The diagnostics tool's class id (ours).
 pub const CLSID_TAP: u128 = 0x5b2a_6c1e_9d0f_4b7a_8f3e_2c4d_6e8a_1b90;

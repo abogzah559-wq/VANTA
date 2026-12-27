@@ -1,0 +1,17 @@
+[package]
+name = "vanta-audio"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+description = "What VANTA does to the microphone's sound, and what the app and the effect in Windows' audio engine share."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[features]
+# The sounds and the measures of the tests, for the tests of `vanta-denoise`.
+testing = []
+
+[lints]
+workspace = true

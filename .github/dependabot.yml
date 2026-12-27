@@ -4,7 +4,7 @@
 #
 # Only updates that should be safe to merge on a green CI: no major versions
 # anywhere, and for Cargo only patches — most crates are 0.x, where a minor
-# bump (egui 0.34 → 0.35) is a breaking one. Bigger updates are done on
+# bump (0.34 → 0.35) is a breaking one. Bigger updates are done on
 # purpose, as their own issue. Release-only actions (signing, publishing)
 # aren't exercised by Verify, which is one more reason to keep majors out.
 version: 2

@@ -30,7 +30,7 @@ jobs:
       - name: Cache Rust build output
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: src-egui
+          workspaces: apps/vanta
 
       - name: Install cargo-deny and cargo-about
         uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
@@ -44,11 +44,11 @@ jobs:
         run: cargo xtask build
 
       - name: Build installer
-        run: cargo xtask installer
+        run: cargo xtask package
 
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vanta-installer
-          path: target\release\VANTA_*_x64-installer.exe
+          path: target\installer\VANTA-Setup.exe
           if-no-files-found: error

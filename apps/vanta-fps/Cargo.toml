@@ -1,0 +1,20 @@
+[package]
+name = "vanta-fps-app"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+description = "VANTA's frame-rate service: fills the shared frame statistics from ETW."
+
+[[bin]]
+name = "vanta-fps"
+path = "src/main.rs"
+
+[dependencies]
+vanta-fps = { path = "../../crates/vanta-fps" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Diagnostics_Etw", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Services", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
+
+[lints]
+workspace = true

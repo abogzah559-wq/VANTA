@@ -1,12 +1,12 @@
 [package]
-name = "vanta-shell"
+name = "vanta-shell-engine"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 description = "VANTA's taskbar look on Windows 11, loaded into Explorer through XAML diagnostics"
 
 [lib]
-name = "vanta_shell"
+name = "vanta_shell_engine"
 crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 

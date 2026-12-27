@@ -1,7 +1,7 @@
 //! Update signing. The installer entry of `latest.json` carries an Ed25519
 //! signature over its version, URL and SHA-256; the app only installs an
 //! update whose signature checks out against the public key built into it
-//! (`UPDATE_PUBLIC_KEY` in `src-egui/src/update_check.rs`).
+//! (`UPDATE_PUBLIC_KEY` in `apps/vanta/src/update_check.rs`).
 //!
 //! The private key never lives in the repository: it is read from the
 //! `TZT_RIG_UPDATE_KEY` environment variable (a GitHub Actions secret in
@@ -80,6 +80,28 @@ fn load_key() -> Result<Ed25519KeyPair, String> {
     parse_key(&text)
 }
 
+/// Where the app has the key it checks an update with.
+const APP_KEY: &str = "apps/vanta/src/update_check.rs";
+
+/// The key in the app's `source` (hex).
+fn app_key(source: &str) -> Option<&str> {
+    let (_, rest) = source.split_once("const UPDATE_PUBLIC_KEY: &str =")?;
+    rest.split('"').nth(1)
+}
+
+/// Refuses a key that is not the app's: every VANTA would refuse what it
+/// signs.
+fn is_the_apps(key: &Ed25519KeyPair, source: &str) -> Result<(), String> {
+    let wanted = app_key(source).ok_or_else(|| format!("{APP_KEY}: no UPDATE_PUBLIC_KEY"))?;
+    let public = hex(key.public_key().as_ref());
+    if public == wanted {
+        return Ok(());
+    }
+    Err(format!(
+        "this is not the app's key: its public half is {public}, VANTA checks updates with {wanted} ({APP_KEY})"
+    ))
+}
+
 pub fn task_update_key() -> Result<(), String> {
     let key = load_key()?;
     println!("{}", hex(key.public_key().as_ref()));
@@ -107,6 +129,9 @@ pub fn task_sign_update() -> Result<(), String> {
         .ok_or("entry has no sha256")?
         .to_owned();
     let key = load_key()?;
+    let source = std::fs::read_to_string(crate::project_root().join(APP_KEY))
+        .map_err(|e| format!("{APP_KEY}: {e}"))?;
+    is_the_apps(&key, &source)?;
     let signature = key.sign(signed_message(&version, &url, &sha).as_bytes());
     entry["signature"] = serde_json::Value::String(hex(signature.as_ref()));
     let out = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
@@ -119,6 +144,20 @@ pub fn task_sign_update() -> Result<(), String> {
 mod tests {
     use super::*;
     use ring::signature::{UnparsedPublicKey, ED25519};
+
+    #[test]
+    fn only_the_apps_own_key_signs() {
+        let source = std::fs::read_to_string(crate::project_root().join(APP_KEY)).unwrap();
+        let wanted = app_key(&source).expect("the app has its key");
+        assert_eq!(from_hex(wanted).map(|k| k.len()), Some(32));
+        let key = Ed25519KeyPair::from_seed_unchecked(&[7u8; 32]).unwrap();
+        assert!(is_the_apps(&key, &source).is_err());
+        let own = format!(
+            "const UPDATE_PUBLIC_KEY: &str =\n    \"{}\";",
+            hex(key.public_key().as_ref())
+        );
+        assert!(is_the_apps(&key, &own).is_ok());
+    }
 
     #[test]
     fn all_key_forms_give_the_same_key() {
