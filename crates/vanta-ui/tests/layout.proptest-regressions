@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f90dce0531edadae5749c768562cd2c90e8dea110c68510efe632a8fbf12639d # shrinks to s = Grid(Grid { columns: [Fixed(4.0)], rows: [], column_gap: 0.0, row_gap: 0.0 }, []), vp = Size { w: 100.0, h: 100.0 }, scale = 1.0, pick = Index(0), size = (0.0, 0.0), vp2 = Size { w: 100.0, h: 100.0 }
+cc 75ce01a045ecf90cb88397b7a7bcf8d5ad49d04d36ee43ef6084dd097f69ffe0 # shrinks to s = Stack(Stack { axis: Horizontal, gap: 0.0, justify: Start, align: Stretch, wrap: true, line_gap: 8.910081 }, Props { min: Size { w: 0.0, h: 0.0 }, max: Size { w: inf, h: inf }, flex: 0.0, align: None, cell: GridCell { row: 0, column: 0, row_span: 1, column_span: 1 } }, [Leaf { size: (203.785, 93.46525), props: Props { min: Size { w: 0.0, h: 0.0 }, max: Size { w: inf, h: inf }, flex: 0.0, align: None, cell: GridCell { row: 0, column: 0, row_span: 1, column_span: 1 } }, wraps: false }, Scroll(Both, (0.0, 265.04315), Leaf { size: (0.0, 0.0), props: Props { min: Size { w: 0.0, h: 0.0 }, max: Size { w: inf, h: inf }, flex: 0.0, align: None, cell: GridCell { row: 0, column: 0, row_span: 1, column_span: 1 } }, wraps: false })]), vp = Size { w: 100.0, h: 100.0 }, scale = 1.275, pick = Index(9223372036854775808), size = (0.0, 11.525307), vp2 = Size { w: 100.0, h: 100.0 }

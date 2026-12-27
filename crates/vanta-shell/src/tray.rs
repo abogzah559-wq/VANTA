@@ -1,0 +1,668 @@
+//! The notification area of Windows' hidden taskbar, for the bar's own
+//! (`04` S1.6): the apps' icons Windows promotes to the taskbar, and the
+//! taskbar's own buttons there (the hidden icons' arrow, the input
+//! indicator, the network, volume and battery, the clock, the show-desktop
+//! sliver), each pressed as a click on it would. A port of Muelle 0.1.34's
+//! `apps/dock/src/tray.rs` and its `tray/` files (MIT); the taskbar's own
+//! buttons ([`Part`]) are VANTA's.
+//!
+//! No taskbar reveal, injection or polling: Windows remains the visibility
+//! authority. UI Automation reaches the hidden taskbar through its XAML
+//! bridge window, and it and the registry are read on a thread of their
+//! own, never the UI's.
+#![allow(unsafe_code)]
+
+#[cfg(test)]
+#[path = "tray/fixture.rs"]
+mod fixture;
+#[path = "tray/native.rs"]
+mod native;
+#[path = "tray/registry.rs"]
+mod registry;
+
+/// The registry key Windows keeps its notification icons' settings in.
+#[must_use]
+pub fn registry_path() -> windows::core::PCWSTR {
+    registry::PATH
+}
+
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::UI::HiDpi::{
+    SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+use crate::icons::IconImage;
+
+/// An app's icon in the notification area, as Windows last drew it.
+#[derive(Clone)]
+pub struct Icon {
+    pub id: u64,
+    /// Its tooltip.
+    pub name: String,
+    pub image: Arc<IconImage>,
+    png: Arc<[u8]>,
+}
+
+/// One of the taskbar's own buttons in its notification area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Part {
+    /// The "^" that opens the hidden icons.
+    HiddenIcons,
+    /// The input language.
+    Language,
+    Network,
+    Volume,
+    Battery,
+    /// The clock (`04` S2), which opens the notification center.
+    Clock,
+    /// The sliver at the end that shows the desktop.
+    Desktop,
+}
+
+/// What the notification area shows: the icons, from the start side, and
+/// the taskbar's own buttons with their tooltips.
+#[derive(Clone, Default)]
+pub struct Snapshot(Arc<State>);
+
+#[derive(Default)]
+struct State {
+    icons: Vec<Icon>,
+    parts: Vec<(Part, String, (i32, i32))>,
+}
+
+impl Snapshot {
+    #[must_use]
+    pub fn icons(&self) -> &[Icon] {
+        &self.0.icons
+    }
+
+    /// Whether the taskbar shows `part`, and its tooltip.
+    #[must_use]
+    pub fn part(&self, part: Part) -> Option<&str> {
+        self.0
+            .parts
+            .iter()
+            .find(|(p, _, _)| *p == part)
+            .map(|(_, name, _)| name.as_str())
+    }
+
+    /// The left and right of the hidden taskbar's `part`, on screen: the
+    /// flyout it opens is centred above it ([`crate::flyouts::hold`]).
+    #[must_use]
+    pub fn place(&self, part: Part) -> Option<(i32, i32)> {
+        self.0
+            .parts
+            .iter()
+            .find(|(p, _, _)| *p == part)
+            .map(|(_, _, place)| *place)
+    }
+}
+
+impl PartialEq for Snapshot {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+            || (self.0.icons.is_empty()
+                && other.0.icons.is_empty()
+                && self.0.parts == other.0.parts)
+    }
+}
+
+/// How long after a failed attachment the next one is tried: Explorer is
+/// busy for a moment when its taskbar goes, and the arrow of the hidden
+/// icons is missed on the bar until then.
+fn later(before: Option<Duration>) -> Duration {
+    before.map_or(Duration::from_millis(250), |d| {
+        (d * 2).min(Duration::from_secs(30))
+    })
+}
+
+enum Command {
+    Refresh,
+    Invoke(u64, bool),
+    Press(Part),
+}
+
+#[derive(Clone)]
+struct Signal {
+    sender: SyncSender<Command>,
+    pending: Arc<AtomicBool>,
+}
+
+impl Signal {
+    fn refresh(&self) {
+        if !self.pending.swap(true, Ordering::AcqRel)
+            && self.sender.try_send(Command::Refresh).is_err()
+        {
+            self.pending.store(false, Ordering::Release);
+        }
+    }
+}
+
+/// Reads the notification area on its own thread and posts `message` to a
+/// window when what it shows changed.
+pub struct Watch {
+    signal: Signal,
+    snapshot: Arc<Mutex<Snapshot>>,
+    target: Arc<AtomicIsize>,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Watch {
+    #[must_use]
+    pub fn new(hwnd: isize, message: u32) -> Option<Self> {
+        let (sender, receiver) = mpsc::sync_channel(16);
+        let snapshot = Arc::new(Mutex::new(Snapshot::default()));
+        let target = Arc::new(AtomicIsize::new(hwnd));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let output = snapshot.clone();
+        let window = target.clone();
+        let stop = stopped.clone();
+        let signal = Signal {
+            sender,
+            pending: Arc::new(AtomicBool::new(false)),
+        };
+        let events = signal.clone();
+        let pending = signal.pending.clone();
+        std::thread::Builder::new()
+            .name("vanta-tray".into())
+            .spawn(move || {
+                // SAFETY: The worker owns the MTA and all UIA interfaces,
+                // destroyed before CoUninitialize; no UI thread waits for a
+                // provider.
+                if let Err(e) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() } {
+                    crate::log(&format!("tray: its thread has no COM: {e}"));
+                    return;
+                }
+                // The buttons' places in physical pixels, as the bar's
+                // window and the flyouts are measured: on a thread unaware
+                // of the scale, UI Automation gives them scaled down.
+                // SAFETY: Changes this thread's own awareness only.
+                unsafe {
+                    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                }
+                let client = native::Client::new(events)
+                    .map_err(|e| crate::log(&format!("tray: no UI Automation: {e}")));
+                if let Ok(mut client) = client {
+                    let mut last_scan = Instant::now() - Duration::from_secs(1);
+                    let mut retry = None;
+                    while !stop.load(Ordering::Acquire) {
+                        let mut command = match retry {
+                            Some(delay) => match receiver.recv_timeout(delay) {
+                                Ok(command) => command,
+                                Err(RecvTimeoutError::Timeout) => Command::Refresh,
+                                Err(RecvTimeoutError::Disconnected) => break,
+                            },
+                            None => match receiver.recv() {
+                                Ok(command) => command,
+                                Err(_) => break,
+                            },
+                        };
+                        if stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        // Coalesce provider bursts without delaying user actions.
+                        if matches!(command, Command::Refresh) {
+                            let wait =
+                                Duration::from_millis(250).saturating_sub(last_scan.elapsed());
+                            let until = Instant::now() + wait;
+                            while Instant::now() < until {
+                                match receiver
+                                    .recv_timeout(until.saturating_duration_since(Instant::now()))
+                                {
+                                    Ok(Command::Refresh) => {}
+                                    Ok(next) => {
+                                        command = next;
+                                        break;
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            pending.store(false, Ordering::Release);
+                        }
+                        if stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        let old = output.lock().map(|s| s.clone()).unwrap_or_default();
+                        let system = client.system_buttons().unwrap_or_default();
+                        let records = registry::records();
+                        let owners = registry::owners(&records);
+                        let buttons = if records.is_empty() {
+                            Vec::new()
+                        } else {
+                            client.buttons().unwrap_or_default()
+                        };
+                        // Retry only a failed attachment (startup, Explorer
+                        // restart). An attached, idle tray blocks on events
+                        // without polling.
+                        retry = (!client.connected()).then(|| later(retry));
+                        let icon_rects: Vec<RECT> = buttons.iter().map(|b| b.rect).collect();
+                        let language = crate::status::input_language().is_some();
+                        let kinds = classify(
+                            &system
+                                .iter()
+                                .map(|b| (b.class.as_str(), b.rect))
+                                .collect::<Vec<_>>(),
+                            &icon_rects,
+                            language,
+                        );
+                        if let Command::Press(part) = command {
+                            if let Some((button, _)) = system
+                                .iter()
+                                .zip(&kinds)
+                                .find(|(_, kind)| **kind == Some(part))
+                            {
+                                if let Err(e) = native::Client::press(button) {
+                                    crate::log(&format!("tray: a button was not pressed: {e}"));
+                                }
+                            }
+                        }
+                        let mut parts: Vec<(Part, String, (i32, i32))> = system
+                            .iter()
+                            .zip(&kinds)
+                            .filter_map(|(button, kind)| {
+                                kind.map(|k| {
+                                    (
+                                        k,
+                                        button.name.clone(),
+                                        (button.rect.left, button.rect.right),
+                                    )
+                                })
+                            })
+                            .collect();
+                        parts.sort_by_key(|(part, _, _)| *part as u8);
+                        let locations: Vec<_> = records
+                            .iter()
+                            .filter_map(|r| registry::location(r, &owners).map(|rect| (r.id, rect)))
+                            .collect();
+                        let mut icons = Vec::new();
+                        for record in records {
+                            let Some((_, rect)) = locations.iter().find(|(id, _)| *id == record.id)
+                            else {
+                                continue;
+                            };
+                            let mut matches =
+                                buttons.iter().filter(|b| native::contains(b.rect, *rect));
+                            let Some(button) = matches.next() else {
+                                continue;
+                            };
+                            if matches.next().is_some() {
+                                continue;
+                            }
+                            // Never paint two cached records for one live
+                            // button or guess which app to activate when
+                            // identities disagree.
+                            if locations
+                                .iter()
+                                .filter(|(_, r)| native::contains(button.rect, *r))
+                                .count()
+                                != 1
+                            {
+                                continue;
+                            }
+                            if let Command::Invoke(id, context) = command {
+                                if id == record.id {
+                                    if let Err(e) = native::Client::invoke(button, context) {
+                                        crate::log(&format!("tray: an icon was not opened: {e}"));
+                                    }
+                                }
+                            }
+                            let Some(png) = registry::snapshot(record.id) else {
+                                continue;
+                            };
+                            let previous = old
+                                .icons()
+                                .iter()
+                                .find(|i| i.id == record.id && i.png.as_ref() == png);
+                            let image = previous
+                                .map(|i| i.image.clone())
+                                .or_else(|| decode(&png).map(Arc::new));
+                            let Some(image) = image else {
+                                continue;
+                            };
+                            icons.push((
+                                button.rect.left,
+                                Icon {
+                                    id: record.id,
+                                    name: button.name.clone(),
+                                    image,
+                                    png: previous.map_or_else(|| Arc::from(png), |i| i.png.clone()),
+                                },
+                            ));
+                        }
+                        // From the start side: right to left when the
+                        // taskbar's end (its show-desktop sliver) is on
+                        // the left.
+                        icons.sort_by_key(|(left, _)| *left);
+                        if end_on_left(
+                            &system
+                                .iter()
+                                .map(|b| (b.class.as_str(), b.rect))
+                                .collect::<Vec<_>>(),
+                        ) {
+                            icons.reverse();
+                        }
+                        let icons: Vec<_> = icons.into_iter().map(|(_, i)| i).collect();
+                        let changed = icons.len() != old.icons().len()
+                            || icons.iter().zip(old.icons()).any(|(a, b)| {
+                                a.id != b.id || a.name != b.name || !Arc::ptr_eq(&a.image, &b.image)
+                            })
+                            || parts != old.0.parts;
+                        if changed {
+                            if let Ok(mut state) = output.lock() {
+                                *state = Snapshot(Arc::new(State { icons, parts }));
+                            }
+                            let hwnd = window.load(Ordering::Acquire);
+                            if hwnd != 0 {
+                                // SAFETY: Target is cleared before Watch drops.
+                                // Posting only; never wait on the UI thread
+                                // from a provider.
+                                unsafe {
+                                    let _ = PostMessageW(
+                                        Some(HWND(hwnd as _)),
+                                        message,
+                                        WPARAM(0),
+                                        LPARAM(0),
+                                    );
+                                }
+                            }
+                        }
+                        last_scan = Instant::now();
+                    }
+                }
+                // SAFETY: Balances the CoInitializeEx above, on this thread.
+                unsafe {
+                    CoUninitialize();
+                }
+            })
+            .ok()?;
+        let watch = Self {
+            signal,
+            snapshot,
+            target,
+            stopped,
+        };
+        watch.refresh();
+        Some(watch)
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> Snapshot {
+        self.snapshot.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// Reads the notification area again (its tooltips change with what
+    /// they name: the volume, the network).
+    pub fn refresh(&self) {
+        self.signal.refresh();
+    }
+
+    /// An app's icon clicked: its default action, or its menu (`context`).
+    pub fn invoke(&self, id: u64, context: bool) {
+        let _ = self.signal.sender.try_send(Command::Invoke(id, context));
+    }
+
+    /// One of the taskbar's own buttons clicked.
+    pub fn press(&self, part: Part) {
+        let _ = self.signal.sender.try_send(Command::Press(part));
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.target.store(0, Ordering::Release);
+        self.stopped.store(true, Ordering::Release);
+        let _ = self.signal.sender.try_send(Command::Refresh);
+        // No join on UI: bounded UIA transactions and COM teardown stay on
+        // the worker.
+    }
+}
+
+/// An icon's cached picture, premultiplied BGRA, no larger than 256 pixels.
+fn decode(bytes: &[u8]) -> Option<IconImage> {
+    crate::imagery::decode(bytes, 256, 256 * 256)
+}
+
+const DESKTOP: &str = "SystemTray.ShowDesktopButton";
+const CLOCK: &str = "SystemTray.OmniButton";
+const NORMAL: &str = "SystemTray.NormalButton";
+
+/// Whether the taskbar's end is on the left (a right-to-left Windows): its
+/// show-desktop sliver, or else its clock, is left of its other buttons.
+fn end_on_left(buttons: &[(&str, RECT)]) -> bool {
+    let end = buttons
+        .iter()
+        .find(|(class, _)| *class == DESKTOP)
+        .or_else(|| buttons.iter().find(|(class, _)| *class == CLOCK));
+    let Some((_, end)) = end else {
+        return false;
+    };
+    buttons.iter().any(|(_, r)| r.left > end.left)
+}
+
+/// Which of the taskbar's own buttons each of `buttons` (class and place)
+/// is. Windows names them by kind only: the sliver and the clock by their
+/// classes; the network, volume and battery are the "accent" and "omni"
+/// buttons, in that order from the start side; the hidden icons' arrow and
+/// the input indicator are both "normal" buttons, the arrow before the
+/// apps' icons (`icons`) and the indicator after them. With neither icons
+/// nor a second one to tell them apart, a lone one is the indicator when
+/// there is a choice of input language (`language`), the arrow otherwise.
+fn classify(buttons: &[(&str, RECT)], icons: &[RECT], language: bool) -> Vec<Option<Part>> {
+    let left = end_on_left(buttons);
+    // How far from the start side, whichever side that is.
+    let along = |r: &RECT| if left { -r.left } else { r.left };
+    let mut kinds = vec![None; buttons.len()];
+    let mut order: Vec<usize> = (0..buttons.len()).collect();
+    order.sort_by_key(|&i| along(&buttons[i].1));
+    let mut omni = [Part::Network, Part::Volume, Part::Battery].into_iter();
+    let mut normal = Vec::new();
+    for &i in &order {
+        let class = buttons[i].0;
+        kinds[i] = match class {
+            DESKTOP => Some(Part::Desktop),
+            CLOCK => Some(Part::Clock),
+            NORMAL => {
+                normal.push(i);
+                None
+            }
+            c if c.starts_with("SystemTray.AccentButton")
+                || c.starts_with("SystemTray.OmniButton") =>
+            {
+                omni.next()
+            }
+            _ => None,
+        };
+    }
+    let first_icon = icons.iter().map(&along).min();
+    match (normal.as_slice(), first_icon) {
+        ([], _) => {}
+        (_, Some(first)) => {
+            for &i in &normal {
+                let before = along(&buttons[i].1) < first;
+                if before && !kinds.contains(&Some(Part::HiddenIcons)) {
+                    kinds[i] = Some(Part::HiddenIcons);
+                } else if !before {
+                    // The last one after the icons, nearest the network.
+                    kinds.iter_mut().for_each(|k| {
+                        if *k == Some(Part::Language) {
+                            *k = None;
+                        }
+                    });
+                    kinds[i] = Some(Part::Language);
+                }
+            }
+        }
+        ([only], None) => {
+            kinds[*only] = Some(if language {
+                Part::Language
+            } else {
+                Part::HiddenIcons
+            });
+        }
+        ([first, .., last], None) => {
+            kinds[*first] = Some(Part::HiddenIcons);
+            kinds[*last] = Some(Part::Language);
+        }
+    }
+    kinds
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missed_reading_is_soon_tried_again_and_then_seldom() {
+        let mut waits = vec![later(None)];
+        while waits.len() < 10 {
+            waits.push(later(waits.last().copied()));
+        }
+        assert_eq!(waits[0], Duration::from_millis(250));
+        assert!(waits[..3].iter().sum::<Duration>() < Duration::from_secs(2));
+        assert_eq!(waits[9], Duration::from_secs(30));
+    }
+
+    fn rect(left: i32, width: i32) -> RECT {
+        RECT {
+            left,
+            top: 1078,
+            right: left + width,
+            bottom: 1138,
+        }
+    }
+
+    #[test]
+    fn empty_snapshots_do_not_force_redraws() {
+        assert!(Snapshot::default() == Snapshot::default());
+    }
+
+    #[test]
+    fn rejects_invalid_icon_image() {
+        // SAFETY: No arguments; balanced by the thread's end.
+        let _com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        assert!(decode(b"not a PNG icon").is_none());
+    }
+
+    /// This laptop's taskbar (Arabic, right to left), as UI Automation read
+    /// it with the VANTA bar on: no promoted icon.
+    #[test]
+    fn the_taskbar_s_own_buttons_are_told_apart_right_to_left() {
+        let buttons = [
+            (NORMAL, rect(271, 40)),
+            (NORMAL, rect(216, 55)),
+            ("SystemTray.AccentButton", rect(181, 30)),
+            ("SystemTray.OmniButtonCenter", rect(146, 30)),
+            ("SystemTray.AccentButton", rect(106, 35)),
+            (CLOCK, rect(20, 76)),
+            (DESKTOP, rect(0, 15)),
+        ];
+        assert!(end_on_left(&buttons));
+        assert_eq!(
+            classify(&buttons, &[], true),
+            [
+                Some(Part::HiddenIcons),
+                Some(Part::Language),
+                Some(Part::Network),
+                Some(Part::Volume),
+                Some(Part::Battery),
+                Some(Part::Clock),
+                Some(Part::Desktop),
+            ]
+        );
+    }
+
+    /// The lab VM's taskbar (Arabic, 100 %): OneDrive promoted between the
+    /// arrow and the indicator; no battery.
+    #[test]
+    fn the_arrow_comes_before_the_icons_and_the_indicator_after() {
+        let buttons = [
+            (NORMAL, rect(208, 32)),
+            (NORMAL, rect(132, 44)),
+            ("SystemTray.AccentButton", rect(104, 24)),
+            ("SystemTray.OmniButtonRight", rect(76, 24)),
+            (CLOCK, rect(16, 52)),
+            (DESKTOP, rect(0, 12)),
+        ];
+        assert_eq!(
+            classify(&buttons, &[rect(176, 32)], false),
+            [
+                Some(Part::HiddenIcons),
+                Some(Part::Language),
+                Some(Part::Network),
+                Some(Part::Volume),
+                Some(Part::Clock),
+                Some(Part::Desktop),
+            ]
+        );
+    }
+
+    #[test]
+    fn left_to_right_the_start_side_is_on_the_left() {
+        let buttons = [
+            (DESKTOP, rect(1905, 15)),
+            (CLOCK, rect(1820, 76)),
+            ("SystemTray.AccentButton", rect(1700, 30)),
+            ("SystemTray.OmniButtonRight", rect(1735, 30)),
+            (NORMAL, rect(1600, 40)),
+        ];
+        assert!(!end_on_left(&buttons));
+        assert_eq!(
+            classify(&buttons, &[], false),
+            [
+                Some(Part::Desktop),
+                Some(Part::Clock),
+                Some(Part::Network),
+                Some(Part::Volume),
+                Some(Part::HiddenIcons),
+            ]
+        );
+        assert_eq!(classify(&buttons, &[], true)[4], Some(Part::Language));
+    }
+
+    #[test]
+    fn a_lone_arrow_after_no_icon_is_not_taken_for_the_indicator() {
+        let buttons = [(NORMAL, rect(300, 40)), (DESKTOP, rect(0, 12))];
+        assert_eq!(classify(&buttons, &[], false)[0], Some(Part::HiddenIcons));
+        // Icons, and the only normal button before them: the arrow.
+        assert_eq!(
+            classify(&buttons, &[rect(250, 32)], true)[0],
+            Some(Part::HiddenIcons)
+        );
+    }
+
+    /// Reads this desktop's taskbar. Prints only which of its own buttons
+    /// it has, where, and how many icons are promoted, never whose.
+    #[test]
+    #[ignore = "reads the taskbar of the signed-in desktop"]
+    fn the_taskbar_s_own_buttons_read_here() {
+        let watch = Watch::new(0, 0).expect("the worker starts");
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(8) {
+            let snapshot = watch.snapshot();
+            if snapshot.part(Part::Clock).is_some() {
+                for part in [
+                    Part::HiddenIcons,
+                    Part::Language,
+                    Part::Network,
+                    Part::Volume,
+                    Part::Battery,
+                    Part::Clock,
+                    Part::Desktop,
+                ] {
+                    println!("{part:?}: {:?}", snapshot.place(part));
+                }
+                println!("promoted icons: {}", snapshot.icons().len());
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("no button of the taskbar was read");
+    }
+}

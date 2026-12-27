@@ -4,15 +4,18 @@ Releases are built by `.github/workflows/release.yml` when a tag is pushed.
 
 ## Steps
 
-1. Set the version in `src-egui/Cargo.toml`, run `cargo build` so
-   `Cargo.lock` follows, and add a `## [x.y.z]` section to `CHANGELOG.md`.
-   Optionally put the highlights for users in `release-highlights.md`.
+1. Set the version in `apps/vanta/Cargo.toml` and
+   `apps/vanta-setup/Cargo.toml` (the installer is not made while they
+   differ), run `cargo build` so `Cargo.lock` follows, and add a
+   `## [x.y.z]` section to `CHANGELOG.md`.
+   Optionally put the highlights for users in `release-highlights.md`, in
+   English and in Arabic: the app's "What's new" sheet shows them.
 2. Commit, then tag and push:
    - a beta: `git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1`
    - the release: `git tag v0.2.0 && git push origin v0.2.0`
 3. The workflow runs `cargo xtask verify`, builds the app and its helpers,
    signs the binaries, packs them into the installer
-   (`cargo xtask installer`), writes `latest.json` and signs it, and
+   (`cargo xtask package`), writes `latest.json` and signs it, and
    publishes the GitHub release with the installer's SHA-256 in its notes.
    A tag with a `-` suffix is published as a pre-release.
 
@@ -21,24 +24,25 @@ Releases are built by `.github/workflows/release.yml` when a tag is pushed.
 The binaries are signed with a certificate made for each release, which
 only lets the frame service tell that the app beside it comes from the same
 build; Windows still shows "unknown publisher". The installer itself is not
-signed: its files are packed onto the end of `vanta-setup.exe`, and a
-signature made before that would no longer match. Signing it with a real
-certificate means signing the packed file, and teaching `Payload::open` to
-find the files in front of the signature.
+signed. With a real certificate it would be, after `cargo xtask package`:
+the files on the end of `vanta-setup.exe` are found with a signature behind
+them too (`crates/vanta-core/src/pack.rs`).
 
 ## Updates
 
-The app checks `releases/latest/download/latest.json` at start-up and every
-six hours; users who choose "Release candidates too" in Settings also get the
-newest pre-release. An update is offered only when:
+The app looks at `releases/latest/download/latest.json` once a day, never
+while a game is in front, unless "Check for updates every day" is off; users
+who choose "Release candidates too" also get the newest pre-release. An
+update is offered only when:
 
 - the installer URL is inside this repository's releases,
 - `latest.json` carries a valid Ed25519 signature over the version, the URL
   and the installer's SHA-256 (`cargo xtask sign-update`), checked against
-  `UPDATE_PUBLIC_KEY` in `src-egui/src/update_check.rs`, and
+  `UPDATE_PUBLIC_KEY` in `apps/vanta/src/update_check.rs`, and
 - the downloaded installer matches that SHA-256.
 
-The user chooses **Update now** or **Later**.
+It is downloaded in the background once for each version and told of in one
+toast; the user installs it with **Install now** in General, under Updates.
 
 ## The signing key
 

@@ -1,4 +1,4 @@
-CPU SENSOR MODULES (inside vanta.exe)
+CPU SENSOR MODULES (inside vanta-fps.exe)
 
   PawnIO.Modules - IntelMSR.bin and AMDFamily17.bin, signed modules
     loaded through the PawnIO driver to read CPU temperature and power;

@@ -34,10 +34,10 @@ Include as much of the following as possible:
 
 ## Scope
 
-VANTA asks for administrator rights once and then starts through a scheduled task with the highest rights. It installs a Windows service (`vanta-fps`) that reads frame times, loads `vanta_shell.dll` into Windows' own shell processes on Windows 11, and can use the PawnIO kernel driver for the processor's temperature and power. Security issues most relevant to this project:
+VANTA runs with the user's own rights. A change that needs an administrator's goes to a copy of `vanta.exe` started through Windows' own prompt with a typed request (one of a fixed set of operations), whose hash is on its command line. It installs a Windows service (`vanta-fps`) that reads frame times and, when the user turns it on, the processor's temperature and power through the PawnIO kernel driver, and, while the experimental Explorer styling is on, loads `vanta_shell.dll` into Windows' own shell processes on Windows 11. Security issues most relevant to this project:
 
-- Privilege escalation through the scheduled task, the elevated app or the frame service
+- Privilege escalation through the elevated task or the frame service
 - The shell engine being loaded into a process other than Windows' own shell programs
 - Installer or auto-updater tampering (supply chain)
 - Kernel driver misuse via PawnIO
-- Unintended data exposure in clips, session logs or the debug log
+- Unintended data exposure in clips, the debug log or the report

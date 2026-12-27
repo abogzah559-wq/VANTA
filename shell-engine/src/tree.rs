@@ -324,7 +324,9 @@ fn rule_matches(
     let Some(node) = nodes.get(&handle) else {
         return false;
     };
-    let (last, before) = rule.chain.split_last().expect("a rule has a part");
+    let Some((last, before)) = rule.chain.split_last() else {
+        return false;
+    };
     if !part_matches(vts, handle, node, last) {
         return false;
     }

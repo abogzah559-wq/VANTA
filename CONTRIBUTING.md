@@ -41,11 +41,12 @@ a change goes in:
 1. **Nothing works unless it is shown or turned on.** No polling where
    Windows sends an event, no thread that wakes up with nothing to do.
    Subscribe to the hub (`hub.rs`) instead of adding a timer.
-2. **Every change to Windows has an undo**, wired into
-   `system_reset.rs`, and records how Windows was through
-   `settings::write_whole`.
+2. **Every change to Windows has an undo.** It is written into the ledger
+   (`crates/vanta-core/src/ledger/`), with what was there before, and only
+   then made; `cargo xtask ledger-check` finds writes that go past it.
 3. **Nothing is loaded into a game or any other app.** The shell engine
-   goes into Windows' own shell processes only.
+   goes into Windows' own shell processes only, the microphone's effect into
+   Windows' audio engine only.
 
 The longer list, with the test that guards each rule, is in
 [docs/architecture.md](docs/architecture.md).
@@ -66,10 +67,12 @@ The rules are in [STANDARDS.md](STANDARDS.md). The short version:
 - Errors are returned, not unwrapped.
 - Pure logic lives in plain functions with unit tests. A bug fix comes with
   the test that would have caught it.
-- Every page is built from `ui_kit.rs` and `theme.rs`; see
+- Every page is built from the toolkit, `crates/vanta-ui`; see
   [docs/ui-design-system.md](docs/ui-design-system.md).
-- User-facing text is plain English in the code and has its Arabic line in
-  `src-egui/i18n/ar.txt`.
+  `cargo xtask ui-lint` finds what is not.
+- User-facing text is plain English in the code, with its key in
+  `locales/en.ftl` and the same key in `locales/ar.ftl`, using the terms in
+  `locales/glossary.md`. `cargo xtask i18n-check` checks them.
 - Code taken from another project keeps its licence: MIT, Apache or BSD
   code is named in `THIRD_PARTY.md`; GPL, AGPL and LGPL code is not copied.
 
@@ -77,10 +80,19 @@ The rules are in [STANDARDS.md](STANDARDS.md). The short version:
 
 | Path | What it is |
 | --- | --- |
-| `src-egui/` | The app, and the video player, dock and installer built from it |
-| `tzt-core/` | Shared logic: settings, tweaks, readings, backgrounds |
+| `apps/vanta/` | The app and the video player built from it |
+| `apps/vanta-setup/` | The installer, which is the uninstaller too |
+| `crates/vanta-core/` | Shared logic: settings, tweaks, the change ledger, alerts, backgrounds |
+| `crates/vanta-ui/` | The UI toolkit: every control and token |
+| `crates/vanta-shell/` | Windows' taskbar and what the VANTA bar shows of it |
+| `crates/vanta-health/` | What the Device health page reads and does |
 | `shell-engine/` | The Windows 11 shell engine (`vanta_shell.dll`) |
-| `capture/` | The recorder (`vanta-capture.exe`) |
-| `fps-service/` | The frame service (`vanta-fps.exe`) |
+| `crates/vanta-capture/`, `apps/vanta-capture/` | The recorder (`vanta-capture.exe`): the library, and the process that runs it |
+| `crates/vanta-audio/` | What is done to the microphone's sound: gate, equaliser, compressor and the rest |
+| `crates/vanta-denoise/` | The two models that take noise away |
+| `crates/vanta-apo/` | The microphone's effect in Windows' audio engine (`vanta_apo.dll`) |
+| `crates/vanta-inside/`, `apps/vanta-hook/` | An experiment, not in the releases: a game's pictures from inside it |
+| `crates/vanta-fps/`, `apps/vanta-fps/` | The frame service (`vanta-fps.exe`): the shared frame data and its reader, and the service |
+| `apps/vanta-guard/` | The guard (`vanta-guard.exe`): gives Windows back what the app held if it dies, and owns the panic-restore hotkey |
 | `xtask/` | Build, test and release tasks (`cargo xtask …`) |
 | `docs/` | Architecture, setup, release and troubleshooting notes |

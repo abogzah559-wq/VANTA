@@ -1,16 +1,28 @@
 <!--
-Highlights for the next release: a few lines for users, shown first in the
-app's Updates window and above the release text on GitHub. One line per
-highlight, under the version being released:
+Highlights for the next release: a few lines for users, shown in the app's
+"What's new" sheet and first in the release text on GitHub. One line per
+highlight, under the version being released, then the same ones in Arabic:
 
 # 0.2.0
 - **Big new thing** — what it does for you, in one sentence.
+
+## العربية
+- **الشيء الكبير الجديد** — ما يفعله لك، في جملة واحدة.
 
 Only the list for the version being released is used. Everything inside this
 comment is ignored.
 -->
 
-# 0.1.0
-- **Overlay and instant replay** — the readings you choose over your game, and the last minutes always ready to save, with nothing loaded into the game.
-- **Windows your way** — about a hundred tweaks, a new look for the taskbar, windows and icons, ten ready kits, a dock and a tools panel.
-- **Always undoable** — one button puts Windows back as it was before VANTA.
+# 0.2.0
+- **A taskbar of VANTA's own** — bottom or top, docked or floating, with nine looks, your apps, a clock and the weather, and nothing loaded into Explorer.
+- **A clean microphone in every app** — noise, clicks and hum taken away before any app hears you, with no virtual device to choose.
+- **Capture that does not lose a video** — H.264, HEVC and AV1, separate sound tracks, exact cuts, and recordings that survive a crash.
+- **Device health** — drives, memory, start-up, battery and drivers in one place, with a score that says what to look at first.
+- **Written again to be light** — one native program that rests when nothing of it is on the screen.
+
+## العربية
+- **شريط مهام خاص بـ VANTA** — في الأسفل أو الأعلى، ملتصق أو عائم، بتسعة مظاهر، وفيه تطبيقاتك والساعة والطقس، دون تحميل أي شيء داخل مستكشف ويندوز.
+- **مايكروفون نقي في كل تطبيق** — تُزال الضوضاء والنقرات والطنين قبل أن يسمعك أي تطبيق، ودون جهاز وهمي تختاره.
+- **تسجيل لا يضيع** — ترميز H.264 وHEVC وAV1، ومسارات صوت منفصلة، وقص دقيق، وتسجيلات تبقى سليمة لو توقف البرنامج فجأة.
+- **صحة الجهاز** — الأقراص والذاكرة وبدء التشغيل والبطارية وبرامج التشغيل في مكان واحد، ومعها درجة تخبرك بما تبدأ به.
+- **أُعيدت كتابته ليكون خفيفاً** — برنامج واحد أصلي يرتاح حين لا يظهر منه شيء على الشاشة.

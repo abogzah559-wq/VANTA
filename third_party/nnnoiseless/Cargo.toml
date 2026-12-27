@@ -1,0 +1,15 @@
+[package]
+name = "nnnoiseless"
+version = "0.5.2"
+authors = ["Joe Neeman <joeneeman@gmail.com>"]
+edition = "2018"
+publish = false
+description = "Audio denoising, derived from Xiph's RNNoise library"
+license = "BSD-3-Clause"
+repository = "https://github.com/jneem/nnnoiseless"
+
+[lib]
+doctest = false
+
+[dependencies]
+realfft = "3"

@@ -1,0 +1,23 @@
+# `cargo fuzz` (06 M7): .github/workflows/fuzz.yml runs it. Not a part of
+# the workspace: it needs a nightly compiler, and its library only here.
+[package]
+name = "vanta-audio-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+vanta-audio = { path = ".." }
+
+[[bin]]
+name = "block"
+path = "fuzz_targets/block.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

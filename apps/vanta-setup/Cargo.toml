@@ -1,0 +1,41 @@
+[package]
+name = "vanta-setup"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+description = "VANTA's installer, which is its uninstaller too."
+
+[lib]
+name = "vanta_setup"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vanta-setup"
+path = "src/main.rs"
+
+[dependencies]
+# The strings, the elevated task's operations, the driver's setup.
+vanta = { path = "../vanta" }
+vanta-core = { path = "../../crates/vanta-core" }
+vanta-health = { path = "../../crates/vanta-health" }
+vanta-ui = { path = "../../crates/vanta-ui" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "UI_Composition", "Win32_Foundation", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Services", "Win32_System_TaskScheduler", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-numerics = "0.3"
+winreg = "0.56"
+
+# The window's test reads its picture back and stops at once when the
+# desktop compositor does not answer (`crates/vanta-ui/tests/common`).
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D11on12", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+
+[lints]
+workspace = true

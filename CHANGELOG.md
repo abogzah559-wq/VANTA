@@ -1,5 +1,121 @@
 # Changelog
 
+## [0.2.0](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.0)
+
+VANTA written again. Every screen is drawn by a toolkit of its own on
+Windows' compositor, in place of egui, which drew each frame anew; and what
+0.1.0 did by restyling Windows' taskbar the new VANTA bar does as a taskbar of
+its own.
+Your settings from 0.1.0 are read once and carried over; what VANTA had
+changed in Windows can still be undone.
+
+### The VANTA bar (new)
+
+* A taskbar in place of Windows', with nothing loaded into Explorer: pins,
+  open apps, live previews, jump lists, hidden icons, network, sound,
+  battery, input language, notifications.
+* Bottom or top, docked, floating or in islands; nine looks and every part by
+  itself; edit it by dragging.
+* Moves as Windows 11's does. Windows go into their buttons as Windows does
+  it, or by one of the other ways.
+* Clock with faces, Gregorian and Hijri dates, world clocks; weather with the
+  hours and days ahead.
+* On every screen or the main one alone, whichever way the screens stand:
+  beside each other, or one above another.
+* Gets out of the way of a full-screen window, follows a restarted Explorer,
+  a changed display and waking up.
+
+### In the game
+
+* The overlay is a plate the pointer passes through, with themes of its own:
+  yours too, from a picture or a video, in a file you can give away.
+* The island opens from it: now playing, each app's sound, devices, do not
+  disturb, quick actions.
+* The way a game reaches the screen is read, and a "low impact" rule per game
+  keeps the overlay from costing it anything.
+
+### Capture
+
+* H.264, HEVC and AV1; quality by choice of size or by rate; MP4 or MKV.
+* A window, a screen, a part you draw. The game, voice chat, the PC and the
+  microphone on tracks of their own; apps you name stay out.
+* A recording survives a crash, a power cut and a full drive.
+* The instant replay is kept in memory or on a drive, when you say so, and
+  saves half a minute, a minute, five minutes or all of it.
+* Screenshots of the screen, a window or a part; HDR kept, with a copy for
+  everybody else.
+* A gallery with a player, exact cuts, and your name for each game's folder.
+* Marks, pauses, a new file after so many minutes, the pointer, your keys,
+  your camera and a picture over the video.
+
+### The microphone (new)
+
+* Every app that records hears your microphone through VANTA, with no virtual
+  device: noise suppression, clicks, gate, equaliser, compressor, de-esser,
+  automatic level, limiter.
+* Three engines against noise: Neural (DeepFilterNet 3), which hears a voice
+  best and is 42 ms late in all; Lightweight (RNNoise), 12 ms; Classic, 8 ms.
+* Profiles, a studio with meters, "listen to yourself", hold to talk, hold to
+  mute, and a key that switches all of it off while held.
+* If the effect has a fault, your voice goes on as it came, and Windows gets
+  its own effects back.
+
+### Looks
+
+* Kits, app icons with a shape suggested for every app, icon packs,
+  Wallpaper Engine wallpapers, and a video background that pauses by itself.
+
+### The PC
+
+* Device health: drives, clean-up, memory, start-up, battery, temperatures,
+  drivers, network and Windows' own files, with a score, a report and a
+  weekly check.
+* A drive's button has Windows check its file system and mend it, and tells
+  an SSD which blocks are free. It says what was done. The life an SSD has
+  used does not come back: no program can do that, and this one says so.
+* Tweaks reviewed one by one against Microsoft's documentation: those without
+  an effect on today's Windows are gone, and each says what it risks.
+* Screen: a guided calibration, for HDR screens too.
+
+### Mended
+
+* Frame rates go on when Windows' clock is set, or the PC wakes up, while a
+  game runs. In 0.1.0 they stayed away until its service began again.
+
+### Safety
+
+* One list of everything VANTA changed, each with its Undo, and "Reset
+  everything". The change is written down before it is made.
+* A small second program gives Windows' taskbar back if VANTA ends without
+  doing so; Ctrl+Alt+Shift+V does it by hand.
+* The app never runs with administrator rights. What needs them is one of a
+  fixed set of jobs, asked for each time.
+
+### The app
+
+* A new installer: one window, for everyone or only for you, and if
+  something goes wrong half way it takes back what it did.
+* Command palette (Ctrl+K), every shortcut on one page with a warning when
+  two are the same, interface size from 85 % to 150 %.
+* English and Arabic, switched while it runs, with fonts for both.
+* Works with a screen reader and the keyboard alone.
+* An option that cannot act just now is grey, and the line beside it says what
+  it waits for; a shortcut of something that is off says so too.
+
+### Gone since 0.1.0
+
+* Looks for Windows' own taskbar, its clock and its weather: the VANTA bar,
+  its clock and its weather take their place. The Start menu, quick settings
+  and File Explorer in glass stay as an experimental option.
+* The dock: the VANTA bar floats and lets icons grow under the pointer.
+* The Game Optimizer's three steps: each of its settings is one of the
+  Tweaks, on its own and with its own Undo.
+* A profile for each game, session recording and its charts, and the
+  numbers for the round trip to the internet and the drives' reading and
+  writing on the first page.
+* Colour by separate red, green and blue sliders: the guided calibration
+  sets the screen instead. What you had set stays until you change it.
+
 ## [0.1.0](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.1.0)
 
 First release of VANTA. It started from RIGStats 1.54.0 and was rebuilt

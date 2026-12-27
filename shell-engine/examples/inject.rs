@@ -1,6 +1,6 @@
 //! Development only: loads a copy of the engine into the running Explorer
 //! with the given look, waits, and prints what the engine logged.
-//! `inject <vanta_shell.dll> <clear|blur|acrylic|normal>`
+//! `inject <vanta_shell_engine.dll> <clear|blur|acrylic|normal>`
 
 fn main() {
     #[cfg(windows)]
@@ -17,7 +17,7 @@ fn main() {
         std::fs::copy(&dll, &copy).expect("copy");
         let log = std::env::temp_dir().join("vanta-shell.log");
         let _ = std::fs::remove_file(&log);
-        vanta_shell::host::set_style(&style);
+        vanta_shell_engine::host::set_style(&style);
         let early = args.next().is_some_and(|a| a == "--early");
         let started = std::time::Instant::now();
         let r = if early {
@@ -25,27 +25,27 @@ fn main() {
             // taskbar, trying until the taskbar's XAML is up.
             let mut r = Err(String::new());
             while started.elapsed() < std::time::Duration::from_secs(40) {
-                r = vanta_shell::host::inject(&copy);
-                if vanta_shell::host::found() {
+                r = vanta_shell_engine::host::inject(&copy);
+                if vanta_shell_engine::host::found() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(150));
             }
             r
         } else {
-            vanta_shell::host::inject(&copy)
+            vanta_shell_engine::host::inject(&copy)
         };
         println!("inject: {r:?} after {} ms", started.elapsed().as_millis());
         for _ in 0..80 {
-            if vanta_shell::host::found() {
+            if vanta_shell_engine::host::found() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         // The walk from the roots runs a moment after the engine starts.
         std::thread::sleep(std::time::Duration::from_secs(6));
-        println!("found: {}", vanta_shell::host::found());
-        vanta_shell::host::refresh();
+        println!("found: {}", vanta_shell_engine::host::found());
+        vanta_shell_engine::host::refresh();
         std::thread::sleep(std::time::Duration::from_millis(500));
         println!("{}", std::fs::read_to_string(&log).unwrap_or_default());
     }

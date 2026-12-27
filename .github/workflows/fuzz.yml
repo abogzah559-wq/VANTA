@@ -1,0 +1,50 @@
+name: Fuzz
+
+# What the microphone's effect does with whatever comes: a fault in it would
+# end Windows' audio engine. Half an hour each night. The same cases, chosen
+# by chance, run in every `cargo test` (tests/whatever_comes.rs).
+on:
+  schedule:
+    - cron: "41 2 * * *" # each night, 02:41 UTC
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: For how long
+        default: "30"
+
+permissions:
+  contents: read
+
+jobs:
+  microphone:
+    name: The microphone's sound
+    # A private copy's minutes are counted: there only when asked for.
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'abogzah559-wq/VANTA'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Rust (nightly, which the fuzzer needs)
+        uses: dtolnay/rust-toolchain@4dfd137a5aecc12897f37a01818006f58cf58347 # 1.98.0
+        with:
+          toolchain: nightly
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Fuzz
+        working-directory: crates/vanta-audio
+        env:
+          MINUTES: ${{ inputs.minutes || '30' }}
+        run: cargo +nightly fuzz run block -- -max_total_time=$((MINUTES * 60)) -max_len=8192
+
+      - name: Keep what broke it
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fuzz-artifacts
+          path: crates/vanta-audio/fuzz/artifacts
+          if-no-files-found: ignore

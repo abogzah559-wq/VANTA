@@ -1,5 +1,5 @@
-# cargo-about (#649): licence texts of the Rust crates in vanta.exe and
-# vanta-wallpaper.exe, for THIRD-PARTY-NOTICES.txt. Run through
+# cargo-about (#649): licence texts of the Rust crates in VANTA's programs
+# and libraries, for THIRD-PARTY-NOTICES.txt. Run through
 # `cargo xtask notices`, never by hand.
 targets = ["x86_64-pc-windows-msvc"]
 ignore-build-dependencies = true
@@ -16,11 +16,8 @@ accepted = [
     "ISC",
     "BSD-2-Clause",
     "BSD-3-Clause",
-    "BSL-1.0",
     "Zlib",
     "Unlicense",
     "0BSD",
     "CDLA-Permissive-2.0",
-    "OFL-1.1",
-    "Ubuntu-font-1.0",
 ]

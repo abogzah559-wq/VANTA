@@ -1,0 +1,31 @@
+[package]
+name = "vanta-hook"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+description = "Hands a game's pictures to VANTA's recorder from inside the game. Experimental, off by default."
+
+# Not among the workspace's default members: it is built only when asked for
+# (docs/architecture.md, "The hook").
+[lib]
+name = "vanta_hook"
+path = "src/lib.rs"
+# "rlib" only so that the tests have the library built with them.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vanta-inside = { path = "../../crates/vanta-inside" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+vanta-capture = { path = "../../crates/vanta-capture", features = ["game-hook"] }
+
+# The guard that ends the tests when the desktop hangs.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Dwm", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_HiDpi"] }
+
+[lints]
+workspace = true

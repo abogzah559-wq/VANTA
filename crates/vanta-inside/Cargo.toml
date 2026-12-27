@@ -1,0 +1,10 @@
+[package]
+name = "vanta-inside"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+description = "What VANTA's recorder and its library inside a game agree on, and the games it never enters."
+
+[lints]
+workspace = true
