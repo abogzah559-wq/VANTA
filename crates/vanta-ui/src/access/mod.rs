@@ -24,7 +24,7 @@ pub mod contrast;
 pub(crate) mod provider;
 mod text;
 
-pub use provider::held;
+pub use provider::{held, meanwhile};
 
 use std::collections::HashMap;
 use std::rc::Rc;

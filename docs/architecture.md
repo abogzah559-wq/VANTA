@@ -65,6 +65,10 @@ This is the rule the code is organised around.
   It asks objects that live in another process (the desktop's pictures, do
   not disturb) through `vanta-core::aside`: while it waited by itself, COM
   would let its other work in, in the middle of what it was doing.
+  Telling a screen reader that a window goes is such a call too, and has to be
+  made here: so what Windows says of other programs' windows is noted when it
+  comes and handled from the loop, and no window is closed while the state it
+  belongs to is held.
 - **The hub** (`hub.rs`) is one thread with one hidden window. It receives
   what Windows announces (a window came to the front, a window opened or
   closed, a setting changed, the taskbar was rebuilt, a process ended) and

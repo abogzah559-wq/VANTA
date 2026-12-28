@@ -38,12 +38,12 @@ use windows::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
             WindowsAndMessaging::{
                 CopyIcon, CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyIcon,
-                DestroyWindow, GetForegroundWindow, IsIconic, KillTimer, RegisterClassW,
-                RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, EVENT_OBJECT_CLOAKED,
-                EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-                EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, HICON, OBJID_WINDOW,
-                WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
-                WS_POPUP,
+                DestroyWindow, GetForegroundWindow, IsIconic, KillTimer, PostMessageW,
+                RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SetTimer,
+                EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
+                HICON, OBJID_WINDOW, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_TIMER,
+                WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
             },
         },
     },
@@ -209,6 +209,9 @@ fn arrange(previous: &Model, listed: &[Listed], marks: &Marks) -> Model {
 /// How long a burst of events is gathered before the windows are read.
 const SYNC_DELAY_MS: u32 = 40;
 const SYNC_TIMER: usize = 1;
+/// What Windows told of a window (the event, the window), handed on by the
+/// thread's message loop (see [`on_event`]).
+const TOLD: u32 = WM_APP + 1;
 const WINDOW_CLASS: PCWSTR = w!("VantaTasks");
 
 // The shell hook's codes (winuser.h).
@@ -559,6 +562,10 @@ unsafe extern "system" fn tasks_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
         sync();
         return LRESULT(0);
     }
+    if msg == TOLD {
+        told(w.0 as u32, l.0);
+        return LRESULT(0);
+    }
     if msg != 0 && msg == SHARED.with(|s| s.shell_message.get()) {
         let window = l.0;
         match w.0 {
@@ -630,6 +637,10 @@ fn acknowledge(hwnd: isize) {
     }
 }
 
+/// Windows calls it whenever this thread looks for messages, in the middle of
+/// a call to another program too: UI Automation letting go of a window while a
+/// screen reader listens. Whoever made that call may hold what the callbacks
+/// need, so they hear of it from the loop.
 unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
     event: u32,
@@ -649,19 +660,39 @@ unsafe extern "system" fn on_event(
     if tracker::is_ours(hwnd) && !tracker::takes_a_button(hwnd) {
         return;
     }
+    if let Some(window) = SHARED.with(|s| s.window.get()) {
+        // SAFETY: a message to our own window: two numbers.
+        let sent = unsafe {
+            PostMessageW(
+                Some(window),
+                TOLD,
+                WPARAM(event as usize),
+                LPARAM(hwnd.0 as isize),
+            )
+        };
+        if sent.is_err() {
+            // Too many wait: the windows are read once they are through.
+            schedule();
+        }
+    }
+}
+
+/// `event` happened to `hwnd`: the callbacks are told, or the windows read
+/// again.
+fn told(event: u32, hwnd: isize) {
     if event == EVENT_SYSTEM_FOREGROUND {
-        acknowledge(hwnd.0 as isize);
-        came_forward(hwnd.0 as isize);
+        acknowledge(hwnd);
+        came_forward(hwnd);
     } else if event == EVENT_SYSTEM_MOVESIZEEND {
         let moved = SHARED.with(|s| s.on_moved.borrow().clone());
         if let Some(f) = moved {
-            f(hwnd.0 as isize);
+            f(hwnd);
         }
     } else {
         if event == EVENT_SYSTEM_MINIMIZESTART {
             let minimizing = SHARED.with(|s| s.on_minimizing.borrow().clone());
             if let Some(f) = minimizing {
-                f(hwnd.0 as isize);
+                f(hwnd);
             }
         }
         // Minimised or restored; cloaked or uncloaked (a virtual desktop
@@ -880,6 +911,70 @@ mod tests {
         // SAFETY: the test's own window.
         unsafe {
             let _ = DestroyWindow(hwnd);
+        }
+    }
+
+    /// Windows may call the hook in the middle of a call of the app's own,
+    /// with what the callbacks need held: they hear of it from the loop, in
+    /// the order it happened.
+    #[test]
+    fn what_windows_tells_is_heard_from_the_loop_only() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, PeekMessageW, MSG, PM_REMOVE,
+        };
+        let window = hidden_window(WINDOW_CLASS, Some(tasks_proc)).unwrap();
+        SHARED.with(|s| s.window.set(Some(window)));
+        let heard: Rc<RefCell<Vec<(&str, isize)>>> = Rc::default();
+        SHARED.with(|s| {
+            let (front, small, moved) = (Rc::clone(&heard), Rc::clone(&heard), Rc::clone(&heard));
+            *s.on_change.borrow_mut() = Some(Box::new(move |m| {
+                front.borrow_mut().push(("front", m.front))
+            }));
+            *s.on_minimizing.borrow_mut() =
+                Some(Rc::new(move |h| small.borrow_mut().push(("small", h))));
+            *s.on_moved.borrow_mut() =
+                Some(Rc::new(move |h| moved.borrow_mut().push(("moved", h))));
+        });
+        // No window has these numbers: nobody's of VANTA's.
+        let tell = |event, hwnd: isize| {
+            // SAFETY: the hook's own function, as Windows calls it.
+            unsafe {
+                on_event(
+                    HWINEVENTHOOK::default(),
+                    event,
+                    HWND(hwnd as *mut _),
+                    OBJID_WINDOW.0,
+                    0,
+                    0,
+                    0,
+                );
+            }
+        };
+        let held = heard.borrow_mut();
+        tell(EVENT_SYSTEM_MOVESIZEEND, 0x7fff_0001);
+        tell(EVENT_SYSTEM_FOREGROUND, 0x7fff_0003);
+        tell(EVENT_SYSTEM_MINIMIZESTART, 0x7fff_0005);
+        assert!(held.is_empty());
+        drop(held);
+        let mut msg = MSG::default();
+        // SAFETY: this window's own messages.
+        unsafe {
+            while PeekMessageW(&mut msg, Some(window), TOLD, TOLD, PM_REMOVE).as_bool() {
+                DispatchMessageW(&msg);
+            }
+        }
+        assert_eq!(
+            *heard.borrow(),
+            [
+                ("moved", 0x7fff_0001),
+                ("front", 0x7fff_0003),
+                ("small", 0x7fff_0005)
+            ]
+        );
+        SHARED.with(|s| s.window.set(None));
+        // SAFETY: the test's own window.
+        unsafe {
+            let _ = DestroyWindow(window);
         }
     }
 

@@ -13,6 +13,12 @@ Only the list for the version being released is used. Everything inside this
 comment is ignored.
 -->
 
+# 0.2.2
+- **Quitting is clean again** — with a menu of the bar open and a screen reader running, VANTA could end with an error and start again by itself. It no longer does.
+
+## العربية
+- **الإغلاق سليم من جديد** — كان VANTA قد يتوقف بخطأ ثم يعود وحده إذا أغلقته وقائمة في الشريط مفتوحة وقارئ شاشة يعمل. لم يعد ذلك يحدث.
+
 # 0.2.1
 - **Your browser on the bar** — Edge, Chrome, Brave and Vivaldi have their own icon and name on the VANTA bar in place of a globe, and can be pinned by dropping their shortcut on it.
 

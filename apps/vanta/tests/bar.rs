@@ -2773,6 +2773,92 @@ fn an_app_s_menu_opens_over_its_button() {
     let _ = std::fs::remove_file(&pins_file);
 }
 
+/// While a screen reader listens, a window that goes lets Windows tell VANTA
+/// of other apps' windows before it is gone: the bar holds nothing of its own
+/// then. Turned off, given back and at VANTA's end, each with an app's menu
+/// open over it.
+#[test]
+fn windows_may_tell_of_other_windows_while_the_bar_goes() {
+    use std::cell::Cell;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::rc::Rc;
+    use vanta::home::{bar_hide, bar_menu};
+    let _only = common::exclusive();
+    // SAFETY: this thread's own awareness, for physical pixels.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let dir = data();
+    guard_beside();
+    let back = Back(dir.clone());
+    taskbar::give_back(&dir);
+    if shell().is_none() {
+        eprintln!("no Windows taskbar here: nothing to take over");
+        return;
+    }
+    let apps = Windowed::open(&[("Leave A", 1)]);
+    let pointer = Pointer::keep();
+    pointer.away();
+    let pins_file = dir.join("bar-pins.json");
+    vanta_shell::order::save(&pins_file, &[]).unwrap();
+    vanta::i18n::set_language("en");
+    App::start(no_options(), Duration::from_millis(200)).unwrap();
+    let app = App::running().unwrap();
+    // What the bar does when Windows tells it that another window came in
+    // front, or that a screen changed.
+    let (told, held) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    vanta_ui::access::meanwhile(Some({
+        let (told, held) = (Rc::clone(&told), Rc::clone(&held));
+        Rc::new(move || {
+            told.set(told.get() + 1);
+            let read = catch_unwind(AssertUnwindSafe(|| {
+                let _ = bar::windows();
+                bar_hide::check_front();
+                bar::forget_screens();
+            }));
+            held.set(held.get() + usize::from(read.is_err()));
+        })
+    }));
+    let with_a_menu = || {
+        let w = bar_with(&app, &apps, &[1]);
+        context_at(&w, middle_of(&w, &apps.ids[0]));
+        assert!(
+            turn_until(&app, Duration::from_secs(2), || bar_menu::current()
+                .is_some_and(|m| m.is_open())),
+            "no menu"
+        );
+        rest(&app, 300);
+        told.set(0);
+    };
+    let gone = |how: &str| {
+        assert!(told.get() > 0, "{how}: no window went");
+        assert_eq!(held.get(), 0, "{how}: the bar's state was held");
+    };
+
+    with_a_menu();
+    app.set_bar(false).unwrap();
+    assert!(turn_until(&app, Duration::from_secs(10), || {
+        !bar::holds_ui()
+    }));
+    gone("turned off");
+
+    with_a_menu();
+    bar::given_back();
+    assert!(turn_until(&app, Duration::from_secs(10), || {
+        !bar::holds_ui()
+    }));
+    gone("given back");
+
+    with_a_menu();
+    app.quit();
+    app.end();
+    gone("ended");
+    vanta_ui::access::meanwhile(None);
+    drop(apps);
+    drop(pointer);
+    drop(back);
+    assert!(!ghosted());
+    let _ = std::fs::remove_file(&pins_file);
+}
+
 /// Pins of programs that are nowhere, to fill the bar with.
 fn crowd(count: usize) -> Vec<String> {
     (0..count)

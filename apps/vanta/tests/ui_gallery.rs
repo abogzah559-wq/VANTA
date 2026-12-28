@@ -1301,6 +1301,7 @@ fn work_in_window(g: &Gallery) -> Rect {
 #[test]
 fn the_fields_lists_and_dialogs_answer() {
     let _only = common::exclusive();
+    let _pointer = common::Pointer::away();
     let ui = Ui::new().unwrap();
     ui.motion().force_reduced(Some(false));
     let value = |g: &Gallery, name: &str| find(g, name).0.value.unwrap_or_default();

@@ -480,7 +480,10 @@ unsafe extern "system" fn on_event(
     if event == EVENT_SYSTEM_FOREGROUND {
         tracker::came_to_front(hwnd.0 as isize);
     }
-    check_front();
+    // It may come while VANTA is in one of its own calls to Windows.
+    if let Some(ui) = Ui::current() {
+        let _ = ui.after(Duration::ZERO, check_front);
+    }
 }
 
 /// What is in front now.

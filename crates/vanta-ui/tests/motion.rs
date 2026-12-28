@@ -31,10 +31,14 @@ const WHITE: Color = Color {
 /// The top of the second row's square (see [`square`]).
 const LOWER: f32 = 60.0;
 
-/// How much further than Windows' own spring ours goes on after a turn
-/// shown in the same frame, at least: what it carries of its speed. At
-/// 60 Hz it went on 47 to 64 DIP further (eight runs).
+/// How far ours is ahead of Windows' own spring in some frame after a turn
+/// shown in the same one, at least: what it carries of its speed.
 const CARRIED: f32 = 20.0;
+
+/// A turn that showed only when Windows' own was this near to its end at
+/// 700 says nothing: a spring is slow there and has little to carry. Seen
+/// on a server that stood still for a moment.
+const TOO_LATE: f32 = 640.0;
 
 /// A window with a white 20-DIP square at (`x`, 20). Motion is not
 /// reduced, whatever Windows' animation effects are.
@@ -218,11 +222,19 @@ fn the_token_springs_follow_their_curves_on_the_compositor() {
 fn a_change_mid_flight_keeps_the_speed_where_windows_stops_dead() {
     let _only = common::exclusive();
     let ui = Ui::new().unwrap();
+    assert!(
+        (0..5).any(|_| turned_in_time(&ui)),
+        "five turns, and each showed too late"
+    );
+}
+
+/// One turn, looked at; `false` when it showed [`TOO_LATE`].
+fn turned_in_time(ui: &Ui) -> bool {
     // Ours on the top row, Windows' own under it: both start in one frame
     // and turn in one frame, so the frames a turn takes to show are the
     // same for both and only what each does after it differs.
-    let (window, top) = stage(&ui, 100.0);
-    let below = square(&ui, &window, 100.0, LOWER);
+    let (window, top) = stage(ui, 100.0);
+    let below = square(ui, &window, 100.0, LOWER);
     let ours = Animated::new(ui.motion(), &top.cast().unwrap()).unwrap();
     let to = |x: f32| Vector3 {
         X: x,
@@ -256,21 +268,28 @@ fn a_change_mid_flight_keeps_the_speed_where_windows_stops_dead() {
     let turn = samples.iter().position(|s| s.0.is_nan()).unwrap();
     let (at, plain_at) = samples[..turn].last().copied().unwrap();
     let after = &samples[turn + 1..];
-    let kept = after.iter().map(|s| s.0).fold(f32::MIN, f32::max) - at;
-    let stopped = after.iter().map(|s| s.1).fold(f32::MIN, f32::max) - plain_at;
+    let stopped = after.iter().map(|s| s.1).fold(f32::MIN, f32::max);
+    // In one frame, not at the furthest each was seen: a slow server takes
+    // few pictures, and where ours turns can fall between two of them.
+    let ahead = after.iter().map(|s| s.0 - s.1).fold(f32::MIN, f32::max);
     let end = samples.last().unwrap().0;
-    settle(&ui);
+    settle(ui);
+    if stopped > TOO_LATE {
+        eprintln!("the turn showed too late: {samples:?}");
+        return false;
+    }
     assert!(
         at > 120.0 && plain_at > 120.0,
         "moving when turned: {at}, {plain_at}"
     );
     assert!((end - 100.0).abs() < 2.0, "back at 100: {end}");
-    // Both go on for the frames the turn takes to show; ours goes on past
-    // that, Windows' own no further.
+    // Both go on for the frames the turn takes to show; then Windows' own
+    // turns at once, and ours goes on past that.
     assert!(
-        kept > stopped + CARRIED,
-        "ours went on {kept} DIP after the turn, Windows' own {stopped}: {samples:?}"
+        ahead > CARRIED,
+        "ours was {ahead} DIP ahead of Windows' own after the turn: {samples:?}"
     );
+    true
 }
 
 #[test]

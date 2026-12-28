@@ -24,6 +24,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use vanta_ui::input::{Event, Interactive};
 use vanta_ui::layout::{Align, Kind, Leaf, NodeId, Props, Size, Tree};
@@ -561,7 +562,10 @@ unsafe extern "system" fn foreground(
     _: u32,
 ) {
     tracker::came_to_front(hwnd.0 as isize);
-    covered();
+    // It may come while VANTA is in one of its own calls to Windows.
+    if let Some(ui) = Ui::current() {
+        let _ = ui.after(Duration::ZERO, covered);
+    }
 }
 
 fn hook() {

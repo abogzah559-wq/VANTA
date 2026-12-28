@@ -54,6 +54,7 @@ not a timer) and stops after Windows' caret time-out.
 | An overlay scrollbar fades after scrolling stops | `vanta-ui` `ScrollView` | `02` §7 |
 | A spinner shows only after a wait of 400 ms | `vanta-ui` `Spinner` | `02` §7 |
 | A submenu opens after the pointer rests on its item | `vanta-ui` `Menu` | Windows' menu delay |
+| The icon beside the clock is asked for again after 3 s, 20 times at most | `apps/vanta/src/home/tray.rs` (`RETRY_AFTER`) | Signing in, Explorer may be too busy to take it |
 | A toast leaves after its time | `vanta-ui` `Toaster` | `02` §7 |
 | An alert's levels saved 400 ms after its slider rests | `apps/vanta/src/home/alerts.rs` (`SETTLE`) | A drag is saved once, and the watch follows it once |
 | What started at sign-in measured once, 90 s after the sign-in | `apps/vanta/src/home/health_startup.rs` (`follow_sign_in`: a thread that sleeps until then, only when VANTA starts within those 90 s) | `07` P7.4's impact estimate: what each startup entry's processes used in the 90 s after the sign-in, as Windows measures its own startup impact |

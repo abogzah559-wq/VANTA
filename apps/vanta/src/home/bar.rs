@@ -515,26 +515,29 @@ fn data_dir() -> Option<PathBuf> {
 
 /// Turns the bar on or off on `ui`'s thread.
 pub fn set(ui: &Rc<Ui>, on: bool) {
-    let _gone = STATE.with(|s| {
+    let changed = STATE.with(|s| {
         let mut s = s.borrow_mut();
         if s.wanted == on {
-            return None;
+            return false;
         }
         s.wanted = on;
         WANTED.store(on, Ordering::Relaxed);
         s.again.unmade = 0;
         s.ui = Some(Rc::clone(ui));
-        if on {
-            if !s.taken {
-                s.places = places_now();
-            }
-        } else {
-            // The taskbar comes back on the thread.
-            super::bar_apps::stop();
-            super::bar_system::stop();
-            super::bar_menu::end();
-            super::weather_pop::end();
+        if on && !s.taken {
+            s.places = places_now();
         }
+        true
+    });
+    if changed && !on {
+        stop_parts();
+    }
+    let _gone = STATE.with(|s| {
+        if !changed {
+            return None;
+        }
+        let mut s = s.borrow_mut();
+        // The taskbar comes back on the thread.
         let gone = (!on).then(|| leave(&mut s));
         if let Ok(poster) = ui.poster() {
             let job = if on {
@@ -1858,13 +1861,10 @@ pub fn relayout() {
 /// the bar stays off for this run.
 pub fn given_back() {
     WANTED.store(false, Ordering::Relaxed);
+    STATE.with(|s| s.borrow_mut().wanted = false);
+    stop_parts();
     let gone = STATE.with(|s| {
         let mut s = s.borrow_mut();
-        s.wanted = false;
-        super::bar_apps::stop();
-        super::bar_system::stop();
-        super::bar_menu::end();
-        super::weather_pop::end();
         if let Some(poster) = s.ui.as_ref().and_then(|ui| ui.poster().ok()) {
             send(&mut s, Job::Give(poster));
         }
@@ -1878,23 +1878,32 @@ pub fn given_back() {
 /// What showed the bars, taken out to go once the state is let go:
 /// closing windows lets Windows' messages in, and their handlers read it.
 fn leave(s: &mut State) -> (Vec<Screen>, Option<Watcher>) {
+    (std::mem::take(&mut s.screens), s.tasks.take())
+}
+
+/// What the bars show ends, the menu and the popover of theirs close. Not
+/// with [`STATE`] held: while a window goes, Windows may call this thread.
+fn stop_parts() {
+    super::bar_apps::stop();
+    super::bar_system::stop();
+    super::bar_menu::end();
+    super::weather_pop::end();
     // Every window gets Windows' transitions back.
     super::bar_flight::stop();
-    (std::mem::take(&mut s.screens), s.tasks.take())
 }
 
 /// VANTA quits: the bars go and the taskbar comes back before it ends,
 /// here, once the thread has done what it was given (a hiding not yet
 /// begun is not begun).
 pub fn end() {
-    let (thread, gone, ui) = STATE.with(|s| {
+    STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.wanted = false;
         s.taken = false;
-        super::bar_apps::stop();
-        super::bar_system::stop();
-        super::bar_menu::end();
-        super::weather_pop::end();
+    });
+    stop_parts();
+    let (thread, gone, ui) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
         s.jobs = None;
         (s.thread.take(), leave(&mut s), s.ui.take())
     });

@@ -65,6 +65,18 @@ fn none<T>() -> Result<T> {
     Err(Error::empty())
 }
 
+thread_local! {
+    /// See [`meanwhile`].
+    static MEANWHILE: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// `f` runs whenever UI Automation is told that a window of this thread goes
+/// (tests). With a client listening that is a call to another program, and
+/// Windows tells this thread of other apps' windows before it ends.
+pub fn meanwhile(f: Option<Rc<dyn Fn()>>) {
+    MEANWHILE.with(|m| *m.borrow_mut() = f);
+}
+
 fn listening() -> bool {
     // SAFETY: a plain query.
     unsafe { UiaClientsAreListening().as_bool() }
@@ -282,6 +294,12 @@ impl Hub {
     /// The window is going (`WM_DESTROY`): UI Automation lets go of its
     /// providers, which answer that their element is gone from now on.
     pub(crate) fn closed(&self) {
+        let told = MEANWHILE
+            .try_with(|m| m.borrow().clone())
+            .unwrap_or_default();
+        if let Some(f) = told {
+            f();
+        }
         // The calls for the windows let go of those alone: what UI
         // Automation keeps for a client of each element stays until it is
         // told of that one. It is named by its root: the roots go last.

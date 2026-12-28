@@ -44,10 +44,11 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconFromResourceEx, CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon,
-    DestroyWindow, GetIconInfo, PostMessageW, RegisterClassExW, RegisterWindowMessageW, HICON,
-    ICONINFO, LR_DEFAULTCOLOR, PBT_APMRESUMEAUTOMATIC, SM_CXSMICON, WINDOW_EX_STYLE, WM_APP,
-    WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_INPUT,
-    WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMECHANGE, WNDCLASSEXW, WS_OVERLAPPED,
+    DestroyWindow, FindWindowW, GetIconInfo, KillTimer, PostMessageW, RegisterClassExW,
+    RegisterWindowMessageW, SetTimer, HICON, ICONINFO, LR_DEFAULTCOLOR, PBT_APMRESUMEAUTOMATIC,
+    SM_CXSMICON, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_ENDSESSION, WM_HOTKEY, WM_INPUT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_TIMECHANGE, WM_TIMER, WNDCLASSEXW, WS_OVERLAPPED,
 };
 
 const WHITE: &[u8] = include_bytes!("../../../../assets/brand/tray-white.ico");
@@ -63,6 +64,11 @@ const SHOW: u32 = WM_APP + 2;
 const HIDE: u32 = WM_APP + 3;
 /// A reading went past its level (`super::alert_watch`).
 const ALERT: u32 = WM_APP + 4;
+/// Windows did not take the icon: when it is asked again, and how often at
+/// most (a minute and more, for each time may take Windows some seconds).
+const RETRY: usize = 1;
+const RETRY_AFTER: u32 = 3000;
+const TRIES: u8 = 20;
 /// The number a shortcut is tried with ([`Tray::free`]): no action's.
 const PROBE: i32 = 0x7F00;
 /// Enter or Space on the icon (`NIN_SELECT | NINF_KEY`, shellapi.h).
@@ -84,8 +90,8 @@ pub enum Event {
     /// Windows' clock, its zone or the time's format changed, or the PC
     /// `woke`.
     Time { woke: bool },
-    /// Explorer started again: the icon must be added again
-    /// ([`Tray::add`]).
+    /// Explorer started again, or did not take the icon before: it must be
+    /// added again ([`Tray::add`]).
     Again,
     /// Windows ends the session, or VANTA was asked to close.
     Quit,
@@ -105,6 +111,21 @@ thread_local! {
     /// A right button came up on the icon: the menu that follows is the
     /// pointer's.
     static RIGHT_UP: Cell<bool> = const { Cell::new(false) };
+    /// Windows does not take the icon the next times ([`refuse`]).
+    static REFUSE: Cell<u8> = const { Cell::new(0) };
+}
+
+/// As if Windows did not take this thread's icon the next `times`.
+#[cfg(test)]
+fn refuse(times: u8) {
+    REFUSE.set(times);
+}
+
+/// Whether Explorer shows a taskbar: without one the icon comes when it
+/// does (`TaskbarCreated`).
+fn taskbar_there() -> bool {
+    // SAFETY: a static name; a plain query.
+    unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.is_ok_and(|h| !h.is_invalid())
 }
 
 /// The icon (see the module); taken away when dropped.
@@ -112,6 +133,8 @@ pub struct Tray {
     hwnd: HWND,
     icon: Cell<HICON>,
     added: Cell<bool>,
+    /// How often in a row Windows did not take it.
+    tries: Cell<u8>,
     /// The microphone is muted: the mark has a red dot (`04` S4).
     muted: Cell<bool>,
     /// A recording runs: it has another (`05` C6).
@@ -158,6 +181,7 @@ impl Tray {
             hwnd,
             icon: Cell::new(HICON::default()),
             added: Cell::new(false),
+            tries: Cell::new(0),
             muted: Cell::new(false),
             recording: Cell::new(false),
             raw: Cell::new(false),
@@ -239,8 +263,29 @@ impl Tray {
         }
     }
 
-    /// Adds the icon (again, when Explorer started again).
+    /// Adds the icon (again, when Explorer started again). An Explorer that
+    /// is busy, as at sign-in, does not answer in time: it is asked again a
+    /// while later.
     pub fn add(&self) -> Result<()> {
+        let added = self.try_add();
+        self.added.set(added.is_ok());
+        let tries = self.tries.get() + 1;
+        let again = added.is_err() && tries < TRIES && taskbar_there();
+        self.tries.set(if again { tries } else { 0 });
+        if again {
+            // SAFETY: a timer of the window this made, once.
+            unsafe {
+                SetTimer(Some(self.hwnd), RETRY, RETRY_AFTER, None);
+            }
+        }
+        added
+    }
+
+    fn try_add(&self) -> Result<()> {
+        if REFUSE.get() > 0 {
+            REFUSE.set(REFUSE.get() - 1);
+            return Err(windows::Win32::Foundation::E_FAIL.into());
+        }
         // Explorer may still have it (a theme change sends
         // `TaskbarCreated` too): it goes first. Its picture is made after
         // that wait, in which another colour may have been asked for.
@@ -256,10 +301,8 @@ impl Tray {
         unsafe {
             Shell_NotifyIconW(NIM_ADD, &data).ok()?;
             data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-            Shell_NotifyIconW(NIM_SETVERSION, &data).ok()?;
+            Shell_NotifyIconW(NIM_SETVERSION, &data).ok()
         }
-        self.added.set(true);
-        Ok(())
     }
 
     /// Shows the mark for the taskbar's colours and the screen's scale now
@@ -304,6 +347,10 @@ impl Tray {
 
     /// Takes the icon away (it comes back with [`Tray::add`]).
     pub fn remove(&self) {
+        // SAFETY: this window's own timer, set or not.
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), RETRY);
+        }
         if self.added.replace(false) {
             // SAFETY: `data` lives through the call.
             unsafe {
@@ -616,6 +663,13 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         WM_ENDSESSION if wparam.0 != 0 => Some(Event::Quit),
         WM_CLOSE => Some(Event::Quit),
+        WM_TIMER if wparam.0 == RETRY => {
+            // SAFETY: this window's own timer: once.
+            unsafe {
+                let _ = KillTimer(Some(hwnd), RETRY);
+            }
+            Some(Event::Again)
+        }
         WM_DESTROY => None,
         m if m != 0 && m == TASKBAR_CREATED.with(Cell::get) => Some(Event::Again),
         _ => None,
@@ -656,6 +710,68 @@ mod tests {
         }
         file.extend([16, 32, 255]);
         file
+    }
+
+    /// Signing in, Explorer may be too busy to take the icon: it is asked
+    /// for again by itself, as often as it takes.
+    #[test]
+    fn an_icon_windows_did_not_take_is_asked_for_again() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, PeekMessageW, MSG, PM_REMOVE,
+        };
+        if !taskbar_there() {
+            eprintln!("no Windows taskbar here: no icons");
+            return;
+        }
+        // Never taken here: his notification area is left alone.
+        refuse(u8::MAX);
+        let heard = Rc::new(Cell::new(0));
+        let tray = {
+            let heard = Rc::clone(&heard);
+            Tray::new(move |e| {
+                if e == Event::Again {
+                    heard.set(heard.get() + 1);
+                }
+            })
+            .unwrap()
+        };
+        for time in 1..=2 {
+            assert!(!tray.added.get());
+            let began = std::time::Instant::now();
+            while heard.get() < time {
+                assert!(began.elapsed().as_secs() < 10, "not asked for again");
+                let mut msg = MSG::default();
+                // SAFETY: this thread's own messages.
+                unsafe {
+                    while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                        DispatchMessageW(&msg);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            // As the app does.
+            assert!(tray.add().is_err());
+        }
+        // Not for ever.
+        for _ in 0..TRIES {
+            let _ = tray.add();
+        }
+        assert_eq!(tray.tries.get(), 3, "counted from the start again");
+        // Taken away, it is not asked for behind the app's back.
+        let before = heard.get();
+        tray.remove();
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(3500);
+        while std::time::Instant::now() < until {
+            let mut msg = MSG::default();
+            // SAFETY: this thread's own messages.
+            unsafe {
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(heard.get(), before);
     }
 
     #[test]

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.2)
+
+### Mended
+
+* Quitting VANTA or turning its bar off with a menu open could end it with an
+  error while a screen reader or another program that reads windows was
+  running; it then started again by itself.
+
 ## [0.2.1](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.1)
 
 ### Mended
