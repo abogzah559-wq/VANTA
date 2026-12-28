@@ -3514,6 +3514,7 @@ setup-back-registration = What Windows knows of VANTA
 tour-ready = Ready
 tour-look-about = Start from a look. It is on at once, and everything in it can be changed later.
 tour-colours-about = Light or dark, and a colour of your own. The picture follows.
+tour-mode-caption = Automatic follows Windows' light or dark mode.
 tour-shortcuts-about = They work in every app and game, once what they are for is on. Change them on the Shortcuts page.
 tour-set = You are set
 tour-set-about = VANTA is beside the clock: click its icon to open it, right-click it for more.

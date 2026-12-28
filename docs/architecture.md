@@ -230,9 +230,10 @@ elements VANTA's rules name; it clears them when a rule goes.
 With Aesthetics → Taskbar → "VANTA bar" on, VANTA draws its own taskbar in
 Windows' place (`apps/vanta/src/home/bar.rs`). `crates/vanta-shell` hides
 Windows' taskbar and gives it back (`taskbar.rs`): it is made invisible and
-click-through, and auto-hide is turned on through the change ledger
-(source `vanta-bar`), which keeps the user's own setting until it is put
-back. The guard holds the taskbar first (`Held::Taskbar`), so a VANTA that
+click-through, auto-hide is turned on and Windows' search box made an icon
+(Windows draws it over the bar otherwise) through the change ledger (source
+`vanta-bar`), which keeps the user's own settings until they are put back.
+The guard holds the taskbar first (`Held::Taskbar`), so a VANTA that
 dies, the panic hotkey and the session's end all give it back. Each screen
 then gets a bar registered as an AppBar along its bottom (`appbar.rs`), so
 maximised windows end at it. Off, Windows' taskbar is never touched.

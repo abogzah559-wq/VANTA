@@ -10,6 +10,7 @@ mod installer;
 mod ledger_check;
 mod measure;
 mod no_trace;
+mod notes;
 mod present;
 mod release;
 mod soak;
@@ -40,6 +41,7 @@ fn main() {
         "check-build" => check_build::task_check_build(),
         "update-key" => release::task_update_key(),
         "sign-update" => release::task_sign_update(),
+        "release-notes" => notes::task_release_notes(),
         "measure" => measure::task_measure(&env::args().skip(2).collect::<Vec<_>>()),
         "i18n-check" => i18n::task_i18n_check(),
         "no-trace" => no_trace::task_no_trace(&env::args().skip(2).collect::<Vec<_>>()),
@@ -68,6 +70,7 @@ fn main() {
             eprintln!("  check-build — the release build is fit to ship: all files, no DLL outside Windows, sizes");
             eprintln!("  update-key — print the update signing public key (TZT_RIG_UPDATE_KEY)");
             eprintln!("  sign-update <latest.json> — sign the installer entry of a manifest");
+            eprintln!("  release-notes <version> — a release's text: its highlights and its section of CHANGELOG.md");
             eprintln!("  measure    — what VANTA's processes cost the PC (CPU, wake-ups, memory, GPU, disk)");
             eprintln!("  measure --frames [--run <program>...] — whether what moves on screen keeps the display's refresh");
             eprintln!("  i18n-check — the strings in locales/: same keys and values in every language, all used");

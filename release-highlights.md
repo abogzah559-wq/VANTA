@@ -13,6 +13,12 @@ Only the list for the version being released is used. Everything inside this
 comment is ignored.
 -->
 
+# 0.2.1
+- **Your browser on the bar** — Edge, Chrome, Brave and Vivaldi have their own icon and name on the VANTA bar in place of a globe, and can be pinned by dropping their shortcut on it.
+
+## العربية
+- **متصفحك على الشريط** — يظهر Edge وChrome وBrave وVivaldi بأيقوناتها وأسمائها على شريط VANTA بدل الكرة الأرضية، ويمكنك تثبيتها بإفلات اختصاراتها عليه.
+
 # 0.2.0
 - **A taskbar of VANTA's own** — bottom or top, docked or floating, with nine looks, your apps, a clock and the weather, and nothing loaded into Explorer.
 - **A clean microphone in every app** — noise, clicks and hum taken away before any app hears you, with no virtual device to choose.

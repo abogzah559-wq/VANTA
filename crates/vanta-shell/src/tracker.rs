@@ -109,6 +109,11 @@ impl WindowTracker {
         true
     }
 
+    #[cfg(test)]
+    pub(crate) fn ids(&mut self) -> &mut HashMap<isize, String> {
+        &mut self.app_ids
+    }
+
     pub fn list(&mut self) -> Vec<TrackedWindow> {
         self.list_with_workspaces(false)
     }

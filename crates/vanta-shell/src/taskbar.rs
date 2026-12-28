@@ -9,6 +9,7 @@
 //! under [`SOURCE`]): recorded the first time the taskbar is taken over and
 //! taken back only when it is given back. If VANTA exits unexpectedly and
 //! starts again, its own auto-hide setting is not mistaken for the user's.
+//! So is Windows' search box, an icon meanwhile ([`search_as_icon`]).
 //!
 //! A port of Muelle 0.1.34's `crates/muelle-shell/src/taskbar.rs` (MIT); its
 //! file of the original setting is the ledger here.
@@ -20,7 +21,7 @@
 use std::{mem::size_of, path::Path};
 
 use vanta_core::debug::{append_debug_log_lvl, LogLevel};
-use vanta_core::ledger::{windows::Windows, Change, Ledger, System, Target, Value};
+use vanta_core::ledger::{windows::Windows, Change, Hive, Ledger, System, Target, Value};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -64,7 +65,13 @@ pub fn take_over(dir: &Path) -> bool {
     let _ledger = vanta_core::ledger::lock();
     take_over_taskbars(&taskbars(), || match Ledger::open(dir, &Windows) {
         Ok(mut ledger) => match hide_automatically(&mut ledger, &mut Windows, SOURCE) {
-            Ok(()) => true,
+            Ok(()) => {
+                // Without it the bar works as well.
+                if let Err(why) = search_as_icon(&mut ledger, &mut Windows) {
+                    log(dir, &format!("the search box stays: {why}"));
+                }
+                true
+            }
             Err(why) => {
                 log(dir, &format!("auto-hide not turned on: {why}"));
                 false
@@ -122,6 +129,35 @@ fn hide_automatically(
     ledger.apply(sys, source, vec![on]).map_err(|f| f.why)
 }
 
+/// How Windows' taskbar shows Search: 0 hidden, 1 an icon, 2 a box, 3 an
+/// icon and a label; not there: a box.
+fn search_mode() -> Target {
+    Target::Registry {
+        hive: Hive::User,
+        key: r"Software\Microsoft\Windows\CurrentVersion\Search".to_owned(),
+        name: "SearchboxTaskbarMode".to_owned(),
+    }
+}
+
+const SEARCH_ICON: u32 = 1;
+
+/// Windows' search box made an icon, through the ledger as [`SOURCE`]'s:
+/// with a box, Windows draws the words typed in Search where its hidden
+/// taskbar has it, over the VANTA bar's icons; with an icon, in Search's
+/// own window. Every other choice of the user's stays.
+fn search_as_icon(ledger: &mut Ledger, sys: &mut dyn System) -> Result<(), String> {
+    let target = search_mode();
+    let now = sys.read(&target)?;
+    if !(now.is(&Value::Missing) || now.is(&Value::dword(2))) {
+        return Ok(());
+    }
+    let icon = Change {
+        target,
+        value: Value::dword(SEARCH_ICON),
+    };
+    ledger.apply(sys, SOURCE, vec![icon]).map_err(|f| f.why)
+}
+
 /// Windows' taskbar set to hide by itself (`on`) while a window fills its
 /// screen (`07` P2's handy extras), or that setting back as it was, through
 /// the ledger in `dir`. The taskbar stays Windows' own: nothing else about
@@ -162,6 +198,11 @@ fn put_back(
     }
     if !shell {
         return Ok(false);
+    }
+    // Search shown otherwise since is the user's choice: it stays.
+    let search = search_mode();
+    if !sys.read(&search)?.is(&Value::dword(SEARCH_ICON)) {
+        ledger.forget(source, &search);
     }
     ledger.undo(sys, source).map(|()| true).map_err(|f| f.why)
 }
@@ -561,6 +602,45 @@ mod tests {
                 assert_eq!(sys.get(&Target::TaskbarAutoHide), Value::Flag { on: false });
             }
         }
+    }
+
+    /// Windows' search box, which it drew over the VANTA bar's icons
+    /// (0.2.0), is an icon while the bar is on, and then a box again.
+    #[test]
+    fn windows_search_box_is_an_icon_while_the_bar_is_on() {
+        let (absent, value) = (Value::Missing, Value::dword);
+        for (user, meanwhile) in [
+            (absent.clone(), value(1)),
+            (value(0), value(0)),
+            (value(1), value(1)),
+            (value(2), value(1)),
+            (value(3), value(3)),
+        ] {
+            let mut sys = auto_hide(false);
+            sys.state.insert(search_mode(), user.clone());
+            let mut ledger = Ledger::in_memory();
+            // Again after Explorer started again, or VANTA did.
+            for _ in 0..2 {
+                hide_automatically(&mut ledger, &mut sys, SOURCE).unwrap();
+                search_as_icon(&mut ledger, &mut sys).unwrap();
+                assert_eq!(sys.get(&search_mode()), meanwhile);
+            }
+            assert_eq!(put_back(&mut ledger, &mut sys, SOURCE, true), Ok(true));
+            assert_eq!(sys.get(&search_mode()), user);
+            assert_eq!(sys.get(&Target::TaskbarAutoHide), Value::Flag { on: false });
+            assert!(!ledger.has(SOURCE));
+        }
+        // Chosen in Windows' settings while the bar is on: that stays.
+        let mut sys = auto_hide(false);
+        sys.state.insert(search_mode(), value(2));
+        let mut ledger = Ledger::in_memory();
+        hide_automatically(&mut ledger, &mut sys, SOURCE).unwrap();
+        search_as_icon(&mut ledger, &mut sys).unwrap();
+        sys.state.insert(search_mode(), value(0));
+        assert_eq!(put_back(&mut ledger, &mut sys, SOURCE, true), Ok(true));
+        assert_eq!(sys.get(&search_mode()), value(0));
+        assert_eq!(sys.get(&Target::TaskbarAutoHide), Value::Flag { on: false });
+        assert!(!ledger.has(SOURCE));
     }
 
     #[test]

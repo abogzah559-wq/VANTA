@@ -71,12 +71,18 @@ struct Metadata {
 }
 
 static METADATA: OnceLock<Mutex<Metadata>> = OnceLock::new();
-// Used by the icons (`04` S1.4), which are not ported yet.
-#[allow(dead_code)]
 static TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 fn metadata() -> &'static Mutex<Metadata> {
     METADATA.get_or_init(Mutex::default)
+}
+
+/// The browser whose default profile `id` is: what a shortcut that names no
+/// profile opens.
+#[must_use]
+pub fn default_of(id: &str) -> Option<String> {
+    let profile = Profile::parse(id)?;
+    profile.is_default().then_some(profile.executable)
 }
 
 pub fn is_profile(id: &str) -> bool {
@@ -255,11 +261,11 @@ impl Profile {
     }
 
     pub fn fallback_name(&self) -> String {
-        format!(
-            "{} — {}",
-            browser_name(&self.executable).unwrap_or("Browser"),
-            self.directory
-        )
+        let browser = browser_name(&self.executable).unwrap_or("Browser");
+        if self.is_default() {
+            return browser.to_owned();
+        }
+        format!("{browser} — {}", self.directory)
     }
 
     pub fn is_default(&self) -> bool {
@@ -308,11 +314,17 @@ pub(crate) fn shortcut_id(
         (link.file_stem()?.to_string_lossy().into_owned(), resource)
     };
     let id = profile.id();
-    remember(Visual {
-        id: id.clone(),
-        name,
-        icon,
-    });
+    // Until its window tells: shortcuts are read again with every icon.
+    let known = metadata()
+        .lock()
+        .is_ok_and(|cache| cache.visuals.contains_key(&id));
+    if !known {
+        remember(Visual {
+            id: id.clone(),
+            name,
+            icon,
+        });
+    }
     Some(id)
 }
 
@@ -359,6 +371,10 @@ fn remember(visual: Visual) {
     let Ok(mut cache) = metadata().lock() else {
         return;
     };
+    // Asked at every look at the window: only what is new is a change.
+    if cache.visuals.get(&visual.id) == Some(&visual) {
+        return;
+    }
     if cache.visuals.len() >= MAX_METADATA && !cache.visuals.contains_key(&visual.id) {
         if let Some(old) = cache.visuals.keys().next().cloned() {
             cache.visuals.remove(&old);
@@ -383,9 +399,7 @@ pub fn take_changed() -> Vec<String> {
 
 /// Called on an icon worker only. Persist only cosmetic metadata. An unreadable
 /// or mismatched record falls back to the browser icon, never to another profile.
-// Used by the icons (`04` S1.4), which are not ported yet.
-#[allow(dead_code)]
-pub(crate) fn visual(id: &str, folder: &Path) -> Option<Visual> {
+fn visual(id: &str, folder: &Path) -> Option<Visual> {
     let path = visual_path(id, folder);
     let live = metadata().lock().ok()?.visuals.get(id).cloned();
     let saved = fs::metadata(&path)
@@ -413,17 +427,49 @@ pub(crate) fn visual(id: &str, folder: &Path) -> Option<Visual> {
     }
 }
 
-// Used by the icons (`04` S1.4), which are not ported yet.
-#[allow(dead_code)]
+/// How a profile's button looks: its name, the icon the browser gave it (a
+/// file and the icon's place in it) and the browser itself, whose icon it
+/// has otherwise. What is known of the profile is kept in `folder`, for its
+/// pin before its first window. `None` for any other id. On an icon worker.
+#[must_use]
+pub fn looks(id: &str, folder: Option<&Path>) -> Option<Looks> {
+    let profile = Profile::parse(id)?;
+    let known = folder.and_then(|folder| visual(id, folder)).or_else(|| {
+        let cache = metadata().lock().ok()?;
+        cache.visuals.get(id).cloned()
+    });
+    let name = known
+        .as_ref()
+        .map(|v| display_name(&v.name))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| profile.fallback_name());
+    let icon = known
+        .as_ref()
+        .and_then(|v| icon_location(&v.icon))
+        .filter(|(file, _)| Path::new(file).is_file())
+        .map(|(file, index)| (file.to_owned(), index));
+    Some(Looks {
+        name,
+        icon,
+        program: profile.executable,
+    })
+}
+
+/// See [`looks`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Looks {
+    pub name: String,
+    pub icon: Option<(String, i32)>,
+    pub program: String,
+}
+
 fn visual_path(id: &str, folder: &Path) -> PathBuf {
     let mut hash = DefaultHasher::new();
     id.hash(&mut hash);
     folder.join(format!("profile-{:016x}.json", hash.finish()))
 }
 
-// Used by the icons (`04` S1.4), which are not ported yet.
-#[allow(dead_code)]
-pub(crate) fn display_name(value: &str) -> String {
+fn display_name(value: &str) -> String {
     if let Some(resource) = value.strip_prefix('@') {
         if icon_location(resource).is_none() {
             return String::new();
@@ -442,9 +488,7 @@ pub(crate) fn display_name(value: &str) -> String {
     value.trim().to_owned()
 }
 
-// Used by the icons (`04` S1.4), which are not ported yet.
-#[allow(dead_code)]
-pub(crate) fn icon_location(resource: &str) -> Option<(&str, i32)> {
+fn icon_location(resource: &str) -> Option<(&str, i32)> {
     let (file, index) = resource
         .rsplit_once(',')
         .map_or(Some((resource, 0)), |(file, index)| {

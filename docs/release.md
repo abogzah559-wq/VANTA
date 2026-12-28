@@ -8,8 +8,9 @@ Releases are built by `.github/workflows/release.yml` when a tag is pushed.
    `apps/vanta-setup/Cargo.toml` (the installer is not made while they
    differ), run `cargo build` so `Cargo.lock` follows, and add a
    `## [x.y.z]` section to `CHANGELOG.md`.
-   Optionally put the highlights for users in `release-highlights.md`, in
-   English and in Arabic: the app's "What's new" sheet shows them.
+   Put the highlights for users in `release-highlights.md`, in English and in
+   Arabic: the app's "What's new" sheet and the release's page show them
+   first (`cargo xtask release-notes x.y.z` prints that text).
 2. Commit, then tag and push:
    - a beta: `git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1`
    - the release: `git tag v0.2.0 && git push origin v0.2.0`

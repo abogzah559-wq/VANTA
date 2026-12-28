@@ -407,8 +407,9 @@ impl Previews {
         self.0.open(id);
     }
 
-    /// Goes, if it shows.
+    /// Goes, if it shows; what waits to show does not.
     pub fn close(&self) {
+        self.0.hovers.set(self.0.hovers.get() + 1);
         self.0.close();
     }
 
@@ -609,7 +610,9 @@ impl Inner {
                     };
                     let still = me.hovers.get() == n
                         && me.state.borrow().hovered.as_deref() == Some(id.as_str());
-                    if still {
+                    // Not over an app's menu, as Windows' taskbar.
+                    let menu = super::bar_menu::current().is_some_and(|m| m.is_open());
+                    if still && !menu {
                         me.open(&id);
                     }
                 });

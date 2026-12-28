@@ -613,6 +613,15 @@ fn came_forward(hwnd: isize) {
     if changed {
         tell();
     }
+    // A browser may name its window's profile after opening it: looked at
+    // again here, as in Muelle.
+    let named = SHARED.with(|s| {
+        let tracker = s.tracker.try_borrow_mut();
+        tracker.is_ok_and(|mut tracker| tracker.refresh_browser(hwnd))
+    });
+    if named {
+        schedule();
+    }
 }
 
 fn acknowledge(hwnd: isize) {
@@ -814,6 +823,64 @@ mod tests {
         assert!(!two.minimized && two.elsewhere && two.flashing && two.progress.is_none());
         assert_eq!(model.app_of(2).map(|app| app.id.as_str()), Some("a"));
         assert!(model.app_of(3).is_none());
+    }
+
+    /// A window that got its browser's profile after it was listed was never
+    /// asked again.
+    #[test]
+    fn a_browser_s_window_is_asked_again_when_it_comes_to_the_front() {
+        use windows::Win32::Storage::EnhancedStorage::{
+            PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
+        };
+        use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        use windows::Win32::UI::Shell::PropertiesSystem::{
+            IPropertyStore, SHGetPropertyStoreForWindow,
+        };
+        let chrome = r"c:\program files\google\chrome\application\chrome.exe";
+        // SAFETY: this test thread's apartment and its own window, never
+        // shown; it goes with the thread.
+        let hwnd = unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("VANTA late profile"),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let window = hwnd.0 as isize;
+        let id = || SHARED.with(|s| s.tracker.borrow_mut().ids().get(&window).cloned());
+        SHARED.with(|s| {
+            let mut tracker = s.tracker.borrow_mut();
+            tracker.ids().insert(window, chrome.to_owned());
+        });
+        came_forward(window);
+        assert_eq!(id().as_deref(), Some(chrome));
+        let command = format!("\"{chrome}\" --profile-directory=Default");
+        // SAFETY: the properties of the test's own window.
+        unsafe {
+            let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).unwrap();
+            let set = |key, value: &str| store.SetValue(key, &PROPVARIANT::from(value));
+            set(&PKEY_AppUserModel_ID, "Chrome").unwrap();
+            set(&PKEY_AppUserModel_RelaunchCommand, &command).unwrap();
+        }
+        came_forward(window);
+        let browser = id().and_then(|id| crate::browser_profiles::default_of(&id));
+        assert_eq!(browser.as_deref(), Some(chrome));
+        // SAFETY: the test's own window.
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
     }
 
     #[test]

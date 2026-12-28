@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.1](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.1)
+
+### Mended
+
+* Edge, Chrome, Brave and Vivaldi have their own icon and name on the VANTA
+  bar, and their shortcuts can be pinned by dropping them on it. In 0.2.0 a
+  globe stood in their place.
+* A browser pinned from Start opens its windows under its own button, not in a
+  second one beside it. Another profile of it still has its own.
+* An app's previews no longer come over its menu on the VANTA bar.
+* Windows' search box is no longer drawn over the VANTA bar's icons: while the
+  bar is on, what is typed shows in the search's own window. The box is back
+  with Windows' taskbar.
+* A line of the welcome window was in English in the Arabic app.
+
 ## [0.2.0](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.0)
 
 VANTA written again. Every screen is drawn by a toolkit of its own on

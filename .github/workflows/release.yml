@@ -93,10 +93,9 @@ jobs:
           $name = Split-Path $env:INSTALLER -Leaf
           $hash = (Get-FileHash $env:INSTALLER -Algorithm SHA256).Hash.ToLower()
 
-          $core = $env:RELEASE_VERSION -replace '-.*$', ''
-          $changelog = Get-Content CHANGELOG.md -Raw
-          $m = [regex]::Match($changelog, "(?ms)^(## \[$([regex]::Escape($core))\].+?)(?=^## \[|\z)")
-          $notes = if ($m.Success) { $m.Value.Trim() } else { "See $repo/releases/tag/$env:RELEASE_TAG" }
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          $notes = (cargo xtask release-notes $env:RELEASE_VERSION) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "cargo xtask release-notes failed ($LASTEXITCODE)." }
           # The page also says how to check the download; the app's own
           # copy of the notes (latest.json) does not need it.
           $page = "$notes`n`n### Checksum`n`n``$name```n`nSHA-256: ``$hash```n`nCheck it with ``Get-FileHash $name -Algorithm SHA256``."

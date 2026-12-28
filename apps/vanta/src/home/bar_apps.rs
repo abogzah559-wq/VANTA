@@ -45,11 +45,12 @@ use super::bar_motion::{self, IconMotion};
 use super::bar_parts::Metrics;
 use crate::i18n::tr;
 use vanta_core::bar_look::{Labels, Mark, MarkSide};
+use vanta_shell::browser_profiles;
 use vanta_shell::icon_cache::{self, AppVisual, IconCache};
 use vanta_shell::icons::{self, IconImage};
 use vanta_shell::jumplist::{self, Target};
 use vanta_shell::order::{self, Click, Order};
-use vanta_shell::tasks::Model;
+use vanta_shell::tasks::{App, Model};
 use vanta_shell::{launcher, pins, tracker};
 use vanta_ui::glass::{Backdrop, Plate as GlassPlate};
 use vanta_ui::icon::{self, Icon, LUCIDE_BOX};
@@ -183,15 +184,81 @@ pub fn stop() {
 
 /// The open apps changed: every bar shows them.
 pub fn update(model: &Model) {
-    let changed = SHARED.with(|s| {
-        let mut s = s.borrow_mut();
-        s.order.sync(model.apps.iter().map(|a| a.id.as_str()));
-        let changed = s.model != *model;
-        s.model = model.clone();
-        changed
-    });
-    if changed {
+    if SHARED.with(|s| s.borrow_mut().take(model)) {
         refresh_all();
+    }
+    profiles_changed();
+}
+
+impl Shared {
+    /// Takes the open apps. Whether what the bars show changed.
+    fn take(&mut self, model: &Model) -> bool {
+        let model = gathered(model, &self.order);
+        let changed = self.order.sync(model.apps.iter().map(|a| a.id.as_str()));
+        let changed = changed || self.model != model;
+        self.model = model;
+        changed
+    }
+}
+
+/// The open apps as they stand on the bar: the windows of a browser's
+/// default profile gather under the browser's own button when it has one (a
+/// shortcut that names no profile, as Start's), as Windows gathers them,
+/// unless that profile is pinned by itself.
+fn gathered(model: &Model, order: &Order) -> Model {
+    let mut out = Model {
+        apps: Vec::new(),
+        front: model.front,
+    };
+    for app in &model.apps {
+        let own = browser_profiles::default_of(&app.id)
+            .filter(|browser| order.find(browser).is_some() && !is_pinned(order, &app.id));
+        let id = own.unwrap_or_else(|| app.id.clone());
+        match out.apps.iter_mut().find(|a| a.id == id) {
+            Some(there) => there.windows.extend(app.windows.iter().cloned()),
+            None => out.apps.push(App {
+                id,
+                windows: app.windows.clone(),
+            }),
+        }
+    }
+    out
+}
+
+fn is_pinned(order: &Order, id: &str) -> bool {
+    order.entries().iter().any(|e| e.pinned && e.id == id)
+}
+
+/// The pin `id` is already: a browser's own shortcut is its default
+/// profile's when that is pinned.
+fn pinned_as(order: &Order, id: String) -> String {
+    let same = |e: &&order::Entry| {
+        e.pinned && browser_profiles::default_of(&e.id).is_some_and(|browser| browser == id)
+    };
+    match order.entries().iter().find(same) {
+        Some(e) if !is_pinned(order, &id) => e.id.clone(),
+        _ => id,
+    }
+}
+
+/// A browser told more of its profiles (a name, an icon) with its windows:
+/// what the bars show of those is read again.
+fn profiles_changed() {
+    let changed = browser_profiles::take_changed();
+    if changed.is_empty() {
+        return;
+    }
+    let live: Vec<Rc<Inner>> = SHARED.with(|s| {
+        let mut s = s.borrow_mut();
+        let of = |key: &&IconKey| changed.contains(&key.0);
+        let known: Vec<IconKey> = s.icons.keys().filter(of).cloned().collect();
+        s.stale.extend(known);
+        // What is being read may be what was known before.
+        s.asked.retain(|key| !of(&key));
+        s.live.iter().filter_map(Weak::upgrade).collect()
+    });
+    for apps in live {
+        apps.ask_icons();
     }
 }
 
@@ -507,8 +574,7 @@ fn open_jump(target: Target, id: String) {
 fn pin_or_unpin(id: &str, running: bool) {
     let changed = SHARED.with(|s| {
         let mut s = s.borrow_mut();
-        let pinned = s.order.entries().iter().any(|e| e.id == id && e.pinned);
-        if pinned {
+        if is_pinned(&s.order, id) {
             s.order.unpin(id, running)
         } else {
             s.order.pin(id, None)
@@ -1015,8 +1081,11 @@ impl Inner {
                 let _com = super::overview::icons::Com::new();
                 let looks = super::bar_looks::made_looks();
                 let cache = IconCache::in_local_dir();
+                let profiles =
+                    vanta_core::paths::local_dir().map(|dir| dir.join("cache").join("profiles"));
                 let read = |id: String| {
-                    let (name, icon) = visual(&id, px, light, scaled, &looks, cache.as_ref());
+                    let kept = (cache.as_ref(), profiles.as_deref());
+                    let (name, icon) = visual(&id, px, light, scaled, &looks, kept);
                     let pixels = icon.map(|i| Pixels {
                         width: i.width,
                         height: i.height,
@@ -2763,7 +2832,9 @@ fn delivered(turn: u32, px: u32, light: bool, got: Vec<(String, String, Option<P
 /// look Apps gave it (`looks`, see [`super::bar_looks`]) drawn as it is,
 /// else the first of its sources with an icon, else Windows' program icon,
 /// never a blank page; `scaled` above Windows' taskbar size (see
-/// [`WINDOWS_ICON`]). Kept in `cache` until a source changes. Off the UI
+/// [`WINDOWS_ICON`]). Kept in `cache` until a source changes. A browser's
+/// profile has the icon and the name the browser gave it, as on Windows'
+/// taskbar, else its browser's; they are kept in `profiles`. Off the UI
 /// thread, with COM.
 fn visual(
     id: &str,
@@ -2771,10 +2842,17 @@ fn visual(
     light: bool,
     scaled: bool,
     looks: &HashMap<String, (String, i32)>,
-    cache: Option<&IconCache>,
+    (cache, profiles): (Option<&IconCache>, Option<&Path>),
 ) -> (String, Option<IconImage>) {
-    let (sources, name) = describe(id);
-    let look = looks.get(&id.to_lowercase());
+    let profile = browser_profiles::looks(id, profiles);
+    let (sources, name) = match &profile {
+        Some(p) => (vec![PathBuf::from(&p.program)], p.name.clone()),
+        None => describe(id),
+    };
+    let look = looks.get(&id.to_lowercase()).or_else(|| {
+        let p = profile.as_ref()?;
+        looks.get(&p.program.to_lowercase()).or(p.icon.as_ref())
+    });
     let stamp = icon_cache::stamps(
         look.iter()
             .map(|(file, index)| icon_cache::location_stamp(file, *index))
@@ -2895,6 +2973,9 @@ fn name_of(id: &str) -> String {
 
 /// An app's name until the shell's comes.
 fn fallback_name(id: &str) -> String {
+    if let Some(profile) = browser_profiles::Profile::parse(id) {
+        return profile.fallback_name();
+    }
     match id.strip_prefix(tracker::APPS_FOLDER) {
         Some(aumid) => aumid.split('!').next_back().unwrap_or(aumid).to_owned(),
         None => stem(id),
@@ -3080,15 +3161,18 @@ pub fn drag_enter(hwnd: isize, files: &[PathBuf], screen: (i32, i32)) -> Dropped
     drag_over(hwnd, screen)
 }
 
-/// Whether `file` is a shortcut to a program (or a Store app): what the
-/// taskbar pins when it is dropped on it.
+/// Whether `file` is a shortcut to a program (a browser's profile too) or a
+/// Store app: what the taskbar pins when it is dropped on it.
 fn pinnable(file: &Path) -> bool {
     let name = file.to_string_lossy();
     if !tracker::is_shortcut(&name) {
         return false;
     }
-    pins::shortcut_id(file)
-        .is_some_and(|id| tracker::is_program(&id) || id.starts_with(tracker::APPS_FOLDER))
+    pins::shortcut_id(file).is_some_and(|id| {
+        tracker::is_program(&id)
+            || browser_profiles::is_profile(&id)
+            || id.starts_with(tracker::APPS_FOLDER)
+    })
 }
 
 /// The drag moved to `screen` (physical pixels).
@@ -3176,7 +3260,12 @@ pub fn drop_files(hwnd: isize, screen: (i32, i32)) -> Dropped {
         pinned |= SHARED.with(|s| {
             let mut s = s.borrow_mut();
             let at = before.as_deref().and_then(|b| s.order.find(b));
-            s.order.pin(&id, at)
+            let id = pinned_as(&s.order, id);
+            let pinned = s.order.pin(&id, at);
+            // A browser's windows go into its new pin.
+            let model = s.model.clone();
+            s.take(&model);
+            pinned
         });
     }
     if pinned {
@@ -3188,8 +3277,12 @@ pub fn drop_files(hwnd: isize, screen: (i32, i32)) -> Dropped {
 
 #[cfg(test)]
 mod tests {
-    use super::{fitting, listed, named_width, plain, stem, with_used, Listed};
+    use super::{fitting, icons, listed, named_width, plain, stem, visual, with_used, Listed};
+    use super::{gathered, pinned_as};
+    use std::collections::HashMap;
     use vanta_core::bar_look::BarLook;
+    use vanta_shell::order::Order;
+    use vanta_shell::tasks::{App, Model, Window};
     use vanta_ui::widgets::menu::What;
 
     #[test]
@@ -3278,6 +3371,131 @@ mod tests {
         assert_eq!(plain("\u{200e}\u{200e}معلومات النظام"), "معلومات النظام");
         assert_eq!(plain("\u{202a}Notepad\u{202c}"), "Notepad");
         assert_eq!(plain("Google Chrome"), "Google Chrome");
+    }
+
+    /// Edge's and Chrome's windows and pins are known by their profile, which
+    /// is no file: Windows' shell took it for an address and gave its globe
+    /// (0.2.0). The browser's own icon and name are shown.
+    #[test]
+    fn a_browser_s_profile_shows_its_browser_not_a_globe() {
+        let _com = super::super::overview::icons::Com::new();
+        let dir = std::env::temp_dir().join(format!("vanta-bar-profile-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Any program with an icon of its own, under a browser's name.
+        let windows = std::env::var("WINDIR").unwrap();
+        let browser = dir.join("msedge.exe");
+        std::fs::copy(format!(r"{windows}\System32\charmap.exe"), &browser).unwrap();
+        let browser = browser.to_string_lossy().to_lowercase();
+        let hex = |s: &str| s.bytes().map(|b| format!("{b:02x}")).collect::<String>();
+        let id = format!(
+            "vanta:browser-profile:{}/{}/{}/",
+            hex(&browser),
+            hex("MSEdge"),
+            hex("Default")
+        );
+        for scaled in [false, true] {
+            let none = HashMap::new();
+            let (name, icon) = visual(&id, 32, false, scaled, &none, (None, None));
+            assert_eq!(name, "Microsoft Edge");
+            let own = if scaled {
+                icons::load_icon_scaled(&browser, 32, false)
+            } else {
+                icons::load_icon(&browser, 32, false)
+            };
+            assert_eq!(icon.unwrap().bgra, own.unwrap().bgra);
+        }
+        // A look Apps gave the browser is its profile's too.
+        let look = (format!(r"{windows}\System32\imageres.dll"), 2);
+        let looks = HashMap::from([(browser.clone(), look.clone())]);
+        let (_, icon) = visual(&id, 32, false, false, &looks, (None, None));
+        let given = icons::load_icon_at(&look.0, look.1, 32).unwrap();
+        assert_eq!(icon.unwrap().bgra, given.bgra);
+        // Until it was read.
+        assert_eq!(super::fallback_name(&id), "Microsoft Edge");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Edge pinned by dropping its Start shortcut opened its window in a
+    /// button of its own beside the pin: the shortcut names no profile, the
+    /// window its default one.
+    #[test]
+    fn a_browser_s_windows_go_into_its_own_pin() {
+        let edge = r"c:\program files (x86)\microsoft\edge\application\msedge.exe".to_owned();
+        let hex = |s: &str| s.bytes().map(|b| format!("{b:02x}")).collect::<String>();
+        let profile = |directory: &str| {
+            format!(
+                "vanta:browser-profile:{}/{}/{}/",
+                hex(&edge),
+                hex("MSEdge"),
+                hex(directory)
+            )
+        };
+        let (default, work) = (profile("Default"), profile("Profile 1"));
+        let app = |id: &str, windows: &[isize]| App {
+            id: id.to_owned(),
+            windows: windows
+                .iter()
+                .map(|&hwnd| Window {
+                    hwnd,
+                    minimized: false,
+                    elsewhere: false,
+                    flashing: false,
+                    progress: None,
+                    overlay: None,
+                })
+                .collect(),
+        };
+        let open = Model {
+            apps: vec![
+                app(&default, &[1, 2]),
+                app("files", &[3]),
+                app(&work, &[4]),
+                // Its profile not read yet.
+                app(&edge, &[5]),
+            ],
+            front: 2,
+        };
+        let shown = |pins: &[&String]| {
+            let order = Order::new(pins.iter().map(|p| (*p).clone()));
+            let model = gathered(&open, &order);
+            assert_eq!(model.front, 2);
+            let row = |a: &App| (a.id.clone(), a.windows.iter().map(|w| w.hwnd).collect());
+            model
+                .apps
+                .iter()
+                .map(row)
+                .collect::<Vec<(String, Vec<isize>)>>()
+        };
+        let files = ("files".to_owned(), vec![3]);
+        // The browser's own pin takes them; another profile stands by itself.
+        assert_eq!(
+            shown(&[&edge]),
+            [
+                (edge.clone(), vec![1, 2, 5]),
+                files.clone(),
+                (work.clone(), vec![4])
+            ]
+        );
+        // The profile's own pin keeps its windows, with the browser's too.
+        for pins in [vec![], vec![&default], vec![&edge, &default]] {
+            assert_eq!(
+                shown(&pins),
+                [
+                    (default.clone(), vec![1, 2]),
+                    files.clone(),
+                    (work.clone(), vec![4]),
+                    (edge.clone(), vec![5])
+                ]
+            );
+        }
+        // Dropped again, the browser's shortcut is the pin it has already.
+        let order = Order::new([default.clone(), work.clone()]);
+        assert_eq!(pinned_as(&order, edge.clone()), default);
+        assert_eq!(pinned_as(&order, "files".into()), "files");
+        let order = Order::new([work.clone()]);
+        assert_eq!(pinned_as(&order, edge.clone()), edge);
+        let order = Order::new([edge.clone(), default.clone()]);
+        assert_eq!(pinned_as(&order, edge.clone()), edge);
     }
 
     #[test]

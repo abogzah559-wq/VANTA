@@ -146,6 +146,40 @@ fn chromium_browsers_use_the_same_public_contract_when_available() {
     }
 }
 
+/// Nothing is known of a profile yet: it has its browser's name, and only
+/// one beside the default is told apart.
+#[test]
+fn a_profile_nothing_is_known_of_has_its_browser_s_name() {
+    let name = |directory: &str| looks(&profile(directory).id(), None).map(|l| l.name);
+    assert_eq!(name("Default").as_deref(), Some("Google Chrome"));
+    assert_eq!(
+        name("Profile 7").as_deref(),
+        Some("Google Chrome — Profile 7")
+    );
+    assert_eq!(looks(CHROME, None), None);
+}
+
+/// The bar reads a profile's icon again when it changed, not at every look
+/// at its window.
+#[test]
+fn a_profile_changes_only_when_its_name_or_icon_does() {
+    let id = profile("Changes fixture").id();
+    let told = |name: &str| {
+        remember(Visual {
+            id: id.clone(),
+            name: name.into(),
+            icon: String::new(),
+        });
+        metadata().lock().is_ok_and(|mut m| {
+            let at = m.changed.iter().position(|c| *c == id);
+            at.map(|at| m.changed.remove(at)).is_some()
+        })
+    };
+    assert!(told("Home"));
+    assert!(!told("Home"));
+    assert!(told("Work"));
+}
+
 #[test]
 fn saved_cosmetic_metadata_cannot_select_another_profile() -> Result<(), Box<dyn std::error::Error>>
 {
@@ -223,6 +257,8 @@ fn native_profile_shortcuts_keep_their_identity_after_the_source_is_removed(
     let executable = folder.join("chrome.exe");
     fs::write(&executable, [])?;
     let source = folder.join("Work profile.lnk");
+    let picture = folder.join("Work profile.ico");
+    fs::write(&picture, [])?;
     let program = executable.to_string_lossy();
     let command = format!(
         "{} --profile-directory={} --source-shortcut-location=desktop",
@@ -240,6 +276,7 @@ fn native_profile_shortcuts_keep_their_identity_after_the_source_is_removed(
             "{} --source-shortcut-location=desktop",
             selected.arguments()
         )))?;
+        shell.SetIconLocation(&HSTRING::from(picture.as_os_str()), 0)?;
         let store: IPropertyStore = shell.cast()?;
         store.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT::from(selected.aumid()))?;
         store.Commit()?;
@@ -249,11 +286,46 @@ fn native_profile_shortcuts_keep_their_identity_after_the_source_is_removed(
     }
     assert_eq!(crate::pins::shortcut_id(&source), Some(selected.id()));
     assert_eq!(crate::pins::keep_shortcut(&source), Some(selected.id()));
+    // What its window told since is not undone by reading the shortcut.
+    let known = metadata()
+        .lock()
+        .map(|m| m.visuals.get(&selected.id()).cloned());
+    let from_shortcut = known.ok().flatten().ok_or("known by its shortcut")?;
+    remember(Visual {
+        name: "Work - Chrome".into(),
+        ..from_shortcut.clone()
+    });
+    assert_eq!(crate::pins::shortcut_id(&source), Some(selected.id()));
+    assert_eq!(
+        looks(&selected.id(), None).map(|l| l.name).as_deref(),
+        Some("Work - Chrome")
+    );
+    remember(from_shortcut);
     fs::remove_file(&source)?;
     let restored = Profile::parse(&selected.id()).ok_or("persisted profile id")?;
     assert_eq!(restored.executable, program.to_lowercase());
     assert_eq!(restored.arguments(), "--profile-directory=\"Profile 1\"");
     assert!(crate::pins::launch_target(&restored.id()).is_none());
+
+    // It looks as its shortcut said, also when only the saved record is left
+    // (VANTA started again), and as its browser once the picture is gone.
+    let id = selected.id();
+    assert!(take_changed().contains(&id));
+    let cache = folder.join("profiles");
+    let shown = looks(&id, Some(&cache)).ok_or("a profile's looks")?;
+    assert_eq!(shown.name, "Work profile");
+    assert_eq!(shown.program, program.to_lowercase());
+    assert_eq!(
+        shown.icon,
+        Some((picture.to_string_lossy().into_owned(), 0))
+    );
+    if let Ok(mut known) = metadata().lock() {
+        known.visuals.remove(&id);
+    }
+    assert_eq!(looks(&id, Some(&cache)), Some(shown));
+    fs::remove_file(&picture)?;
+    let plain = looks(&id, Some(&cache)).ok_or("a profile's looks")?;
+    assert_eq!(plain.icon, None);
     fs::remove_dir_all(folder)?;
     Ok(())
 }

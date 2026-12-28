@@ -6,8 +6,9 @@
 //! - a key only one of the languages has;
 //! - a key whose variables differ between the languages;
 //! - a string the code asks for that has no key (`tr("…")`, `trf("…")`,
-//!   `arabic("…")`); a text handed on (`tr(name)`) is not known here, and
-//!   the check says how many there are;
+//!   `arabic("…")`), or hands to a function that asks for it ([`handed`]);
+//!   any other text handed on (`tr(name)`) is not known here, and the check
+//!   says how many calls there are;
 //! - a key nothing in the code uses.
 //!
 //! `locales/retired/` keeps translations of text the app no longer shows,
@@ -20,6 +21,8 @@
 //! `apps/` or `crates/`, a format string of the same shape, or a heading or
 //! bold title of a Markdown file the code bundles with `include_str!` (the
 //! release notes). Doc comments and `#[cfg(test)]` modules don't count.
+
+mod handed;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -83,7 +86,12 @@ fn check(root: &Path) -> Result<Report, String> {
         .values()
         .filter_map(|m| m.template.as_deref())
         .collect();
-    for (file, text) in &code.asked {
+    let given = code.given.texts();
+    // A test's helpers are given names of its own.
+    let in_tests = |file: &Path| file.components().any(|c| c.as_os_str() == "tests");
+    let given: BTreeSet<&(PathBuf, String)> =
+        given.iter().filter(|(file, _)| !in_tests(file)).collect();
+    for (file, text) in code.asked.iter().chain(given) {
         if !texts.contains(text.as_str()) {
             let file = file.strip_prefix(root).unwrap_or(file);
             problems.push(format!("{}: no key has the text {text:?}", file.display()));
@@ -372,6 +380,8 @@ struct Code {
     asked: Vec<(PathBuf, String)>,
     /// Calls of them with something else than a literal.
     handed: usize,
+    /// The texts given to the functions such calls are in.
+    given: handed::Handed,
 }
 
 fn scan(dir: &Path, code: &mut Code) -> Result<(), String> {
@@ -388,6 +398,7 @@ fn scan(dir: &Path, code: &mut Code) -> Result<(), String> {
             let tokens: TokenStream = text
                 .parse()
                 .map_err(|e| format!("{}: {e:?}", path.display()))?;
+            code.given.read(tokens.clone(), &path);
             walk(tokens, &path, code);
         }
     }

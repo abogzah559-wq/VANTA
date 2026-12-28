@@ -2552,6 +2552,27 @@ fn an_app_s_windows_show_over_its_button_and_follow_the_pointer() {
         .showing()
         .is_none()));
 
+    // The menu, asked for before the previews came (0.2.0 showed them over
+    // it): they stay away, from the next app too, while it is open.
+    let menu = || vanta::home::bar_menu::current().filter(|m| m.is_open());
+    pointer.away();
+    rest(&app, 500);
+    pointer.to(&w, middle_of(&w, b));
+    rest(&app, 60);
+    assert!(previews.showing().is_none());
+    context_at(&w, middle_of(&w, b));
+    assert!(turn_until(&app, Duration::from_secs(2), || menu().is_some()));
+    for next in [b, c] {
+        pointer.to(&w, middle_of(&w, next));
+        rest(&app, 800);
+        assert!(menu().is_some(), "the menu went");
+        assert!(previews.showing().is_none(), "over the menu");
+    }
+    menu().unwrap().close().unwrap();
+    assert!(turn_until(&app, Duration::from_secs(2), || menu().is_none()));
+    pointer.to(&w, middle_of(&w, b));
+    assert!(turn_for(&app, Duration::from_secs(2), || showing(b)).is_some());
+
     pointer.away();
     app.set_bar(false).unwrap();
     assert!(turn_until(
