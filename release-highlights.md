@@ -13,6 +13,14 @@ Only the list for the version being released is used. Everything inside this
 comment is ignored.
 -->
 
+# 0.2.3
+- **Your apps' icons in Arabic Windows** — the icons beside the clock show on the VANTA bar where Windows runs from right to left. Before, none of them did.
+- **Lighter through a long day** — VANTA no longer keeps something in memory for every window that opens on the computer.
+
+## العربية
+- **أيقونات تطبيقاتك في ويندوز العربي** — تظهر الأيقونات بجانب الساعة على شريط VANTA حين يكون ويندوز من اليمين إلى اليسار. لم يكن يظهر منها شيء قبل ذلك.
+- **أخف مع طول التشغيل** — لم يعد VANTA يحتفظ بشيء في الذاكرة عن كل نافذة تُفتح على الجهاز.
+
 # 0.2.2
 - **Quitting is clean again** — with a menu of the bar open and a screen reader running, VANTA could end with an error and start again by itself. It no longer does.
 

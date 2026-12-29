@@ -9,12 +9,15 @@
 //! No taskbar reveal, injection or polling: Windows remains the visibility
 //! authority. UI Automation reaches the hidden taskbar through its XAML
 //! bridge window, and it and the registry are read on a thread of their
-//! own, never the UI's.
+//! own, never the UI's. When to read again, Windows' events of the
+//! taskbar's windows say ([`inbox`]).
 #![allow(unsafe_code)]
 
 #[cfg(test)]
 #[path = "tray/fixture.rs"]
 mod fixture;
+#[path = "tray/inbox.rs"]
+mod inbox;
 #[path = "tray/native.rs"]
 mod native;
 #[path = "tray/registry.rs"]
@@ -27,7 +30,7 @@ pub fn registry_path() -> windows::core::PCWSTR {
 }
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -125,21 +128,20 @@ fn later(before: Option<Duration>) -> Duration {
 
 enum Command {
     Refresh,
+    /// The same, because the taskbar told of a change.
+    Changed,
     Invoke(u64, bool),
     Press(Part),
 }
 
-#[derive(Clone)]
 struct Signal {
-    sender: SyncSender<Command>,
+    sender: inbox::Sender,
     pending: Arc<AtomicBool>,
 }
 
 impl Signal {
     fn refresh(&self) {
-        if !self.pending.swap(true, Ordering::AcqRel)
-            && self.sender.try_send(Command::Refresh).is_err()
-        {
+        if !self.pending.swap(true, Ordering::AcqRel) && !self.sender.send(Command::Refresh) {
             self.pending.store(false, Ordering::Release);
         }
     }
@@ -157,7 +159,9 @@ pub struct Watch {
 impl Watch {
     #[must_use]
     pub fn new(hwnd: isize, message: u32) -> Option<Self> {
-        let (sender, receiver) = mpsc::sync_channel(16);
+        let (sender, receiver) = inbox::new()
+            .map_err(|e| crate::log(&format!("tray: nothing to wait on: {e}")))
+            .ok()?;
         let snapshot = Arc::new(Mutex::new(Snapshot::default()));
         let target = Arc::new(AtomicIsize::new(hwnd));
         let stopped = Arc::new(AtomicBool::new(false));
@@ -168,7 +172,6 @@ impl Watch {
             sender,
             pending: Arc::new(AtomicBool::new(false)),
         };
-        let events = signal.clone();
         let pending = signal.pending.clone();
         std::thread::Builder::new()
             .name("vanta-tray".into())
@@ -187,19 +190,19 @@ impl Watch {
                 unsafe {
                     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
                 }
-                let client = native::Client::new(events)
+                let client = native::Client::new()
                     .map_err(|e| crate::log(&format!("tray: no UI Automation: {e}")));
                 if let Ok(mut client) = client {
                     let mut last_scan = Instant::now() - Duration::from_secs(1);
                     let mut retry = None;
                     while !stop.load(Ordering::Acquire) {
                         let mut command = match retry {
-                            Some(delay) => match receiver.recv_timeout(delay) {
+                            Some(delay) => match receiver.wait(Some(delay)) {
                                 Ok(command) => command,
                                 Err(RecvTimeoutError::Timeout) => Command::Refresh,
                                 Err(RecvTimeoutError::Disconnected) => break,
                             },
-                            None => match receiver.recv() {
+                            None => match receiver.wait(None) {
                                 Ok(command) => command,
                                 Err(_) => break,
                             },
@@ -208,15 +211,16 @@ impl Watch {
                             break;
                         }
                         // Coalesce provider bursts without delaying user actions.
-                        if matches!(command, Command::Refresh) {
+                        if matches!(command, Command::Refresh | Command::Changed) {
                             let wait =
                                 Duration::from_millis(250).saturating_sub(last_scan.elapsed());
                             let until = Instant::now() + wait;
                             while Instant::now() < until {
                                 match receiver
-                                    .recv_timeout(until.saturating_duration_since(Instant::now()))
+                                    .wait(Some(until.saturating_duration_since(Instant::now())))
                                 {
                                     Ok(Command::Refresh) => {}
+                                    Ok(Command::Changed) => command = Command::Changed,
                                     Ok(next) => {
                                         command = next;
                                         break;
@@ -277,10 +281,23 @@ impl Watch {
                             })
                             .collect();
                         parts.sort_by_key(|(part, _, _)| *part as u8);
-                        let locations: Vec<_> = records
-                            .iter()
-                            .filter_map(|r| registry::location(r, &owners).map(|rect| (r.id, rect)))
-                            .collect();
+                        let left = end_on_left(
+                            &system
+                                .iter()
+                                .map(|b| (b.class.as_str(), b.rect))
+                                .collect::<Vec<_>>(),
+                        );
+                        let locations = placed(
+                            records
+                                .iter()
+                                .filter_map(|r| {
+                                    registry::location(r, &owners).map(|rect| (r.id, rect))
+                                })
+                                .collect(),
+                            &icon_rects,
+                            left,
+                            native::taskbar(),
+                        );
                         let mut icons = Vec::new();
                         for record in records {
                             let Some((_, rect)) = locations.iter().find(|(id, _)| *id == record.id)
@@ -340,12 +357,7 @@ impl Watch {
                         // taskbar's end (its show-desktop sliver) is on
                         // the left.
                         icons.sort_by_key(|(left, _)| *left);
-                        if end_on_left(
-                            &system
-                                .iter()
-                                .map(|b| (b.class.as_str(), b.rect))
-                                .collect::<Vec<_>>(),
-                        ) {
+                        if left {
                             icons.reverse();
                         }
                         let icons: Vec<_> = icons.into_iter().map(|(_, i)| i).collect();
@@ -354,6 +366,9 @@ impl Watch {
                                 a.id != b.id || a.name != b.name || !Arc::ptr_eq(&a.image, &b.image)
                             })
                             || parts != old.0.parts;
+                        if !changed && matches!(command, Command::Changed) {
+                            receiver.look_again();
+                        }
                         if changed {
                             if let Ok(mut state) = output.lock() {
                                 *state = Snapshot(Arc::new(State { icons, parts }));
@@ -405,12 +420,12 @@ impl Watch {
 
     /// An app's icon clicked: its default action, or its menu (`context`).
     pub fn invoke(&self, id: u64, context: bool) {
-        let _ = self.signal.sender.try_send(Command::Invoke(id, context));
+        self.signal.sender.send(Command::Invoke(id, context));
     }
 
     /// One of the taskbar's own buttons clicked.
     pub fn press(&self, part: Part) {
-        let _ = self.signal.sender.try_send(Command::Press(part));
+        self.signal.sender.send(Command::Press(part));
     }
 }
 
@@ -418,7 +433,7 @@ impl Drop for Watch {
     fn drop(&mut self) {
         self.target.store(0, Ordering::Release);
         self.stopped.store(true, Ordering::Release);
-        let _ = self.signal.sender.try_send(Command::Refresh);
+        self.signal.sender.send(Command::Refresh);
         // No join on UI: bounded UIA transactions and COM teardown stay on
         // the worker.
     }
@@ -444,6 +459,29 @@ fn end_on_left(buttons: &[(&str, RECT)]) -> bool {
         return false;
     };
     buttons.iter().any(|(_, r)| r.left > end.left)
+}
+
+/// Where Windows says the icons are, as the taskbar's buttons are placed
+/// (`icons`). On a right-to-left Windows (`left`) `Shell_NotifyIconGetRect`
+/// answers as if the taskbar ran from left to right (Windows 11 26H2): each
+/// place is mirrored in the taskbar then, unless one of them is a button's
+/// as it is.
+fn placed(
+    mut places: Vec<(u64, RECT)>,
+    icons: &[RECT],
+    left: bool,
+    taskbar: Option<RECT>,
+) -> Vec<(u64, RECT)> {
+    let as_it_is = places
+        .iter()
+        .any(|(_, r)| icons.iter().any(|b| native::contains(*b, *r)));
+    if let (true, false, Some(taskbar)) = (left, as_it_is, taskbar) {
+        let both = taskbar.left + taskbar.right;
+        for (_, r) in &mut places {
+            (r.left, r.right) = (both - r.right, both - r.left);
+        }
+    }
+    places
 }
 
 /// Which of the taskbar's own buttons each of `buttons` (class and place)
@@ -536,6 +574,28 @@ mod tests {
             right: left + width,
             bottom: 1138,
         }
+    }
+
+    /// What a Windows 11 26H2 in Arabic says of two icons it shows, its
+    /// taskbar 1920 wide: the taskbar's end is on the left, the places
+    /// Windows gives are on the right.
+    #[test]
+    fn icons_are_found_on_a_right_to_left_windows() {
+        let taskbar = RECT {
+            left: 0,
+            top: 1078,
+            right: 1920,
+            bottom: 1138,
+        };
+        let buttons = [rect(260, 40), rect(220, 40)];
+        let said = vec![(1, rect(1620, 40)), (2, rect(1660, 40))];
+        let found = placed(said.clone(), &buttons, true, Some(taskbar));
+        assert_eq!(found, [(1, buttons[0]), (2, buttons[1])]);
+        // A Windows that says where they are is taken at its word, and so is
+        // one that runs from left to right.
+        let right = vec![(1, buttons[0]), (2, buttons[1])];
+        assert_eq!(placed(right.clone(), &buttons, true, Some(taskbar)), right);
+        assert_eq!(placed(said.clone(), &buttons, false, Some(taskbar)), said);
     }
 
     #[test]

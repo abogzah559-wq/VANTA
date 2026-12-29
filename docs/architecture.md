@@ -285,7 +285,10 @@ Around the apps is Windows' system area (`apps/vanta/src/home/bar_system.rs`).
   They show only while Windows' taskbar settings show them (`status.rs`).
 - At the end are the network, volume, battery and input language
   (`status.rs`). The icons Windows promotes and the hidden icons' arrow are
-  read from Windows' hidden taskbar by UI Automation (`tray.rs`). Pressing
+  read from Windows' hidden taskbar by UI Automation (`tray.rs`), again when
+  Windows' older events say that it changed: a program that subscribes to UI
+  Automation's own events is left with an entry for every window that opens
+  on the computer. Pressing
   them presses Windows' own buttons, and their flyouts are kept at the bar.
 - The bell counts the notification centre's toasts in Windows' database,
   read-only (`notifications.rs`).

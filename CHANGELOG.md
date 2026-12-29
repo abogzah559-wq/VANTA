@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.3](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.3)
+
+### Mended
+
+* The apps' icons beside the clock show on the VANTA bar where Windows runs
+  from right to left, as in Arabic. In 0.2.0 to 0.2.2 none of them did.
+* While its bar was on, VANTA kept something in memory for every window that
+  opened on the computer, about 1 MB for each thousand of them.
+* Where Windows runs from right to left, the card over VANTA's icon on
+  Windows' own taskbar opens at the icon, not at the other end of the screen.
+
 ## [0.2.2](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.2)
 
 ### Mended

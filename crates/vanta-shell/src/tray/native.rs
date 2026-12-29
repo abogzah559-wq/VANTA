@@ -3,47 +3,38 @@
 //! (`SystemTrayIcon`). UI Automation stays on its owning MTA thread,
 //! including actions and teardown.
 //!
-//! Only structure changes are watched. A property change subscription on the
-//! taskbar crashed Muelle with heap corruption (issue #114): every crash was
-//! UI Automation freeing the event's value right after our handler returned,
-//! and the handler frees nothing. The tray needs no property events anyway:
-//! icons are added and removed as structure changes. The registry watch refreshes
-//! cached images when Explorer replaces them; it is not a live NIM_MODIFY image
-//! source (issue #121). More registry/property events cannot supply those pixels.
-use super::Signal;
+//! UI Automation is only read, never subscribed to. While a program follows
+//! any event of it, UI Automation keeps an entry for every window that opens
+//! on the computer, whoever's it is, and lets none of them go until the
+//! program ends: VANTA grew by about 1 MB an hour in a run that opened a
+//! thousand windows an hour. A property change subscription on the taskbar
+//! also crashed Muelle with heap corruption (issue #114). Windows' older
+//! events say when the taskbar's icons come and go ([`super::inbox`]).
+//!
+//! The registry watch refreshes cached images when Explorer replaces them; it
+//! is not a live NIM_MODIFY image source (issue #121). More events cannot
+//! supply those pixels.
+use super::inbox::Events;
 use windows::{
-    core::{implement, w, Interface, Ref, BOOL},
+    core::{w, Interface, BOOL},
     Win32::{
         Foundation::{HWND, LPARAM, RECT},
-        System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER, SAFEARRAY},
+        System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
         UI::{
             Accessibility::*,
             WindowsAndMessaging::{
-                AllowSetForegroundWindow, EnumChildWindows, FindWindowW, GetClassNameW, ASFW_ANY,
+                AllowSetForegroundWindow, EnumChildWindows, FindWindowW, GetClassNameW,
+                GetWindowRect, ASFW_ANY,
             },
         },
     },
 };
 
-#[implement(IUIAutomationStructureChangedEventHandler)]
-struct Changed(Signal);
-impl IUIAutomationStructureChangedEventHandler_Impl for Changed_Impl {
-    fn HandleStructureChangedEvent(
-        &self,
-        _: Ref<IUIAutomationElement>,
-        _: StructureChangeType,
-        _: *const SAFEARRAY,
-    ) -> windows::core::Result<()> {
-        self.0.refresh();
-        Ok(())
-    }
-}
-
 pub(super) struct Client {
     automation: IUIAutomation2,
     root: Option<IUIAutomationElement>,
-    event_root: Option<IUIAutomationElement>,
-    handler: IUIAutomationStructureChangedEventHandler,
+    /// Windows' events of the taskbar `root` is of.
+    events: Option<Events>,
 }
 pub(super) struct Button {
     pub element: IUIAutomationElement,
@@ -58,7 +49,7 @@ pub(super) struct SystemButton {
 }
 
 impl Client {
-    pub fn new(sender: Signal) -> windows::core::Result<Self> {
+    pub fn new() -> windows::core::Result<Self> {
         // SAFETY: Caller owns an initialized MTA; all objects remain on it.
         unsafe {
             let automation: IUIAutomation2 =
@@ -69,8 +60,7 @@ impl Client {
             Ok(Self {
                 automation,
                 root: None,
-                event_root: None,
-                handler: Changed(sender).into(),
+                events: None,
             })
         }
     }
@@ -130,16 +120,7 @@ impl Client {
                 .ok_or_else(|| {
                     windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL)
                 })?;
-            // The XAML bridge is a query fragment, not the event tree's owner.
-            // Subscribe through Shell's HWND root so removal events are in scope.
-            let event_root = self.automation.ElementFromHandle(taskbar)?;
-            self.automation.AddStructureChangedEventHandler(
-                &event_root,
-                TreeScope_Subtree,
-                None,
-                &self.handler,
-            )?;
-            self.event_root = Some(event_root);
+            self.events = Some(Events::of(taskbar)?);
             self.root = Some(root.clone());
             Ok(root)
         }
@@ -268,21 +249,20 @@ impl Client {
     }
 
     fn disconnect(&mut self) {
-        // SAFETY: Registrations and COM objects belong to this MTA.
-        unsafe {
-            if let Some(root) = self.event_root.take() {
-                let _ = self
-                    .automation
-                    .RemoveStructureChangedEventHandler(&root, &self.handler);
-            }
-        }
+        self.events = None;
         self.root = None;
     }
 }
-impl Drop for Client {
-    fn drop(&mut self) {
-        self.disconnect();
+
+/// Where the taskbar is.
+pub(super) fn taskbar() -> Option<RECT> {
+    let mut rect = RECT::default();
+    // SAFETY: questions about a window, which may be gone; an out pointer.
+    unsafe {
+        let taskbar = FindWindowW(w!("Shell_TrayWnd"), None).ok()?;
+        GetWindowRect(taskbar, &mut rect).ok()?;
     }
+    Some(rect)
 }
 
 /// Native icon bounds must match exactly one current tray button, tolerating

@@ -26,7 +26,7 @@ use std::rc::Rc;
 
 use vanta_ui::tokens::{DANGER, WARN};
 use windows::core::{w, Result};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDIBits, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
@@ -44,11 +44,11 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconFromResourceEx, CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon,
-    DestroyWindow, FindWindowW, GetIconInfo, KillTimer, PostMessageW, RegisterClassExW,
-    RegisterWindowMessageW, SetTimer, HICON, ICONINFO, LR_DEFAULTCOLOR, PBT_APMRESUMEAUTOMATIC,
-    SM_CXSMICON, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_ENDSESSION, WM_HOTKEY, WM_INPUT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_TIMECHANGE, WM_TIMER, WNDCLASSEXW, WS_OVERLAPPED,
+    DestroyWindow, FindWindowW, GetCursorPos, GetIconInfo, GetWindowRect, KillTimer, PostMessageW,
+    RegisterClassExW, RegisterWindowMessageW, SetTimer, HICON, ICONINFO, LR_DEFAULTCOLOR,
+    PBT_APMRESUMEAUTOMATIC, SM_CXSMICON, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_INPUT, WM_POWERBROADCAST,
+    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMECHANGE, WM_TIMER, WNDCLASSEXW, WS_OVERLAPPED,
 };
 
 const WHITE: &[u8] = include_bytes!("../../../../assets/brand/tray-white.ico");
@@ -359,7 +359,8 @@ impl Tray {
         }
     }
 
-    /// Where the icon is on the screen (physical pixels).
+    /// Where the icon is on the screen (physical pixels), the pointer resting
+    /// on it.
     pub fn rect(&self) -> Option<RECT> {
         let id = NOTIFYICONIDENTIFIER {
             cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
@@ -368,7 +369,22 @@ impl Tray {
             ..Default::default()
         };
         // SAFETY: `id` lives through the call.
-        unsafe { Shell_NotifyIconGetRect(&id) }.ok()
+        let said = unsafe { Shell_NotifyIconGetRect(&id) }.ok()?;
+        let mut at = POINT::default();
+        let mut taskbar = RECT::default();
+        // SAFETY: questions about the pointer and Windows' taskbar, which may
+        // be gone; out pointers.
+        let known = unsafe {
+            GetCursorPos(&mut at).is_ok()
+                && FindWindowW(w!("Shell_TrayWnd"), None)
+                    .and_then(|h| GetWindowRect(h, &mut taskbar))
+                    .is_ok()
+        };
+        Some(if known {
+            pointed(said, taskbar, at)
+        } else {
+            said
+        })
     }
 
     fn data(&self) -> NOTIFYICONDATAW {
@@ -438,6 +454,25 @@ impl Drop for Tray {
         }
         // Gone already when the thread ends first.
         let _ = HANDLER.try_with(|h| h.borrow_mut().take());
+    }
+}
+
+/// Where the icon is that Windows says is at `said`, the pointer resting on
+/// it `at`. Where Windows runs from right to left it says a place in the
+/// taskbar mirrored, and one among the hidden icons as it is (Windows 11
+/// 26H2): of the two the one nearer to the pointer is the icon's.
+fn pointed(said: RECT, taskbar: RECT, at: POINT) -> RECT {
+    let both = taskbar.left + taskbar.right;
+    let mirrored = RECT {
+        left: both - said.right,
+        right: both - said.left,
+        ..said
+    };
+    let away = |r: &RECT| (r.left - at.x).max(at.x - r.right).max(0);
+    if away(&mirrored) < away(&said) {
+        mirrored
+    } else {
+        said
     }
 }
 
@@ -687,6 +722,33 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The card is beside the icon on a Windows that runs from right to left
+    /// too, which says the icon's place as if it ran the other way.
+    #[test]
+    fn the_icon_is_where_the_pointer_is() {
+        let place = |left, right| RECT {
+            left,
+            top: 1020,
+            right,
+            bottom: 1080,
+        };
+        let taskbar = place(0, 1920);
+        let (icon, said) = (place(300, 340), place(1580, 1620));
+        let on = POINT { x: 315, y: 1050 };
+        assert_eq!(pointed(said, taskbar, on), icon);
+        // Said as it is, it stays: from left to right, and among the hidden
+        // icons.
+        let hidden = RECT {
+            left: 226,
+            top: 953,
+            right: 266,
+            bottom: 993,
+        };
+        for (x, y, right) in [(1600, 1050, said), (246, 973, hidden)] {
+            assert_eq!(pointed(right, taskbar, POINT { x, y }), right);
+        }
+    }
 
     #[test]
     fn the_icon_files_have_each_small_size() {

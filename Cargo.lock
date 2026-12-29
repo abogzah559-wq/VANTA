@@ -2406,7 +2406,7 @@ checksum = "b8c0a043c9540bae7c578c88f91dda8bd82e59ae27c21baca69c8b191aaf5a6e"
 
 [[package]]
 name = "vanta"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64",
  "chrono",
@@ -2548,7 +2548,7 @@ version = "0.1.0"
 
 [[package]]
 name = "vanta-setup"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
