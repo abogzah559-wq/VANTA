@@ -362,14 +362,31 @@ mod run {
     /// The compositor has let go of a window that went within this.
     const GONE_AFTER: Duration = Duration::from_secs(2);
 
-    /// Gives Windows back what `ui`'s texts, its devices and the heaps keep
-    /// of what was drawn and is gone; the heaps' alone when the UI went too.
-    fn give_back(ui: Option<&Ui>) {
+    /// Gives Windows back what `ui`'s texts, its glass, its devices and the
+    /// heaps keep of what was drawn and is gone; the heaps' alone when the UI
+    /// went too.
+    pub(super) fn give_back(ui: Option<&Ui>) {
         if let Some(ui) = ui {
             crate::log::failed("memory", ui.text().map(|text| text.forget()));
+            if let Some(glass) = ui.glass_made() {
+                glass.forget();
+            }
             crate::log::failed("memory", ui.device().trim());
         }
         crate::log::failed("memory", vanta_ui::give_memory_back());
+    }
+
+    /// Gives back what a window that went leaves behind, and draws what stays
+    /// of `ui` again apart from it: what the bar drew while the window was
+    /// there lay among the window's drawings, and kept their textures
+    /// ([`vanta_ui::surface::Surfaces::gather`]). Painting takes memory of
+    /// its own: [`give_back`] once more when the compositor has let go of the
+    /// window.
+    pub(super) fn window_gone(ui: Option<&Ui>) {
+        give_back(ui);
+        if let Some(ui) = ui {
+            crate::log::failed("memory", ui.surfaces().gather());
+        }
     }
 
     /// Gives `ui`'s text the font and digits stored as `font` and
@@ -975,7 +992,7 @@ mod run {
             if hidden_long && hidden {
                 self.close_settings();
                 self.hidden_at.set(None);
-                give_back(self.ui().as_deref());
+                window_gone(self.ui().as_deref());
                 // Again once the compositor has let go of the window too.
                 if let Some(ui) = self.ui() {
                     let _ = ui.after(GONE_AFTER, || {
@@ -1494,9 +1511,82 @@ mod run {
 
 #[cfg(all(test, windows))]
 mod tests {
+    use std::cell::RefCell;
+    use std::collections::{HashMap, HashSet};
+    use std::rc::Rc;
     use std::time::Duration;
 
-    use super::run::still_to_wait;
+    use vanta_ui::glass::{Backdrop, Kind, Material, Plate};
+    use vanta_ui::surface::Paint;
+    use vanta_ui::tokens::Theme;
+    use vanta_ui::Ui;
+    use windows::core::Interface;
+    use windows::Foundation::Size;
+
+    use super::run::{give_back, still_to_wait, window_gone};
+
+    /// What the bar drew while the settings window was there lay among its
+    /// drawings, and the textures they shared stayed.
+    #[test]
+    fn what_stays_after_a_window_lies_together() {
+        let ui = Ui::new().unwrap();
+        // The context each of those that stay was painted with last: the
+        // compositor has one for each texture.
+        let with: Rc<RefCell<HashMap<usize, usize>>> = Rc::default();
+        let draw = |stays: Option<usize>| {
+            let with = Rc::clone(&with);
+            let size = Size {
+                Width: 200.0,
+                Height: 24.0,
+            };
+            let paint: Paint = Box::new(move |dc, _| {
+                if let Some(n) = stays {
+                    with.borrow_mut().insert(n, dc.as_raw() as usize);
+                }
+                Ok(())
+            });
+            ui.surfaces().create(size, 1.25, paint).unwrap()
+        };
+        let textures = || with.borrow().values().collect::<HashSet<_>>().len();
+        let (mut bar, mut window) = (Vec::new(), Vec::new());
+        for n in 0..4 {
+            bar.push(draw(Some(n)));
+            window.extend((0..150).map(|_| draw(None)));
+        }
+        assert!(textures() > 1, "all in one from the start");
+        drop(window);
+        window_gone(Some(&ui));
+        assert_eq!(textures(), 1);
+        assert_eq!(ui.surfaces().live(), bar.len());
+    }
+
+    /// The glass kept what every plate that went had been drawn with.
+    #[test]
+    fn giving_memory_back_lets_go_of_the_glass_that_went() {
+        let ui = Ui::new().unwrap();
+        let plate = |radius: f32| {
+            let (material, theme) = (Material::new(Kind::Frosted), Theme::Dark);
+            let p = Plate::new(&ui, material, Backdrop::Window, radius, theme, 1.0).unwrap();
+            p.set_size(&ui, 200.0, 100.0).unwrap();
+            p
+        };
+        let still = plate(8.0);
+        // Not what it was drawn with before it had a size.
+        give_back(Some(&ui));
+        let its = ui.surfaces().live();
+        for radius in [10.0, 12.5, 15.0] {
+            drop(plate(radius));
+        }
+        assert!(ui.surfaces().live() >= its + 6, "{its} and what went");
+        give_back(Some(&ui));
+        assert_eq!(ui.surfaces().live(), its);
+        // What is there is drawn with what it had.
+        let made = ui.glass().unwrap().brushes_made();
+        still.show_frame(&ui, false).unwrap();
+        still.show_frame(&ui, true).unwrap();
+        assert_eq!(ui.glass().unwrap().brushes_made(), made);
+        assert_eq!(ui.surfaces().live(), its);
+    }
 
     #[test]
     fn a_timer_that_comes_early_waits_out_the_rest() {

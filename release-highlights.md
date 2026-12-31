@@ -13,6 +13,12 @@ Only the list for the version being released is used. Everything inside this
 comment is ignored.
 -->
 
+# 0.2.4
+- **Steadier through a long day** — closing the settings window no longer leaves its drawings in memory. In twelve hours with everything on, VANTA grows about half as much as before.
+
+## العربية
+- **أثبت مع طول التشغيل** — لم يعد إغلاق نافذة الإعدادات يترك رسوماتها في الذاكرة. خلال اثنتي عشرة ساعة وكل شيء مشغّل، تزيد ذاكرة VANTA نحو نصف ما كانت تزيده.
+
 # 0.2.3
 - **Your apps' icons in Arabic Windows** — the icons beside the clock show on the VANTA bar where Windows runs from right to left. Before, none of them did.
 - **Lighter through a long day** — VANTA no longer keeps something in memory for every window that opens on the computer.

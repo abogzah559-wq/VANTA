@@ -179,6 +179,22 @@ impl Surfaces {
     /// Paints every live surface again (after the device was replaced).
     /// One that fails does not stop the others; the first error is returned.
     pub fn redraw_all(&self) -> Result<()> {
+        self.each(Surface::paint)
+    }
+
+    /// Makes and paints every live surface again apart from all that was
+    /// drawn before, which goes. The compositor lays drawings into large
+    /// textures, each with a drawing context. One stays as long as any
+    /// drawing is in it, and not every one goes when its last is gone: they
+    /// go with what made them.
+    pub fn gather(&self) -> Result<()> {
+        self.device.start_anew()?;
+        self.each(|s| s.renew(s.size(), s.scale()))
+    }
+
+    /// `each` of every live surface: one that fails does not stop the
+    /// others; the first error is returned.
+    fn each(&self, each: impl Fn(&Surface) -> Result<()>) -> Result<()> {
         let live: Vec<Rc<Inner>> = self
             .live
             .borrow()
@@ -187,9 +203,9 @@ impl Surfaces {
             .collect();
         let mut first = Ok(());
         for inner in live {
-            let painted = Surface(inner).paint();
+            let done = each(&Surface(inner));
             if first.is_ok() {
-                first = painted;
+                first = done;
             }
         }
         first
@@ -244,8 +260,15 @@ impl Surface {
             self.0.scale.set(scale);
             return self.paint();
         }
-        // The other device's from now on: the one shown stays until the new
-        // one is painted.
+        // The other device's from now on.
+        self.renew(size, scale)
+    }
+
+    /// Painted at `size` and `scale` on a new sheet: the one shown stays
+    /// until this one is painted.
+    fn renew(&self, size: Size, scale: f32) -> Result<()> {
+        let (cx, cy) = (pixels(size.Width, scale), pixels(size.Height, scale));
+        let small = self.0.device.is_small(cx, cy);
         let next = sheet(&self.0.device, small, cx, cy)?;
         self.0.surface.replace(next.clone());
         self.0.small.set(small);
@@ -290,7 +313,61 @@ impl Surface {
 
 #[cfg(test)]
 mod tests {
-    use super::pixels;
+    use std::time::Duration;
+
+    use windows::core::{IUnknown, Interface};
+    use windows::Foundation::Size;
+    use windows::UI::Composition::{CompositionDrawingSurface, CompositionGraphicsDevice};
+
+    use super::{pixels, Surface};
+    use crate::ui::Ui;
+
+    /// How many hold `what`.
+    fn holders(what: &CompositionGraphicsDevice) -> u32 {
+        let it: &IUnknown = &what.cast().unwrap();
+        // SAFETY: one reference taken and given back; both calls say how
+        // many are left.
+        unsafe {
+            (Interface::vtable(it).AddRef)(it.as_raw());
+            // The one of `it` is not another's.
+            (Interface::vtable(it).Release)(it.as_raw()) - 1
+        }
+    }
+
+    /// The textures a window's drawings were in stayed after it, empty: one
+    /// more every round or two, nine after six rounds.
+    #[test]
+    fn what_was_drawn_before_goes_with_what_made_it() {
+        let ui = Ui::new().unwrap();
+        let draw = |width: f32, height: f32| {
+            let size = Size {
+                Width: width,
+                Height: height,
+            };
+            let s = ui.surfaces().create(size, 1.25, Box::new(|_, _| Ok(())));
+            s.unwrap()
+        };
+        // A bar's small ones, and one of the other device's.
+        let stay: Vec<Surface> = vec![draw(40.0, 24.0), draw(200.0, 24.0), draw(900.0, 600.0)];
+        let shown: Vec<_> = stay.iter().map(|s| s.brush().clone()).collect();
+        let window: Vec<Surface> = (0..300).map(|_| draw(160.0, 24.0)).collect();
+        let made_by = [true, false].map(|small| ui.device().graphics(small));
+        assert!(made_by.iter().all(|m| holders(m) > 1));
+        drop(window);
+        ui.surfaces().gather().unwrap();
+        ui.run_until(|| false, Duration::from_millis(300)).unwrap();
+        // Nobody has them any more but this test.
+        assert_eq!(made_by.each_ref().map(holders), [1, 1]);
+        // The same brushes show the same sizes, painted once more.
+        for (s, brush) in stay.iter().zip(&shown) {
+            assert_eq!(s.brush(), brush);
+            let its: CompositionDrawingSurface = brush.Surface().unwrap().cast().unwrap();
+            assert_eq!(its, *s.0.surface.borrow());
+            let (w, h) = s.pixel_size();
+            let size = its.SizeInt32().unwrap();
+            assert_eq!((size.Width, size.Height), (w, h));
+        }
+    }
 
     #[test]
     fn a_frame_snapped_to_pixels_takes_those_pixels() {

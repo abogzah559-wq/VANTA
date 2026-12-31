@@ -42,7 +42,7 @@ pub type MakeD3d = Box<dyn Fn() -> Result<ID3D11Device>>;
 /// Direct3D, Direct2D and composition, on the UI thread.
 pub struct Device {
     compositor: Compositor,
-    graphics: CompositionGraphicsDevice,
+    graphics: RefCell<CompositionGraphicsDevice>,
     make: MakeD3d,
     current: RefCell<Current>,
     small: Option<Small>,
@@ -56,7 +56,7 @@ pub struct Device {
 /// with more processors, for a tenth of a millisecond's work. On one thread a
 /// large picture would take 3.5 times as long: those stay with the other.
 struct Small {
-    graphics: CompositionGraphicsDevice,
+    graphics: RefCell<CompositionGraphicsDevice>,
     current: RefCell<(ID3D11Device, ID2D1Device)>,
 }
 
@@ -157,6 +157,14 @@ impl Current {
     }
 }
 
+/// What makes surfaces drawn with `d2d`.
+fn graphics_on(compositor: &Compositor, d2d: &ID2D1Device) -> Result<CompositionGraphicsDevice> {
+    let interop: ICompositorInterop = compositor.cast()?;
+    // SAFETY: the Direct2D device outlives the call; composition keeps its
+    // own reference.
+    unsafe { interop.CreateGraphicsDevice(d2d) }
+}
+
 impl Small {
     /// Its shapes are of `like`'s factory: one kept from a drawing on the
     /// one is good on the other.
@@ -176,11 +184,8 @@ impl Small {
 
     fn new(compositor: &Compositor, like: &ID2D1Device) -> Result<Self> {
         let current = Self::device(like)?;
-        let interop: ICompositorInterop = compositor.cast()?;
-        // SAFETY: composition keeps its own reference to the device.
-        let graphics = unsafe { interop.CreateGraphicsDevice(&current.1)? };
         Ok(Self {
-            graphics,
+            graphics: RefCell::new(graphics_on(compositor, &current.1)?),
             current: RefCell::new(current),
         })
     }
@@ -200,13 +205,9 @@ impl Device {
     /// A device whose Direct3D devices come from `make`.
     pub fn with(compositor: &Compositor, make: MakeD3d) -> Result<Self> {
         let current = Current::new(&make, 0)?;
-        let interop: ICompositorInterop = compositor.cast()?;
-        // SAFETY: the Direct2D device outlives the call; composition keeps
-        // its own reference.
-        let graphics = unsafe { interop.CreateGraphicsDevice(&current.d2d)? };
         Ok(Self {
             compositor: compositor.clone(),
-            graphics,
+            graphics: RefCell::new(graphics_on(compositor, &current.d2d)?),
             make,
             current: RefCell::new(current),
             small: None,
@@ -225,18 +226,31 @@ impl Device {
     }
 
     /// The device that draws surfaces, small ones or the others.
-    pub(crate) fn graphics(&self, small: bool) -> &CompositionGraphicsDevice {
+    pub(crate) fn graphics(&self, small: bool) -> CompositionGraphicsDevice {
         match &self.small {
-            Some(s) if small => &s.graphics,
-            _ => &self.graphics,
+            Some(s) if small => s.graphics.borrow().clone(),
+            _ => self.graphics.borrow().clone(),
         }
+    }
+
+    /// Surfaces made from now on lie in textures of their own, apart from
+    /// those before; the devices they are drawn with stay
+    /// ([`crate::surface::Surfaces::gather`]).
+    pub(crate) fn start_anew(&self) -> Result<()> {
+        let graphics = graphics_on(&self.compositor, &self.current.borrow().d2d)?;
+        if let Some(small) = &self.small {
+            let its = graphics_on(&self.compositor, &small.current.borrow().1)?;
+            small.graphics.replace(its);
+        }
+        self.graphics.replace(graphics);
+        Ok(())
     }
 
     /// Gives Windows back the memory kept of what was drawn and is gone
     /// (12 MB after a walk through the settings window's pages).
     pub fn trim(&self) -> Result<()> {
         self.trims.set(self.trims.get() + 1);
-        self.graphics.Trim()?;
+        self.graphics.borrow().Trim()?;
         let current = self.current.borrow();
         // SAFETY: nothing is drawing: between two paints on the device's own
         // thread.
@@ -245,7 +259,7 @@ impl Device {
             current.d3d.cast::<IDXGIDevice3>()?.Trim();
         }
         if let Some(small) = &self.small {
-            small.graphics.Trim()?;
+            small.graphics.borrow().Trim()?;
             let (d3d, d2d) = &*small.current.borrow();
             // SAFETY: as above.
             unsafe {
@@ -298,12 +312,12 @@ impl Device {
     pub fn replace(&self) -> Result<()> {
         let recoveries = self.current.borrow().recoveries + 1;
         let next = Current::new(&self.make, recoveries)?;
-        let interop: ICompositionGraphicsDeviceInterop = self.graphics.cast()?;
+        let interop: ICompositionGraphicsDeviceInterop = self.graphics.borrow().cast()?;
         // SAFETY: composition takes its own reference to the new device.
         unsafe { interop.SetRenderingDevice(&next.d2d)? };
         if let Some(small) = &self.small {
             let its = Small::device(&next.d2d)?;
-            let interop: ICompositionGraphicsDeviceInterop = small.graphics.cast()?;
+            let interop: ICompositionGraphicsDeviceInterop = small.graphics.borrow().cast()?;
             // SAFETY: as above.
             unsafe { interop.SetRenderingDevice(&its.1)? };
             *small.current.borrow_mut() = its;

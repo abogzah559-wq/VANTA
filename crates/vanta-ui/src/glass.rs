@@ -662,9 +662,15 @@ impl Glass {
     /// once there is twice what stayed the last time, and some more: what
     /// comes back soon (a menu's plate) is not made again each time.
     fn sweep(&self) {
-        if self.held() <= 2 * self.kept.get() + SPARE {
-            return;
+        if self.held() > 2 * self.kept.get() + SPARE {
+            self.forget();
         }
+    }
+
+    /// Lets go of all of it that no plate is drawn with now: a plate that
+    /// went leaves a drawing for each radius it had, and each is 130 KB on
+    /// WARP ([`crate::surface::Surfaces::live`]).
+    pub fn forget(&self) {
         let mut used: HashSet<Key> = HashSet::new();
         for plate in self.plates.borrow().iter().filter_map(Weak::upgrade) {
             used.extend(plate.uses.borrow().iter().cloned());

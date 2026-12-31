@@ -454,6 +454,12 @@ impl SettingsWindow {
         self.0.made.frames.borrow().keys().copied().collect()
     }
 
+    /// Whether a page is still to be made or let go of (tests: both wait
+    /// until the user does nothing).
+    pub fn resting(&self) -> bool {
+        self.0.resting.get()
+    }
+
     /// Makes page `i` unless it is made.
     fn ensure(&self, i: usize) -> Result<()> {
         // Twice when the window was built again meanwhile.

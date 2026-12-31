@@ -3289,7 +3289,9 @@ fn the_pages_left_do_not_stay_drawn() {
         settings.choose(i).unwrap();
         wait(&ui, 300);
         assert!(until(&ui, Duration::from_secs(5), || {
-            !settings.view().unfinished() && settings.made() == all
+            // All made is not enough: the page left the longest ago may
+            // still wait to be let go of.
+            !settings.view().unfinished() && !settings.resting() && settings.made() == all
         }));
     };
     // Two short pages, then Capture, whose 40 options are drawn.

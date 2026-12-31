@@ -557,6 +557,10 @@ fn what_no_plate_is_drawn_with_is_let_go() {
     assert!(glass.held() < 100, "{} kept", glass.held());
     let more = ui.surfaces().live() - surfaces;
     assert!(more < 60, "{more} more drawings");
+    // Nor is the rest kept once memory is given back.
+    glass.forget();
+    let now = ui.surfaces().live();
+    assert!(now <= surfaces, "{now} drawings after {surfaces}");
     // What a plate is drawn with stayed.
     let made = glass.brushes_made();
     still.show_frame(ui, false).unwrap();

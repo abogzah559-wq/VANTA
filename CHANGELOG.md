@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.4](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.4)
+
+### Mended
+
+* VANTA's memory grows about half as much over a long day. Drawings of the
+  settings window stayed behind each time it had been closed. In twelve hours
+  with everything on, opening every page again and again, it now goes from 47
+  to 50 MB; in 0.2.3 it went from 49 to 55.
+
 ## [0.2.3](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.3)
 
 ### Mended
