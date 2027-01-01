@@ -50,7 +50,7 @@ pub const GROUPS: &[Group] = &[
             page(
                 Icon::PanelTop,
                 "Island",
-                "What is playing, and its controls, opened from the overlay.",
+                "Your music and your Discord calls, at the top of the screen.",
             ),
             page(
                 Icon::Video,

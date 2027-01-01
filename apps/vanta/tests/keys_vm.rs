@@ -181,8 +181,9 @@ impl Pressed {
     }
 }
 
+/// The overlay shows: on its plate, or in the island's pill.
 fn plate() -> bool {
-    overlay::window().is_some_and(|w| w.visible())
+    overlay::window().is_some_and(|w| w.visible()) || island::has_readings()
 }
 
 /// A window of another program in front: Character Map.

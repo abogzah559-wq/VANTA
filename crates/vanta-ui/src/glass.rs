@@ -46,8 +46,9 @@ use windows::Graphics::{IGeometrySource2D, IGeometrySource2D_Impl};
 use windows::System::Power::{EnergySaverStatus, PowerManager};
 use windows::Win32::Foundation::E_NOTIMPL;
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN,
-    D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT, D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U,
+    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW,
+    D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
+    D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1DeviceContext, ID2D1Factory, ID2D1Geometry, ID2D1LinearGradientBrush,
@@ -55,7 +56,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES,
     D2D1_COMBINE_MODE_EXCLUDE, D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
     D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT,
-    D2D1_SWEEP_DIRECTION_CLOCKWISE,
+    D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -927,6 +928,43 @@ impl Glass {
         brush.cast()
     }
 
+    /// A curve `r` in radius from an edge into a plate's left or `right`
+    /// side: a square without the quarter of a circle, and [`EAR_UNDER`]
+    /// more of it under the plate.
+    fn ear(&self, r: f32, right: bool) -> Result<CompositionPath> {
+        let at = |x: f32, y: f32| Vector2 { X: x, Y: y };
+        let (all, u) = (r + EAR_UNDER, EAR_UNDER);
+        let (start, lines) = if right {
+            (at(u, r), [at(0.0, r), at(0.0, 0.0), at(all, 0.0)])
+        } else {
+            (at(0.0, 0.0), [at(all, 0.0), at(all, r), at(r, r)])
+        };
+        // SAFETY: geometry made on this thread; the sink is closed before
+        // the path is used.
+        let path = unsafe {
+            let path = self.d2d.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            sink.BeginFigure(start, D2D1_FIGURE_BEGIN_FILLED);
+            for to in lines {
+                sink.AddLine(to);
+            }
+            sink.AddArc(&D2D1_ARC_SEGMENT {
+                point: start,
+                size: D2D_SIZE_F {
+                    width: r,
+                    height: r,
+                },
+                rotationAngle: 0.0,
+                sweepDirection: D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                arcSize: D2D1_ARC_SIZE_SMALL,
+            });
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.Close()?;
+            path
+        };
+        composition_path(&path.cast()?)
+    }
+
     /// The highlight, if the material has one to draw.
     fn highlight(
         &self,
@@ -1023,6 +1061,11 @@ fn graph(p: &Params, haze: f32) -> Result<effects::Graph> {
 /// How much more than twice what stayed is kept before [`Glass::sweep`]
 /// goes through it.
 const SPARE: usize = 32;
+
+/// How far a hanging plate's curves reach under it, DIPs: where its side is
+/// not on a whole pixel, both are half there and the ground would show as a
+/// line between them.
+const EAR_UNDER: f32 = 0.75;
 
 /// The noise tile's side, in texels.
 const NOISE_TEXELS: u32 = 128;
@@ -1308,6 +1351,10 @@ pub(crate) struct PlateInner {
     edge: SpriteVisual,
     highlight: SpriteVisual,
     content: ContainerVisual,
+    /// Its curves beside an edge it hangs from ([`Plate::set_ears`]).
+    ears: RefCell<Vec<SpriteVisual>>,
+    /// Its corners by its height ([`Plate::follow_radius`]).
+    rounding: Cell<Option<[(f32, f32); 2]>>,
     setup: Cell<Setup>,
     /// The keys of what it was last drawn with, of what all plates share.
     uses: RefCell<Vec<Key>>,
@@ -1383,6 +1430,8 @@ impl Plate {
             edge,
             highlight,
             content,
+            ears: RefCell::default(),
+            rounding: Cell::new(None),
             setup: Cell::new(Setup {
                 material,
                 backdrop,
@@ -1454,6 +1503,52 @@ impl Plate {
         )?;
         p.shadow.StartAnimation(&size, &wider)?;
         Ok(())
+    }
+
+    /// Its corners follow the height of [`Plate::visual`] from now on, as
+    /// [`Plate::follow_size`] does its size: from the first height and
+    /// corner to the second, and no further than either. None: they are
+    /// [`Plate::set_radius`]'s again.
+    pub fn follow_radius(&self, ui: &Ui, between: Option<[(f32, f32); 2]>) -> Result<()> {
+        self.0.rounding.set(between);
+        self.apply(ui)
+    }
+
+    /// For a plate that hangs from an edge with its first `down` DIPs past
+    /// it: a curve of its own glass beside each side, `r` in radius, from
+    /// the edge into the side. None: no curves. High contrast shows none.
+    pub fn set_ears(&self, ui: &Ui, ears: Option<(f32, f32)>) -> Result<()> {
+        let p = &self.0;
+        for old in p.ears.borrow_mut().drain(..) {
+            p.holder.Children()?.Remove(&old)?;
+        }
+        if let Some((r, down)) = ears {
+            for right in [false, true] {
+                let ear = ui.compositor().CreateSpriteVisual()?;
+                ear.SetSize(Vector2 {
+                    X: r + EAR_UNDER,
+                    Y: r,
+                })?;
+                ear.SetOffset(Vector3 {
+                    X: if right { -EAR_UNDER } else { -r },
+                    Y: down,
+                    Z: 0.0,
+                })?;
+                if right {
+                    ear.SetRelativeOffsetAdjustment(Vector3 {
+                        X: 1.0,
+                        Y: 0.0,
+                        Z: 0.0,
+                    })?;
+                }
+                let shape = ui.compositor().CreatePathGeometry()?;
+                shape.SetPath(&ui.glass()?.ear(r, right)?)?;
+                ear.SetClip(&ui.compositor().CreateGeometricClipWithGeometry(&shape)?)?;
+                p.holder.Children()?.InsertAtBottom(&ear)?;
+                p.ears.borrow_mut().push(ear);
+            }
+        }
+        self.apply(ui)
     }
 
     pub fn set_material(&self, ui: &Ui, material: Material) -> Result<()> {
@@ -1554,6 +1649,18 @@ impl Plate {
             X: radius,
             Y: radius,
         })?;
+        if let Some([(h0, r0), (h1, r1)]) = p.rounding.get() {
+            let r = format!(
+                "Min(Lerp({r0:.3}, {r1:.3}, Clamp((h.Size.Y - {h0:.3}) / {:.3}, 0, 1)), h.Size.Y / 2)",
+                h1 - h0
+            );
+            let follow = ui.motion().expression(
+                &format!("Vector2({r}, {r})"),
+                &[("h", &p.holder.cast::<CompositionObject>()?)],
+            )?;
+            p.outline
+                .StartAnimation(&HSTRING::from("CornerRadius"), &follow)?;
+        }
         let params = s.material.params(s.theme);
 
         // The shadows: none in high contrast or when asked for none; cut
@@ -1603,6 +1710,10 @@ impl Plate {
         p.glass.SetBrush(&fill)?;
         let own = p.glass_shown.get() || state == State::HighContrast;
         p.glass.SetIsVisible(own)?;
+        for ear in p.ears.borrow().iter() {
+            ear.SetBrush(&fill)?;
+            ear.SetIsVisible(own && state != State::HighContrast)?;
+        }
         p.layers.SetIsVisible(state != State::HighContrast)?;
         p.backing.SetIsVisible(state != State::HighContrast)?;
         let framed = p.framed.get();

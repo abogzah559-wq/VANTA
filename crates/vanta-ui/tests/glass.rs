@@ -783,6 +783,67 @@ fn a_plate_growing_with_its_visual_keeps_its_size_when_restyled() {
     assert!(near(after, bytes(RED), 12.0), "{after:?}");
 }
 
+/// The island hangs from the screen's edge: a curve of its own glass leads
+/// from the edge into each side, and its corners open with its height.
+#[test]
+fn a_plate_hanging_from_an_edge_curves_into_it() {
+    let stage = Stage::new((420.0, 320.0));
+    stage.block(GREY, 0.0, 0.0, 420.0, 320.0);
+    let (run, ear) = (40.0, 24.0);
+    // Its first 40 DIPs are past the window's top.
+    let plate = stage.plate(Kind::Solid, 110.0, -run, 200.0, 60.0 + run);
+    plate.show_shadow(false).unwrap();
+    plate.show_frame(&stage.ui, false).unwrap();
+    plate.follow_size(&stage.ui).unwrap();
+    let corners = [(60.0 + run, 8.0), (200.0 + run, 60.0)];
+    plate.follow_radius(&stage.ui, Some(corners)).unwrap();
+    plate.set_ears(&stage.ui, Some((ear, run))).unwrap();
+    let grey = bytes(GREY);
+    let shot = stage.shot();
+    shot.save("hanging");
+    let own = shot.at(210.0, 20.0);
+    assert!(!near(own, grey, 12.0), "the plate is not the ground");
+    for (name, side, out) in [("left", 110.0, -1.0), ("right", 310.0, 1.0)] {
+        // Beside it, at the edge: its glass; further down: the ground.
+        let in_ear = shot.at(side + out * 4.0, 4.0);
+        assert!(near(in_ear, own, 4.0), "{name}: {in_ear:?} {own:?}");
+        let under = shot.at(side + out * 18.0, 18.0);
+        assert!(near(under, grey, 4.0), "{name}: {under:?}");
+        // No line between it and the plate.
+        let y = (3.0 * shot.scale) as i32;
+        for x in -2..=2 {
+            let p = shot.px((side * shot.scale).round() as i32 + x, y);
+            assert!(near(p.map(f32::from), own, 6.0), "{name} at {x}: {p:?}");
+        }
+    }
+    // Small, its corner is small; grown, large.
+    let corner = |shot: &Shot, foot: f32| shot.at(110.0 + 8.0, foot - 8.0);
+    assert!(near(corner(&shot, 60.0), own, 4.0));
+    plate
+        .visual()
+        .SetSize(Vector2 {
+            X: 200.0,
+            Y: 200.0 + run,
+        })
+        .unwrap();
+    // Drawn anew for another reason: both stay.
+    plate
+        .set_material(&stage.ui, Material::new(Kind::Smoked))
+        .unwrap();
+    plate
+        .set_material(&stage.ui, Material::new(Kind::Solid))
+        .unwrap();
+    let shot = stage.shot();
+    shot.save("hanging-grown");
+    let cut = corner(&shot, 200.0);
+    assert!(near(cut, grey, 4.0), "{cut:?}");
+    assert!(near(shot.at(110.0 - 4.0, 4.0), own, 4.0));
+    // Without them, nothing is beside it.
+    plate.set_ears(&stage.ui, None).unwrap();
+    let shot = stage.shot();
+    assert!(near(shot.at(110.0 - 4.0, 4.0), grey, 4.0));
+}
+
 /// The light line at the ends of the bar's plates (0.2.4) shows only when it
 /// is asked for; the glass is the same without it.
 #[test]

@@ -146,8 +146,13 @@ pub fn items(notes: &str, arabic: bool) -> Vec<Item> {
 pub fn here(arabic: bool) -> Vec<Item> {
     use crate::update_check::{
         with_highlights, APP_VERSION, BUNDLED_CHANGELOG, BUNDLED_HIGHLIGHTS,
+        BUNDLED_HIGHLIGHTS_ARABIC,
     };
-    let all = with_highlights(BUNDLED_CHANGELOG, BUNDLED_HIGHLIGHTS);
+    let all = with_highlights(
+        BUNDLED_CHANGELOG,
+        BUNDLED_HIGHLIGHTS,
+        BUNDLED_HIGHLIGHTS_ARABIC,
+    );
     items(from(&all, APP_VERSION), arabic)
 }
 

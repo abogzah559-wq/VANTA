@@ -1084,6 +1084,30 @@ impl Window {
             .is_some_and(|hwnd| unsafe { SetForegroundWindow(hwnd) }.as_bool())
     }
 
+    /// Gives the front back to the window that had it before this one took
+    /// it ([`Window::take_foreground`]), while this one stays in view;
+    /// nothing when the front is elsewhere already.
+    pub fn give_foreground_back(&self) {
+        let Some(hwnd) = self.0.hwnd.get() else {
+            return;
+        };
+        // SAFETY: plain queries and a request.
+        unsafe {
+            if GetForegroundWindow() != hwnd {
+                return;
+            }
+            let before = HWND(BEFORE.get() as *mut _);
+            // A click had it in front before it asked for it: then the one
+            // under it.
+            let to = if before != hwnd && usable(before) {
+                before
+            } else {
+                topmost()
+            };
+            let _ = SetForegroundWindow(to);
+        }
+    }
+
     /// Asked when the user closes it (the close button, Alt+F4, the
     /// window's menu): `f` returning false keeps it, and the app does what
     /// closing means to it (hides it).

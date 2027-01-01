@@ -108,21 +108,33 @@ This is the rule the code is organised around.
   thread (`theme_media.rs`, `video_frames.rs`: Windows' own codecs, every
   frame looked at); its editor (`theme_crop.rs`) sets the point that
   stays in view, the zoom and the name.
-- **The island** (`apps/vanta/src/home/island.rs`, its pages in
-  `island_pages.rs`, `04` S4) grows out of the overlay's plate: the
-  pointer resting on the plate, a click on it or Alt+I shows its panel,
-  a window of its own on top, right under the plate's. The compositor
-  springs the panel's glass from the plate's rectangle to its own
-  (`m.pop`), the pages fading in at 60 % of the way, and back again; the
-  plate fades out over it and in as it returns. With the panel closed
-  the island only hears the plate's pointer messages and Windows'
-  audio events (for the microphone's mute, which the plate and the tray
-  icon show). The media sessions are watched only while the panel is
-  open. The pages draw from the `Shared` they
-  are made with, so the island's own page of settings (`island_page.rs`)
-  shows the same ones on its stage (`island_stage.rs`), in a small tree
-  and scene of their own, with a `Shared` made up for it: nothing is read
-  from the PC there, and nothing in it takes the pointer.
+- **The island** (`apps/vanta/src/home/island.rs`, `04` S4) hangs from the
+  top edge of the main screen, whether the overlay is on or off. It is one
+  window on top, as large as its largest panel and cut to what shows, so
+  what is under the rest of it takes the pointer. At rest it is a pill
+  (`island_rest.rs`): a call, what plays, or the time. The pointer resting
+  on it, a click or Alt+I springs the same glass (`m.pop`, on the
+  compositor) into the panel, whose pages (`island_pages.rs`, drawn with
+  `island_parts.rs`, their colour from `island_tint.rs`) are Music and
+  Discord. An overlay at the same place hands it its readings
+  (`take_readings`) and shows no plate of its own. It is not there while a
+  window fills the screen or a game plays, unless asked to be. The media
+  sessions are watched while the Music page is on, and Windows' audio
+  events for the microphone's mute, which the overlay and the tray icon
+  show. It speaks its own language (`island_words.rs`). The pages draw from
+  the `Shared` they are made with, so the island's own page of settings
+  (`island_page.rs`, its Discord in `island_discord.rs`) shows the same
+  ones on its stage (`island_stage.rs`), in a small tree and scene of their
+  own, with a `Shared` made up for it: nothing is read from the PC there,
+  and nothing in it takes the pointer.
+- **Discord** (`apps/vanta/src/discord/`): the island speaks with the
+  Discord app on the same PC over its named pipe (`pipe.rs`, `wire.rs`), as
+  an application of the user's own: Discord lets no other program's in
+  without its approval. One thread (`client.rs`) connects, signs in once
+  (`sign_in.rs`; the tokens stay in Windows' Credential Manager,
+  `vault.rs`) and hears the call (`call.rs`) and the direct messages. It
+  sleeps until the pipe says something. `web.rs` is all that goes to the
+  internet: the sign-in, and the people's pictures (`pictures.rs`).
 - One mouse hook serves every option done from outside other programs: the
   Tweaks page's handy extras and the desktop's double click
   (`home/mouse.rs`; `home/extras.rs` is the options themselves). It is

@@ -140,11 +140,21 @@ pub mod heard;
 #[cfg(windows)]
 pub mod island;
 #[cfg(windows)]
+mod island_discord;
+#[cfg(windows)]
 pub mod island_page;
 #[cfg(windows)]
 pub mod island_pages;
 #[cfg(windows)]
+pub mod island_parts;
+#[cfg(windows)]
+pub mod island_rest;
+#[cfg(windows)]
 pub mod island_stage;
+#[cfg(windows)]
+mod island_tint;
+#[cfg(windows)]
+pub mod island_words;
 #[cfg(windows)]
 pub mod keys;
 #[cfg(windows)]
@@ -648,7 +658,13 @@ mod run {
         fn on(self: &Rc<Self>, event: Event) -> Result<()> {
             match event {
                 Event::Open => self.open_by_hand(),
-                Event::Menu { x, y, keyboard } => self.ensure_menu()?.open(x, y, keyboard),
+                Event::Menu { x, y, keyboard } => {
+                    let (x, y, keyboard) = match super::bar_system::menu_asked() {
+                        Some((x, y)) => (x, y, false),
+                        None => (x, y, keyboard),
+                    };
+                    self.ensure_menu()?.open(x, y, keyboard)
+                }
                 Event::Card(true) => {
                     let rect = self.tray.borrow().as_ref().and_then(Tray::rect);
                     match rect {
@@ -1018,6 +1034,7 @@ mod run {
                 || super::bar::holds_ui()
                 || super::clock_free::holds_ui()
                 || super::overlay::holds_ui()
+                || super::island::on()
                 || super::widgets_panel::is_open()
                 || super::capture_panel::is_open()
                 || super::capture_gallery::is_open()
@@ -1042,6 +1059,7 @@ mod run {
             self.menu.borrow_mut().take();
             let held = super::bar::holds_ui()
                 || super::overlay::holds_ui()
+                || super::island::on()
                 || super::clock_free::holds_ui();
             if !held {
                 let ui = self.ui.borrow_mut().take();
@@ -1154,20 +1172,30 @@ mod run {
             Ok(())
         }
 
-        /// Shows the overlay as the settings say (read again), or takes
-        /// it away.
+        /// Shows the overlay and the island as the settings say (read
+        /// again), or takes them away.
         pub fn follow_overlay(&self) {
-            if super::overlay::wanted() {
+            let (overlay, island) = (super::overlay::wanted(), super::island::wanted());
+            if overlay || island {
                 match self.ensure_ui() {
                     Ok(ui) => {
-                        super::overlay::follow(&ui);
+                        // The island first: the overlay's readings may sit
+                        // in it.
                         super::island::follow(&ui);
+                        if overlay {
+                            super::overlay::follow(&ui);
+                        }
                     }
                     Err(e) => crate::log::error("overlay", &e),
                 }
-            } else {
+            }
+            if !island {
                 super::island::stop();
+            }
+            if !overlay {
                 super::overlay::stop();
+            }
+            if !overlay || !island {
                 self.closed();
             }
             super::overlay_page::shown_again();
@@ -1338,11 +1366,11 @@ mod run {
 
         /// What shows outside VANTA's windows follows the language or the
         /// font too: the bars, the clock over Windows' taskbar, the overlay
-        /// and the island's panel (made again when it opens next).
+        /// and the island.
         fn outside_again(&self) {
             super::bar::restyle();
             super::clock_free::stop_or_follow();
-            super::island::drop_panel();
+            super::island::rebuild();
             super::overlay::again();
         }
 

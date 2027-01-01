@@ -107,6 +107,7 @@ icons! {
     GlobeOff = "globe-off";
     Gpu = "gpu";
     GripVertical = "grip-vertical";
+    HeadphoneOff = "headphone-off";
     Headphones = "headphones";
     HeartPulse = "heart-pulse";
     Info = "info";
@@ -127,6 +128,7 @@ icons! {
     PanelLeft = "panel-left", mirrored;
     PanelTop = "panel-top";
     Pause = "pause";
+    PhoneOff = "phone-off";
     Pin = "pin";
     PinOff = "pin-off";
     Pipette = "pipette";

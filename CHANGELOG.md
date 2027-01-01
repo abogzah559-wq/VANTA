@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.0](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.3.0)
+
+### New
+
+* The island stands by itself, with the game overlay on or off. At rest it is
+  a slim glass pill at the top edge of the main screen: the time, the cover of
+  the song that is playing, or the people and the timer of your Discord call.
+  It can also hide while nothing happens.
+* The island opens to two pages, Music and Discord. Choose which ones are on,
+  their order and the one that opens first. While only the other one has
+  something to show, that one opens.
+* Music: cover, title, artist, previous, play or pause, next, and a seek bar
+  with times. Long titles scroll.
+* Discord: the people in your voice channel, a green ring around whoever is
+  speaking, the call's timer, and Mute, Deafen and Leave. A direct message
+  drops down from the island and goes again. You connect it with a Discord
+  application of your own; the Island page has a short guide.
+* The island has its own language, English or Arabic.
+* Where the overlay is at the top middle too, its readings sit in the island's
+  pill.
+
+### Fixed
+
+* Opened by the pointer, the island closes a moment after the pointer leaves,
+  also after a click inside it.
+* Seeking in a song no longer jumps back for a moment.
+* A right click on VANTA's icon on the VANTA bar opens its menu at the icon.
+  On an Arabic Windows it opened at the other end of the screen.
+
 ## [0.2.5](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.5)
 
 ### New
@@ -44,7 +73,7 @@
 
 ## [0.2.4](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.4)
 
-### Mended
+### Fixed
 
 * VANTA's memory grows about half as much over a long day. Drawings of the
   settings window stayed behind each time it had been closed. In twelve hours
@@ -53,7 +82,7 @@
 
 ## [0.2.3](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.3)
 
-### Mended
+### Fixed
 
 * The apps' icons beside the clock show on the VANTA bar where Windows runs
   from right to left, as in Arabic. In 0.2.0 to 0.2.2 none of them did.
@@ -64,7 +93,7 @@
 
 ## [0.2.2](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.2)
 
-### Mended
+### Fixed
 
 * Quitting VANTA or turning its bar off with a menu open could end it with an
   error while a screen reader or another program that reads windows was
@@ -72,7 +101,7 @@
 
 ## [0.2.1](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.1)
 
-### Mended
+### Fixed
 
 * Edge, Chrome, Brave and Vivaldi have their own icon and name on the VANTA
   bar, and their shortcuts can be pinned by dropping them on it. In 0.2.0 a
@@ -122,8 +151,8 @@ changed in Windows can still be undone.
 ### Capture
 
 * H.264, HEVC and AV1; quality by choice of size or by rate; MP4 or MKV.
-* A window, a screen, a part you draw. The game, voice chat, the PC and the
-  microphone on tracks of their own; apps you name stay out.
+* A window, a screen, a part you draw. The PC and the microphone on tracks
+  of their own; apps you name stay out.
 * A recording survives a crash, a power cut and a full drive.
 * The instant replay is kept in memory or on a drive, when you say so, and
   saves half a minute, a minute, five minutes or all of it.
@@ -155,14 +184,14 @@ changed in Windows can still be undone.
 * Device health: drives, clean-up, memory, start-up, battery, temperatures,
   drivers, network and Windows' own files, with a score, a report and a
   weekly check.
-* A drive's button has Windows check its file system and mend it, and tells
+* A drive's button has Windows check its file system and repair it, and tells
   an SSD which blocks are free. It says what was done. The life an SSD has
   used does not come back: no program can do that, and this one says so.
 * Tweaks reviewed one by one against Microsoft's documentation: those without
   an effect on today's Windows are gone, and each says what it risks.
 * Screen: a guided calibration, for HDR screens too.
 
-### Mended
+### Fixed
 
 * Frame rates go on when Windows' clock is set, or the PC wakes up, while a
   game runs. In 0.1.0 they stayed away until its service began again.

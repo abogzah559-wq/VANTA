@@ -2627,6 +2627,46 @@ fn health_shots() {
     }
 }
 
+/// The README's picture of the page, on a made-up PC at ease.
+#[test]
+#[ignore = "the README's picture: VANTA_SHOTS=<folder>"]
+fn readme_picture() {
+    let _only = common::exclusive();
+    let out = PathBuf::from(std::env::var_os("VANTA_SHOTS").expect("VANTA_SHOTS names a folder"));
+    let ui = Ui::new().unwrap();
+    vanta::i18n::set_language("en");
+    let mut fast = nvme();
+    for (v, free) in fast.volumes.iter_mut().zip([54, 171]) {
+        (v.free, v.ntfs) = (free * GB, true);
+    }
+    let _lab = Lab::new(vec![fast], true);
+    let calm = || Integrity {
+        errors: None,
+        devices: Some(Vec::new()),
+        ..integrity()
+    };
+    health_integrity::use_fakes(Some(Arc::new(calm)), None);
+    let s = SettingsWindow::at_scale(
+        &ui,
+        Theme::Dark,
+        Direction::Ltr,
+        Some(common::offscreen()),
+        Place {
+            page: pages::index_of(PAGE).unwrap(),
+            collapsed: false,
+        },
+        health::content(),
+        1.25,
+    )
+    .unwrap();
+    s.window().show(false);
+    shot_heat(&ui);
+    wait(&ui, 2500);
+    settle(&ui);
+    let image = common::capture(s.window().hwnd().unwrap(), true).unwrap();
+    std::fs::write(out.join("health.bmp"), image.bmp()).unwrap();
+}
+
 /// This computer's own score, beside what Windows says of it: how long the
 /// page takes to have it, and what takes the points (no names).
 #[test]

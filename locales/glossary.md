@@ -70,10 +70,11 @@ move to the term given here.
 | --- | --- | --- |
 | Overlay | طبقة الأداء | The readings shown over a game. |
 | Island | الجزيرة | |
-| Now playing (an island page) | قيد التشغيل الآن | |
-| App mixer (an island page) | صوت التطبيقات | Each app's volume. |
-| Quick actions (an island page) | إجراءات سريعة | |
-| Focus timer (an island page) | مؤقّت التركيز | Its two times: تركيز، استراحة. |
+| Music (an island page) | الموسيقى | |
+| Direct message | رسالة خاصة | Discord's. |
+| Deafen, Undeafen | إيقاف السماع، إعادة السماع | Discord's word for hearing nobody. |
+| Leave (a call) | مغادرة | |
+| Focus timer (a widget) | مؤقّت التركيز | Its two times: تركيز، استراحة. |
 | Pointing, Clicking (how the island opens) | الإشارة، النقر | |
 | Notch | النوتش | |
 | Template (the overlay's shape and layout) | القالب | Plural: القوالب. Notch: النوتش; Pill: كبسولة; Strip: شريط; Corner card: بطاقة في الزاوية; Minimal: بسيط; Vertical: عمودي. |
@@ -103,7 +104,7 @@ saying what the page is for. The titles are the section names above.
 | --- | --- | --- |
 | Overview | What your computer is doing now, and what VANTA is doing. | ما يجري في جهازك الآن، وما يفعله VANTA. |
 | Overlay | The readings shown over your games: which ones, where and how they look. | القراءات التي تظهر فوق ألعابك: أيّها، وأين، وبأي شكل. |
-| Island | A panel of music, sound, to-dos and more that opens from the overlay. | لوحة للموسيقى والصوت والمهام وغيرها، تنفتح من طبقة الأداء. |
+| Island | Your music and your Discord calls, at the top of the screen. | موسيقاك ومكالمات Discord في أعلى الشاشة. |
 | Capture | Record your screen, and keep the last moments with instant replay. | سجّل شاشتك، واحتفظ بآخر اللحظات بالإعادة الفورية. |
 | Microphone | A clearer voice in every app: less noise, a steady volume. | صوت أوضح في كل التطبيقات: ضجيج أقل ومستوى صوت ثابت. |
 | Aesthetics | How Windows looks: kits, the taskbar, the clock and the windows. | شكل ويندوز: الأطقم وشريط المهام والساعة والنوافذ. |

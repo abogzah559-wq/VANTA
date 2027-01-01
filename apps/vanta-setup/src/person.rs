@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use vanta::discord::vault::{Credentials, Kept, Vault};
 use vanta_core::files::PROGRAM;
 use vanta_core::{paths, sign_in};
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
@@ -216,6 +217,11 @@ pub fn leave(app: &Path, keep: bool, back: PutBack) -> Vec<Note> {
         }
     }
     if !keep {
+        // What the island signed in to Discord with is in Windows'
+        // Credential Manager, not in a folder.
+        for what in [Kept::Tokens, Kept::Secret] {
+            Credentials.forget(what);
+        }
         if let Some(dir) = paths::data_dir() {
             clear(&dir, back.keeps());
         }

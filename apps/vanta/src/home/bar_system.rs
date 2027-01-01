@@ -32,6 +32,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use vanta_shell::flyouts::{self, Panel};
 use vanta_shell::status::{self, AudioWatch, Battery, Network, NetworkWatch, Volume};
@@ -210,6 +212,33 @@ struct Shared {
     closes_box: bool,
     /// The icons Windows was asked to put out.
     asked_out: HashSet<u64>,
+}
+
+/// The menu of an app's icon was asked for on a bar: when, and where on the
+/// screen it belongs. The bar has a thread of its own.
+static ASKED: Mutex<Option<(Instant, (i32, i32))>> = Mutex::new(None);
+/// An icon whose menu does not come in this time does not get it any more.
+const ANSWERS: Duration = Duration::from_secs(5);
+
+/// Where the menu of VANTA's own icon belongs, when it was asked for on a
+/// bar just now (physical pixels): Windows says the place of the button on
+/// its own taskbar, which is hidden. Once for each click.
+pub fn menu_asked() -> Option<(i32, i32)> {
+    let asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner).take();
+    asked
+        .filter(|(at, _)| at.elapsed() < ANSWERS)
+        .map(|(_, place)| place)
+}
+
+fn ask_menu(place: Option<(i32, i32)>) {
+    *ASKED.lock().unwrap_or_else(PoisonError::into_inner) = place.map(|p| (Instant::now(), p));
+}
+
+/// Where the menu of the button from `x` on, `w` wide (DIPs in its bar),
+/// belongs: at its middle, on the bar's inner edge.
+fn menu_place(bar: RECT, top: bool, (x, w): (f32, f32), scale: f32) -> (i32, i32) {
+    let middle = bar.left + ((x + w / 2.0) * scale).round() as i32;
+    (middle, if top { bar.bottom } else { bar.top })
 }
 
 thread_local! {
@@ -1428,11 +1457,19 @@ impl Inner {
                     watch.press(part);
                 });
             }
-            Key::Icon(id) => SHARED.with(|s| {
-                if let Some(watch) = s.borrow().watches.as_ref().and_then(|w| w.tray.as_ref()) {
-                    watch.invoke(id, context);
-                }
-            }),
+            Key::Icon(id) => {
+                let f = b.base.frame();
+                ask_menu(
+                    self.bar_on_screen().filter(|_| context).map(|bar| {
+                        menu_place(bar, super::bar::at_top(), (f.x, f.w), self.cx.scale)
+                    }),
+                );
+                SHARED.with(|s| {
+                    if let Some(watch) = s.borrow().watches.as_ref().and_then(|w| w.tray.as_ref()) {
+                        watch.invoke(id, context);
+                    }
+                });
+            }
             _ => {}
         }
     }
@@ -1734,6 +1771,30 @@ impl Widget for Row {
 mod tests {
     use super::*;
     use crate::home::bar_layout::{Zone, Zones};
+
+    #[test]
+    fn the_menu_of_an_icon_opens_at_its_bar_once() {
+        let bar = RECT {
+            left: -1920,
+            top: 1020,
+            right: 0,
+            bottom: 1080,
+        };
+        let at = menu_place(bar, false, (1100.0, 32.0), 1.25);
+        assert_eq!(at, (-1920 + 1395, 1020));
+        assert_eq!(menu_place(bar, true, (1100.0, 32.0), 1.25).1, 1080);
+
+        ask_menu(Some(at));
+        assert_eq!(menu_asked(), Some(at));
+        assert_eq!(menu_asked(), None, "the next menu is another's");
+        // A click with the left button asks for none.
+        ask_menu(Some(at));
+        ask_menu(None);
+        assert_eq!(menu_asked(), None);
+        // Nor does one that was not answered in time.
+        *ASKED.lock().unwrap() = Instant::now().checked_sub(ANSWERS).map(|then| (then, at));
+        assert_eq!(menu_asked(), None);
+    }
 
     fn status() -> Status {
         Status {

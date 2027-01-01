@@ -700,16 +700,25 @@ fn show(app: &Rc<super::App>, subject: Subject, way: Way) -> Result<()> {
 struct Kept {
     dir: PathBuf,
     overlay: bool,
+    island: bool,
     bar: bool,
 }
 
 impl Kept {
     fn new() -> Option<Self> {
         let dir = vanta_core::paths::data_dir()?;
-        let s = vanta_core::settings::load_settings(&dir);
+        let mut s = vanta_core::settings::load_settings(&dir);
+        let island = std::mem::replace(&mut s.island_enabled, false);
+        // The plate is judged by itself, not inside the island.
+        if island {
+            if let Err(e) = vanta_core::settings::persist_settings(&dir, &s) {
+                crate::log::error("the self-test: the settings", &e);
+            }
+        }
         Some(Self {
             dir,
             overlay: s.overlay_enabled,
+            island,
             bar: s.vanta_bar,
         })
     }
@@ -718,10 +727,11 @@ impl Kept {
 impl Drop for Kept {
     fn drop(&mut self) {
         let mut s = vanta_core::settings::load_settings(&self.dir);
-        if (s.overlay_enabled, s.vanta_bar) == (self.overlay, self.bar) {
+        let was = (self.overlay, self.island, self.bar);
+        if (s.overlay_enabled, s.island_enabled, s.vanta_bar) == was {
             return;
         }
-        (s.overlay_enabled, s.vanta_bar) = (self.overlay, self.bar);
+        (s.overlay_enabled, s.island_enabled, s.vanta_bar) = was;
         if let Err(e) = vanta_core::settings::persist_settings(&self.dir, &s) {
             crate::log::error("the self-test: the settings", &e);
         }

@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use vanta_core::island::Page;
 use vanta_core::settings::Settings;
 use vanta_ui::layout::{Align, Kind, NodeId, Props, Stack};
 use vanta_ui::text::Style;
@@ -94,6 +95,12 @@ pub const CREDITS: &[Credit] = &[
         "https://lucide.dev",
     ),
     credit(
+        "Simple Icons",
+        "Discord's mark on the island",
+        "CC0 1.0",
+        "https://simpleicons.org",
+    ),
+    credit(
         "Inter",
         "The font of Latin text",
         "OFL 1.1",
@@ -161,13 +168,15 @@ pub enum Connection {
     Updates,
     Weather,
     Library,
+    Discord,
 }
 
 impl Connection {
-    pub const ALL: [Connection; 3] = [
+    pub const ALL: [Connection; 4] = [
         Connection::Updates,
         Connection::Weather,
         Connection::Library,
+        Connection::Discord,
     ];
 
     /// The row's name: what comes, and whose it is.
@@ -176,6 +185,7 @@ impl Connection {
             Connection::Updates => "Updates from GitHub",
             Connection::Weather => "Weather from Open-Meteo",
             Connection::Library => "Shapes from Iconify",
+            Connection::Discord => "Calls and messages from Discord",
         }
     }
 
@@ -185,6 +195,7 @@ impl Connection {
             Connection::Updates => &["api.github.com", "github.com"],
             Connection::Weather => &["api.open-meteo.com", "geocoding-api.open-meteo.com"],
             Connection::Library => &["api.iconify.design"],
+            Connection::Discord => &["discord.com", "cdn.discordapp.com"],
         }
     }
 
@@ -200,6 +211,9 @@ impl Connection {
             Connection::Library => {
                 "Asks api.iconify.design for the shapes you put on your apps' icons, by the names you search for."
             }
+            Connection::Discord => {
+                "Once you connect it in Island: signs in at discord.com and takes the faces in your call from cdn.discordapp.com."
+            }
         }
     }
 
@@ -209,6 +223,7 @@ impl Connection {
             Connection::Updates => stored().update_checks,
             Connection::Weather => super::weather::settings().on,
             Connection::Library => crate::iconify::on(),
+            Connection::Discord => stored().island.shown().contains(&Page::Discord),
         }
     }
 
@@ -221,6 +236,13 @@ impl Connection {
                 super::aesthetics_weather::shown_again();
             }
             Connection::Library => crate::iconify::turn(on),
+            Connection::Discord => super::island_page::save(|i| {
+                // One page is always there.
+                if !on {
+                    i.set_on(Page::Music, true);
+                }
+                i.set_on(Page::Discord, on);
+            }),
         }
     }
 }
@@ -589,7 +611,13 @@ mod tests {
         asks.dedup();
         assert_eq!(
             asks,
-            ["calendar.rs", "iconify.rs", "update_check.rs", "weather.rs"]
+            [
+                "calendar.rs",
+                "iconify.rs",
+                "update_check.rs",
+                "weather.rs",
+                "web.rs"
+            ]
         );
     }
 
@@ -628,6 +656,10 @@ mod tests {
         assert_eq!(
             asked(Connection::Library),
             [host(&crate::iconify::search_url("x"))]
+        );
+        assert_eq!(
+            asked(Connection::Discord),
+            crate::discord::web::ASKED.map(&host)
         );
     }
 

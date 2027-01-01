@@ -53,16 +53,14 @@ pub const BUNDLED_CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 /// (`release-highlights.md`, see docs/release.md).
 pub const BUNDLED_HIGHLIGHTS: &str = include_str!("../../../release-highlights.md");
 
-/// The title over the Arabic highlights in `release-highlights.md`.
-const ARABIC: &str = "العربية";
+/// The same ones in Arabic.
+pub const BUNDLED_HIGHLIGHTS_ARABIC: &str = include_str!("../../../locales/highlights-ar.md");
 
-/// A highlights file: its version and its item lines (`- …`), in English
-/// and, under a title of their own, in Arabic.
+/// A highlights file: its newest version and that one's item lines (`- …`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Highlights {
     pub version: String,
     pub items: Vec<String>,
-    pub arabic: Vec<String>,
 }
 
 /// The highlights in a file's `text`, or `None` when it has no version or
@@ -84,36 +82,27 @@ pub fn parse_highlights(text: &str) -> Option<Highlights> {
         .trim()
         .trim_start_matches('v')
         .to_owned();
-    let (mut items, mut arabic) = (Vec::new(), Vec::new());
-    let mut in_arabic = false;
     // Up to the next version's list: an older one is not this one's.
-    for line in lines.take_while(|l| !l.starts_with("# ")) {
-        if let Some(title) = line.strip_prefix("## ") {
-            in_arabic = title.trim() == ARABIC;
-        } else if line.starts_with("- ") {
-            if in_arabic { &mut arabic } else { &mut items }.push(line.to_owned());
-        }
-    }
-    (!version.is_empty() && !items.is_empty()).then_some(Highlights {
-        version,
-        items,
-        arabic,
-    })
+    let items: Vec<String> = lines
+        .take_while(|l| !l.starts_with("# "))
+        .filter(|l| l.starts_with("- "))
+        .map(str::to_owned)
+        .collect();
+    (!version.is_empty() && !items.is_empty()).then_some(Highlights { version, items })
 }
 
 /// `changelog` with a `### Highlights` section first under the heading of
-/// the version `highlights` is for, and the Arabic ones under theirs
-/// ([`crate::news`] reads both). Unchanged when that version isn't in it,
-/// so an old highlights file never shows up under a new release.
-pub fn with_highlights(changelog: &str, highlights: &str) -> String {
-    let Some(Highlights {
-        version,
-        items,
-        arabic,
-    }) = parse_highlights(highlights)
-    else {
+/// the version `highlights` is for, and the `arabic` ones of that version
+/// under a title of their own ([`crate::news`] reads both). Unchanged when
+/// that version isn't in it, so an old highlights file never shows up under
+/// a new release.
+pub fn with_highlights(changelog: &str, highlights: &str, arabic: &str) -> String {
+    let Some(Highlights { version, items }) = parse_highlights(highlights) else {
         return changelog.to_owned();
     };
+    let arabic = parse_highlights(arabic)
+        .filter(|a| a.version == version)
+        .map_or_else(Vec::new, |a| a.items);
     let is_heading = |line: &str| {
         line.strip_prefix("## ").is_some_and(|h| {
             let h = h.trim_start_matches('[').trim_start_matches('v');
@@ -968,37 +957,38 @@ Write them under the version:
                 "- **Wallpaper Engine** — paused while you game."
             ]
         );
-        assert!(found.arabic.is_empty());
     }
+
+    const ARABIC: &str = "# 1.48.0\n- **سطح المكتب** — صورة لكل وضع.\n";
 
     #[test]
     fn the_arabic_highlights_go_under_a_title_of_their_own() {
-        let both = format!("{HIGHLIGHTS}\n## العربية\n- **سطح المكتب** — صورة لكل وضع.\n");
-        let found = parse_highlights(&both).unwrap();
-        assert_eq!(found.items.len(), 2, "the English ones alone");
-        assert_eq!(found.arabic, ["- **سطح المكتب** — صورة لكل وضع."]);
-        let out = with_highlights(CHANGELOG, &both);
+        let out = with_highlights(CHANGELOG, HIGHLIGHTS, ARABIC);
         let at = |what: &str| out.find(what).unwrap();
         assert!(at("### Highlights") < at("### أبرز الجديد"), "{out}");
         assert!(at("### أبرز الجديد") < at("### Features"), "{out}");
+        assert_eq!(out.matches("- **سطح المكتب** — ").count(), 1);
+        // Those of another version are not this one's.
+        let older = ARABIC.replace("1.48.0", "1.47.0");
+        let out = with_highlights(CHANGELOG, HIGHLIGHTS, &older);
+        assert_eq!(out, with_highlights(CHANGELOG, HIGHLIGHTS, ""));
+        assert!(!out.contains("أبرز"), "{out}");
     }
 
     #[test]
     fn an_older_versions_list_below_is_not_read() {
-        let both = format!(
-            "{HIGHLIGHTS}\n## العربية\n- **سطح المكتب** — صورة لكل وضع.\n\n\
-             # 1.47.0\n- **Older** — a thing.\n\n## العربية\n- **أقدم** — شيء.\n"
-        );
+        let both = format!("{HIGHLIGHTS}\n# 1.47.0\n- **Older** — a thing.\n");
         let found = parse_highlights(&both).unwrap();
         assert_eq!(found.version, "1.48.0");
         assert_eq!(found.items.len(), 2);
-        assert_eq!(found.arabic, ["- **سطح المكتب** — صورة لكل وضع."]);
     }
 
     #[test]
-    fn the_shipped_file_is_empty_or_a_well_formed_list() {
-        // Between releases the file holds only its instructions; before a
+    fn the_shipped_files_are_empty_or_well_formed_lists() {
+        // Between releases the files hold only their instructions; before a
         // release, one list for the version it publishes.
+        let arabic = parse_highlights(BUNDLED_HIGHLIGHTS_ARABIC);
+        assert!(!BUNDLED_HIGHLIGHTS.chars().any(|c| ('ء'..='ي').contains(&c)));
         if let Some(found) = parse_highlights(BUNDLED_HIGHLIGHTS) {
             let version = &found.version;
             let parts: Vec<&str> = version.split('.').collect();
@@ -1007,8 +997,10 @@ Write them under the version:
                 "the heading must be '# X.Y.Z', got '{version}'"
             );
             // Every one in both languages.
-            assert_eq!(found.items.len(), found.arabic.len());
-            for item in found.items.iter().chain(&found.arabic) {
+            let arabic = arabic.expect("locales/highlights-ar.md has no list");
+            assert_eq!(found.version, arabic.version);
+            assert_eq!(found.items.len(), arabic.items.len());
+            for item in found.items.iter().chain(&arabic.items) {
                 assert!(
                     item.starts_with("- **") && item.contains("** — "),
                     "each highlight reads '- **Title** — text': {item}"
@@ -1019,7 +1011,7 @@ Write them under the version:
 
     #[test]
     fn highlights_go_first_under_their_own_version_only() {
-        let out = with_highlights(CHANGELOG, HIGHLIGHTS);
+        let out = with_highlights(CHANGELOG, HIGHLIGHTS, "");
         let heading = out.find("## [1.48.0]").unwrap();
         let hl = out.find("### Highlights").unwrap();
         let features = out.find("### Features").unwrap();
@@ -1031,10 +1023,10 @@ Write them under the version:
     #[test]
     fn highlights_for_another_version_change_nothing() {
         let old = HIGHLIGHTS.replace("# 1.48.0", "# 1.4");
-        assert_eq!(with_highlights(CHANGELOG, &old), CHANGELOG);
+        assert_eq!(with_highlights(CHANGELOG, &old, ""), CHANGELOG);
         // 1.4 must not match 1.48.0 or 1.47.0.
         let none = HIGHLIGHTS.replace("# 1.48.0", "# 2.0.0");
-        assert_eq!(with_highlights(CHANGELOG, &none), CHANGELOG);
+        assert_eq!(with_highlights(CHANGELOG, &none, ""), CHANGELOG);
     }
 
     #[test]
@@ -1042,6 +1034,7 @@ Write them under the version:
         let out = with_highlights(
             "## v1.48.0 - 2026-11-01\n\n### Bug Fixes\n\n- x\n",
             HIGHLIGHTS,
+            "",
         );
         assert!(
             out.starts_with("## v1.48.0 - 2026-11-01\n\n### Highlights\n"),

@@ -1666,8 +1666,8 @@ mod tests {
             &[20.0, 28.0, 40.0, 56.0, 80.0, 112.0, 160.0],
         );
         let open = [
-            (island::WIDTH, island::HEIGHT),
-            (island::WIDTH, island::HEIGHT + 20.0),
+            (island::PILL_MIN, island::PILL + island::RADIUS),
+            (island::WIDTH, island::TALLEST + island::RADIUS),
         ];
         vec![
             Surface {

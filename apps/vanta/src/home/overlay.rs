@@ -46,7 +46,7 @@ use vanta_ui::motion::Animated;
 use vanta_ui::text::{Para, Style, Text};
 use vanta_ui::tokens::motion::Spring;
 use vanta_ui::tokens::Color;
-use vanta_ui::tokens::{chart, motion::MOVE, motion::POP, motion::SNAP, radius, Theme, BG_OVERLAY};
+use vanta_ui::tokens::{chart, motion::MOVE, motion::POP, radius, Theme, BG_OVERLAY};
 use vanta_ui::widgets::Drawing;
 use vanta_ui::{Ui, Window};
 use windows::core::{Interface, Result};
@@ -74,7 +74,6 @@ use windows::UI::Composition::{
 use windows_numerics::{Vector2, Vector3};
 
 use super::overlay_face::{self as face, Ink, Kind, Laid, Mark, Readings, Tone};
-use super::tokens::island::CONTENT_AT;
 use super::tokens::overlay as t;
 use crate::sensors::{self, Game, Needs};
 
@@ -374,10 +373,10 @@ pub fn stop() {
         (s.watch.take(), s.plate.take())
     });
     if let (_, Some(plate)) = &gone {
-        super::island::plate_gone();
         plate.window.close();
     }
     drop(gone);
+    super::island::take_readings(None);
 }
 
 /// What the readings' thread must read for `o`.
@@ -542,11 +541,31 @@ fn show_now() -> Result<()> {
                 p.window.hide();
             }
         });
-        super::island::plate_hidden();
+        super::island::take_readings(None);
         return Ok(());
     }
     let changed = STATE.with(|s| s.borrow().painted != cells);
     let spot = spot_for(&config);
+    // Where the island is, they sit in its pill, on one row.
+    if spot.is_some_and(|s| in_the_island(&s)) {
+        let text = ui.text()?;
+        let rtl = crate::i18n::is_arabic();
+        let words = |s: &str, k: Kind| measure(&text, s, k, rtl);
+        let laid = face::lay(&cells, Template::Notch, &words, rtl);
+        STATE.with(|s| {
+            if let Some(p) = &s.borrow().plate {
+                p.window.hide();
+            }
+        });
+        super::island::take_readings(Some(super::island::Guest {
+            laid,
+            factor: config.factor(),
+            clock: readings.clock.is_some(),
+            hidden: config.hidden_from_capture,
+        }));
+        return Ok(());
+    }
+    super::island::take_readings(None);
     let fresh = STATE.with(|s| {
         s.borrow()
             .plate
@@ -559,7 +578,6 @@ fn show_now() -> Result<()> {
     if fresh {
         let old = STATE.with(|s| s.borrow_mut().plate.take());
         if let Some(p) = old {
-            super::island::plate_gone();
             p.window.close();
         }
     }
@@ -575,9 +593,7 @@ fn show_now() -> Result<()> {
         if fresh {
             let themes = STATE.with(|s| s.borrow().themes.clone());
             let plate = make(&ui, spot, laid, &themes)?;
-            let window = plate.window.clone();
             STATE.with(|s| s.borrow_mut().plate = Some(plate));
-            super::island::plate_made(&window);
         } else {
             resized(&ui, laid)?;
         }
@@ -655,63 +671,11 @@ pub fn shortcut() {
     }
 }
 
-/// The plate at rest, as the island grows from it (`04` S4).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Resting {
-    /// The plate's window, physical pixels: the plate fills it once it
-    /// is still.
-    pub rect: RECT,
-    /// Its screen's rectangle.
-    pub screen: RECT,
-    /// Physical pixels a DIP: the screen's times the overlay's size.
-    pub scale: f32,
-    pub place: Place,
-    pub template: Template,
-    /// The plate's size, DIPs (a notch's with its shoulders).
-    pub size: (f32, f32),
-    /// Its corners, DIPs.
-    pub radius: f32,
-}
-
-/// The plate at rest, while it shows.
-pub fn resting() -> Option<Resting> {
-    STATE.with(|s| {
-        let s = s.borrow();
-        let p = s.plate.as_ref()?;
-        p.window.visible().then(|| Resting {
-            rect: rect_for(&p.spot, p.size),
-            screen: p.spot.screen,
-            scale: p.spot.scale,
-            place: p.spot.place,
-            template: p.spot.template,
-            size: p.size,
-            radius: corners(p.spot.template, p.size.1),
-        })
-    })
-}
-
-/// The side of the plate the island grows from: 0 start, 0.5 middle, 1
-/// end, on each axis.
-pub fn grows_from(place: Place) -> (f32, f32) {
-    anchor(place)
-}
-
-/// The plate fades out while the island's panel covers it (`shown`
-/// false, at once) and back in `delay` seconds from now, as the panel
-/// shrinks back into it.
-pub fn fade(shown: bool, delay: f32) {
-    let moving = STATE.with(|s| s.borrow().plate.as_ref().map(|p| p.moving.clone()));
-    let Some(moving) = moving else {
-        return;
-    };
-    let done = if shown {
-        moving.opacity_after(1.0, SNAP, delay)
-    } else {
-        moving.opacity(0.0, Some(SNAP))
-    };
-    if let Err(e) = done {
-        crate::log::error("overlay", &e);
-    }
+/// Whether a plate at `spot` stands where the island does (`04` S4): at
+/// the top of its screen, in the middle or hardly beside it.
+fn in_the_island(spot: &Spot) -> bool {
+    let near = |o: i16| o.unsigned_abs() <= t::IN_ISLAND;
+    spot.offset.iter().all(|o| near(*o)) && super::island::holds(spot.screen, spot.place)
 }
 
 /// The last readings (tests).
@@ -738,54 +702,69 @@ pub fn set_mic_muted(muted: bool) {
     }
 }
 
-/// A phase of the island's focus timer ended (`04` S4): an outline of the
-/// accent round the plate shows twice and fades.
+/// A phase of the focus timer ended (`04` S4): an outline of the accent
+/// round the plate shows twice and fades; round the island when the
+/// readings sit in it or there is no plate.
 pub fn pulse() {
+    let plate = STATE.with(|s| s.borrow().plate.is_some());
+    if !plate || super::island::has_readings() {
+        super::island::pulse();
+        return;
+    }
     let made = STATE.with(|s| -> Result<()> {
         let s = s.borrow();
         let (Some(p), Some(ui)) = (s.plate.as_ref(), s.ui.upgrade()) else {
             return Ok(());
         };
-        let c = ui.compositor();
-        let (w, h) = p.size;
-        let stroke = t::PULSE_STROKE;
-        let geometry = c.CreateRoundedRectangleGeometry()?;
-        geometry.SetOffset(Vector2 {
-            X: stroke / 2.0,
-            Y: stroke / 2.0,
-        })?;
-        geometry.SetSize(Vector2 {
-            X: (w - stroke).max(0.0),
-            Y: (h - stroke).max(0.0),
-        })?;
-        let r = (corners(p.spot.template, h) - stroke / 2.0).max(0.0);
-        geometry.SetCornerRadius(Vector2 { X: r, Y: r })?;
-        let shape = c.CreateSpriteShapeWithGeometry(&geometry)?;
-        let accent = vanta_ui::tokens::accent_seen(ui.accent(), Theme::Dark);
-        shape.SetStrokeBrush(&c.CreateColorBrushWithColor(vanta_ui::surface::ui_color(accent))?)?;
-        shape.SetStrokeThickness(stroke)?;
-        let ring = c.CreateShapeVisual()?;
-        ring.SetSize(Vector2 { X: w, Y: h })?;
-        ring.Shapes()?.Append(&shape)?;
-        ring.SetOpacity(0.0)?;
-        p._holder.Children()?.InsertAtTop(&ring)?;
-        let motion = ui.motion();
-        let fade = motion.keyframes(
-            t::PULSE_FOR,
-            &[(0.0, 0.0), (0.15, 1.0), (0.45, 0.0), (0.6, 1.0), (1.0, 0.0)],
-        )?;
-        let holder = p._holder.clone();
-        let ring_in = ring.clone();
-        motion.batch(
-            || ring.StartAnimation(&windows::core::HSTRING::from("Opacity"), &fade),
-            move || {
-                let _ = holder.Children().and_then(|c| c.Remove(&ring_in));
-            },
-        )
+        outline(&ui, &p._holder, p.size, corners(p.spot.template, p.size.1))
     });
     if let Err(e) = made {
         crate::log::error("overlay", &e);
     }
+}
+
+/// The outline of [`pulse`] in `holder`, `w` by `h` with corners `radius`.
+pub(super) fn outline(
+    ui: &Ui,
+    holder: &ContainerVisual,
+    (w, h): (f32, f32),
+    radius: f32,
+) -> Result<()> {
+    let c = ui.compositor();
+    let stroke = t::PULSE_STROKE;
+    let geometry = c.CreateRoundedRectangleGeometry()?;
+    geometry.SetOffset(Vector2 {
+        X: stroke / 2.0,
+        Y: stroke / 2.0,
+    })?;
+    geometry.SetSize(Vector2 {
+        X: (w - stroke).max(0.0),
+        Y: (h - stroke).max(0.0),
+    })?;
+    let r = (radius - stroke / 2.0).max(0.0);
+    geometry.SetCornerRadius(Vector2 { X: r, Y: r })?;
+    let shape = c.CreateSpriteShapeWithGeometry(&geometry)?;
+    let accent = vanta_ui::tokens::accent_seen(ui.accent(), Theme::Dark);
+    shape.SetStrokeBrush(&c.CreateColorBrushWithColor(vanta_ui::surface::ui_color(accent))?)?;
+    shape.SetStrokeThickness(stroke)?;
+    let ring = c.CreateShapeVisual()?;
+    ring.SetSize(Vector2 { X: w, Y: h })?;
+    ring.Shapes()?.Append(&shape)?;
+    ring.SetOpacity(0.0)?;
+    holder.Children()?.InsertAtTop(&ring)?;
+    let motion = ui.motion();
+    let fade = motion.keyframes(
+        t::PULSE_FOR,
+        &[(0.0, 0.0), (0.15, 1.0), (0.45, 0.0), (0.6, 1.0), (1.0, 0.0)],
+    )?;
+    let holder = holder.clone();
+    let ring_in = ring.clone();
+    motion.batch(
+        || ring.StartAnimation(&windows::core::HSTRING::from("Opacity"), &fade),
+        move || {
+            let _ = holder.Children().and_then(|c| c.Remove(&ring_in));
+        },
+    )
 }
 
 /// What a game's self-test learns (`04` S5.6): a game whose frames go
@@ -830,7 +809,7 @@ fn pointer_held() -> bool {
 
 /// The time as Windows' clock shows it: 24-hour or 12-hour with the
 /// locale's AM or PM.
-fn clock_now() -> String {
+pub(super) fn clock_now() -> String {
     let n = super::clock::now();
     if super::clock::windows_h24() {
         format!("{:02}:{:02}", n.hour, n.minute)
@@ -1524,7 +1503,7 @@ fn resized(ui: &Rc<Ui>, laid: Laid) -> Result<()> {
         if cuts(p.spot.place, from, new) {
             p.fading.opacity(0.0, None)?;
             p.fading
-                .opacity_after(1.0, POP, reaches(MOVE, CONTENT_AT))?;
+                .opacity_after(1.0, POP, reaches(MOVE, t::CONTENT_AT))?;
         }
         // The window as large as both while the plate moves, then the
         // plate's.
@@ -1724,7 +1703,7 @@ fn shoulder_outline(right: bool, bottom: bool, h: f32) -> Result<ID2D1Geometry> 
 }
 
 /// Paints `laid` (DIPs) at `scale` physical pixels a DIP.
-fn paint(dc: &ID2D1DeviceContext, laid: &Laid, text: &Text, scale: f32) -> Result<()> {
+pub(super) fn paint(dc: &ID2D1DeviceContext, laid: &Laid, text: &Text, scale: f32) -> Result<()> {
     let rtl = crate::i18n::is_arabic();
     for mark in &laid.marks {
         match mark {
@@ -1939,8 +1918,8 @@ mod tests {
         assert!(cuts(Place::Left, (100.0, 40.0), (100.0, 60.0)));
         assert!(!cuts(Place::Top, (160.0, 30.0), (100.0, 30.0)));
         // They come back once 60 % of the way is done: within the move.
-        let at = reaches(MOVE, CONTENT_AT);
-        assert!(at > 0.0 && at < 1.0 && MOVE.progress(at) >= CONTENT_AT);
+        let at = reaches(MOVE, t::CONTENT_AT);
+        assert!(at > 0.0 && at < 1.0 && MOVE.progress(at) >= t::CONTENT_AT);
     }
 
     #[test]

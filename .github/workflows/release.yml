@@ -96,14 +96,16 @@ jobs:
           [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
           $notes = (cargo xtask release-notes $env:RELEASE_VERSION) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw "cargo xtask release-notes failed ($LASTEXITCODE)." }
-          # The page also says how to check the download; the app's own
-          # copy of the notes (latest.json) does not need it.
+          # The app's update sheet shows the highlights in its own language.
+          $app = (cargo xtask release-notes $env:RELEASE_VERSION --app) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "cargo xtask release-notes --app failed ($LASTEXITCODE)." }
+          # The page also says how to check the download.
           $page = "$notes`n`n### Checksum`n`n``$name```n`nSHA-256: ``$hash```n`nCheck it with ``Get-FileHash $name -Algorithm SHA256``."
           $page | Out-File release-notes.md -Encoding UTF8NoBOM
 
           [ordered]@{
             version   = $env:RELEASE_VERSION
-            notes     = $notes
+            notes     = $app
             pub_date  = (Get-Date -AsUTC -Format "yyyy-MM-ddTHH:mm:ssZ")
             platforms = [ordered]@{
               "windows-x86_64" = [ordered]@{

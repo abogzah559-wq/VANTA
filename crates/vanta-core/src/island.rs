@@ -1,7 +1,7 @@
-//! The island's choices (`04` S4): the overlay's plate at rest, a panel of
-//! pages when it opens. Whether it is on is `Settings::island_enabled`
-//! (0.1.0's, kept); it works only while the overlay is on. Its shortcut is
-//! `Settings::shortcuts.island`.
+//! The island's choices (`04` S4): a pill at the top of the main screen that
+//! opens into a panel of pages. Whether it is on is
+//! `Settings::island_enabled` (0.1.0's, kept); it stands by itself, whether
+//! the overlay is on or off. Its shortcut is `Settings::shortcuts.island`.
 //!
 //! Also the focus timer, which the widgets panel shows, and its phases.
 
@@ -15,12 +15,16 @@ use crate::bar_look::Glass;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Page {
-    NowPlaying,
+    /// What plays (up to 0.2.5 it was called "now playing").
+    #[serde(alias = "now-playing")]
+    Music,
+    /// The voice channel the user is in, and their direct messages.
+    Discord,
 }
 
 impl Page {
     /// Every page, in the order they come in.
-    pub const ALL: [Page; 1] = [Page::NowPlaying];
+    pub const ALL: [Page; 2] = [Page::Music, Page::Discord];
 }
 
 /// A page and whether the panel shows it.
@@ -34,7 +38,7 @@ pub struct PageChoice {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Trigger {
-    /// The pointer resting on the plate for [`HOVER_INTENT`].
+    /// The pointer resting on the pill for [`HOVER_INTENT`].
     #[default]
     Hover,
     Click,
@@ -42,10 +46,10 @@ pub enum Trigger {
     Shortcut,
 }
 
-/// How long the pointer rests on the plate before it opens (`04`).
+/// How long the pointer rests on the pill before it opens (`04`).
 pub const HOVER_INTENT: Duration = Duration::from_millis(150);
 
-/// The panel's size.
+/// The island's size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Size {
@@ -56,7 +60,7 @@ pub enum Size {
 }
 
 impl Size {
-    /// The panel at this size, times its medium one: `02`'s caption, body
+    /// The island at this size, times its medium one: `02`'s caption, body
     /// and title line heights (16, 20, 24) to the body's.
     pub fn factor(self) -> f32 {
         match self {
@@ -67,9 +71,35 @@ impl Size {
     }
 }
 
-/// The corners' radii the island may take: `02`'s radius tokens, `r.xl`
-/// (the island's) by default.
-pub const RADII: [u8; 5] = [6, 10, 14, 20, 28];
+/// The language the island speaks, whatever the rest of VANTA does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Language {
+    #[default]
+    English,
+    Arabic,
+}
+
+/// What the island needs to know of Discord. What it signs in with is not
+/// here: that is kept in Windows' Credential Manager.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Discord {
+    /// The Client ID of the user's own Discord application; empty until
+    /// they gave it. Anyone may know it: it is no secret.
+    pub client_id: String,
+    /// A direct message drops from the island.
+    pub messages: bool,
+}
+
+impl Default for Discord {
+    fn default() -> Self {
+        Self {
+            client_id: String::new(),
+            messages: true,
+        }
+    }
+}
 
 /// The focus timer's phases, minutes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,17 +131,20 @@ pub struct Island {
     pub first: Page,
     pub trigger: Trigger,
     pub size: Size,
-    /// The panel: solid black or one of the glass looks.
-    pub material: Glass,
-    /// Its corners, DIPs: one of [`RADII`].
-    pub radius: u8,
-    /// It opens over a game the way it does elsewhere; otherwise there
-    /// only the shortcut opens it.
+    /// What it is made of. Up to 0.2.5 there was a `material` too, black by
+    /// default, and its corners: both went with that shape.
+    pub glass: Glass,
+    /// Gone while there is nothing but the time to show.
+    pub hide_idle: bool,
+    /// It stays over a game and opens there the way it does elsewhere;
+    /// otherwise there only the shortcut opens it.
     pub in_games: bool,
+    pub language: Language,
+    pub discord: Discord,
     pub focus: FocusTimes,
 }
 
-/// The choices of the pages there are; up to 0.2.4 there were more.
+/// The choices of the pages there are; up to 0.2.4 there were others.
 fn known_pages<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<PageChoice>, D::Error> {
     let all = Vec::<serde_json::Value>::deserialize(d)?;
     let known = all.into_iter().map(serde_json::from_value);
@@ -121,7 +154,7 @@ fn known_pages<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<PageChoice>, D::Er
 /// A page there is; the first one for one that went.
 fn known_page<'de, D: Deserializer<'de>>(d: D) -> Result<Page, D::Error> {
     let name = serde_json::Value::deserialize(d)?;
-    Ok(serde_json::from_value(name).unwrap_or(Page::NowPlaying))
+    Ok(serde_json::from_value(name).unwrap_or(Page::Music))
 }
 
 impl Default for Island {
@@ -131,12 +164,14 @@ impl Default for Island {
                 .iter()
                 .map(|&page| PageChoice { page, on: true })
                 .collect(),
-            first: Page::NowPlaying,
+            first: Page::Music,
             trigger: Trigger::default(),
             size: Size::default(),
-            material: Glass::Solid,
-            radius: 28,
+            glass: Glass::Smoked,
+            hide_idle: false,
             in_games: false,
+            language: Language::default(),
+            discord: Discord::default(),
             focus: FocusTimes::default(),
         }
     }
@@ -155,7 +190,8 @@ impl Island {
         }
     }
 
-    /// Every page once, in the saved order, those missing at the end.
+    /// Every page once, in the saved order; one the file does not name (it
+    /// is from before that page) is shown, at the end.
     pub fn mended(&self) -> Vec<PageChoice> {
         let mut out: Vec<PageChoice> = Vec::new();
         for c in &self.pages {
@@ -165,7 +201,7 @@ impl Island {
         }
         for page in Page::ALL {
             if !out.iter().any(|o| o.page == page) {
-                out.push(PageChoice { page, on: false });
+                out.push(PageChoice { page, on: true });
             }
         }
         out
@@ -179,6 +215,16 @@ impl Island {
         } else {
             shown[0]
         }
+    }
+
+    /// The page it opens on now that `has` says which have something to
+    /// show: [`Island::opens_on`], unless only the other one has.
+    pub fn opens_on_what_has(&self, has: impl Fn(Page) -> bool) -> Page {
+        let own = self.opens_on();
+        if has(own) {
+            return own;
+        }
+        self.shown().into_iter().find(|&p| has(p)).unwrap_or(own)
     }
 
     /// Shows or hides `page` (the last page shown stays).
@@ -204,14 +250,11 @@ impl Island {
         self.pages = pages;
     }
 
-    /// The radius, one of [`RADII`] (the nearest).
-    pub fn radius(&self) -> f32 {
-        let r = RADII
-            .iter()
-            .min_by_key(|&&r| r.abs_diff(self.radius))
-            .copied()
-            .unwrap_or(28);
-        f32::from(r)
+    /// The Client ID of the user's Discord application, when the island is
+    /// to speak with Discord.
+    pub fn discord_id(&self) -> Option<&str> {
+        let id = self.discord.client_id.trim();
+        (!id.is_empty() && self.shown().contains(&Page::Discord)).then_some(id)
     }
 }
 
@@ -352,34 +395,53 @@ mod tests {
         for page in Page::ALL {
             i.set_on(page, false);
         }
-        assert_eq!(i.shown().len(), 1);
-        assert_eq!(i.opens_on(), i.shown()[0]);
+        assert_eq!(i.shown(), [Page::Discord]);
+        assert_eq!(i.opens_on(), Page::Discord);
         // A file that repeated a page, or lost them all, is mended.
         let c = PageChoice {
-            page: Page::NowPlaying,
+            page: Page::Discord,
             on: true,
         };
-        for pages in [vec![c, c], Vec::new()] {
-            i.pages = pages;
-            assert_eq!(i.mended().len(), Page::ALL.len());
-            assert_eq!(i.shown(), [Page::NowPlaying]);
-        }
+        i.pages = vec![c, c];
+        assert_eq!(i.shown(), [Page::Discord, Page::Music]);
+        i.pages = Vec::new();
+        assert_eq!(i.shown(), Page::ALL);
+    }
+
+    #[test]
+    fn the_pages_keep_the_order_they_are_put_in() {
+        let mut i = Island::default();
+        i.move_page(Page::Discord, 0);
+        assert_eq!(i.shown(), [Page::Discord, Page::Music]);
+        i.first = Page::Music;
+        assert_eq!(i.opens_on(), Page::Music);
+        // A call and no music: the call, as the pill shows.
+        let only = |page| move |p| p == page;
+        assert_eq!(i.opens_on_what_has(only(Page::Discord)), Page::Discord);
+        assert_eq!(i.opens_on_what_has(only(Page::Music)), Page::Music);
+        assert_eq!(i.opens_on_what_has(|_| true), Page::Music);
+        assert_eq!(i.opens_on_what_has(|_| false), Page::Music);
+        i.set_on(Page::Discord, false);
+        assert_eq!(i.opens_on_what_has(only(Page::Discord)), Page::Music);
+        i.set_on(Page::Discord, true);
+        i.set_on(Page::Music, false);
+        assert_eq!(i.opens_on(), Page::Discord);
     }
 
     /// The pages up to 0.2.4 had are left out of a file that still names
-    /// them, and nothing else of it is lost.
+    /// them, what was "now playing" is Music, the page that came since is
+    /// shown, and nothing else of it is lost.
     #[test]
     fn a_file_with_the_pages_that_went_is_read() {
-        let text = r#"{"pages":[{"page":"todo","on":true},{"page":"now-playing","on":true},
+        let text = r#"{"pages":[{"page":"todo","on":true},{"page":"now-playing","on":false},
             {"page":"mixer","on":false},{"page":"system","on":true}],"first":"focus",
-            "trigger":"click","radius":14,"in_games":true,"focus":{"focus":50,"rest":10}}"#;
+            "trigger":"click","radius":14,"material":"solid","in_games":true,
+            "focus":{"focus":50,"rest":10}}"#;
         let i: Island = serde_json::from_str(text).unwrap();
-        assert_eq!(i.shown(), [Page::NowPlaying]);
-        assert_eq!(i.opens_on(), Page::NowPlaying);
-        assert_eq!(
-            (i.trigger, i.radius, i.in_games),
-            (Trigger::Click, 14, true)
-        );
+        assert_eq!(i.shown(), [Page::Discord]);
+        assert_eq!(i.first, Page::Music);
+        assert_eq!((i.trigger, i.in_games), (Trigger::Click, true));
+        assert_eq!((i.glass, i.language), (Glass::Smoked, Language::English));
         assert_eq!((i.focus.focus, i.focus.rest), (50, 10));
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("vanta-settings.json");
@@ -390,13 +452,13 @@ mod tests {
     }
 
     #[test]
-    fn its_corners_are_one_of_02_s_radii() {
+    fn discord_is_asked_only_once_it_has_an_application_and_a_page() {
         let mut i = Island::default();
-        assert_eq!(i.radius(), 28.0);
-        i.radius = 13;
-        assert_eq!(i.radius(), 14.0);
-        i.radius = 0;
-        assert_eq!(i.radius(), 6.0);
+        assert_eq!(i.discord_id(), None);
+        i.discord.client_id = " 123 ".to_owned();
+        assert_eq!(i.discord_id(), Some("123"));
+        i.set_on(Page::Discord, false);
+        assert_eq!(i.discord_id(), None);
     }
 
     #[test]

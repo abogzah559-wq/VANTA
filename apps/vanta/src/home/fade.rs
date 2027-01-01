@@ -53,8 +53,11 @@ pub fn last() -> Option<(Duration, usize)> {
 pub fn surfaces() -> Vec<RECT> {
     let mut windows = super::bar::windows();
     windows.extend(super::overlay::window());
-    windows.extend(super::island::panel_window());
     let mut rects: Vec<RECT> = windows.iter().filter_map(shown_rect).collect();
+    // Its window is as large as its largest panel.
+    if super::island::shows() {
+        rects.extend(super::island::place());
+    }
     rects.extend(super::clock_free::standing());
     rects.retain(|r| r.right > r.left && r.bottom > r.top);
     rects

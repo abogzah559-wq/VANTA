@@ -28,6 +28,8 @@ pub mod copy_files;
 pub mod desktop_click;
 pub mod desktop_copy;
 pub mod desktop_icons;
+#[cfg(windows)]
+pub mod discord;
 pub mod display_control;
 pub mod driver;
 pub mod elevated;

@@ -21,6 +21,7 @@
 #![allow(unsafe_code)]
 
 use std::{
+    cell::Cell,
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
         mpsc::{self, Receiver, SyncSender},
@@ -53,6 +54,19 @@ const TRACK: u8 = 2;
 const PLAYBACK: u8 = 4;
 const TIMELINE: u8 = 8;
 const TIMEOUT: Duration = Duration::from_secs(3);
+
+/// The artwork's longest edge, pixels: sharp at 62 DIPs on a screen at
+/// 300 %, and the largest file read for it (a browser hands over every
+/// cover as a PNG).
+const ARTWORK: u32 = 256;
+const ARTWORK_BYTES: u64 = 8 * 1024 * 1024;
+
+/// A player says where it went after a seek a moment later: until then, and
+/// no longer than this, the place asked for holds.
+const SEEK_HOLDS: Duration = Duration::from_millis(1500);
+
+/// So near to it, the player is where it was asked to go.
+const SEEK_NEAR: Duration = Duration::from_secs(2);
 
 /// A local monotonic anchor, advanced without querying the player on each tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +160,18 @@ impl Timeline {
         self.duration == other.duration && self.seek == other.seek
     }
 
+    /// This timeline `since` a seek to `target`: the player may still say
+    /// where it was before it, and the thumb would jump back there.
+    fn after_seek(mut self, target: Duration, since: Duration) -> Self {
+        let now = target
+            .saturating_add(since.mul_f64(self.rate.max(0.0)))
+            .min(self.duration);
+        if since < SEEK_HOLDS && self.position.abs_diff(now) > SEEK_NEAR {
+            self.position = now;
+        }
+        self
+    }
+
     /// Local drag feedback only; the authoritative player snapshot replaces it.
     #[must_use]
     pub fn preview(mut self, fraction: f64) -> Self {
@@ -198,13 +224,19 @@ pub struct Track {
     pub previous: bool,
     pub toggle: bool,
     pub next: bool,
-    /// The track's artwork, at most 128 pixels on its long edge, square
+    /// The track's artwork, at most 256 pixels on its long edge, square
     /// corners.
     pub artwork: Option<Arc<IconImage>>,
     /// Only while [`Watch::show_progress`] is on, and when the player gives
     /// a finite one.
     pub timeline: Option<Timeline>,
+    /// Whether the player says how long it is, also while its place is not
+    /// followed.
+    pub lasts: bool,
 }
+
+/// A second in Windows' 100 ns.
+const SECOND: i64 = 10_000_000;
 
 /// A media session: an app that tells Windows what it plays.
 #[derive(Clone, Debug, PartialEq)]
@@ -244,6 +276,7 @@ impl Track {
             previous: true,
             toggle: true,
             next: true,
+            lasts: end >= SECOND,
             timeline: Timeline::new(0, end, ticks(at), Duration::ZERO, 0.0).map(|t| Timeline {
                 seek: SeekRange::new(0, end, 0, end),
                 ..t
@@ -341,7 +374,7 @@ fn read_artwork(thumbnail: IRandomAccessStreamReference) -> Option<Arc<IconImage
         complete_with_timeout(thumbnail.OpenReadAsync().ok()?, Duration::from_millis(400))?;
     let size = stream.Size().ok()?;
     // Reject oversized streams before allocating or asking Windows to decode.
-    if size == 0 || size > 2 * 1024 * 1024 {
+    if size == 0 || size > ARTWORK_BYTES {
         return None;
     }
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
@@ -354,7 +387,7 @@ fn read_artwork(thumbnail: IRandomAccessStreamReference) -> Option<Arc<IconImage
     }
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes).ok()?;
-    imagery::decode(&bytes, 128, 16_000_000).map(Arc::new)
+    imagery::decode(&bytes, ARTWORK, 16_000_000).map(Arc::new)
 }
 
 #[derive(Clone)]
@@ -606,6 +639,39 @@ fn source_icon(id: &str) -> Option<Arc<IconImage>> {
         .map(Arc::new)
 }
 
+/// What a player says of its track.
+#[derive(Clone, Default)]
+struct Item {
+    title: String,
+    artist: String,
+    album: String,
+    artwork: Option<Arc<IconImage>>,
+}
+
+impl Item {
+    /// Takes what the player says now; whether it is another track. The
+    /// same one said again (players do, when its picture comes late) stays
+    /// the same: a drag or a seek under way is not dropped, a picture it
+    /// has is not taken away, and an equal one is not drawn again.
+    fn take(&mut self, mut new: Self) -> bool {
+        let same = (&self.title, &self.artist, &self.album)
+            == (&new.title, &new.artist, &new.album)
+            && !self.title.is_empty();
+        if same {
+            let equal = match (&self.artwork, &new.artwork) {
+                (Some(a), Some(b)) => a == b,
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            if equal {
+                new.artwork = self.artwork.take();
+            }
+        }
+        *self = new;
+        !same
+    }
+}
+
 /// A media session being watched.
 struct Current {
     session: Session,
@@ -617,10 +683,14 @@ struct Current {
     track_event: Option<i64>,
     playback_event: Option<i64>,
     timeline_event: Option<i64>,
-    title: String,
-    artist: String,
-    artwork: Option<Arc<IconImage>>,
+    item: Item,
     needs_track: bool,
+    /// Whether it played when last looked at, and when it was seen to go
+    /// on: some say no new place then, only the one before the pause.
+    played: Option<bool>,
+    resumed: Option<Instant>,
+    /// The place of the last seek it took, and when.
+    sought: Cell<Option<(Duration, Instant)>>,
 }
 
 impl Current {
@@ -669,35 +739,48 @@ impl Current {
             track_event,
             playback_event,
             timeline_event: None,
-            title: String::new(),
-            artist: String::new(),
-            artwork: None,
+            item: Item::default(),
             needs_track: true,
+            played: None,
+            resumed: None,
+            sought: Cell::new(None),
         }
     }
 
-    fn update_track(&mut self) {
+    /// Reads the track; whether it is another one.
+    fn update_track(&mut self) -> bool {
         // A failed read belongs to this metadata change, not to the previous
         // song. Never pair yesterday's title/artist with the current session.
-        self.title.clear();
-        self.artist.clear();
-        self.artwork = None;
+        let mut new = Item::default();
         if let Some(properties) = self
             .session
             .TryGetMediaPropertiesAsync()
             .ok()
             .and_then(complete)
         {
-            self.title = properties
-                .Title()
-                .map(|value| value.to_string_lossy())
-                .unwrap_or_default();
-            self.artist = properties
-                .Artist()
-                .map(|value| value.to_string_lossy())
-                .unwrap_or_default();
-            self.artwork = properties.Thumbnail().ok().and_then(read_artwork);
+            let text = |value: windows::core::Result<windows::core::HSTRING>| {
+                value.map(|v| v.to_string_lossy()).unwrap_or_default()
+            };
+            new = Item {
+                title: text(properties.Title()),
+                artist: text(properties.Artist()),
+                album: text(properties.AlbumTitle()),
+                artwork: properties.Thumbnail().ok().and_then(read_artwork),
+            };
         }
+        let other = self.item.take(new);
+        if other {
+            self.sought.set(None);
+        }
+        other
+    }
+
+    /// It plays now, or not: when it goes on after a pause is remembered.
+    fn plays(&mut self, playing: bool) {
+        if playing && self.played == Some(false) {
+            self.resumed = Some(Instant::now());
+        }
+        self.played = Some(playing);
     }
 
     fn watch_timeline(&mut self, enabled: bool, events: &Events) {
@@ -725,6 +808,12 @@ impl Current {
         }
         let playing = matches!(status, Status::Playing | Status::Changing);
         let controls = info.Controls().ok()?;
+        let lasts = self.session.GetTimelineProperties().is_ok_and(|t| {
+            let at = |t: windows::core::Result<windows::Foundation::TimeSpan>| {
+                t.map(|t| t.Duration).unwrap_or_default()
+            };
+            at(t.EndTime()) - at(t.StartTime()) >= SECOND
+        });
         let timeline = progress
             .then(|| {
                 let timeline = self.session.GetTimelineProperties().ok()?;
@@ -743,9 +832,13 @@ impl Current {
                     timeline
                         .LastUpdatedTime()
                         .map(|time| timeline_age(time.UniversalTime, SystemTime::now()))
-                        .unwrap_or_default(),
+                        .unwrap_or_default()
+                        .min(self.resumed.map_or(Duration::MAX, |at| at.elapsed())),
                     rate,
                 )?;
+                if let Some((target, at)) = self.sought.get() {
+                    result = result.after_seek(target, at.elapsed());
+                }
                 if status != Status::Changing
                     && controls.IsPlaybackPositionEnabled().unwrap_or(false)
                 {
@@ -763,11 +856,12 @@ impl Current {
             generation,
             player: self.choice.id,
             players: Vec::new(),
-            title: self.title.clone(),
-            artist: self.artist.clone(),
-            artwork: self.artwork.clone(),
+            title: self.item.title.clone(),
+            artist: self.item.artist.clone(),
+            artwork: self.item.artwork.clone(),
             playing,
             timeline,
+            lasts,
             previous: controls.IsPreviousEnabled().unwrap_or(false),
             next: controls.IsNextEnabled().unwrap_or(false),
             toggle: controls.IsPlayPauseToggleEnabled().unwrap_or(false)
@@ -822,22 +916,28 @@ impl Current {
                 return None;
             }
             let timeline = self.session.GetTimelineProperties().ok()?;
-            SeekRange::new(
+            let range = SeekRange::new(
                 timeline.StartTime().ok()?.Duration,
                 timeline.EndTime().ok()?.Duration,
                 timeline.MinSeekTime().ok()?.Duration,
                 timeline.MaxSeekTime().ok()?.Duration,
-            )?
-            .position(fraction)
+            )?;
+            range.position(fraction).map(|to| (to, to - range.start))
         })();
-        position
-            .and_then(|position| {
-                self.session
-                    .TryChangePlaybackPositionAsync(position)
-                    .ok()
-                    .and_then(complete)
-            })
-            .unwrap_or(false)
+        let Some((position, from_start)) = position else {
+            return false;
+        };
+        let taken = self
+            .session
+            .TryChangePlaybackPositionAsync(position)
+            .ok()
+            .and_then(complete)
+            .unwrap_or(false);
+        if taken {
+            let to = Duration::from_secs_f64(from_start.max(0) as f64 / 10_000_000.0);
+            self.sought.set(Some((to, Instant::now())));
+        }
+        taken
     }
 }
 
@@ -929,6 +1029,7 @@ fn run(
                     .GetPlaybackInfo()
                     .and_then(|info| info.PlaybackStatus())
                     .ok();
+                player.plays(status == Some(Status::Playing));
                 player.choice.observe(
                     matches!(
                         status,
@@ -976,9 +1077,11 @@ fn run(
             .find(|player| Some(player.choice.id) == selected);
         if let Some(active) = &mut current {
             if switched || active.needs_track {
-                generation = generation.wrapping_add(1);
-                active.update_track();
+                let other = active.update_track();
                 active.needs_track = false;
+                if switched || other {
+                    generation = generation.wrapping_add(1);
+                }
             }
         }
         let latest = current
@@ -1254,6 +1357,61 @@ mod tests {
         Ok(())
     }
 
+    /// The same song said twice (its picture came late) is the same one: a
+    /// seek under way is still for it, and its picture stays.
+    #[test]
+    fn a_track_said_again_is_the_same_track() {
+        let picture = |shade: u8| {
+            Some(Arc::new(IconImage {
+                width: 1,
+                height: 1,
+                bgra: vec![shade; 4],
+            }))
+        };
+        let song = |title: &str, artwork| Item {
+            title: title.into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            artwork,
+        };
+        let mut item = Item::default();
+        assert!(item.take(song("One", None)));
+        assert!(!item.take(song("One", picture(1))), "only its picture came");
+        let drawn = item.artwork.clone().unwrap();
+        // The same picture again, then none: what is drawn stays.
+        for again in [picture(1), None] {
+            assert!(!item.take(song("One", again)));
+            assert!(Arc::ptr_eq(item.artwork.as_ref().unwrap(), &drawn));
+        }
+        assert!(!item.take(song("One", picture(2))));
+        assert!(!Arc::ptr_eq(item.artwork.as_ref().unwrap(), &drawn));
+        // Another song never keeps this one's picture.
+        assert!(item.take(song("Two", None)));
+        assert!(item.artwork.is_none());
+        // Nothing said twice is not one song.
+        assert!(item.take(Item::default()) && item.take(Item::default()));
+    }
+
+    /// After a seek the thumb stays where it was let go while the player
+    /// still says the old place, and no longer.
+    #[test]
+    fn a_seek_holds_until_the_player_says_where_it_is() -> TestResult {
+        let second = 10_000_000;
+        let at = |position: i64| {
+            Timeline::new(0, 200 * second, position * second, Duration::ZERO, 1.0).ok_or("timeline")
+        };
+        let to = Duration::from_secs(120);
+        let soon = Duration::from_millis(500);
+        let held = at(30)?.after_seek(to, soon);
+        assert_eq!(held.position, Duration::from_millis(120_500));
+        // The player is there, or nearly: what it says counts.
+        assert_eq!(at(121)?.after_seek(to, soon).position.as_secs(), 121);
+        // It never went there.
+        let late = at(33)?.after_seek(to, SEEK_HOLDS);
+        assert_eq!(late.position.as_secs(), 33);
+        Ok(())
+    }
+
     #[test]
     fn paused_live_and_invalid_timelines_do_not_invent_progress() -> TestResult {
         let paused = Timeline::new(0, 900_000_000, 150_000_000, Duration::from_secs(300), 0.0)
@@ -1403,7 +1561,7 @@ mod tests {
                 }
                 current.watch_timeline(false, &events);
                 assert!(current.timeline_event.is_none());
-                if let Some(image) = &current.artwork {
+                if let Some(image) = &current.item.artwork {
                     assert!(image.width <= 128 && image.height <= 128);
                     eprintln!("Windows media artwork: {}x{}", image.width, image.height);
                 } else {

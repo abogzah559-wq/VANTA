@@ -18,8 +18,8 @@ use vanta::home::App;
 use vanta::home::{island, overlay, theme};
 use vanta_core::overlay::{Metric, Overlay, Place, Template};
 
-/// The data folder: the overlay on as an island at the top, the island
-/// on, the theme `current`, the samples the tests use among the user's. Its name has a space, a `#` and Arabic
+/// The data folder: the overlay on as an island at the top left, the
+/// island on, the theme `current`, the samples the tests use among the user's. Its name has a space, a `#` and Arabic
 /// letters, as a user's folder may: the loop is played from a file in it.
 fn data(current: Option<&str>) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("themes data #1 بيانات");
@@ -32,7 +32,7 @@ fn data(current: Option<&str>) -> PathBuf {
     s.overlay_enabled = true;
     s.overlay = Overlay {
         template: Template::Island,
-        place: Place::Top,
+        place: Place::TopLeft,
         metrics: vec![Metric::Cpu, Metric::Ram],
         ..Overlay::default()
     };
@@ -66,10 +66,11 @@ fn a_theme_cross_fades_and_its_video_plays_only_while_the_island_is_open() {
             .is_some_and(|w| w.visible())),
         "no plate"
     );
-    // The plate shows the theme's still; nothing plays while it rests.
+    // The plate and the pill show the theme's still; nothing plays while
+    // they rest.
     let p = theme::probe();
     assert_eq!(p.theme.as_deref(), Some("cobalt"));
-    assert_eq!(p.showing, 1, "{p:?}");
+    assert_eq!(p.showing, 2, "{p:?}");
     assert_eq!(p.playing, 0, "{p:?}");
     turn_until(&app, Duration::from_millis(500), || false);
     assert_eq!(theme::probe().playing, 0);
@@ -98,7 +99,7 @@ fn a_theme_cross_fades_and_its_video_plays_only_while_the_island_is_open() {
     // The loop fills the panel: no band above or below it (a video drawn
     // into a surface of another shape is letterboxed). Cobalt is blue.
     turn_until(&app, Duration::from_millis(400), || false);
-    let shot = common::capture(island::panel_window().unwrap().hwnd().unwrap(), true).unwrap();
+    let shot = common::capture(island::window().unwrap().hwnd().unwrap(), true).unwrap();
     let x = shot.width * 3 / 4;
     let lit = |y: i32| shot.rgb(x, y).iter().any(|&c| c > 10);
     let top = (0..shot.height).find(|&y| lit(y)).unwrap();
@@ -119,9 +120,9 @@ fn a_theme_cross_fades_and_its_video_plays_only_while_the_island_is_open() {
 
     // Closed, the player goes with the panel.
     island::shortcut();
-    let panel = island::panel_window().unwrap();
-    assert!(turn_until(&app, Duration::from_secs(2), || !panel.visible()));
-    assert_eq!(theme::probe().playing, 0);
+    assert!(turn_until(&app, Duration::from_secs(2), || {
+        theme::probe().playing == 0
+    }));
 
     // Another theme cross-fades in 240 ms.
     data(Some("ember"));
@@ -146,63 +147,6 @@ fn a_theme_cross_fades_and_its_video_plays_only_while_the_island_is_open() {
     app.end();
 }
 
-/// The open island's scrim is the plate's colour, made for the panel as it
-/// grows from the plate at rest: when the plate grows (more readings) and
-/// the panel stays the same, the scrim follows the plate's new size.
-#[test]
-fn the_open_island_s_scrim_follows_its_resting_plate() {
-    let _only = common::exclusive();
-    let dir = data(Some("ember"));
-    App::start(no_options(), Duration::from_millis(200)).unwrap();
-    let app = App::running().unwrap();
-    app.follow_overlay();
-    assert!(
-        turn_until(&app, Duration::from_secs(10), || overlay::window()
-            .is_some_and(|w| w.visible())),
-        "no plate"
-    );
-    let rest = || {
-        theme::probe()
-            .sizes
-            .into_iter()
-            .find(|(p, _)| *p == theme::Place::Island)
-            .map(|(_, s)| s[0])
-    };
-    let width = || overlay::window().map(|w| w.size().0);
-    let toggle = |open: bool| {
-        island::shortcut();
-        assert_eq!(island::is_open(), open);
-        if !open {
-            let panel = island::panel_window().unwrap();
-            assert!(turn_until(&app, Duration::from_secs(2), || !panel.visible()));
-        }
-    };
-    toggle(true);
-    let before = rest().expect("the panel's backing");
-    // It grows from the plate in the plate's colour.
-    let scrims = theme::probe().scrims;
-    let of = |place| scrims.iter().find(|(p, _)| *p == place).map(|(_, c)| *c);
-    assert!(of(theme::Place::Island).is_some());
-    assert_eq!(of(theme::Place::Island), of(theme::Place::Plate));
-    toggle(false);
-    // Two readings more: a wider plate, the same panel.
-    let plate = width();
-    let mut s = vanta_core::settings::load_settings(&dir);
-    s.overlay.metrics = vec![Metric::Cpu, Metric::Gpu, Metric::Ram, Metric::Clock];
-    vanta_core::settings::persist_settings(&dir, &s).unwrap();
-    app.follow_overlay();
-    assert!(
-        turn_until(&app, Duration::from_secs(5), || width() != plate),
-        "the plate kept its size"
-    );
-    turn_until(&app, Duration::from_millis(600), || false);
-    toggle(true);
-    let after = rest().unwrap();
-    assert!(after.0 > before.0 + 20.0, "{before:?} then {after:?}");
-    toggle(false);
-    app.end();
-}
-
 /// Windows' high contrast shows no theme: the plate takes the system's
 /// colours, and the theme comes back when it ends; a UI made again (the
 /// overlay off, then on) is watched as the first was.
@@ -211,7 +155,11 @@ fn high_contrast_shows_no_theme() {
     use vanta::home::overlay_face::colours;
     use vanta_ui::glass::State;
     let _only = common::exclusive();
-    data(Some("ember"));
+    let dir = data(Some("ember"));
+    // The overlay alone: the UI goes with it.
+    let mut s = vanta_core::settings::load_settings(&dir);
+    s.island_enabled = false;
+    vanta_core::settings::persist_settings(&dir, &s).unwrap();
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     for round in 0..2 {
@@ -324,9 +272,9 @@ fn the_themes_pictured() {
     for id in &ids {
         let name = id.clone().unwrap_or_else(|| "none".into());
         for (what, o) in [
-            ("island", plate(Template::Island, Place::Top)),
-            ("notch", plate(Template::Notch, Place::Top)),
-            ("bar", plate(Template::Bar, Place::Top)),
+            ("island", plate(Template::Island, Place::TopLeft)),
+            ("notch", plate(Template::Notch, Place::Left)),
+            ("bar", plate(Template::Bar, Place::Bottom)),
         ] {
             set(id.as_deref(), o);
             app.follow_overlay();
@@ -352,7 +300,7 @@ fn the_themes_pictured() {
             if what == "island" {
                 island::shortcut();
                 turn_until(&app, Duration::from_millis(1500), || false);
-                if let Some(panel) = island::panel_window() {
+                if let Some(panel) = island::window() {
                     save(
                         common::capture(panel.hwnd().unwrap(), true).unwrap(),
                         &format!("{name}-open"),

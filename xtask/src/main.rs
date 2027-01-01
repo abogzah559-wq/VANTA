@@ -70,7 +70,7 @@ fn main() {
             eprintln!("  check-build — the release build is fit to ship: all files, no DLL outside Windows, sizes");
             eprintln!("  update-key — print the update signing public key (TZT_RIG_UPDATE_KEY)");
             eprintln!("  sign-update <latest.json> — sign the installer entry of a manifest");
-            eprintln!("  release-notes <version> — a release's text: its highlights and its section of CHANGELOG.md");
+            eprintln!("  release-notes <version> [--app] — a release's text: its highlights and its section of CHANGELOG.md (--app: for the app's update sheet, in Arabic too)");
             eprintln!("  measure    — what VANTA's processes cost the PC (CPU, wake-ups, memory, GPU, disk)");
             eprintln!("  measure --frames [--run <program>...] — whether what moves on screen keeps the display's refresh");
             eprintln!("  i18n-check — the strings in locales/: same keys and values in every language, all used");

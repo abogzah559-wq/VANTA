@@ -39,7 +39,8 @@ time.
 A six-hour run of the recorder with a replay on the drive held 171 to 175 MB.
 
 In a virtual machine with Windows 11, the bar with its clock and the weather
-took 0.03 %, 5.3 wake-ups and 26 MB.
+took 0.03 %, 5.3 wake-ups and 26 MB. There 0.3.0, as it is installed and with
+the island showing the time, took 0.01 % and 21 MB over three minutes.
 
 On a gaming PC with an i5-14400F, an RTX 4070 SUPER and three screens, two
 minutes each, by its owner, with the build of a day before the release:

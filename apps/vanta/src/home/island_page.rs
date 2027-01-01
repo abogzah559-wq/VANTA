@@ -2,18 +2,16 @@
 //! [`super::island`]) under a stage that shows its open panel over a frame
 //! of a game ([`super::island_stage`]).
 //!
-//! The switch; what opens it; how it looks; the theme it wears
-//! ([`super::theme_picker`]).
-//! While the overlay is off, whose plate the island opens from, a banner
-//! over them turns it on. A rail beside the stage goes to each (`02` §8).
-//! A change is saved at once and the island follows.
+//! The switch; its pages, their order and the one it opens on; what opens
+//! it; how it looks; the Discord it speaks with
+//! ([`super::island_discord`]); the theme it wears
+//! ([`super::theme_picker`]). A rail beside the stage goes to each (`02`
+//! §8). A change is saved at once and the island follows.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
-use std::time::Duration;
 
-use vanta_core::island::{Island, Size, Trigger, RADII};
-use vanta_core::overlay::Template;
+use vanta_core::island::{Island, Language, Page, Size, Trigger};
 use vanta_core::settings::Settings;
 use vanta_core::shortcut::Action;
 use vanta_ui::layout::{Align, Kind, NodeId, Props, Stack};
@@ -25,11 +23,12 @@ use vanta_ui::widgets::frame::{SettingGroup, SettingRow, Trailing};
 use vanta_ui::widgets::label::Label;
 use vanta_ui::widgets::pick::Segmented;
 use vanta_ui::widgets::select::Select;
-use vanta_ui::widgets::status::{Banner, Tone};
 use vanta_ui::widgets::Widget;
 use windows::core::Result;
 
 use super::aesthetics_look::{index_of, names, GLASSES};
+use super::island_discord::Controls as Discord;
+use super::island_pages::page_name;
 use super::island_stage::Shown as Stage;
 use super::options::Index;
 use super::page::Frame;
@@ -52,26 +51,29 @@ const SIZES: [(Size, &str); 3] = [
     (Size::Large, "Large"),
 ];
 
-const CAPTION_TRIGGER: &str = "On the overlay, or with its key.";
-const CAPTION_IN_GAMES: &str = "When off, only its key opens it over a game.";
-const CAPTION_KEY_ONLY: &str = "Its key opens it in games too.";
-const CAPTION_SIZE: &str = "How large it opens.";
+/// Each language by its own name, in either one.
+const LANGUAGES: [(Language, &str); 2] = [
+    (Language::English, "English"),
+    (Language::Arabic, "العربية"),
+];
+
 const CAPTION_MATERIAL: &str = "What lies behind its pages.";
-const CAPTION_CORNERS: &str = "How round its corners are.";
 
 /// The page's controls, set again from the settings after each change.
 struct Controls {
     stage: Stage,
-    /// Whether the page was made with the overlay on: without the banner.
-    overlay_on: bool,
     row: SettingRow,
     on: Toggle,
+    pages: [Toggle; 2],
+    order: Segmented,
+    first: Segmented,
     trigger: Segmented,
-    in_games: (SettingRow, Toggle),
+    hide_idle: Toggle,
+    in_games: Toggle,
     size: Segmented,
     material: (SettingRow, Select),
-    corners: Segmented,
-    ui: Weak<vanta_ui::Ui>,
+    language: Segmented,
+    discord: Discord,
 }
 
 thread_local! {
@@ -87,7 +89,7 @@ fn shown() -> Option<Rc<Controls>> {
     SHOWN.with(|s| s.borrow().upgrade())
 }
 
-fn saved() -> Settings {
+pub(super) fn saved() -> Settings {
     vanta_core::paths::data_dir()
         .map(|d| vanta_core::settings::load_settings(&d))
         .unwrap_or_default()
@@ -109,36 +111,32 @@ fn save_all(change: impl FnOnce(&mut Settings)) {
     shown_again();
 }
 
-fn save(change: impl FnOnce(&mut Island)) {
+pub(super) fn save(change: impl FnOnce(&mut Island)) {
     save_all(|s| change(&mut s.island));
 }
 
-/// The page shows what is saved again (its own change, the overlay's, a
-/// kit's).
+/// The page shows what is saved again (its own change, a kit's).
 pub fn shown_again() {
-    let Some(c) = shown() else {
-        return;
-    };
-    let s = saved();
-    if let Err(e) = c.show(&s) {
-        log(&e);
-    }
-    // The banner comes and goes with the overlay.
-    if c.overlay_on != s.overlay_enabled {
-        later(|| {
-            if let Some(window) = super::App::running().and_then(|a| a.settings()) {
-                window.again(PAGE);
-            }
-        });
+    if let Some(c) = shown() {
+        if let Err(e) = c.show(&saved()) {
+            log(&e);
+        }
     }
 }
 
-/// Runs `f` once what runs now is done.
-fn later(f: impl FnOnce() + 'static) {
-    if let Some(ui) = shown().and_then(|c| c.ui.upgrade()) {
-        if let Err(e) = ui.after(Duration::ZERO, f) {
+/// The page shows how the island stands with Discord now.
+pub fn discord_changed() {
+    if let Some(c) = shown() {
+        if let Err(e) = c.discord.show(&saved()) {
             log(&e);
         }
+    }
+}
+
+/// Runs `f` on the page's Discord while it is built.
+pub(super) fn with_discord(f: impl FnOnce(&Discord)) {
+    if let Some(c) = shown() {
+        f(&c.discord);
     }
 }
 
@@ -163,25 +161,31 @@ impl Controls {
         let island = &s.island;
         self.stage.show(s)?;
         self.on.set_on(s.island_enabled)?;
-        self.on.set_enabled(s.overlay_enabled)?;
         self.row.set_text(tr(PAGE), Some(&about(s)))?;
 
+        let all = island.mended();
+        let several = island.shown().len() > 1;
+        for (toggle, page) in self.pages.iter().zip(Page::ALL) {
+            let on = all.iter().any(|c| c.page == page && c.on);
+            toggle.set_on(on)?;
+            // The last one shown stays.
+            toggle.set_enabled(several || !on)?;
+        }
+        self.order.select(at(all[0].page))?;
+        self.first.select(at(island.opens_on()))?;
+        for i in 0..Page::ALL.len() {
+            self.order.set_enabled(i, several)?;
+            self.first.set_enabled(i, several)?;
+        }
+
         self.trigger.select(index_of(&TRIGGERS, island.trigger))?;
-        let keyed = island.trigger == Trigger::Shortcut;
-        let (row, toggle) = &self.in_games;
-        toggle.set_on(island.in_games)?;
-        toggle.set_enabled(!keyed)?;
-        let says = if keyed {
-            CAPTION_KEY_ONLY
-        } else {
-            CAPTION_IN_GAMES
-        };
-        row.set_text(tr("Opens in games"), Some(tr(says)))?;
+        self.hide_idle.set_on(island.hide_idle)?;
+        self.in_games.set_on(island.in_games)?;
 
         self.size.select(index_of(&SIZES, island.size))?;
         let themed = s.themes.current.is_some();
         let (row, material) = &self.material;
-        material.set_chosen(Some(index_of(&GLASSES, island.material)))?;
+        material.set_chosen(Some(index_of(&GLASSES, island.glass)))?;
         material.set_enabled(!themed)?;
         let says = if themed {
             super::overlay_page::CAPTION_THEMED
@@ -189,17 +193,15 @@ impl Controls {
             CAPTION_MATERIAL
         };
         row.set_text(tr("Material"), Some(tr(says)))?;
-        self.corners.select(corner(island))?;
-        Ok(())
+        self.language
+            .select(index_of(&LANGUAGES, island.language))?;
+        self.discord.show(s)
     }
 }
 
-/// Which of [`RADII`] the island has.
-fn corner(island: &Island) -> usize {
-    RADII
-        .iter()
-        .position(|r| f32::from(*r) == island.radius())
-        .unwrap_or(RADII.len() - 1)
+/// Where `page` is among the pages there are.
+fn at(page: Page) -> usize {
+    Page::ALL.iter().position(|p| *p == page).unwrap_or(0)
 }
 
 /// The page's options, for the settings window.
@@ -214,7 +216,7 @@ pub fn content() -> Content {
 }
 
 /// The window's index and the page's place in it.
-struct Spots<'a> {
+pub(super) struct Spots<'a> {
     page: usize,
     frame: &'a Frame,
     index: &'a mut Index<Spot>,
@@ -223,7 +225,7 @@ struct Spots<'a> {
 }
 
 impl Spots<'_> {
-    fn add(&mut self, name: &str, row: NodeId, control: NodeId) {
+    pub(super) fn add(&mut self, name: &str, row: NodeId, control: NodeId) {
         self.index.add(
             name,
             arabic(name),
@@ -254,7 +256,7 @@ impl Spots<'_> {
     }
 
     /// A row that ends in `control`.
-    fn control(
+    pub(super) fn control(
         &mut self,
         b: &mut Builder,
         name: &'static str,
@@ -265,7 +267,7 @@ impl Spots<'_> {
     }
 
     /// A row with a switch, on or off.
-    fn switch(
+    pub(super) fn switch(
         &mut self,
         b: &mut Builder,
         name: &'static str,
@@ -277,6 +279,24 @@ impl Spots<'_> {
         let node = toggle.node();
         let row = self.row(b, name, caption, Trailing::Toggle(toggle.clone()), node)?;
         Ok((row, toggle))
+    }
+
+    /// A row with a choice among `words`, each already in the user's
+    /// language.
+    fn choice(
+        &mut self,
+        b: &mut Builder,
+        name: &'static str,
+        caption: &str,
+        words: &[&str],
+        on_change: impl Fn(usize) + 'static,
+    ) -> Result<(SettingRow, Segmented)> {
+        let cx = Rc::clone(b.cx());
+        let choice = Segmented::new(&cx, b.tree(), tr(name), words, 0)?;
+        choice.on_change(on_change);
+        let row = self.control(b, name, caption, choice.node())?;
+        b.live(choice.clone());
+        Ok((row, choice))
     }
 
     /// A column of the page.
@@ -294,7 +314,7 @@ impl Spots<'_> {
 
     /// A column of the page under the heading `title`, which the rail goes
     /// to.
-    fn section(&mut self, b: &mut Builder, title: &'static str) -> NodeId {
+    pub(super) fn section(&mut self, b: &mut Builder, title: &'static str) -> NodeId {
         let cx = Rc::clone(b.cx());
         let column = self.column(b);
         let heading = Label::new(&cx, b.tree(), tr(title), Style::TITLE, TEXT_PRIMARY).heading();
@@ -306,7 +326,12 @@ impl Spots<'_> {
 }
 
 /// Shows `rows` as the card `name` in `column`.
-fn group(b: &mut Builder, column: NodeId, name: &str, rows: Vec<SettingRow>) -> Result<()> {
+pub(super) fn group(
+    b: &mut Builder,
+    column: NodeId,
+    name: &str,
+    rows: Vec<SettingRow>,
+) -> Result<()> {
     let cx = Rc::clone(b.cx());
     let group = SettingGroup::new(&cx, b.tree(), tr(name), rows)?;
     b.tree().append(column, group.node());
@@ -328,30 +353,105 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
 
     // The switch: its own name is heading enough.
     let column = spots.column(b);
-    if !s.overlay_enabled {
-        let banner = Banner::new(
-            &cx,
-            b.tree(),
-            Tone::Info,
-            tr("The island opens from the overlay, which is off now."),
-            Some(tr("Turn on the overlay")),
-        )?;
-        if let Some(action) = banner.action() {
-            action.on_invoke(turn_on);
-        }
-        b.tree().append(column, banner.node());
-        b.live(banner);
-    } else if let Some(why) = only_in_games(&s) {
-        let banner = Banner::new(&cx, b.tree(), Tone::Info, tr(why), None)?;
-        b.tree().append(column, banner.node());
-        b.still(banner);
-    }
     let (row, on) = spots.switch(b, PAGE, &about(&s), s.island_enabled)?;
     on.on_change(|on| save_all(|s| s.island_enabled = on));
     group(b, column, PAGE, vec![row.clone()])?;
 
-    let (trigger, in_games) = opening(b, &s, &mut spots)?;
-    let (size, material, corners) = look(b, &s, &mut spots)?;
+    // Its pages.
+    let column = spots.section(b, "Pages");
+    let (music, music_on) = spots.switch(b, "Music", tr("What plays, and its buttons."), true)?;
+    let (talk, talk_on) = spots.switch(
+        b,
+        "Discord",
+        tr("Your call and your direct messages."),
+        true,
+    )?;
+    let pages = [music_on, talk_on];
+    for (toggle, page) in pages.iter().zip(Page::ALL) {
+        toggle.on_change(move |on| save(|i| i.set_on(page, on)));
+    }
+    let words = Page::ALL.map(|p| tr(page_name(p)));
+    let (order_row, order) = spots.choice(
+        b,
+        "First in the row",
+        tr("The order of its tabs."),
+        &words,
+        |i| save(|x| x.move_page(Page::ALL[i], 0)),
+    )?;
+    let (first_row, first) = spots.choice(
+        b,
+        "Opens on",
+        tr("The page in front when it opens, if it has something to show."),
+        &words,
+        |i| save(|x| x.first = Page::ALL[i]),
+    )?;
+    group(b, column, "Pages", vec![music, talk, order_row, first_row])?;
+
+    // What opens it, and when it is there.
+    let column = spots.section(b, "Behaviour");
+    let words = TRIGGERS.map(|(_, n)| tr(n));
+    let (trigger_row, trigger) = spots.choice(
+        b,
+        "How it opens",
+        tr("At the top of the main screen, or with its key."),
+        &words,
+        |i| save(|x| x.trigger = TRIGGERS[i].0),
+    )?;
+    let (idle_row, hide_idle) = spots.switch(
+        b,
+        "Hide when idle",
+        tr("Not there while it has only the time to show."),
+        false,
+    )?;
+    hide_idle.on_change(|on| save(|i| i.hide_idle = on));
+    let (games_row, in_games) = spots.switch(
+        b,
+        "Show in games",
+        tr("When off, only its key opens it over a game."),
+        false,
+    )?;
+    in_games.on_change(|on| save(|i| i.in_games = on));
+    group(
+        b,
+        column,
+        "Behaviour",
+        vec![trigger_row, idle_row, games_row],
+    )?;
+
+    // How it looks, and the language it speaks.
+    let column = spots.section(b, "Look");
+    let words = SIZES.map(|(_, n)| tr(n));
+    let (size_row, size) = spots.choice(b, "Size", tr("How large it is."), &words, |i| {
+        save(|x| x.size = SIZES[i].0);
+    })?;
+    let layer = b.layer().clone();
+    let material = Select::new(
+        &cx,
+        &layer,
+        b.tree(),
+        tr("Material"),
+        &names(&GLASSES),
+        None,
+    )?;
+    material.on_change(|i| save(|x| x.glass = GLASSES[i.min(GLASSES.len() - 1)].0));
+    let material_row = spots.control(b, "Material", tr(CAPTION_MATERIAL), material.node())?;
+    b.live(material.clone());
+    let words = LANGUAGES.map(|(_, n)| n);
+    let (language_row, language) = spots.choice(
+        b,
+        "Island language",
+        tr("Its own, whatever VANTA's is."),
+        &words,
+        |i| save(|x| x.language = LANGUAGES[i].0),
+    )?;
+    group(
+        b,
+        column,
+        "Look",
+        vec![size_row, material_row.clone(), language_row],
+    )?;
+
+    let discord = Discord::build(b, &mut spots, &s)?;
 
     // What it wears, as every other surface does.
     let column = spots.section(b, "Theme");
@@ -362,121 +462,21 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
 
     let controls = Rc::new(Controls {
         stage,
-        overlay_on: s.overlay_enabled,
         row,
         on,
+        pages,
+        order,
+        first,
         trigger,
+        hide_idle,
         in_games,
         size,
-        material,
-        corners,
-        ui: Rc::downgrade(&cx.ui),
+        material: (material_row, material),
+        language,
+        discord,
     });
     controls.show(&s)?;
     SHOWN.with(|s| *s.borrow_mut() = Rc::downgrade(&controls));
     b.keep(controls);
     Ok(())
-}
-
-/// Why the island opens only over a game now: it grows from the overlay,
-/// which shows only then.
-fn only_in_games(s: &Settings) -> Option<&'static str> {
-    if s.overlay.in_games_only {
-        Some("The island opens from the overlay, which is set to show only in games.")
-    } else if s.overlay.template == Template::Minimal {
-        Some("The island opens from the overlay, whose Minimal shape shows only in games.")
-    } else {
-        None
-    }
-}
-
-/// Turns the overlay on, which the island needs.
-fn turn_on() {
-    if let Some(app) = super::App::running() {
-        if let Err(e) = app.set_overlay(true) {
-            log(&e);
-        }
-    }
-}
-
-/// What opens it, and whether it does in games.
-fn opening(
-    b: &mut Builder,
-    s: &Settings,
-    spots: &mut Spots,
-) -> Result<(Segmented, (SettingRow, Toggle))> {
-    let cx = Rc::clone(b.cx());
-    let column = spots.section(b, "Behaviour");
-    let words = TRIGGERS.map(|(_, n)| tr(n));
-    let trigger = Segmented::new(&cx, b.tree(), tr("How it opens"), &words, 0)?;
-    trigger.on_change(|i| save(|x| x.trigger = TRIGGERS[i].0));
-    let node = trigger.node();
-    let first = spots.control(b, "How it opens", tr(CAPTION_TRIGGER), node)?;
-    let (second, in_games) =
-        spots.switch(b, "Opens in games", tr(CAPTION_IN_GAMES), s.island.in_games)?;
-    in_games.on_change(|on| save(|i| i.in_games = on));
-    group(b, column, "Behaviour", vec![first, second.clone()])?;
-    b.live(trigger.clone());
-    Ok((trigger, (second, in_games)))
-}
-
-/// How it looks: its size, its material and its corners.
-fn look(
-    b: &mut Builder,
-    s: &Settings,
-    spots: &mut Spots,
-) -> Result<(Segmented, (SettingRow, Select), Segmented)> {
-    let cx = Rc::clone(b.cx());
-    let column = spots.section(b, "Look");
-    let words = SIZES.map(|(_, n)| tr(n));
-    let size = Segmented::new(&cx, b.tree(), tr("Size"), &words, 1)?;
-    size.on_change(|i| save(|x| x.size = SIZES[i].0));
-    let node = size.node();
-    let first = spots.control(b, "Size", tr(CAPTION_SIZE), node)?;
-    let layer = b.layer().clone();
-    let material = Select::new(
-        &cx,
-        &layer,
-        b.tree(),
-        tr("Material"),
-        &names(&GLASSES),
-        None,
-    )?;
-    material.on_change(|i| save(|x| x.material = GLASSES[i.min(GLASSES.len() - 1)].0));
-    let node = material.node();
-    let second = spots.control(b, "Material", tr(CAPTION_MATERIAL), node)?;
-    let material_row = second.clone();
-    let radii = RADII.map(|r| r.to_string());
-    let words: Vec<&str> = radii.iter().map(String::as_str).collect();
-    let corners = Segmented::new(&cx, b.tree(), tr("Corners"), &words, corner(&s.island))?;
-    corners.on_change(|i| save(|x| x.radius = RADII[i]));
-    let node = corners.node();
-    let third = spots.control(b, "Corners", tr(CAPTION_CORNERS), node)?;
-    group(b, column, "Look", vec![first, second, third])?;
-    b.live(size.clone());
-    b.live(material.clone());
-    b.live(corners.clone());
-    Ok((size, (material_row, material), corners))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_corners_shown_are_the_islands_own() {
-        for (i, r) in RADII.into_iter().enumerate() {
-            let island = Island {
-                radius: r,
-                ..Island::default()
-            };
-            assert_eq!(corner(&island), i);
-        }
-        // One written by hand is the nearest offered.
-        let odd = Island {
-            radius: 18,
-            ..Island::default()
-        };
-        assert_eq!(RADII[corner(&odd)], 20);
-    }
 }

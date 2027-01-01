@@ -20,7 +20,10 @@ use vanta_core::bar_look::Glass;
 use vanta_core::overlay::{Compat, Metric, Place, Template};
 use vanta_core::settings::Settings;
 use vanta_ui::layout::{NodeId, Rect};
-use vanta_ui::widgets::{Access, Role, Widget};
+use vanta_ui::widgets::picture::{draw_pixels, Pixels};
+use vanta_ui::widgets::{Access, Drawing, Role, Widget};
+use vanta_ui::window::{Window, WindowOptions};
+use vanta_ui::Ui;
 use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE};
 
 use page_lab::*;
@@ -411,6 +414,69 @@ fn overlay_page_shots() {
         let shots = move || look_shots(&dir, language, theme);
         std::thread::spawn(shots).join().unwrap();
     }
+}
+
+/// The README's picture: the plate with the page's made-up readings in a
+/// corner of `scene.png`, which is in `VANTA_SHOTS` too.
+#[test]
+#[ignore = "the README's picture: VANTA_SHOTS=<folder>"]
+fn readme_picture() {
+    let dir = std::path::PathBuf::from(std::env::var_os("VANTA_SHOTS").expect("a folder"));
+    let _only = common::exclusive();
+    vanta::i18n::set_language("en");
+    let ui = Ui::new().unwrap();
+    let k = 1.25;
+    let size = (1400.0 / k, 875.0 / k);
+    let scene = image::open(dir.join("scene.png")).unwrap().into_rgba8();
+    let scene = image::imageops::thumbnail(&scene, 1600, 900);
+    let scene = image::imageops::crop_imm(&scene, 0, 25, 1400, 875).to_image();
+    let mut bgra = scene.into_raw();
+    for p in bgra.as_chunks_mut::<4>().0 {
+        p.swap(0, 2);
+    }
+    let scene = Pixels {
+        width: 1400,
+        height: 875,
+        bgra,
+    };
+    let window = Window::new(
+        &ui,
+        &WindowOptions {
+            title: "vanta overlay picture",
+            size,
+            position: Some(common::offscreen()),
+            quiet: true,
+            title_bar: None,
+            scale: Some(k),
+            ..WindowOptions::default()
+        },
+    )
+    .unwrap();
+    let holder = window.root();
+    let paint: vanta_ui::surface::Paint =
+        Box::new(move |dc, s| draw_pixels(dc, &scene, (0.0, 0.0, s.Width, s.Height)));
+    let _behind = Drawing::on(&ui, k, holder, size, paint).unwrap();
+    let mut s = Settings::default();
+    s.overlay.template = Template::Corner;
+    s.overlay.place = Place::TopLeft;
+    s.overlay.material = Glass::Smoked;
+    s.overlay.metrics = vec![
+        Metric::Fps,
+        Metric::Low,
+        Metric::FrameTime,
+        Metric::Cpu,
+        Metric::CpuTemp,
+        Metric::Gpu,
+        Metric::GpuTemp,
+        Metric::Vram,
+        Metric::Ram,
+    ];
+    s.overlay.scale = 150;
+    let _plate = overlay::staged_sample(&ui, holder, size, k, &s).unwrap();
+    window.show(false);
+    wait(&ui, 600);
+    let image = common::capture(window.hwnd().unwrap(), true).unwrap();
+    std::fs::write(dir.join("overlay.bmp"), image.bmp()).unwrap();
 }
 
 fn look_shots(dir: &str, language: &str, theme: &str) {

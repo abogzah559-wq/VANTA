@@ -95,4 +95,4 @@ The rules are in [STANDARDS.md](STANDARDS.md). The short version:
 | `crates/vanta-fps/`, `apps/vanta-fps/` | The frame service (`vanta-fps.exe`): the shared frame data and its reader, and the service |
 | `apps/vanta-guard/` | The guard (`vanta-guard.exe`): gives Windows back what the app held if it dies, and owns the panic-restore hotkey |
 | `xtask/` | Build, test and release tasks (`cargo xtask …`) |
-| `docs/` | Architecture, setup, release and troubleshooting notes |
+| `docs/` | Features, install, compatibility, privacy, architecture, setup, release and troubleshooting notes |

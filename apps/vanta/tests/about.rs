@@ -17,6 +17,7 @@ use std::time::Duration;
 use vanta::home::settings::SettingsWindow;
 use vanta::home::{general, general_about, pages, self_test, App};
 use vanta::i18n::{tr, trf};
+use vanta_core::island::Page;
 use vanta_core::settings::Settings;
 use vanta_ui::layout::NodeId;
 use vanta_ui::ui::Ui;
@@ -281,7 +282,7 @@ fn a_connections_switch_is_the_option_itself() {
     let lab = Lab::new("connections", |s, _| {
         s.weather.on = false;
     });
-    let [github, meteo, iconify] =
+    let [github, meteo, iconify, discord] =
         general_about::Connection::ALL.map(general_about::Connection::name);
     for c in general_about::Connection::ALL {
         for host in c.hosts() {
@@ -301,6 +302,13 @@ fn a_connections_switch_is_the_option_itself() {
     assert!(lab.stored().weather.on && lab.is_on(meteo));
     lab.press(Role::Switch, meteo, VK_SPACE);
     assert!(!lab.stored().weather.on);
+
+    // The island's page of Discord is what goes there.
+    assert!(lab.is_on(discord));
+    lab.press(Role::Switch, discord, VK_SPACE);
+    assert_eq!(lab.stored().island.shown(), [Page::Music]);
+    lab.press(Role::Switch, discord, VK_SPACE);
+    assert_eq!(lab.stored().island.shown(), [Page::Music, Page::Discord]);
 
     // The library: off, nothing is asked, and what is kept still comes.
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();

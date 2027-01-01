@@ -119,7 +119,7 @@ pub fn set_system(colours: Option<System>) -> bool {
     SYSTEM.with(|s| s.replace(colours)) != colours
 }
 
-pub(crate) const WHITE: Color = Color::rgb(0xFFFFFF);
+pub const WHITE: Color = Color::rgb(0xFFFFFF);
 pub(crate) const BLACK: Color = Color::rgb(0x000000);
 
 /// Window background.
