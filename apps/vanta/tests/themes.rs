@@ -81,7 +81,10 @@ fn a_theme_cross_fades_and_its_video_plays_only_while_the_island_is_open() {
     let p = theme::probe();
     if common::server::server() {
         eprintln!("a server plays no video: the still stays");
-        assert_eq!((p.showing, p.playing), (2, 0), "{p:?}");
+        assert_eq!(p.showing, 2, "{p:?}");
+        // Windows refuses the player at once, or it starts and never has
+        // a frame.
+        assert_eq!(p.video_shown, 0, "{p:?}");
         return;
     }
     assert_eq!((p.showing, p.playing), (2, 1), "{p:?}");
