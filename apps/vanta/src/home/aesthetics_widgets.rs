@@ -49,6 +49,8 @@ pub fn offered(kind: Kind) -> bool {
         // a screen that answers DDC/CI. The radios were switched off and
         // on here (`tests/radios.rs`).
         Kind::Usb | Kind::Brightness => false,
+        // A PC with neither Wi-Fi nor Bluetooth has nothing to switch.
+        Kind::Toggles => crate::widgets::radios::last().any(),
         _ => true,
     }
 }

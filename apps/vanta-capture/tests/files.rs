@@ -20,13 +20,18 @@ use recorder::Recorder;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use vanta_capture::codec::Codec;
 use vanta_capture::film::Form;
 use vanta_capture::movie::Movie;
 use vanta_capture::protocol::{Command, Event, Trim};
 use vanta_capture::shot::Kind;
 use vanta_capture::source::Source;
-use windows::core::{w, HSTRING};
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::core::{w, BOOL, HSTRING};
+use windows::Win32::Foundation::{COLORREF, HMODULE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -211,6 +216,145 @@ fn native_a_screenshot_needs_no_recording() {
         "{said:?}"
     );
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A window over the whole screen that has it for itself, as a game's may;
+/// for a few seconds, another colour with every picture.
+fn full_screen(long: Duration) {
+    // SAFETY: a window, a device and a swap chain of this thread, which
+    // gives the screen back before it closes them.
+    unsafe {
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            lpszClassName: w!("vanta-full-test"),
+            ..Default::default()
+        };
+        RegisterClassW(&class);
+        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let (class, name) = (w!("vanta-full-test"), w!("VANTA test"));
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST,
+            class,
+            name,
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            w,
+            h,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let desc = DXGI_SWAP_CHAIN_DESC {
+            BufferDesc: DXGI_MODE_DESC {
+                Width: w as u32,
+                Height: h as u32,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                ..Default::default()
+            },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount: 2,
+            OutputWindow: hwnd,
+            Windowed: true.into(),
+            SwapEffect: DXGI_SWAP_EFFECT_DISCARD,
+            Flags: DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH.0 as u32,
+        };
+        let (mut chain, mut device, mut ctx) = (None, None, None);
+        D3D11CreateDeviceAndSwapChain(
+            None,
+            D3D_DRIVER_TYPE_HARDWARE,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_FLAG(0),
+            None,
+            D3D11_SDK_VERSION,
+            Some(&desc),
+            Some(&mut chain),
+            Some(&mut device),
+            None,
+            Some(&mut ctx),
+        )
+        .unwrap();
+        let (chain, device, ctx) = (chain.unwrap(), device.unwrap(), ctx.unwrap());
+        let whole = chain.SetFullscreenState(true, None);
+        let _ = chain.ResizeBuffers(
+            0,
+            0,
+            0,
+            DXGI_FORMAT_UNKNOWN,
+            DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH,
+        );
+        let begun = Instant::now();
+        let mut n = 0u32;
+        while begun.elapsed() < long {
+            let mut m = MSG::default();
+            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&m);
+            }
+            let back: ID3D11Texture2D = chain.GetBuffer(0).unwrap();
+            let mut view = None;
+            device
+                .CreateRenderTargetView(&back, None, Some(&mut view))
+                .unwrap();
+            let shade = (n % 120) as f32 / 120.0;
+            ctx.ClearRenderTargetView(
+                &view.unwrap(),
+                &[0.3 + shade / 2.0, 0.4, 0.8 - shade / 2.0, 1.0],
+            );
+            let _ = chain.Present(1, DXGI_PRESENT(0));
+            n += 1;
+        }
+        let mut is = BOOL::default();
+        let _ = chain.GetFullscreenState(Some(&mut is), None);
+        let _ = chain.SetFullscreenState(false, None);
+        eprintln!(
+            "the screen for itself: {whole:?}, at the end {}, {n} pictures",
+            is.as_bool()
+        );
+        let _ = DestroyWindow(hwnd);
+    }
+}
+
+/// Every file is looked at once it is saved (`win::prove`): those of each
+/// codec, of a picture that moves and one that stands still, and over a
+/// game that has the screen for itself are right.
+#[test]
+#[ignore = "opens windows, one over the whole screen for some seconds; needs an encoder"]
+fn native_what_is_saved_is_right() {
+    start();
+    let window = Moving::new();
+    let check = |mut r: Recorder, what: &str| {
+        r.say(&Command::Save(None));
+        let path = r.wait(|e| match e {
+            Event::Saved(p) => Some(p.clone()),
+            _ => None,
+        });
+        let proof = vanta_capture::win::prove(&path, Some(15));
+        eprintln!("{what}: {}", proof.lines().join("; "));
+        assert_eq!(proof.faults(), [], "{what}");
+        // And the recorder thinks the same.
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!r.said(|e| matches!(e, Event::Wrong(..))), "{what}");
+    };
+    for codec in Codec::ALL {
+        let r = Recorder::new(|o| {
+            o.source = window.source();
+            o.video.codec = codec;
+        });
+        std::thread::sleep(Duration::from_secs(18));
+        let made = r.runs;
+        check(r, &format!("{codec:?} asked for, {made:?}"));
+    }
+    let r = Recorder::new(|o| o.source = Source::Screen(String::new()));
+    std::thread::sleep(Duration::from_secs(2));
+    full_screen(Duration::from_secs(8));
+    std::thread::sleep(Duration::from_secs(1));
+    check(r, "over the whole screen");
 }
 
 /// The recorder is ended in the middle of a recording, as a crash or no

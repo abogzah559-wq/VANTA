@@ -47,6 +47,9 @@ const CAPTION_10: &str =
 /// What the bar's Search, Task View and Widgets switches do.
 const BUTTON_CAPTION: &str = "On the VANTA bar while Windows' taskbar settings show it.";
 
+/// The Start button's switch's.
+const START_CAPTION: &str = "Without it, the Windows key still opens Start.";
+
 /// The Widgets switch's caption while a policy turns Windows' widgets off.
 const WIDGETS_BARRED: &str = "Your organisation's policy turns Windows' widgets off on this PC.";
 
@@ -60,12 +63,17 @@ const EDIT_CAPTION: &str =
 /// What floating does.
 const FLOATING_CAPTION: &str = "Away from the screen's edge, its corners rounded.";
 
+/// What the notification area's icons may do.
+const TRAY_CAPTION: &str =
+    "Every icon beside the clock, or the hidden ones behind an arrow as Windows has them.";
+
 /// Where Position puts the bar.
 const POSITION_CAPTION: &str = "Along the screen's bottom or top edge.";
 
 /// One of the bar's buttons with a switch of its own.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Button {
+    Start,
     Search,
     TaskView,
     Widgets,
@@ -78,6 +86,7 @@ fn set_button(which: Button, on: bool) {
     };
     let mut s = vanta_core::settings::load_settings(&dir);
     match which {
+        Button::Start => s.bar_start = on,
         Button::Search => s.bar_search = on,
         Button::TaskView => s.bar_task_view = on,
         Button::Widgets => s.bar_widgets = on,
@@ -86,6 +95,26 @@ fn set_button(which: Button, on: bool) {
         super::toasts::unsaved("aesthetics", &e);
     }
     super::bar_system::switched();
+}
+
+/// Saves a change of the bar's notification area; the bar follows.
+fn set_tray(change: impl FnOnce(&mut vanta_core::settings::Settings)) {
+    let Some(dir) = vanta_core::paths::data_dir() else {
+        return;
+    };
+    let mut s = vanta_core::settings::load_settings(&dir);
+    change(&mut s);
+    if let Err(e) = vanta_core::settings::persist_settings(&dir, &s) {
+        super::toasts::unsaved("aesthetics", &e);
+    }
+    super::bar_system::switched();
+}
+
+/// The bar's hidden icons stay behind an arrow, or every icon stands on
+/// the bar; the page's control follows.
+pub fn tray_behind_an_arrow(arrow: bool) {
+    set_tray(|s| s.bar_tray_arrow = arrow);
+    shown_again();
 }
 
 /// Saves a change of the bar's layout; the bars, the preview and the rows
@@ -110,6 +139,7 @@ struct Laid {
     preset: Select,
     floating: Toggle,
     place: Segmented,
+    tray: Segmented,
 }
 
 thread_local! {
@@ -125,12 +155,14 @@ pub fn shown_again() {
     ) else {
         return;
     };
-    let layout = Layout::from_settings(&vanta_core::settings::load_settings(&dir));
+    let saved = vanta_core::settings::load_settings(&dir);
+    let layout = Layout::from_settings(&saved);
     let done = laid
         .preset
         .set_chosen(Preset::ALL.into_iter().position(|p| p == layout.preset))
         .and_then(|()| laid.floating.set_on(layout.floating))
-        .and_then(|()| laid.place.select(usize::from(layout.top)));
+        .and_then(|()| laid.place.select(usize::from(layout.top)))
+        .and_then(|()| laid.tray.select(usize::from(saved.bar_tray_arrow)));
     if let Err(e) = done {
         crate::log::error("aesthetics", &e);
     }
@@ -279,6 +311,7 @@ fn taskbar(
         // out while a policy turns them off.
         let widgets = vanta_shell::status::widgets_allowed();
         for (name, on, which) in [
+            ("Start button", saved.bar_start, Button::Start),
             ("Search", saved.bar_search, Button::Search),
             ("Task view", saved.bar_task_view, Button::TaskView),
             ("Windows' widgets", saved.bar_widgets, Button::Widgets),
@@ -293,10 +326,10 @@ fn taskbar(
                 toggle.set_enabled(false)?;
             }
             let control = toggle.node();
-            let caption = if barred {
-                WIDGETS_BARRED
-            } else {
-                BUTTON_CAPTION
+            let caption = match which {
+                _ if barred => WIDGETS_BARRED,
+                Button::Start => START_CAPTION,
+                _ => BUTTON_CAPTION,
             };
             let row = SettingRow::new(
                 &cx,
@@ -307,6 +340,34 @@ fn taskbar(
                 Trailing::Toggle(toggle),
             )?;
             spots.push((name, row.node(), control));
+            rows.push(row);
+        }
+        // The notification area's icons: all of them on the bar, or as
+        // Windows' taskbar has them.
+        let tray = Segmented::new(
+            &cx,
+            b.tree(),
+            tr("Tray icons"),
+            &[tr("Side by side"), tr("Behind an arrow")],
+            usize::from(saved.bar_tray_arrow),
+        )?;
+        tray.on_change(|i| set_tray(|s| s.bar_tray_arrow = i == 1));
+        let tray_size = Segmented::new(
+            &cx,
+            b.tree(),
+            tr("Tray icon size"),
+            &[tr("Small"), tr("Large")],
+            usize::from(saved.bar_tray_large),
+        )?;
+        tray_size.on_change(|i| set_tray(|s| s.bar_tray_large = i == 1));
+        for (name, caption, control) in [
+            ("Tray icons", Some(TRAY_CAPTION), &tray),
+            ("Tray icon size", None, &tray_size),
+        ] {
+            let trailing = Trailing::Control(control.node());
+            let row = SettingRow::new(&cx, b.tree(), None, tr(name), caption.map(tr), trailing)?
+                .wrap(b.tree());
+            spots.push((name, row.node(), control.node()));
             rows.push(row);
         }
         // The bar's layout (`04` S1.7).
@@ -387,12 +448,15 @@ fn taskbar(
             preset: select.clone(),
             floating,
             place: place.clone(),
+            tray: tray.clone(),
         });
         LAID.with(|l| *l.borrow_mut() = Rc::downgrade(&laid));
         b.keep(laid);
         b.live(select);
         b.live(edit);
         b.live(place);
+        b.live(tray);
+        b.live(tray_size);
         for (name, row, control) in spots {
             index.add(
                 name,

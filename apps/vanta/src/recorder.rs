@@ -603,7 +603,7 @@ impl Recorder {
             }
             Event::Encoders(_) | Event::Webcam(..) | Event::Inside(_) => return,
             Event::Trimmed(..) | Event::Tested(_) => return,
-            Event::Mended(_) | Event::Missing(..) | Event::NotOver(_) => {}
+            Event::Mended(_) | Event::Missing(..) | Event::NotOver(_) | Event::Wrong(..) => {}
         }
         if !run.records {
             self.auto = None;

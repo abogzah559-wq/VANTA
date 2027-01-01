@@ -13,7 +13,10 @@
 use std::sync::Mutex;
 
 use vanta_core::shortcut::{windows_use, Action, Mods, Shortcut, Shortcuts, PANIC};
+use vanta_ui::icon::Icon;
 use vanta_ui::widgets::hotkey::{Cap, Hotkey, MOUSE_4, MOUSE_5};
+use vanta_ui::widgets::status::Tone;
+use vanta_ui::widgets::toast::Message;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VK_TO_CHAR};
 
 use crate::i18n::{tr, trf};
@@ -325,6 +328,88 @@ pub fn refused(action: Action) -> bool {
     super::App::running().is_some_and(|app| app.refused(id))
 }
 
+/// Tries those again that another program held: it may have ended.
+pub(super) fn try_again() {
+    let s = now();
+    for action in SHOWN.into_iter().filter(|a| refused(*a)) {
+        let freed = with_fake(|f| {
+            let free = s.get(action).is_none_or(|c| !f.taken.contains(&c));
+            if free {
+                f.refused.retain(|a| *a != action);
+            }
+        });
+        if freed.is_none() {
+            if let (Some(app), Some(id)) = (super::App::running(), id(action)) {
+                app.hold(id, s.get(action));
+            }
+        }
+    }
+}
+
+/// Those of `s` that another program holds, as [`refused`] says.
+fn held(s: &Shortcuts) -> Vec<(Action, Shortcut)> {
+    let refused = SHOWN.into_iter().filter(|a| refused(*a));
+    refused.filter_map(|a| Some((a, s.get(a)?))).collect()
+}
+
+/// What to say of the shortcuts another program holds, when there is one
+/// the user was not told of (`told`): the first of them, and the toast. It
+/// has a button that opens its page.
+pub fn message(held: &[(Action, Shortcut)], told: &[String]) -> Option<(Action, Message)> {
+    let (action, chord) = held.iter().find(|(_, c)| !told.contains(&c.to_string()))?;
+    let (title, line) = if held.len() == 1 {
+        let chord = caps(*chord).join("+");
+        (
+            tr("A shortcut doesn't work"),
+            trf("Another program has {}.", &[&chord]),
+        )
+    } else {
+        (
+            tr("Some shortcuts don't work"),
+            trf("Another program has {} of them.", &[&held.len()]),
+        )
+    };
+    let message = Message::new(Icon::Keyboard, title, line).tone(Tone::Warn);
+    Some((*action, message.action(tr("Open"))))
+}
+
+/// VANTA has started and holds its shortcuts: says once which of them it
+/// could not have.
+pub(super) fn tell(app: &std::rc::Rc<super::App>) {
+    let Some(dir) = vanta_core::paths::data_dir() else {
+        return;
+    };
+    let mut s = vanta_core::settings::load_settings(&dir);
+    let held = held(&s.shortcuts);
+    for (action, chord) in &held {
+        crate::log::info(&format!("{chord} ({action:?}) is held by another program"));
+    }
+    let said = message(&held, &s.shortcuts_told);
+    // One that is free again is told of again, once it is held.
+    let now: Vec<String> = held.iter().map(|(_, c)| c.to_string()).collect();
+    if now != s.shortcuts_told {
+        s.shortcuts_told = now;
+        if let Err(e) = vanta_core::settings::persist_settings(&dir, &s) {
+            crate::log::error("the shortcuts told of", &e);
+        }
+    }
+    let Some((action, message)) = said else {
+        return;
+    };
+    let shows = || {
+        let show = move || {
+            let shown = super::App::running().map(|a| a.show_option(title(action), "Shortcuts"));
+            if let Some(Err(e)) = shown {
+                crate::log::error("shortcuts", &e);
+            }
+        };
+        super::toasts::show_with(&app.for_a_window()?, message, show)
+    };
+    if let Err(e) = shows() {
+        crate::log::error("shortcuts", &e);
+    }
+}
+
 /// The shortcuts as the settings have them.
 pub fn now() -> Shortcuts {
     vanta_core::paths::data_dir()
@@ -432,6 +517,35 @@ mod tests {
 
     fn chord(text: &str) -> Shortcut {
         Shortcut::parse(text).unwrap()
+    }
+
+    /// NVIDIA's overlay has five of VANTA's keys: that was said in the log.
+    #[test]
+    fn what_another_program_holds_is_said_once() {
+        crate::i18n::set_language("en");
+        let one = [(Action::RecordVideo, chord("Alt+F9"))];
+        let two = [one[0], (Action::Screenshot, chord("Alt+F1"))];
+        let told = |all: &[&str]| all.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+        assert!(message(&[], &[]).is_none());
+        let (action, m) = message(&one, &[]).unwrap();
+        assert_eq!(action, Action::RecordVideo);
+        assert_eq!(m.line, "Another program has Alt+F9.");
+        assert!(message(&one, &told(&["Alt+F9"])).is_none());
+        // Another one since.
+        let (action, m) = message(&two, &told(&["Alt+F9"])).unwrap();
+        assert_eq!(action, Action::Screenshot);
+        assert_eq!(m.line, "Another program has 2 of them.");
+        assert!(message(&two, &told(&["Alt+F1", "Alt+F9"])).is_none());
+        for language in ["ar", "en"] {
+            crate::i18n::set_language(language);
+            for held in [&one[..], &two] {
+                let (_, m) = message(held, &[]).unwrap();
+                assert_eq!(super::super::toasts::cut(&m), None);
+                // What it does: "Show" is a list's name in Arabic.
+                let does = if language == "ar" { "فتح" } else { "Open" };
+                assert_eq!(m.action.as_deref(), Some(does));
+            }
+        }
     }
 
     #[test]

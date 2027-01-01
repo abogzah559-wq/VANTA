@@ -26,7 +26,7 @@ use vanta_core::conflicts::Feature;
 use vanta_core::ledger::{self, Change, Entry, Ledger};
 use vanta_core::tweaks::{self, catalog, Chip, Restart, Risk, Tweak};
 use vanta_ui::icon::Icon;
-use vanta_ui::layout::{Align, Insets, Kind, Leaf, NodeId, Props, Size, Stack, Tree};
+use vanta_ui::layout::{Align, Insets, Kind, NodeId, Props, Size, Stack, Tree};
 use vanta_ui::text::Style;
 use vanta_ui::tokens::widget::{BUTTON_SMALL, DIALOG_MAX, LABEL_GAP, MARK, RING_SMALL};
 use vanta_ui::tokens::{space, TEXT_PRIMARY, TEXT_SECONDARY};
@@ -46,7 +46,7 @@ use windows::core::Result as WinResult;
 
 use super::extras;
 use super::options::{fold, Index};
-use super::page::Frame;
+use super::page::{columns, over_all, Frame};
 use super::pages;
 use super::settings::{Content, Making, Spot};
 use crate::i18n::{arabic, tr, trn};
@@ -741,7 +741,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         start(&ui, Vec::new(), false);
     }
     let column = b.tree().add(
-        Kind::Stack(Stack::column().gap(GROUP_GAP)),
+        columns(GROUP_GAP),
         Props {
             align: Some((Align::Stretch, Align::Start)),
             ..Props::default()
@@ -757,6 +757,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
             ..Props::default()
         },
     );
+    over_all(b.tree(), head);
     b.tree().append(column, head);
     let line = b.tree().add(
         Kind::Stack(Stack::row().gap(space::SCALE[2]).align(Align::Center)),
@@ -771,12 +772,11 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     let props = b.tree().props(search.node());
     b.tree()
         .set_props(search.node(), Props { flex: 1.0, ..props });
-    b.tree().append(line, search.node());
-    // The buttons at the line's end, over the switches' column.
-    let gap = b
-        .tree()
-        .add(Kind::Leaf(Leaf::Fixed(Size::ZERO)), Props::flex(1.0));
-    b.tree().append(line, gap);
+    // The field has the room the buttons leave and uses what it can of it:
+    // they are at the line's end, over the switches' column.
+    let room = b.tree().add(Kind::Stack(Stack::row()), Props::flex(1.0));
+    b.tree().append(line, room);
+    b.tree().append(room, search.node());
     let left = found.as_deref().map_or(0, |f| {
         f.iter()
             .filter(|i| i.recommended && i.standing != Standing::Applied)
@@ -872,12 +872,13 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     };
 
     let list = b.tree().add(
-        Kind::Stack(Stack::column().gap(GROUP_GAP)),
+        columns(GROUP_GAP),
         Props {
             align: Some((Align::Stretch, Align::Start)),
             ..Props::default()
         },
     );
+    over_all(b.tree(), list);
     b.tree().append(column, list);
     let mut built = Vec::new();
     for chip in Chip::ALL {

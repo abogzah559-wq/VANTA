@@ -1,8 +1,7 @@
 //! The Desktop page's choices (`07` P3.1), beside the ones 0.1.0 already
 //! kept (`Settings::desktop_background`, `picture_dim`, `video_wallpaper_*`):
 //! what the desktop shows, the slideshow, the video, blur and tint; when
-//! the video pauses by itself (P3.4); how it is drawn (P3.5); the Wallpaper
-//! Engine wallpapers chosen and kept (P3.2).
+//! the video pauses by itself (P3.4); how it is drawn (P3.5).
 
 use serde::{Deserialize, Serialize};
 
@@ -14,11 +13,12 @@ use crate::settings::Settings;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Source {
+    /// A source 0.2.4 had and VANTA no longer has goes back to it.
     #[default]
+    #[serde(alias = "wallpaper-engine")]
     Picture,
     Slideshow,
     Video,
-    WallpaperEngine,
 }
 
 /// How often a slideshow moves on: Windows' own choices, milliseconds.
@@ -198,87 +198,6 @@ pub struct Desktop {
     pub pause: Option<Pause>,
     /// How the video is drawn.
     pub quality: Quality,
-    /// The Wallpaper Engine wallpapers chosen: each one's `project.json`,
-    /// the same on every screen or each screen's own (`07` P3.2).
-    pub engine: Option<DesktopBackground>,
-    /// The wallpapers kept in VANTA: My collection and the user's own
-    /// collections.
-    pub library: Library,
-}
-
-/// Wallpaper Engine wallpapers kept in VANTA, each by its id (its folder's
-/// name, [`crate::wallpaper_engine::Wallpaper::id`]); Wallpaper Engine's own
-/// files are never changed.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Library {
-    /// My collection: the wallpapers the user keeps.
-    pub mine: Vec<String>,
-    /// The user's own collections, in the order made; a wallpaper is in one
-    /// at most.
-    pub collections: Vec<Collection>,
-}
-
-/// A collection the user named.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Collection {
-    pub name: String,
-    /// The wallpapers in it, by id.
-    pub items: Vec<String>,
-}
-
-impl Library {
-    /// Whether `id` is in My collection.
-    pub fn keeps(&self, id: &str) -> bool {
-        self.mine.iter().any(|m| m == id)
-    }
-
-    /// Puts `id` in My collection or takes it out.
-    pub fn keep(&mut self, id: &str, on: bool) {
-        self.mine.retain(|m| m != id);
-        if on {
-            self.mine.push(id.to_owned());
-        }
-    }
-
-    /// The collection `id` is in.
-    pub fn collection_of(&self, id: &str) -> Option<usize> {
-        self.collections
-            .iter()
-            .position(|c| c.items.iter().any(|i| i == id))
-    }
-
-    /// Puts `id` in collection `to` (`None`: in none), out of any other.
-    pub fn put(&mut self, id: &str, to: Option<usize>) {
-        for c in &mut self.collections {
-            c.items.retain(|i| i != id);
-        }
-        if let Some(c) = to.and_then(|i| self.collections.get_mut(i)) {
-            c.items.push(id.to_owned());
-        }
-    }
-
-    /// Makes a collection named `name` (trimmed) and gives its place; one of
-    /// that name already there is given instead; `None` for no name.
-    pub fn make(&mut self, name: &str) -> Option<usize> {
-        let name = name.trim();
-        if name.is_empty() {
-            return None;
-        }
-        if let Some(i) = self
-            .collections
-            .iter()
-            .position(|c| c.name.to_lowercase() == name.to_lowercase())
-        {
-            return Some(i);
-        }
-        self.collections.push(Collection {
-            name: name.to_owned(),
-            items: Vec::new(),
-        });
-        Some(self.collections.len() - 1)
-    }
 }
 
 impl Default for Desktop {
@@ -294,8 +213,6 @@ impl Default for Desktop {
             video: None,
             pause: None,
             quality: Quality::default(),
-            engine: None,
-            library: Library::default(),
         }
     }
 }
@@ -398,17 +315,7 @@ pub fn video(s: &Settings) -> Option<DesktopBackground> {
 /// `screens` (Windows' ids): `(screen, file)`, `None` for one player on
 /// every screen (the same video, or one across them all): one decode
 /// whenever every screen shows the same file.
-///
-/// A Wallpaper Engine video wallpaper plays here too, from its own file
-/// (`07` P3.3): [`engine_video`].
 pub fn players(s: &Settings, screens: &[String]) -> Vec<(Option<String>, String)> {
-    if source(s) == Some(Source::WallpaperEngine) {
-        let each: Vec<(Option<String>, String)> = engine_choice(s, screens)
-            .into_iter()
-            .filter_map(|(id, file)| Some((id, engine_video(&file)?)))
-            .collect();
-        return one_if_same(each, screens);
-    }
     if source(s) != Some(Source::Video) {
         return Vec::new();
     }
@@ -453,69 +360,8 @@ fn one_if_same(
     }
 }
 
-/// The Wallpaper Engine wallpaper chosen for each screen (`07` P3.2):
-/// `(screen, project.json)`, `None` = every screen; nothing unless it is
-/// the source.
-pub fn engine_choice(s: &Settings, screens: &[String]) -> Vec<(Option<String>, String)> {
-    if source(s) != Some(Source::WallpaperEngine) {
-        return Vec::new();
-    }
-    let Some(e) = s.desktop.engine.as_ref() else {
-        return Vec::new();
-    };
-    if e.screens.is_empty() {
-        return if e.path.is_empty() {
-            Vec::new()
-        } else {
-            vec![(None, e.path.clone())]
-        };
-    }
-    each_screen(e, screens)
-}
-
-/// The wallpaper whose `project.json` is `file`, read from its folder.
-pub fn engine_wallpaper(file: &str) -> Option<crate::wallpaper_engine::Wallpaper> {
-    let path = std::path::Path::new(file);
-    let json = std::fs::read_to_string(path).ok()?;
-    crate::wallpaper_engine::parse_project(path.parent()?, &json)
-}
-
-/// The video VANTA plays for the Wallpaper Engine wallpaper `file`: a
-/// video one's own file, when it is there (`07` P3.3: no Wallpaper Engine
-/// needed).
-pub fn engine_video(file: &str) -> Option<String> {
-    engine_wallpaper(file)
-        .filter(|w| w.kind == "video")
-        .and_then(|w| w.media)
-}
-
-/// A file for each screen: `(screen, file)`, `None` for every screen.
-pub type OnScreens = Vec<(Option<String>, String)>;
-
-/// What Wallpaper Engine itself is to show for the settings `s` on the
-/// attached `screens`: its scene, web and application wallpapers
-/// (`(screen, project.json)`), and the screens where VANTA plays one of its
-/// video wallpapers (Wallpaper Engine's own closed there).
-pub fn engine_asks(s: &Settings, screens: &[String]) -> (OnScreens, Vec<Option<String>>) {
-    let mut shows = Vec::new();
-    let mut played = Vec::new();
-    for (screen, file) in engine_choice(s, screens) {
-        if engine_video(&file).is_some() {
-            played.push(screen);
-        } else {
-            shows.push((screen, file));
-        }
-    }
-    (shows, played)
-}
-
-/// How the player shows its video: the video's fit and the adjustments;
-/// a Wallpaper Engine video fills its screen as it is (the page offers
-/// neither for it).
+/// How the player shows its video: the video's fit and the adjustments.
 pub fn player_look(s: &Settings) -> (Fit, Adjust) {
-    if source(s) == Some(Source::WallpaperEngine) {
-        return (Fit::Fill, Adjust::default());
-    }
     (video(s).map_or(Fit::Fill, |v| v.fit), Adjust::of(s))
 }
 
@@ -664,26 +510,6 @@ mod tests {
         assert_eq!(fps_cap(0), MOST_FPS);
         assert_eq!(fps_cap(24), 24);
         assert_eq!(fps_cap(144), MOST_FPS);
-        // My collection and the user's collections, by id.
-        let mut library = Library::default();
-        library.keep("100", true);
-        library.keep("100", true);
-        assert_eq!(library.mine, ["100"]);
-        assert!(library.keeps("100"));
-        let night = library.make(" Night ").unwrap();
-        assert_eq!(library.make("night"), Some(night), "one of that name");
-        assert_eq!(library.make("  "), None);
-        let sea = library.make("Sea").unwrap();
-        library.put("100", Some(night));
-        library.put("100", Some(sea));
-        assert_eq!(library.collection_of("100"), Some(sea), "in one at most");
-        assert!(library.collections[night].items.is_empty());
-        library.put("100", None);
-        assert_eq!(library.collection_of("100"), None);
-        library.keep("100", false);
-        assert!(!library.keeps("100"));
-        let json = serde_json::to_string(&Desktop::default()).unwrap();
-        assert!(json.contains("\"library\":{\"mine\":[]"), "{json}");
         // The power-saving card is named plainly.
         assert_eq!(card_name("Intel(R) UHD Graphics"), "Intel UHD Graphics");
         assert_eq!(card_name("AMD Radeon(TM) Graphics"), "AMD Radeon Graphics");
@@ -924,64 +750,43 @@ mod tests {
     }
 
     #[test]
-    fn a_wallpaper_engine_video_plays_here_and_the_rest_go_to_it() {
-        let dir = std::env::temp_dir().join(format!("vanta-engine-asks-{}", std::process::id()));
-        let item = |id: &str, json: &str| {
-            let d = dir.join(id);
-            std::fs::create_dir_all(&d).unwrap();
-            std::fs::write(d.join("project.json"), json).unwrap();
-            d
-        };
-        let sea = item("1", r#"{"title":"Sea","type":"video","file":"sea.mp4"}"#);
-        std::fs::write(sea.join("sea.mp4"), b"video").unwrap();
-        let sea = sea.join("project.json").display().to_string();
-        let city = item("2", r#"{"title":"City","type":"scene","file":"scene.pkg"}"#)
-            .join("project.json")
-            .display()
-            .to_string();
-        let gone = item("3", r#"{"title":"Gone","type":"video","file":"gone.mp4"}"#)
-            .join("project.json")
-            .display()
-            .to_string();
+    fn the_player_shows_the_video_s_fit_and_the_adjustments() {
         let mut s = Settings::default();
-        let ids = ["one".to_owned(), "two".to_owned()];
-        s.desktop.engine = Some(picture(&sea));
-        // Not the source: nothing.
-        assert!(players(&s, &ids).is_empty());
-        assert_eq!(engine_asks(&s, &ids), (Vec::new(), Vec::new()));
-        s.desktop.source = Some(Source::WallpaperEngine);
-        let video = dir.join("1").join("sea.mp4").display().to_string();
-        assert_eq!(players(&s, &ids), vec![(None, video.clone())]);
-        assert_eq!(engine_asks(&s, &ids), (Vec::new(), vec![None]));
-        // One each: the video here on one, the scene in Wallpaper Engine.
-        let mut each = picture(&sea);
-        each.screens = vec![ScreenPicture {
-            screen: "two".into(),
-            path: city.clone(),
-        }];
-        s.desktop.engine = Some(each);
-        assert_eq!(players(&s, &ids), vec![(Some("one".to_owned()), video)]);
-        assert_eq!(
-            engine_asks(&s, &ids),
-            (
-                vec![(Some("two".to_owned()), city)],
-                vec![Some("one".to_owned())]
-            )
-        );
-        // A video whose file is gone is not played here.
-        s.desktop.engine = Some(picture(&gone));
-        assert!(players(&s, &ids).is_empty());
-        // It fills the screen, unadjusted; the video's own fit and the
-        // adjustments are the Video source's.
         s.picture_dim = 40.0;
         let mut v = picture("a.mp4");
         v.fit = Fit::Fit;
         s.desktop.video = Some(v);
-        assert_eq!(player_look(&s), (Fit::Fill, Adjust::default()));
         s.desktop.source = Some(Source::Video);
         assert_eq!(player_look(&s), (Fit::Fit, Adjust::of(&s)));
         assert!(!Adjust::of(&s).none());
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 0.2.4 had a source VANTA no longer has: the picture shows again, and
+    /// what else the file says is kept.
+    #[test]
+    fn a_source_that_went_goes_back_to_the_picture() {
+        let s = crate::settings::read_settings(
+            br#"{
+                "desktopBackground": {"path": "a.jpg", "fit": "fit"},
+                "wallpaperEngine": {"kind": "pause"},
+                "desktop": {
+                    "source": "wallpaper-engine",
+                    "album": "C:/Album",
+                    "engine": {"path": "1/project.json", "fit": "fill"},
+                    "library": {"mine": ["1"], "collections": []}
+                }
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(source(&s), Some(Source::Picture));
+        assert_eq!(s.desktop.album, "C:/Album");
+        let bg = s.desktop_background.as_ref().unwrap();
+        assert_eq!((bg.path.as_str(), bg.fit), ("a.jpg", Fit::Fit));
+        assert!(players(&s, &["one".to_owned()]).is_empty());
+        let saved = serde_json::to_string(&s).unwrap();
+        for gone in ["wallpaper-engine", "wallpaperEngine", "library"] {
+            assert!(!saved.contains(gone), "{gone} is written again");
+        }
     }
 
     #[test]

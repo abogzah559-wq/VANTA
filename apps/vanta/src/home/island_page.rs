@@ -2,45 +2,40 @@
 //! [`super::island`]) under a stage that shows its open panel over a frame
 //! of a game ([`super::island_stage`]).
 //!
-//! The switch; the panel's pages, put in order by dragging
-//! ([`OrderGroup`]), and the one it opens on; what opens it; how it looks;
-//! the focus timer's times; the theme it wears ([`super::theme_picker`]).
+//! The switch; what opens it; how it looks; the theme it wears
+//! ([`super::theme_picker`]).
 //! While the overlay is off, whose plate the island opens from, a banner
 //! over them turns it on. A rail beside the stage goes to each (`02` §8).
-//! A change is saved at once and the island follows. The stage turns to
-//! the page a change is about.
+//! A change is saved at once and the island follows.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use vanta_core::island::{Island, Page, Size, Trigger, FOCUS_MAX, RADII};
+use vanta_core::island::{Island, Size, Trigger, RADII};
 use vanta_core::overlay::Template;
 use vanta_core::settings::Settings;
 use vanta_core::shortcut::Action;
 use vanta_ui::layout::{Align, Kind, NodeId, Props, Stack};
 use vanta_ui::text::Style;
-use vanta_ui::tokens::{space, TEXT_PRIMARY, TEXT_SECONDARY};
+use vanta_ui::tokens::{space, TEXT_PRIMARY};
 use vanta_ui::view::Builder;
 use vanta_ui::widgets::choice::Toggle;
 use vanta_ui::widgets::frame::{SettingGroup, SettingRow, Trailing};
 use vanta_ui::widgets::label::Label;
-use vanta_ui::widgets::order::OrderGroup;
 use vanta_ui::widgets::pick::Segmented;
-use vanta_ui::widgets::range::Slider;
 use vanta_ui::widgets::select::Select;
 use vanta_ui::widgets::status::{Banner, Tone};
-use vanta_ui::widgets::{Range, Widget};
+use vanta_ui::widgets::Widget;
 use windows::core::Result;
 
-use super::aesthetics_look::{index_of, names, number, GLASSES};
-use super::island_pages::page_name;
+use super::aesthetics_look::{index_of, names, GLASSES};
 use super::island_stage::Shown as Stage;
 use super::options::Index;
 use super::page::Frame;
 use super::pages;
 use super::settings::{Content, Making, Spot};
-use crate::i18n::{arabic, tr, trf, trn};
+use crate::i18n::{arabic, tr, trf};
 
 /// The page's title, as the settings window's index has it.
 pub const PAGE: &str = "Island";
@@ -57,38 +52,12 @@ const SIZES: [(Size, &str); 3] = [
     (Size::Large, "Large"),
 ];
 
-const CAPTION_LAST: &str = "The island shows one page at least.";
-const CAPTION_FIRST: &str = "What you see first.";
-const CAPTION_FIRST_OFF: &str = "Choosing a page that is off turns it on.";
 const CAPTION_TRIGGER: &str = "On the overlay, or with its key.";
 const CAPTION_IN_GAMES: &str = "When off, only its key opens it over a game.";
 const CAPTION_KEY_ONLY: &str = "Its key opens it in games too.";
 const CAPTION_SIZE: &str = "How large it opens.";
 const CAPTION_MATERIAL: &str = "What lies behind its pages.";
 const CAPTION_CORNERS: &str = "How round its corners are.";
-
-/// The focus timer's two times: its row's name, and the longest offered,
-/// minutes (a longer one saved stays); as the widgets panel's settings
-/// offer them ([`super::aesthetics_widgets`]).
-const TIMES: [(&str, u8); 2] = [("Focus", FOCUS_MAX), ("Break", 30)];
-const TIME_STEP: f64 = 5.0;
-
-/// A page's name in the index, and what it is.
-fn words(page: Page) -> (&'static str, &'static str) {
-    match page {
-        Page::NowPlaying => ("Now playing", "What is playing, and its controls."),
-        Page::Volume => ("Sound", "The volume, the sound devices and the microphone."),
-        Page::Mixer => ("App mixer", "Each app's own volume."),
-        Page::Todo => ("To-do", "A short list, kept on this PC."),
-        Page::Focus => ("Focus timer", "Time to work, then time to rest."),
-        Page::Devices => ("Devices", "The batteries of your wireless accessories."),
-        Page::Actions => ("Quick actions", "Do not disturb, and hiding the overlay."),
-        Page::System => (
-            "System",
-            "The overlay's readings, large, with their last minute.",
-        ),
-    }
-}
 
 /// The page's controls, set again from the settings after each change.
 struct Controls {
@@ -97,16 +66,11 @@ struct Controls {
     overlay_on: bool,
     row: SettingRow,
     on: Toggle,
-    list: OrderGroup,
-    /// By the list's rows: the page, its row and its switch.
-    pages: Vec<(Page, SettingRow, Toggle)>,
-    first: (SettingRow, Select),
     trigger: Segmented,
     in_games: (SettingRow, Toggle),
     size: Segmented,
     material: (SettingRow, Select),
     corners: Segmented,
-    times: [(SettingRow, Slider); 2],
     ui: Weak<vanta_ui::Ui>,
 }
 
@@ -149,13 +113,6 @@ fn save(change: impl FnOnce(&mut Island)) {
     save_all(|s| change(&mut s.island));
 }
 
-/// The stage turns to `page`, which a change is about.
-fn turn_to(page: Page) {
-    if let Some(Err(e)) = shown().map(|c| c.stage.turn_to(page)) {
-        log(&e);
-    }
-}
-
 /// The page shows what is saved again (its own change, the overlay's, a
 /// kit's).
 pub fn shown_again() {
@@ -185,20 +142,9 @@ fn later(f: impl FnOnce() + 'static) {
     }
 }
 
-/// The pages' list while the page is built (tests).
-pub fn list() -> Option<OrderGroup> {
-    shown().map(|c| c.list.clone())
-}
-
 /// The page's stage while it is built (tests).
 pub fn stage() -> Option<Stage> {
     shown().map(|c| c.stage.clone())
-}
-
-/// `n` minutes, in words.
-fn minutes(n: f64) -> String {
-    let n = n.round() as u64;
-    trn("{} minutes", n, &[&n])
 }
 
 /// What the switch says: the island's key.
@@ -219,34 +165,6 @@ impl Controls {
         self.on.set_on(s.island_enabled)?;
         self.on.set_enabled(s.overlay_enabled)?;
         self.row.set_text(tr(PAGE), Some(&about(s)))?;
-
-        let choices = island.mended();
-        let shown = island.shown();
-        for (page, row, toggle) in &self.pages {
-            let on = shown.contains(page);
-            // The last one stays: a panel of no page is none.
-            let last = on && shown.len() == 1;
-            toggle.set_on(on)?;
-            toggle.set_enabled(!last)?;
-            let (name, what) = words(*page);
-            row.set_text(tr(name), Some(tr(if last { CAPTION_LAST } else { what })))?;
-        }
-        let order: Vec<usize> = choices
-            .iter()
-            .filter_map(|c| self.pages.iter().position(|(p, ..)| *p == c.page))
-            .collect();
-        if self.list.order() != order {
-            self.list.set_order(&order);
-        }
-        let (row, first) = &self.first;
-        let page = island.opens_on();
-        first.set_chosen(Page::ALL.iter().position(|p| *p == page))?;
-        let says = if shown.len() == Page::ALL.len() {
-            CAPTION_FIRST
-        } else {
-            CAPTION_FIRST_OFF
-        };
-        row.set_text(tr("Page it opens on"), Some(tr(says)))?;
 
         self.trigger.select(index_of(&TRIGGERS, island.trigger))?;
         let keyed = island.trigger == Trigger::Shortcut;
@@ -272,14 +190,6 @@ impl Controls {
         };
         row.set_text(tr("Material"), Some(tr(says)))?;
         self.corners.select(corner(island))?;
-        for ((name, _), ((row, slider), n)) in TIMES.into_iter().zip(
-            self.times
-                .iter()
-                .zip([island.focus.focus, island.focus.rest]),
-        ) {
-            slider.set_value(f64::from(n))?;
-            row.set_text(tr(name), Some(&minutes(f64::from(n))))?;
-        }
         Ok(())
     }
 }
@@ -440,10 +350,8 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     on.on_change(|on| save_all(|s| s.island_enabled = on));
     group(b, column, PAGE, vec![row.clone()])?;
 
-    let (list, rows, first) = panel_pages(b, &s, &mut spots)?;
     let (trigger, in_games) = opening(b, &s, &mut spots)?;
     let (size, material, corners) = look(b, &s, &mut spots)?;
-    let times = timer(b, &s, &mut spots)?;
 
     // What it wears, as every other surface does.
     let column = spots.section(b, "Theme");
@@ -457,15 +365,11 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         overlay_on: s.overlay_enabled,
         row,
         on,
-        list,
-        pages: rows,
-        first,
         trigger,
         in_games,
         size,
         material,
         corners,
-        times,
         ui: Rc::downgrade(&cx.ui),
     });
     controls.show(&s)?;
@@ -480,7 +384,7 @@ fn only_in_games(s: &Settings) -> Option<&'static str> {
     if s.overlay.in_games_only {
         Some("The island opens from the overlay, which is set to show only in games.")
     } else if s.overlay.template == Template::Minimal {
-        Some("The island opens from the overlay, whose Minimal template shows only in games.")
+        Some("The island opens from the overlay, whose Minimal shape shows only in games.")
     } else {
         None
     }
@@ -493,81 +397,6 @@ fn turn_on() {
             log(&e);
         }
     }
-}
-
-/// The pages' list, a row's parts by page, and the page it opens on.
-type PanelPages = (
-    OrderGroup,
-    Vec<(Page, SettingRow, Toggle)>,
-    (SettingRow, Select),
-);
-
-fn panel_pages(b: &mut Builder, s: &Settings, spots: &mut Spots) -> Result<PanelPages> {
-    let cx = Rc::clone(b.cx());
-    let column = spots.section(b, "Pages");
-    let hint = Label::new(
-        &cx,
-        b.tree(),
-        tr("Drag a page by its grip to move it. The island shows them in this order."),
-        Style::BODY,
-        TEXT_SECONDARY,
-    );
-    b.tree().append(column, hint.node());
-    b.still(hint);
-
-    let mut rows = Vec::new();
-    let mut made = Vec::new();
-    for c in s.island.mended() {
-        let page = c.page;
-        let (name, what) = words(page);
-        let (row, toggle) = spots.switch(b, name, tr(what), c.on)?;
-        toggle.on_change(move |on| {
-            save(|i| i.set_on(page, on));
-            if on {
-                turn_to(page);
-            }
-        });
-        rows.push((row.clone(), trf("Place of {}", &[&tr(name)])));
-        made.push((page, row, toggle));
-    }
-    let list = OrderGroup::new(
-        &cx,
-        b.tree(),
-        tr("Pages"),
-        rows,
-        |i, n| trf("{} of {}", &[&i, &n]),
-        Some(spots.frame.scroll()),
-    )?;
-    list.on_order(|order| {
-        let Some(c) = shown() else {
-            return;
-        };
-        let pages: Vec<Page> = order.iter().map(|&i| c.pages[i].0).collect();
-        save(|i| {
-            for (to, page) in pages.into_iter().enumerate() {
-                i.move_page(page, to);
-            }
-        });
-    });
-    b.tree().append(column, list.node());
-    b.live(list.clone());
-
-    let layer = b.layer().clone();
-    let names: Vec<String> = Page::ALL.map(|p| page_name(p).to_owned()).to_vec();
-    let first = Select::new(&cx, &layer, b.tree(), tr("Page it opens on"), &names, None)?;
-    first.on_change(|i| {
-        let page = Page::ALL[i.min(Page::ALL.len() - 1)];
-        save(|i| {
-            i.set_on(page, true);
-            i.first = page;
-        });
-        turn_to(page);
-    });
-    let node = first.node();
-    let row = spots.control(b, "Page it opens on", tr(CAPTION_FIRST), node)?;
-    group(b, column, "Pages", vec![row.clone()])?;
-    b.live(first.clone());
-    Ok((list, made, (row, first)))
 }
 
 /// What opens it, and whether it does in games.
@@ -630,72 +459,9 @@ fn look(
     Ok((size, (material_row, material), corners))
 }
 
-/// The focus timer's times, minutes.
-fn timer(b: &mut Builder, s: &Settings, spots: &mut Spots) -> Result<[(SettingRow, Slider); 2]> {
-    let cx = Rc::clone(b.cx());
-    let column = spots.section(b, "Focus timer");
-    let now = [s.island.focus.focus, s.island.focus.rest];
-    let mut time = |i: usize| -> Result<(SettingRow, Slider)> {
-        let (name, most) = TIMES[i];
-        let slider = Slider::new(
-            &cx,
-            b.tree(),
-            tr(name),
-            Range {
-                min: TIME_STEP,
-                max: f64::from(most.max(now[i])),
-                value: f64::from(now[i]),
-                step: TIME_STEP,
-            },
-        )?
-        .format(minutes);
-        let node = slider.node();
-        let row = spots.control(b, name, &minutes(f64::from(now[i])), node)?;
-        slider.on_change({
-            let row = row.clone();
-            move |v| {
-                if let Err(e) = row.set_text(tr(name), Some(&minutes(v))) {
-                    log(&e);
-                }
-            }
-        });
-        slider.on_settle(move |v| {
-            save(|x| {
-                let to = if i == 0 {
-                    &mut x.focus.focus
-                } else {
-                    &mut x.focus.rest
-                };
-                *to = number(v);
-            });
-            super::island::timer_changed();
-            // The widgets panel's settings offer the same two.
-            super::aesthetics_widgets::shown_again();
-            turn_to(Page::Focus);
-        });
-        Ok((row, slider))
-    };
-    let made = [time(0)?, time(1)?];
-    let rows = made.iter().map(|(row, _)| row.clone()).collect();
-    group(b, column, "Focus timer", rows)?;
-    for (_, slider) in &made {
-        b.live(slider.clone());
-    }
-    Ok(made)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_page_is_said_as_the_panel_names_it() {
-        for page in Page::ALL {
-            let (name, what) = words(page);
-            assert_eq!(tr(name), page_name(page));
-            assert!(what.ends_with('.'), "{what}");
-        }
-    }
 
     #[test]
     fn the_corners_shown_are_the_islands_own() {

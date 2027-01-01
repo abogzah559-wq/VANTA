@@ -219,13 +219,7 @@ The island's Now playing page (`04` S4) reads Windows' media sessions
 through `crates/vanta-shell/src/media.rs` and `media/selection.rs`, ported
 from Muelle 0.1.34's `apps/dock/src/media.rs` and `media/selection.rs`, with
 their tests; an app's name from its Start entry (`names.rs`) from its
-`crates/muelle-shell/src/names.rs`. The page itself is VANTA's own. The
-Devices page's accessories and their batteries
-(`crates/vanta-shell/src/accessories.rs`) are ported from Muelle 0.1.34's
-`crates/muelle-shell/src/accessories.rs` and
-`apps/dock/src/accessories/worker.rs`, with the model's tests; the watchers
-run on a thread of VANTA's process instead of a worker process, and
-Windows' battery property is the only source.
+`crates/muelle-shell/src/names.rs`. The page itself is VANTA's own.
 
 ```
 MIT License

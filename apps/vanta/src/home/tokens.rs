@@ -15,9 +15,13 @@ pub const TRAY_MENU: f32 = 280.0;
 /// and with the last surface gone the UI's device and fonts go too.
 pub const RELEASE_AFTER: Duration = Duration::from_secs(30);
 
-/// A page's content is at most this wide, centred in the room beside the
-/// sidebar (`02` §8).
+/// A column of a page's groups is at most this wide (`02` §8).
 pub const PAGE_MAX: f32 = 880.0;
+
+/// A large window has room for more columns than one: none is narrower,
+/// and there are no more of them than this.
+pub const COLUMN_MIN: f32 = 600.0;
+pub const PAGE_COLUMNS: usize = 3;
 
 /// The performance overlay's plate (`04` S5.2, S5.3): the same table for
 /// every template, as the plan gives one padding for the plate.
@@ -98,12 +102,6 @@ pub mod island {
     pub const LEAVE_AFTER: Duration = Duration::from_millis(420);
     /// A page that counts seconds is drawn again this often.
     pub const TICK: Duration = Duration::from_secs(1);
-    /// The microphone's level is read this often while it shows.
-    pub const METER_EVERY: Duration = Duration::from_millis(50);
-    /// The microphone's level a sample shows, of 1.
-    pub const SAMPLE_LEVEL: f64 = 0.4;
-    /// The System page's sparklines: a reading a second, a minute.
-    pub const HISTORY: usize = 60;
     /// The cover, DIPs, and its corners.
     pub const ART: f32 = 52.0;
     pub const ART_RADIUS: f32 = radius::XS;
@@ -114,9 +112,6 @@ pub mod island {
     pub const DOT_GAP: f32 = 6.0;
     /// The page in front's dot, drawn longer (the reference's).
     pub const DOT_CURRENT: f32 = 16.0;
-    /// Where a slider's track starts in its row: after the row's 32-DIP
-    /// button, a gap, and the thumb's half (the track is inset by it).
-    pub const TRACK_START: f32 = 32.0 + space::SCALE[2] + vanta_ui::tokens::widget::THUMB / 2.0;
     pub const DOTS_FROM_FOOT: f32 = 10.0;
     /// The page's name over the dots, and the settings button beside it:
     /// their middle above the panel's foot.
@@ -128,21 +123,4 @@ pub mod island {
     pub const BAR_GAP: f32 = 2.0;
     pub const BARS_HIGH: f32 = 12.0;
     pub const BOUNCE: f32 = 0.9;
-    /// A figure after a slider (a volume's percent).
-    pub const FIGURE: f32 = 36.0;
-    /// A device's row; its battery bar's length and thickness.
-    pub const DEVICE_ROW: f32 = 36.0;
-    pub const BATTERY_BAR: f32 = 40.0;
-    pub const BATTERY_THICK: f32 = 4.0;
-    /// Below this share a battery is drawn as low (the reference's red).
-    pub const BATTERY_LOW: u8 = 20;
-    /// The focus timer's ring.
-    pub const RING: f32 = 96.0;
-    /// Between the ring and its buttons.
-    pub const RING_GAP: f32 = space::SCALE[3];
-    /// A System row: its height (a caption over a title); its line's
-    /// size.
-    pub const TILE: f32 = 40.0;
-    pub const TILE_LINE: f32 = 24.0;
-    pub const LINE_WIDTH: f32 = 96.0;
 }

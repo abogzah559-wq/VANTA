@@ -3,6 +3,7 @@ use std::path::Path;
 use super::*;
 use crate::app_apply::tests::{ico, link, system, NoRights, Pc};
 use crate::app_list::{scan, Fixed};
+use crate::desktop_icons::Com;
 use vanta_core::app_look::{Look, Tint};
 use vanta_core::ledger::windows::Windows;
 
@@ -12,6 +13,7 @@ fn pixels(c: &Canvas) -> Vec<u8> {
 
 #[test]
 fn an_apps_own_icon_is_read_as_it_was_before_its_look() {
+    let _com = Com::new();
     let pc = Pc::new("own");
     link(
         &pc.dirs.desktop.join("Character Map.lnk"),

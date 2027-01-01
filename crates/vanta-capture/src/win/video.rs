@@ -19,6 +19,7 @@ use crate::mp4::Colour;
 use crate::over::Over;
 use crate::pace::{least_between, Pace};
 use crate::source::{fit, way, Area, Source, Way};
+use crate::turns::Unruly;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::Arc;
@@ -530,6 +531,10 @@ pub enum VideoNews {
     NotOver(String),
     /// Pictures come from inside the game now, or no longer.
     Inside(bool),
+    /// The encoder did this, which it was told not to: another one took over.
+    TookOver(Unruly),
+    /// The graphics card it runs on.
+    Card(String),
 }
 
 /// The camera, and the encoder for its pictures: the graphics card's if it
@@ -550,6 +555,7 @@ fn set_up(
         video,
         size: output_size(camera.size.0, camera.size.1, video.max_height),
         fps: camera.fps,
+        after: None,
     };
     let rate = fps(&opts.video)?;
     let camera = Camera::open(&opts.source, opts.cursor, rate, bell)?;
@@ -582,6 +588,26 @@ fn set_up(
     Ok((camera.entering(&opts.enter), conv, encoder, rate))
 }
 
+/// Another encoder takes over from one that does `what` it must not. True
+/// when what it makes cannot go on in the same file.
+fn take_over(
+    (device, ctx): (&ID3D11Device, &ID3D11DeviceContext),
+    conv: &mut Converter,
+    encoder: &mut Encoder,
+    bell: &Arc<Bell>,
+    what: Unruly,
+) -> Result<bool> {
+    let new = encoder.instead(device, ctx, bell, what)?;
+    let is = |e: &Encoder| (e.codec, e.deep, e.is_software());
+    let other = is(&new) != is(encoder) || what == Unruly::Order;
+    if new.deep != encoder.deep {
+        let size = conv.size();
+        *conv = Converter::new(device, ctx, size, encoder.fps(), new.deep)?;
+    }
+    *encoder = new;
+    Ok(other)
+}
+
 /// Runs the video side until `stop`: frames go to `sink`, requests are
 /// served between frames, `news` hears of the rest.
 pub fn run(
@@ -594,19 +620,35 @@ pub fn run(
     let (mut camera, mut conv, mut encoder, fps) = set_up(opts, &inbox.bell, true)?;
     let (w, h) = conv.size();
     let nothing = crate::mp4::Light::NONE;
-    news(VideoNews::Ready(Made {
-        size: (w, h),
-        fps,
-        about: encoder.about,
-        codec: encoder.codec,
-        colour: encoder.colour(camera.hdr.map_or(nothing, |h| h.made)),
-        software: encoder.is_software(),
-    }));
+    let made = |encoder: &Encoder, camera: &Camera| {
+        VideoNews::Ready(Made {
+            size: (w, h),
+            fps,
+            about: encoder.about,
+            codec: encoder.codec,
+            colour: encoder.colour(camera.hdr.map_or(nothing, |h| h.made)),
+            software: encoder.is_software(),
+        })
+    };
+    if let Some(card) = camera.screen.card() {
+        news(VideoNews::Card(card));
+    }
+    news(made(&encoder, &camera));
 
     let period = 10_000_000 / i64::from(fps);
     let mut state = Turn::new(fps, opts.video.key_secs);
     while !stop.load(Ordering::Relaxed) {
         encoder.hand(&mut sink)?;
+        if let Some(what) = encoder.unruly(clock::now()) {
+            let card = (&camera.device, &camera.ctx);
+            if take_over(card, &mut conv, &mut encoder, &inbox.bell, what)? {
+                // What there is of the one before is no part of this video.
+                news(made(&encoder, &camera));
+            }
+            news(VideoNews::TookOver(what));
+            state.key = true;
+            continue;
+        }
         if !encoder.wants()? {
             // Its bell rings when it does.
             inbox.bell.wait(LONG);
@@ -648,10 +690,7 @@ pub fn run(
                 news(VideoNews::NotOver(e.to_string()));
             }
         }
-        if key {
-            encoder.force_key();
-        }
-        encoder.input(&texture, time, period)?;
+        encoder.input(&texture, (time, period), key)?;
     }
     Ok(())
 }

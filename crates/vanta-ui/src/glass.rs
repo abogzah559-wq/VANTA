@@ -740,7 +740,7 @@ impl Glass {
         if let Some(b) = self.brushes.borrow().get(&id) {
             return Ok(b.clone());
         }
-        let factory = self.factory(&made_by, || graph(p))?;
+        let factory = self.factory(&made_by, || graph(p, haze(p, backdrop)))?;
         let brush = factory.CreateBrush()?;
         brush.SetSourceParameter(&HSTRING::from("Backdrop"), &self.backdrop(backdrop)?)?;
         if p.noise > 0.0 {
@@ -984,15 +984,33 @@ fn brush_key(tag: u32, p: &Params, backdrop: Backdrop, scale: f32) -> Key {
     id
 }
 
+/// How much of a glass is the picture Windows hands over of what is behind
+/// the window, 0-1. It comes blurred already, far more than Clear is: a
+/// glass of no blur is laid on what shows through the window itself, and
+/// one of as much as Clear can have, or more, on the picture alone.
+pub fn haze(p: &Params, backdrop: Backdrop) -> f32 {
+    let Knob::Blur(low, high) = CLEAR.knob else {
+        return 1.0;
+    };
+    match backdrop {
+        Backdrop::Window => 1.0,
+        Backdrop::Host => ((p.blur - low) / (high - low)).clamp(0.0, 1.0),
+    }
+}
+
 /// The material's effect graph: the backdrop blurred, its saturation
-/// changed, the tint over it, the grain over that.
-fn graph(p: &Params) -> Result<effects::Graph> {
+/// changed, as much of it as `haze` says, the tint over it, the grain over
+/// that.
+fn graph(p: &Params, haze: f32) -> Result<effects::Graph> {
     let mut e = effects::source("Backdrop")?;
     if p.blur > 0.0 {
         e = effects::blur("Blur", e, p.blur)?;
     }
     if p.saturation != 1.0 {
         e = effects::saturation("Saturation", e, p.saturation)?;
+    }
+    if haze < 1.0 {
+        e = effects::opacity("Haze", e, haze)?;
     }
     let mut layers = vec![e, effects::colour("Tint", p.tint)?];
     if p.noise > 0.0 {
@@ -1283,6 +1301,8 @@ pub(crate) struct PlateInner {
     /// high contrast took them away when it was last drawn.
     shadow_shown: Cell<bool>,
     contrast: Cell<bool>,
+    /// Whether its edge shows ([`Plate::show_edge`]).
+    edged: Cell<bool>,
     /// Whether its edge, highlight and rim show ([`Plate::show_frame`]).
     framed: Cell<bool>,
     edge: SpriteVisual,
@@ -1358,6 +1378,7 @@ impl Plate {
             sized: Cell::new(None),
             shadow_shown: Cell::new(true),
             contrast: Cell::new(false),
+            edged: Cell::new(true),
             framed: Cell::new(true),
             edge,
             highlight,
@@ -1479,6 +1500,15 @@ impl Plate {
         Ok(())
     }
 
+    /// Whether the light line along its edge shows (a contrast theme's
+    /// always does); its highlight stays.
+    pub fn show_edge(&self, ui: &Ui, shown: bool) -> Result<()> {
+        if self.0.edged.replace(shown) != shown {
+            self.apply(ui)?;
+        }
+        Ok(())
+    }
+
     /// Whether the glass itself shows: hidden, only the layers over it
     /// show what the plate is (its edge, highlight and shadow stay).
     pub fn show_glass(&self, ui: &Ui, shown: bool) -> Result<()> {
@@ -1562,6 +1592,9 @@ impl Plate {
         // The material, and Liquid's brighter rim over it.
         let fill: CompositionBrush = match (state, params) {
             (State::HighContrast, _) => self.colour(ui, system(COLOR_WINDOW))?,
+            (State::Glass, Some(params)) if haze(&params, s.backdrop) == 0.0 => {
+                self.colour(ui, params.tint)?
+            }
             (State::Glass, Some(params)) => {
                 glass.material(ui, &params, s.backdrop, s.scale)?.cast()?
             }
@@ -1600,7 +1633,8 @@ impl Plate {
             (_, None) => Edge::Even(LINE_SUBTLE.get(s.theme)),
         };
         p.edge.SetBrush(&glass.stroke(ui, edge, radius, s.scale)?)?;
-        p.edge.SetIsVisible(framed)?;
+        let edged = p.edged.get() || state == State::HighContrast;
+        p.edge.SetIsVisible(framed && edged)?;
         let highlight = match (state, params) {
             (State::HighContrast, _) | (_, None) => None,
             (_, Some(params)) => glass.highlight(ui, params.highlight, radius, s.scale)?,
@@ -1675,6 +1709,26 @@ fn drop_shadow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Clear is seen through over what is behind the window; Windows'
+    /// blurred picture of it comes with the blur asked for, and is all
+    /// there is under the others.
+    #[test]
+    fn clear_over_the_desktop_is_not_what_windows_blurred() {
+        let of = |kind, blur| {
+            let mut m = Material::new(kind);
+            m.overrides.blur = blur;
+            haze(&m.params(Theme::Dark).unwrap(), Backdrop::Host)
+        };
+        assert_eq!(of(Kind::Clear, None), 0.0);
+        assert_eq!(of(Kind::Clear, Some(3.0)), 0.5);
+        assert_eq!(of(Kind::Clear, Some(6.0)), 1.0);
+        for kind in [Kind::Frosted, Kind::Liquid, Kind::Satin, Kind::Smoked] {
+            assert_eq!(of(kind, None), 1.0, "{kind:?}");
+        }
+        let clear = Material::new(Kind::Clear).params(Theme::Dark).unwrap();
+        assert_eq!(haze(&clear, Backdrop::Window), 1.0);
+    }
 
     #[test]
     fn overrides_stay_in_the_range_the_material_gives() {

@@ -78,9 +78,40 @@ pub struct Snapshot(Arc<State>);
 struct State {
     icons: Vec<Icon>,
     parts: Vec<(Part, String, (i32, i32))>,
+    tucked: Vec<u64>,
 }
 
 impl Snapshot {
+    /// One that shows `parts` and an icon for each of `icons`, those of
+    /// `tucked` behind its arrow (tests of what shows it).
+    #[must_use]
+    pub fn of(parts: &[Part], icons: &[u64], tucked: &[u64]) -> Self {
+        let image = Arc::new(IconImage {
+            width: 1,
+            height: 1,
+            bgra: vec![255; 4],
+        });
+        let icon = |id: &u64| Icon {
+            id: *id,
+            name: id.to_string(),
+            image: Arc::clone(&image),
+            png: Arc::from(Vec::new()),
+        };
+        Self(Arc::new(State {
+            icons: icons.iter().map(icon).collect(),
+            parts: parts.iter().map(|p| (*p, String::new(), (0, 1))).collect(),
+            tucked: tucked.to_vec(),
+        }))
+    }
+
+    /// The icons there are now that the taskbar keeps behind its arrow, by
+    /// the numbers Windows keeps them under ([`crate::taskbar::icons_out`]
+    /// puts them out).
+    #[must_use]
+    pub fn tucked(&self) -> &[u64] {
+        &self.0.tucked
+    }
+
     #[must_use]
     pub fn icons(&self) -> &[Icon] {
         &self.0.icons
@@ -298,6 +329,7 @@ impl Watch {
                             left,
                             native::taskbar(),
                         );
+                        let tucked = behind_the_arrow(&locations, &icon_rects);
                         let mut icons = Vec::new();
                         for record in records {
                             let Some((_, rect)) = locations.iter().find(|(id, _)| *id == record.id)
@@ -365,13 +397,18 @@ impl Watch {
                             || icons.iter().zip(old.icons()).any(|(a, b)| {
                                 a.id != b.id || a.name != b.name || !Arc::ptr_eq(&a.image, &b.image)
                             })
-                            || parts != old.0.parts;
+                            || parts != old.0.parts
+                            || tucked != old.0.tucked;
                         if !changed && matches!(command, Command::Changed) {
                             receiver.look_again();
                         }
                         if changed {
                             if let Ok(mut state) = output.lock() {
-                                *state = Snapshot(Arc::new(State { icons, parts }));
+                                *state = Snapshot(Arc::new(State {
+                                    icons,
+                                    parts,
+                                    tucked,
+                                }));
                             }
                             let hwnd = window.load(Ordering::Acquire);
                             if hwnd != 0 {
@@ -448,17 +485,37 @@ const DESKTOP: &str = "SystemTray.ShowDesktopButton";
 const CLOCK: &str = "SystemTray.OmniButton";
 const NORMAL: &str = "SystemTray.NormalButton";
 
-/// Whether the taskbar's end is on the left (a right-to-left Windows): its
-/// show-desktop sliver, or else its clock, is left of its other buttons.
+/// Whether the taskbar's end is on the left (a right-to-left Windows): what
+/// comes last there (the network, volume and battery, the clock, the
+/// sliver) is left of what comes before it (the arrow, the input
+/// indicator). The sliver and the clock can both be turned off in Windows'
+/// settings, and a button that is off may still be told of, with no size
+/// and anywhere: so all of those that show are asked, and none alone.
 fn end_on_left(buttons: &[(&str, RECT)]) -> bool {
-    let end = buttons
-        .iter()
-        .find(|(class, _)| *class == DESKTOP)
-        .or_else(|| buttons.iter().find(|(class, _)| *class == CLOCK));
-    let Some((_, end)) = end else {
-        return false;
+    let middle = |last: bool| {
+        let (sum, count) = buttons
+            .iter()
+            .filter(|(class, r)| (*class != NORMAL) == last && r.right > r.left)
+            .fold((0, 0), |(sum, count), (_, r)| {
+                (sum + i64::from(r.left + r.right), count + 1)
+            });
+        (count > 0).then(|| sum as f64 / f64::from(count))
     };
-    buttons.iter().any(|(_, r)| r.left > end.left)
+    match (middle(false), middle(true)) {
+        (Some(before), Some(last)) => last < before,
+        // Nothing before them: the sliver or the clock against the rest.
+        (None, Some(_)) => {
+            let shows = |kind: &str| {
+                buttons
+                    .iter()
+                    .find(|(class, r)| *class == kind && r.right > r.left)
+            };
+            shows(DESKTOP)
+                .or_else(|| shows(CLOCK))
+                .is_some_and(|(_, end)| buttons.iter().any(|(_, r)| r.left > end.left))
+        }
+        _ => false,
+    }
 }
 
 /// Where Windows says the icons are, as the taskbar's buttons are placed
@@ -482,6 +539,19 @@ fn placed(
         }
     }
     places
+}
+
+/// The icons whose place (`places`) is none of the taskbar's icon buttons
+/// (`icons`): Windows gives those behind its arrow the arrow's.
+fn behind_the_arrow(places: &[(u64, RECT)], icons: &[RECT]) -> Vec<u64> {
+    let mut tucked: Vec<u64> = places
+        .iter()
+        .filter(|(_, r)| !icons.iter().any(|b| native::contains(*b, *r)))
+        .map(|(id, _)| *id)
+        .collect();
+    tucked.sort_unstable();
+    tucked.dedup();
+    tucked
 }
 
 /// Which of the taskbar's own buttons each of `buttons` (class and place)
@@ -638,6 +708,36 @@ mod tests {
         );
     }
 
+    /// Right to left with the show-desktop sliver and the clock turned off
+    /// in Windows' settings: the arrow and the indicator were taken for each
+    /// other. The same when they are told of still, with no size.
+    #[test]
+    fn the_arrow_and_the_indicator_are_told_apart_without_the_sliver_and_the_clock() {
+        let shown = [
+            (NORMAL, rect(235, 40)),
+            (NORMAL, rect(180, 55)),
+            ("SystemTray.AccentButton", rect(145, 30)),
+            ("SystemTray.OmniButtonRight", rect(110, 30)),
+        ];
+        let mut told = shown.to_vec();
+        told.extend([(CLOCK, rect(2560, 0)), (DESKTOP, rect(2560, 0))]);
+        for buttons in [&shown[..], &told[..]] {
+            assert!(end_on_left(buttons));
+            assert_eq!(
+                classify(buttons, &[], true)[..2],
+                [Some(Part::HiddenIcons), Some(Part::Language)]
+            );
+        }
+        // The same from left to right.
+        let mirrored = |r: RECT| rect(2560 - r.right, r.right - r.left);
+        let ltr: Vec<_> = shown.iter().map(|&(c, r)| (c, mirrored(r))).collect();
+        assert!(!end_on_left(&ltr));
+        assert_eq!(
+            classify(&ltr, &[], true)[..2],
+            [Some(Part::HiddenIcons), Some(Part::Language)]
+        );
+    }
+
     /// The lab VM's taskbar (Arabic, 100 %): OneDrive promoted between the
     /// arrow and the indicator; no battery.
     #[test]
@@ -684,6 +784,15 @@ mod tests {
             ]
         );
         assert_eq!(classify(&buttons, &[], true)[4], Some(Part::Language));
+    }
+
+    /// Windows says the arrow's place for each icon behind it.
+    #[test]
+    fn an_icon_in_no_icon_s_button_is_behind_the_arrow() {
+        let (arrow, out) = (rect(300, 40), rect(340, 40));
+        let places = [(9, arrow), (4, out), (7, arrow), (9, arrow)];
+        assert_eq!(behind_the_arrow(&places, &[out]), [7, 9]);
+        assert!(behind_the_arrow(&places[1..2], &[out]).is_empty());
     }
 
     #[test]

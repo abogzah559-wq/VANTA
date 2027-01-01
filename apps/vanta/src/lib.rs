@@ -32,7 +32,6 @@ pub mod display_control;
 pub mod driver;
 pub mod elevated;
 pub mod elevation;
-pub mod engine_supervisor;
 #[cfg(windows)]
 pub mod file_dialog;
 #[cfg(windows)]

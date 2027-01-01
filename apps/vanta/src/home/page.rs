@@ -1,8 +1,9 @@
 //! A page of the settings window (`02` §8): a scroll view filling the room
-//! beside the sidebar under the title bar; in it, the page gutter around a
-//! column at most [`PAGE_MAX`] wide, centred: the header (the title in
-//! `display`, the description under it in `body`, `text.secondary`), then
-//! the page's groups.
+//! beside the sidebar under the title bar; in it, the page gutter around
+//! what the page has, centred: the header (the title in `display`, the
+//! description under it in `body`, `text.secondary`), then the page's
+//! groups, in as many columns of at most [`PAGE_MAX`] as the window has room
+//! for and the page has groups for ([`columns`], [`Frame::fit`]).
 //!
 //! A page with a live preview ([`Frame::stage`], `02` §8) keeps its header
 //! and a `PreviewStage` in view above the scroll view: only the groups
@@ -16,7 +17,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use vanta_ui::layout::{Align, Insets, Justify, Kind, Leaf, NodeId, Props, Size, Stack, Tree};
+use vanta_ui::layout::{
+    Align, Columns, GridCell, Insets, Justify, Kind, Leaf, NodeId, Props, Size, Stack, Tree,
+};
 use vanta_ui::motion::Animated;
 use vanta_ui::scene::Scene;
 use vanta_ui::surface::ui_color;
@@ -34,8 +37,50 @@ use windows::UI::Composition::{ContainerVisual, SpriteVisual};
 use windows_numerics::{Vector2, Vector3};
 
 use super::pages::Page;
-use super::tokens::PAGE_MAX;
+use super::tokens::{COLUMN_MIN, PAGE_COLUMNS, PAGE_MAX};
 use crate::i18n::tr;
+
+/// A page's groups, `gap` apart, in as many columns as there is room for.
+pub fn columns(gap: f32) -> Kind {
+    Kind::Columns(Columns {
+        least: COLUMN_MIN,
+        largest: PAGE_MAX,
+        most: PAGE_COLUMNS,
+        column_gap: space::SCALE[6],
+        row_gap: gap,
+    })
+}
+
+/// The cell of what is over all of them: what comes after it is under it.
+const WHOLE: GridCell = GridCell::at(0, 0).span(1, PAGE_COLUMNS);
+
+/// `node`, among a page's groups, is over all its columns.
+pub fn over_all(tree: &mut Tree, node: NodeId) {
+    let props = tree.props(node);
+    tree.set_props(
+        node,
+        Props {
+            cell: WHOLE,
+            ..props
+        },
+    );
+}
+
+/// How many columns what is in `node` can be in.
+fn can_be_in(tree: &Tree, node: NodeId) -> usize {
+    if !matches!(tree.kind(node), Kind::Columns(_)) {
+        return 1;
+    }
+    let all = tree.children(node);
+    let own = all.iter().filter(|c| tree.props(**c).cell != WHOLE).count();
+    let within = all.iter().map(|c| can_be_in(tree, *c)).max();
+    own.max(within.unwrap_or(1)).clamp(1, PAGE_COLUMNS)
+}
+
+/// The width of `count` of them at their widest.
+fn widest(count: usize) -> f32 {
+    PAGE_MAX * count as f32 + space::SCALE[6] * (count - 1) as f32
+}
 
 /// A page (see the module). Cloning gives another handle to the same one.
 #[derive(Clone)]
@@ -48,6 +93,8 @@ struct Inner {
     /// The header: moved above the scroll view with a stage.
     header: NodeId,
     groups: NodeId,
+    /// What is only as wide as the page's columns are.
+    wide: RefCell<Vec<NodeId>>,
     title: Label,
     description: Label,
     /// Placed by the scene; what the page holds is in `holds`, which
@@ -98,10 +145,7 @@ impl Frame {
         tree.append(header, title.node());
         let description = Label::new(&cx, tree, tr(page.description), Style::BODY, TEXT_SECONDARY);
         tree.append(header, description.node());
-        let groups = tree.add(
-            Kind::Stack(Stack::column().gap(space::CARD_GAP).align(Align::Stretch)),
-            Props::default(),
-        );
+        let groups = tree.add(columns(space::CARD_GAP), Props::default());
         tree.append(column, groups);
         let c = cx.ui.compositor();
         let root = c.CreateContainerVisual()?;
@@ -113,6 +157,7 @@ impl Frame {
             scroll: scroll.clone(),
             header,
             groups,
+            wide: RefCell::new(vec![column]),
             title: title.clone(),
             description: description.clone(),
             root,
@@ -135,6 +180,34 @@ impl Frame {
     /// Where the page's groups go.
     pub fn groups(&self) -> NodeId {
         self.0.groups
+    }
+
+    /// The page has all its groups: it is as wide as they can use, and no
+    /// wider, so that its title begins where they do.
+    pub fn fit(&self, tree: &mut Tree) {
+        // A page's own columns have the width of all of them.
+        for node in tree.children(self.0.groups).to_vec() {
+            if matches!(tree.kind(node), Kind::Columns(_)) {
+                over_all(tree, node);
+            }
+        }
+        self.fit_for(tree, can_be_in(tree, self.0.groups));
+    }
+
+    /// What it holds is one, and as wide as the page can be.
+    pub fn fit_whole(&self, tree: &mut Tree) {
+        for node in tree.children(self.0.groups).to_vec() {
+            over_all(tree, node);
+        }
+        self.fit_for(tree, PAGE_COLUMNS);
+    }
+
+    fn fit_for(&self, tree: &mut Tree, count: usize) {
+        for node in self.0.wide.borrow().iter() {
+            let props = tree.props(*node);
+            let max = Size::new(widest(count), f32::INFINITY);
+            tree.set_props(*node, Props { max, ..props });
+        }
     }
 
     /// Gives the page a `PreviewStage` (`02` §8), first under its header,
@@ -177,10 +250,21 @@ impl Frame {
         );
         tree.append(band, row);
         tree.append(column, me.header);
-        let holds = tree.add(
+        me.wide.borrow_mut().push(column);
+        // The stage and its rail stay near each other.
+        let middle = tree.add(
             Kind::Stack(Stack::row().justify(Justify::Center).align(Align::Start)),
             Props::default(),
         );
+        let holds = tree.add(
+            Kind::Stack(Stack::row().justify(Justify::Center).align(Align::Start)),
+            Props {
+                flex: 1.0,
+                max: Size::new(PAGE_MAX, f32::INFINITY),
+                ..Props::default()
+            },
+        );
+        tree.append(middle, holds);
         tree.set_props(
             stage.node(),
             Props {
@@ -190,7 +274,7 @@ impl Frame {
             },
         );
         tree.append(holds, stage.node());
-        tree.append(column, holds);
+        tree.append(column, middle);
         me.stage_row.set(Some(holds));
         tree.append(me.node, band);
         tree.set_props(me.scroll.node(), Props::flex(1.0));
@@ -203,9 +287,10 @@ impl Frame {
     /// trailing side, the stage still centred: an item for each section
     /// of `sections` (its name, and its title's node in the groups), in
     /// order. Choosing an item scrolls its section's title to the top of
-    /// the view; scrolling marks the section in view, the last whose title
-    /// is above the view's upper third (the one chosen while the view
-    /// stays where choosing it put it). Called after [`Frame::stage`].
+    /// the view; scrolling marks the section in view, the one whose title
+    /// is the lowest above the view's upper third, the first of those beside
+    /// each other (the one chosen while the view stays where choosing it put
+    /// it). Called after [`Frame::stage`].
     pub fn rail(
         &self,
         b: &mut Builder,
@@ -284,10 +369,15 @@ impl Frame {
                     let s = tree.scroll(node);
                     let top = tree.absolute(node).y;
                     let line = s.viewport.h / 3.0;
-                    let at = titles
-                        .iter()
-                        .rposition(|&t| tree.absolute(t).y - top <= line)
-                        .unwrap_or(0);
+                    let mut at = (0, f32::NEG_INFINITY);
+                    for (i, &t) in titles.iter().enumerate() {
+                        let y = tree.absolute(t).y - top;
+                        // Two beside each other may be a pixel apart.
+                        if y <= line && y > at.1 + 1.0 {
+                            at = (i, y);
+                        }
+                    }
+                    let at = at.0;
                     if at != rail.selected() {
                         if let Err(e) = rail.select(at) {
                             crate::log::error("page", &e);

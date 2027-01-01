@@ -263,6 +263,39 @@ pub fn link_target(link: &Path) -> Option<String> {
     read_link(link)?.0
 }
 
+/// A shortcut that opens a program, as VANTA keeps it or Windows pins it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    pub path: String,
+    /// The program, as [`normalize_id`] writes it.
+    pub target: String,
+    pub arguments: String,
+}
+
+/// The programs' shortcuts VANTA keeps and those pinned to the Windows
+/// taskbar, each read once.
+///
+/// Requires COM to be initialized on the calling thread.
+#[must_use]
+pub fn shortcuts() -> Vec<Shortcut> {
+    [kept_folder(), taskbar_folder()]
+        .into_iter()
+        .flatten()
+        .filter_map(|folder| fs::read_dir(folder).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|link| crate::tracker::is_shortcut(&link.to_string_lossy()))
+        .filter_map(|link| {
+            let (target, arguments) = read_link(&link)?;
+            Some(Shortcut {
+                path: link.to_string_lossy().into_owned(),
+                target: normalize_id(&target?),
+                arguments,
+            })
+        })
+        .collect()
+}
+
 /// What the bar pins for the shortcut `link`, as the Windows taskbar does:
 /// the program it opens, whatever its arguments, so the program's windows
 /// gather under one icon (the arguments still apply when it is opened, see

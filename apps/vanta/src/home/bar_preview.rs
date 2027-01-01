@@ -553,6 +553,56 @@ impl Preview {
         Ok(())
     }
 
+    /// How wide what the bar's centre holds before its apps is, and after
+    /// them, in reading order: the clock and the weather.
+    fn beside(&self, cx: &Rc<Context>, layout: &Layout, depth: f32) -> (f32, f32) {
+        let zones = layout
+            .zones(super::bar_apps::start_aligned())
+            .with_clock(super::clock::at())
+            .with_weather(super::weather::shown());
+        let centre = zones.zone(Zone::Centre);
+        let apps = centre.iter().position(|&e| e == Element::Apps);
+        let mut sides = (0.0, 0.0);
+        for (i, e) in centre.iter().enumerate() {
+            let width = match e {
+                Element::Clock => super::clock::width(cx, depth),
+                Element::Weather => super::weather::width(cx, depth),
+                _ => continue,
+            };
+            if apps.is_some_and(|apps| i < apps) {
+                sides.0 += width;
+            } else {
+                sides.1 += width;
+            }
+        }
+        sides
+    }
+
+    /// The islands at the bar's ends (it is `bar.1` wide from `bar.0`):
+    /// round the clock and the weather that are not beside the apps' `row`,
+    /// from the bar's end to `room` past them.
+    fn at_ends(&self, bar: (f32, f32), row: (f32, f32), room: f32) -> Vec<(f32, f32)> {
+        let clock = self.0.clock.borrow().as_ref().map(|c| (c.x, c.width));
+        let weather = self.0.weather.borrow().as_ref().map(|w| (w.x, w.width));
+        let shown = [clock, weather];
+        let beside = |x: f32, w: f32| (x + w - row.0).abs() < 1.0 || (x - row.1).abs() < 1.0;
+        let ends = || shown.iter().flatten().filter(|(x, w)| !beside(*x, *w));
+        let left = ends()
+            .filter(|(x, _)| *x < row.0)
+            .map(|(x, w)| x + w)
+            .reduce(f32::max);
+        let right = ends()
+            .filter(|(x, _)| *x > row.0)
+            .map(|(x, _)| *x)
+            .reduce(f32::min);
+        let left = left.map(|end| (0.0, end + room - bar.0));
+        let right = right.map(|start| {
+            let x = start - room - bar.0;
+            (x, bar.1 - x)
+        });
+        left.into_iter().chain(right).collect()
+    }
+
     /// It shows `look` laid out as `layout` from now on.
     pub fn show(&self, look: BarLook, layout: Layout) -> Result<()> {
         *self.0.shows.borrow_mut() = (look.clamped(), layout);
@@ -574,7 +624,7 @@ impl Preview {
         let (look, layout) = me.shows.borrow().clone();
         // The bar in the mode its look reads in, as the bars are.
         let page = &me.cx;
-        let theme = bar_parts::theme(&look, page.theme);
+        let theme = bar_parts::theme(&look, page.theme, None);
         let cx = &if theme == page.theme {
             Rc::clone(page)
         } else {
@@ -601,34 +651,14 @@ impl Preview {
             screen_h - inset - depth
         };
 
-        // What the bar is laid on: the bars' own plate, on the stage's
-        // drawing in place of the desktop.
-        let plate = GlassPlate::new(
-            &cx.ui,
-            bar_parts::material(&look),
-            Backdrop::Window,
-            corner,
-            cx.theme,
-            cx.scale * k,
-        )?;
-        plate.set_size(&cx.ui, bar_w, depth)?;
-        plate.show_glass(&cx.ui, bar_parts::glass_shown(&look))?;
         let rtl = super::direction() == vanta_ui::layout::Direction::Rtl;
-        plate.set_layers(&cx.ui, &bar_parts::layers(&cx.ui, &look, rtl)?)?;
         let reveal = REVEAL as f32 / cx.scale;
         let away = if layout.top {
             reveal - (bar_y + depth) * k
         } else {
             h - reveal - bar_y * k
         };
-        plate.visual().SetOffset(Vector3 {
-            X: inset,
-            Y: bar_y,
-            Z: 0.0,
-        })?;
-        me.bar.Children()?.InsertAtTop(plate.visual())?;
-        kept.push(plate);
-        if look.line {
+        if bar_parts::line_shown(&look) && !layout.islands() {
             let line = c.CreateSpriteVisual()?;
             line.SetBrush(&c.CreateColorBrushWithColor(vanta_ui::surface::ui_color(
                 LINE_SUBTLE.get(cx.theme),
@@ -662,7 +692,13 @@ impl Preview {
             .collect();
         let total: f32 = widths.iter().sum();
         let top = bar_y + (depth - m.plate) / 2.0;
-        let mut along = (screen_w - total) / 2.0;
+        // An island is centred with all it holds.
+        let (lead, trail) = if layout.islands() {
+            self.beside(cx, &layout, depth)
+        } else {
+            (0.0, 0.0)
+        };
+        let mut along = (screen_w - total - lead - trail) / 2.0 + if rtl { trail } else { lead };
         self.0.rest.set(Rest {
             k,
             strip: (bar_y * k, (bar_y + depth) * k),
@@ -780,6 +816,45 @@ impl Preview {
         let row = self.0.rest.get().row;
         self.draw_clock(cx, &layout, &m, (inset, bar_y, bar_w), screen_w, row, rtl)?;
         self.draw_weather(cx, &layout, &m, (inset, bar_y, bar_w), row, rtl)?;
+        // What the bar is laid on, under it all: the bars' own plates, on
+        // the stage's drawing in place of the desktop.
+        let glass = if layout.islands() {
+            let (left, right) = if rtl { (trail, lead) } else { (lead, trail) };
+            let room = layout.end_room(depth, m.plate);
+            let mut islands = vec![(
+                row.0 - left - room - inset,
+                row.1 - row.0 + left + right + 2.0 * room,
+            )];
+            islands.extend(self.at_ends((inset, bar_w), row, room));
+            islands
+                .into_iter()
+                .map(|r| layout.island(r, bar_w, depth))
+                .collect()
+        } else {
+            vec![(0.0, 0.0, bar_w, depth)]
+        };
+        for (x, y, w, h) in glass {
+            let plate = GlassPlate::new(
+                &cx.ui,
+                bar_parts::material(&look),
+                Backdrop::Window,
+                corner,
+                cx.theme,
+                cx.scale * k,
+            )?;
+            plate.set_size(&cx.ui, w, h)?;
+            plate.show_edge(&cx.ui, look.outline)?;
+            plate.show_glass(&cx.ui, bar_parts::glass_shown(&look))?;
+            plate.show_shadow(bar_parts::shadow_shown(&look, layout.islands()))?;
+            plate.set_layers(&cx.ui, &bar_parts::layers(&cx.ui, &look, rtl)?)?;
+            plate.visual().SetOffset(Vector3 {
+                X: inset + x,
+                Y: bar_y + y,
+                Z: 0.0,
+            })?;
+            me.bar.Children()?.InsertAtBottom(plate.visual())?;
+            kept.push(plate);
+        }
         // The island at rest, on the desktop under the bar.
         me.desk.Children()?.RemoveAll()?;
         me.desk.SetScale(Vector3 { X: k, Y: k, Z: 1.0 })?;
@@ -912,9 +987,7 @@ impl Preview {
         let apps = me.apps.borrow();
         let centres: Vec<f32> = apps.iter().map(|a| a.centre).collect();
         let placed = match (band, cursor) {
-            (Some(band), Some(cursor)) => {
-                bar_magnify::magnify(&centres, rest.row, cursor, 1.0, &band)
-            }
+            (Some(band), Some(cursor)) => bar_magnify::magnify(&centres, cursor, 1.0, &band),
             _ => centres.iter().map(|&c| (c, 1.0)).collect(),
         };
         let spring = Some(bar_magnify::SPRING);

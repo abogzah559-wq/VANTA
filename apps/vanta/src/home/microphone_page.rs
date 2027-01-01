@@ -51,7 +51,7 @@ use windows::core::Result;
 
 use super::microphone_sound::{self as heard, Shows};
 use super::options::Index;
-use super::page::Frame;
+use super::page::{columns, over_all, Frame};
 use super::pages;
 use super::parts;
 use super::settings::{Content, Making, Spot};
@@ -917,7 +917,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     }
     follow();
     let column = b.tree().add(
-        Kind::Stack(Stack::column().gap(space::SCALE[4])),
+        columns(space::SCALE[4]),
         Props {
             align: Some((Align::Stretch, Align::Start)),
             ..Props::default()
@@ -929,6 +929,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     if let (Some(guid), Some(missing), None) = (&on, missing, busy) {
         let text = tr(taken(missing));
         let banner = Banner::new(&cx, b.tree(), Tone::Warn, text, Some(tr("Repair")))?;
+        over_all(b.tree(), banner.node());
         b.tree().append(column, banner.node());
         if let Some(repair) = banner.action() {
             let guid = guid.clone();
@@ -942,6 +943,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         );
         let action = Some(tr("Sound settings"));
         let banner = Banner::new(&cx, b.tree(), Tone::Warn, &text, action)?;
+        over_all(b.tree(), banner.node());
         b.tree().append(column, banner.node());
         if let Some(settings) = banner.action() {
             settings.on_invoke(|| crate::report::open("ms-settings:sound"));
@@ -1030,7 +1032,19 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         rest.extend([alert, file]);
     }
     let group = SettingGroup::new(&cx, b.tree(), tr(PAGE), rows)?;
-    b.tree().append(column, group.node());
+    // Beside each other on a large screen: the microphone and how it is
+    // heard, and what is done to its sound. A part of it that opens moves
+    // nothing over.
+    let part = |b: &mut Builder| {
+        let part = b.tree().add(
+            Kind::Stack(Stack::column().gap(space::SCALE[4])),
+            Props::aligned(Align::Stretch, Align::Start),
+        );
+        b.tree().append(column, part);
+        part
+    };
+    let top = part(b);
+    b.tree().append(top, group.node());
     b.live(group);
     b.live(which);
 
@@ -1040,7 +1054,9 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         microphone_cards::promise(b, column)?;
     }
     if guid.is_some() {
-        found.extend(build_sound(b, column)?);
+        build_heard(b, top)?;
+        let sound = part(b);
+        found.extend(build_sound(b, sound)?);
         let group = SettingGroup::new(&cx, b.tree(), tr("More"), rest)?;
         b.tree().append(column, group.node());
         b.live(group);
@@ -1136,8 +1152,9 @@ fn chose(on: &[bool]) {
     });
 }
 
-/// What is done to its sound: under the switch while that is on.
-fn build_sound(b: &mut Builder, column: NodeId) -> Result<Vec<Found>> {
+/// How it is heard, the profiles and the view of them: under the switch
+/// while that is on.
+fn build_heard(b: &mut Builder, column: NodeId) -> Result<()> {
     let cx = Rc::clone(b.cx());
     microphone_meters::build(b, column)?;
 
@@ -1176,7 +1193,12 @@ fn build_sound(b: &mut Builder, column: NodeId) -> Result<Vec<Found>> {
     });
     b.tree().append(line, mode.node());
     b.live(mode);
+    Ok(())
+}
 
+/// What is done to the sound, and a try of it.
+fn build_sound(b: &mut Builder, column: NodeId) -> Result<Vec<Found>> {
+    let studio = super::capture_page::saved().microphone_studio;
     let mut found = if studio {
         microphone_studio::build(b, column)?
     } else {

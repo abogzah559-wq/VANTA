@@ -530,9 +530,10 @@ fn is_shell_window(window: HWND) -> bool {
 
 /// The taskbar and VANTA's own windows stand for the last window the user
 /// typed in, while it still exists: reading their layout would flip the
-/// indicator on every click.
+/// indicator on every click. So does no window at all, as while Windows
+/// asks for permission: nothing says afterwards that it is over.
 fn typing_window(front: HWND) -> HWND {
-    if front.is_invalid() || !is_shell_window(front) {
+    if !front.is_invalid() && !is_shell_window(front) {
         LAST_TYPING.store(front.0 as isize, Ordering::Relaxed);
         return front;
     }
@@ -840,6 +841,17 @@ mod tests {
             Some("JA:\u{3042}")
         );
         assert_eq!(label("", None), None);
+    }
+
+    /// The indicator went away with Windows' prompt for permission, and
+    /// stayed away until another app came in front.
+    #[test]
+    fn no_window_in_front_stands_for_the_last_one() {
+        use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
+        // SAFETY: No arguments.
+        let last = unsafe { GetDesktopWindow() };
+        assert_eq!(typing_window(last), last);
+        assert_eq!(typing_window(HWND::default()), last);
     }
 
     #[test]

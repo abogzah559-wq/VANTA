@@ -604,7 +604,6 @@ hours-and-minutes = Hours and minutes
 with-seconds = With seconds
 light-or-dark = Light or dark
 taskbar-theme = Taskbar theme
-start-button = Start button
 clock-and-date = Clock and date
 the-clocks-look-and-colours-on = The clock's look and colours on the taskbar
 the-weather-beside-the-apps-on = The weather beside the apps on the taskbar

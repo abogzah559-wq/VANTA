@@ -7,6 +7,8 @@
 
 #[path = "../../../crates/vanta-ui/tests/common/mod.rs"]
 mod common;
+#[path = "support/samples.rs"]
+mod samples;
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -153,8 +155,8 @@ fn no_caption_is_cut() {
     vanta::i18n::set_language("en");
 }
 
-/// The page, dark and light, English and Arabic (`aesthetics-<look>`),
-/// and scrolled to its Clock section (`clock-<look>`).
+/// The page, dark and light, English and Arabic (`aesthetics-<look>`, two
+/// kits in it; `kits-<look>`, none), and scrolled to its Clock section (`clock-<look>`).
 /// `VANTA_SHOTS=<folder> cargo test -p vanta --test aesthetics
 /// aesthetics_shots -- --ignored`.
 #[test]
@@ -162,6 +164,7 @@ fn no_caption_is_cut() {
 fn aesthetics_shots() {
     let dir = std::env::var("VANTA_SHOTS").expect("VANTA_SHOTS names a folder");
     let _only = common::exclusive();
+    let data = OwnData::new("shots");
     let ui = Ui::new().unwrap();
     ui.motion().force_reduced(Some(false));
     for (arabic, theme, look) in [
@@ -178,17 +181,15 @@ fn aesthetics_shots() {
         };
         let s = page(&ui, theme, direction);
         wait(&ui, 400);
+        write_window(s.window(), &dir, &format!("kits-{look}"));
+        s.window().close();
+        data.two_kits();
+        let s = page(&ui, theme, direction);
+        wait(&ui, 400);
         write_window(s.window(), &dir, &format!("aesthetics-{look}"));
-        for (i, kit) in ["Clear", "Liquid", "Ember", "Terminal"]
-            .into_iter()
-            .enumerate()
-        {
-            card_in_view(&ui, &s, vanta::i18n::tr(kit));
-            wait(&ui, 300);
-            write_window(s.window(), &dir, &format!("kits{}-{look}", i + 1));
+        for k in vanta::home::kits::all() {
+            vanta::home::kits::remove(&k.id);
         }
-        scroll(&s).scroll_to((0.0, 0.0), false);
-        settle(&ui);
         choose(&s, vanta::i18n::tr("Clock"));
         settle(&ui);
         wait(&ui, 300);
@@ -236,6 +237,34 @@ impl OwnData {
 
     fn saved(&self) -> vanta_core::settings::Settings {
         vanta_core::settings::load_settings(&self.0)
+    }
+}
+
+impl OwnData {
+    /// Takes in a kit named `name`, made of what is on and `change`; what
+    /// is on stays.
+    fn kit(&self, name: &str, change: impl FnOnce(&mut vanta_core::settings::Settings)) {
+        use vanta::home::kits;
+        use vanta_core::settings::persist_settings;
+        let was = self.saved();
+        let mut s = was.clone();
+        change(&mut s);
+        persist_settings(&self.0, &s).unwrap();
+        let file = self.0.join(format!("{name}.vantakit"));
+        kits::export(name, &file).unwrap();
+        persist_settings(&self.0, &was).unwrap();
+        kits::import(&file).expect("a kit made here is taken in");
+    }
+
+    /// Two kits: what is on, and a warm one far from it.
+    fn two_kits(&self) {
+        use vanta_core::bar_look::{Back, Glass};
+        self.kit("Plain", |_| {});
+        self.kit("Rosy", |s| {
+            s.bar_look.back = Back::Glass(Glass::Smoked);
+            s.bar_look.line = false;
+            s.accent = Some([0xD9, 0x6B, 0x27]);
+        });
     }
 }
 
@@ -357,39 +386,33 @@ fn a_kit_card_puts_its_kit_on_and_undo_puts_it_back() {
     use vanta_core::kit::Worn;
     let _only = common::exclusive();
     let data = OwnData::new("kits");
+    data.two_kits();
     vanta::i18n::set_language("en");
     let ui = Ui::new().unwrap();
     ui.motion().force_reduced(Some(false));
     let s = page(&ui, Theme::Dark, Direction::Ltr);
     let (names, _) = rail(&s);
     assert_eq!(names[0], "Kits", "the kits come first: {names:?}");
-    // Ten cards, VANTA's ten; Windows' worn from the start.
+    // The user's own alone, by name; the one of what is on is worn.
     let kits = section::shown_kits();
     let named: Vec<_> = kits.iter().map(|k| k.name.as_str()).collect();
-    assert_eq!(
-        named,
-        [
-            "Windows", "Obsidian", "Clear", "Frost", "Liquid", "Satin", "Smoke", "Ember", "Cobalt",
-            "Terminal"
-        ]
-    );
+    assert_eq!(named, ["Plain", "Rosy"]);
     let tiles = section::tiles();
-    assert!(tiles[0].chosen(), "Windows' kit is worn at first");
-    assert!(tiles[1..].iter().all(|t| !t.chosen()));
+    assert!(tiles[0].chosen() && !tiles[1].chosen());
     let first = Worn::of(&data.saved());
 
-    press_card(&ui, &s, "Ember");
-    let ember = &kits[7];
+    press_card(&ui, &s, "Rosy");
+    let warm = &kits[1];
     // The first fade of a run waits for its surface to be made.
     let on = {
-        let (ember, dir) = (ember.clone(), data.0.clone());
-        move || ember.worn(&vanta_core::settings::load_settings(&dir))
+        let (warm, dir) = (warm.clone(), data.0.clone());
+        move || warm.worn(&vanta_core::settings::load_settings(&dir))
     };
     ui.run_until(on, Duration::from_secs(3)).unwrap();
     let saved = data.saved();
-    assert!(ember.worn(&saved), "Ember's kit is on");
-    assert_eq!(saved.accent, ember.accent, "with its accent");
-    assert!(section::tiles()[7].chosen() && !section::tiles()[0].chosen());
+    assert!(warm.worn(&saved), "the kit is on");
+    assert_eq!(saved.accent, warm.accent, "with its accent");
+    assert!(section::tiles()[1].chosen() && !section::tiles()[0].chosen());
     let undo = section::undo_toast().expect("a toast offers to undo it");
     let toaster = section::toaster().unwrap();
     assert!(toaster.showing().contains(&undo));
@@ -407,13 +430,40 @@ fn a_kit_card_puts_its_kit_on_and_undo_puts_it_back() {
         first,
         "Undo puts back what it changed"
     );
-    assert!(section::tiles()[0].chosen() && !section::tiles()[7].chosen());
+    assert!(section::tiles()[0].chosen() && !section::tiles()[1].chosen());
     assert!(section::undo_toast().is_none());
 
     // Putting the worn kit on changes nothing and offers no Undo.
-    press_card(&ui, &s, "Windows");
+    press_card(&ui, &s, "Plain");
     wait(&ui, 400);
     assert!(section::undo_toast().is_none(), "nothing to undo");
+    s.window().close();
+}
+
+/// VANTA brings no kit: with none of the user's the section says how to
+/// have one, and there is none to take off the list.
+#[test]
+fn without_a_kit_the_section_says_how_to_have_one() {
+    use vanta::home::aesthetics_kits as section;
+    let _only = common::exclusive();
+    let _data = OwnData::new("no-kits");
+    vanta::i18n::set_language("en");
+    let ui = Ui::new().unwrap();
+    let s = page(&ui, Theme::Dark, Direction::Ltr);
+    assert!(section::shown_kits().is_empty() && section::tiles().is_empty());
+    let elements = s.view().snapshot().expect("the page is shown").elements;
+    assert!(elements
+        .iter()
+        .any(|e| e.access.name.starts_with("No kits yet.")));
+    let button = |name: &str| {
+        elements
+            .iter()
+            .find(|e| e.access.role == Role::Button && e.access.name.starts_with(name))
+            .unwrap_or_else(|| panic!("no {name}"))
+            .access
+            .enabled
+    };
+    assert!(button("Import") && button("Export") && !button("Remove"));
     s.window().close();
 }
 
@@ -427,14 +477,13 @@ fn a_kit_saved_to_a_file_is_taken_back_once_and_removed() {
     kits::export("Mine", &file).unwrap();
     let k = kits::import(&file).expect("a kit saved here is taken back");
     assert_eq!(k.name, "Mine");
-    assert_eq!(kits::mine().len(), 1);
-    assert_eq!(kits::all().len(), core_kit::builtin().len() + 1);
+    assert_eq!(kits::all().len(), 1);
     assert_eq!(kits::import(&file).unwrap_err(), NotAdded::Twice);
     // Worn now (it was made from what is on), it is the kit worn.
-    assert_eq!(kits::worn().map(|w| w.name), Some("Windows".into()));
-    // A kit with a VANTA kit's name is refused.
-    let other = data.0.join("Frost.vantakit");
-    kits::export("frost", &other).unwrap();
+    assert_eq!(kits::worn().map(|w| w.name), Some("Mine".into()));
+    // Another with its name, however it is written, is refused.
+    let other = data.0.join("other.vantakit");
+    kits::export("mine", &other).unwrap();
     assert_eq!(kits::import(&other).unwrap_err(), NotAdded::Twice);
     // 0.1.0's kits are refused as older.
     let old = data.0.join("old.vantakit");
@@ -453,7 +502,7 @@ fn a_kit_saved_to_a_file_is_taken_back_once_and_removed() {
     kits::export("Seven", &f).unwrap();
     assert_eq!(kits::import(&f).unwrap_err(), NotAdded::Full);
     assert!(kits::remove(&k.id));
-    assert_eq!(kits::mine().len(), core_kit::MINE_MOST - 1);
+    assert_eq!(kits::all().len(), core_kit::MINE_MOST - 1);
     assert!(kits::import(&f).is_ok(), "room again once one is removed");
 }
 
@@ -756,6 +805,7 @@ fn the_cards_and_the_layout_follow_what_is_in_force() {
     let _only = common::exclusive();
     let data = OwnData::new("in-force");
     vanta::i18n::set_language("en");
+    data.kit("Plain", |_| {});
     let mut first = data.saved();
     first.bar_layout = "split".into();
     vanta_core::settings::persist_settings(&data.0, &first).unwrap();
@@ -772,9 +822,9 @@ fn the_cards_and_the_layout_follow_what_is_in_force() {
             .and_then(|e| e.access.value)
     };
     assert_eq!(layout().as_deref(), Some("Split"));
-    assert!(!section::tiles()[0].chosen(), "Windows' kit is not split");
+    assert!(!section::tiles()[0].chosen(), "the kit is not split");
 
-    press_card(&ui, &s, "Windows");
+    press_card(&ui, &s, "Plain");
     // The first fade of a run waits for its surface to be made.
     let dir = data.0.clone();
     let on = move || vanta_core::settings::load_settings(&dir).bar_layout == "windows";
@@ -1035,6 +1085,48 @@ fn the_widgets_panel_opens_at_the_far_edge_with_its_pieces() {
     assert!(!panel::is_open(), "a second Escape closes it");
 }
 
+/// On a PC with neither Wi-Fi nor Bluetooth their card was there, with
+/// nothing in it.
+#[test]
+fn the_radios_card_is_only_where_there_is_a_radio() {
+    use vanta::home::widgets_panel as panel;
+    use vanta::widgets::radios::{self, Radios};
+    use vanta::widgets::Kind;
+    let _only = common::exclusive();
+    vanta::i18n::set_language("en");
+    let _data = OwnData::new("panel-radios");
+    let ui = Ui::new().unwrap();
+    let mut w = vanta::widgets::current();
+    w.on = true;
+    w.pieces = vec![Kind::World, Kind::Toggles];
+    vanta::widgets::save(&w);
+    let none = Radios {
+        known: true,
+        ..Radios::default()
+    };
+    let shows = |cards: &[&str]| {
+        let shown = || panel::cards() == cards;
+        ui.run_until(shown, Duration::from_secs(5)).unwrap()
+    };
+    radios::pretend(Some(none));
+    panel::toggle();
+    assert!(shows(&["World clocks"]), "{:?}", panel::cards());
+    panel::toggle();
+    // The first one's window goes in its turn.
+    wait(&ui, 300);
+    // A Bluetooth adapter is plugged in: the next time it opens.
+    radios::pretend(Some(Radios {
+        bluetooth: Some(true),
+        ..none
+    }));
+    panel::toggle();
+    let both = ["Wi-Fi and Bluetooth", "World clocks"];
+    assert!(shows(&both), "{:?}", panel::cards());
+    assert!(panel_says("Bluetooth") && !panel_says("Wi-Fi"));
+    panel::toggle();
+    radios::pretend(None);
+}
+
 #[test]
 fn the_panels_timer_is_the_islands_and_its_notes_are_kept() {
     use vanta::home::{island, widgets_panel as panel};
@@ -1235,12 +1327,8 @@ fn the_panels_head_lies_on_the_chosen_theme() {
     let _only = common::exclusive();
     vanta::i18n::set_language("en");
     let data = OwnData::new("panel-theme");
-    let id = vanta::home::theme::all()
-        .first()
-        .expect("VANTA's themes")
-        .theme
-        .id
-        .clone();
+    samples::theme(&data.0, "ember");
+    let id = "ember".to_owned();
     let ui = Ui::new().unwrap();
     let mut w = vanta::widgets::current();
     w.on = true;
@@ -1285,10 +1373,8 @@ fn widgets_panel_shots() {
     w.cities = vec!["Makkah".into(), "London".into(), "New York".into()];
     w.notes = "Pick up the parcel\nCall back after 6".into();
     vanta::widgets::save(&w);
-    let ember = vanta::home::theme::all()
-        .into_iter()
-        .find(|f| f.theme.id == "ember")
-        .map(|f| f.theme.id);
+    samples::theme(&data.0, "ember");
+    let ember = Some("ember".to_owned());
     let shot = |name: &str| {
         let window = panel::window().unwrap();
         let image = common::capture(window.hwnd().unwrap(), true).unwrap();

@@ -50,7 +50,7 @@ pub const GROUPS: &[Group] = &[
             page(
                 Icon::PanelTop,
                 "Island",
-                "A panel of music, sound, to-dos and more that opens from the overlay.",
+                "What is playing, and its controls, opened from the overlay.",
             ),
             page(
                 Icon::Video,
@@ -80,7 +80,7 @@ pub const GROUPS: &[Group] = &[
             page(
                 Icon::Monitor,
                 "Desktop",
-                "Your wallpaper: pictures, videos and Wallpaper Engine.",
+                "Your wallpaper: pictures and videos.",
             ),
         ],
     },

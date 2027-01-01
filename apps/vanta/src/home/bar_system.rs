@@ -6,10 +6,11 @@
 //!   own switches (Aesthetics → Taskbar) let them; Widgets likewise, at the
 //!   start edge, or before the notification area when the apps are aligned
 //!   to the start;
-//! - at the end, on the main screen's bar only: the hidden icons' arrow,
-//!   the icons Windows promotes to the taskbar, the input indicator, the
-//!   network, volume and battery, the notification bell with how many
-//!   notifications there are, and the show-desktop sliver.
+//! - at the end, on the main screen's bar only: every icon of the
+//!   notification area side by side, or, as on Windows' taskbar, those it
+//!   promotes and an arrow for the others (Aesthetics → Taskbar); the input
+//!   indicator, the network, volume and battery, the notification bell with
+//!   how many notifications there are, and the show-desktop sliver.
 //!
 //! Each opens what the taskbar's own button opens ([`vanta_shell::flyouts`]):
 //! Start, Search, Task View, Widgets, the quick settings (network, volume,
@@ -29,6 +30,7 @@
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
 use vanta_shell::flyouts::{self, Panel};
@@ -70,7 +72,7 @@ use crate::i18n::{tr, trn};
 /// Start, Search, Task View and Widgets: as wide as Windows 11's app
 /// (the look's sizes are the apps', `04` S1.8).
 const SLOT: f32 = 44.0;
-/// The hidden icons' arrow, and an app's icon there.
+/// The hidden icons' arrow.
 const NARROW: f32 = 32.0;
 /// The input indicator.
 const LANGUAGE: f32 = 44.0;
@@ -83,8 +85,10 @@ const GLYPH_GAP: f32 = layout::STATUS_GAP;
 const BELL: f32 = 32.0;
 /// The show-desktop sliver.
 const DESKTOP: f32 = 12.0;
-/// An app's icon in the notification area (a small icon).
-const TRAY_ICON: f32 = 16.0;
+/// An app's icon in the notification area (a small icon), and its button;
+/// the large ones'.
+const TRAY_ICON: (f32, f32) = (16.0, 28.0);
+const TRAY_ICON_LARGE: (f32, f32) = (22.0, 36.0);
 /// The plate under the pointer: as high as Windows 11's app's, never
 /// higher than the look's apps' plates ([`plate`]).
 const PLATE: f32 = 40.0;
@@ -109,7 +113,8 @@ const AUDIO_CHANGED: u32 = WM_APP + 0x56;
 const TASKBAR_SETTINGS: u32 = WM_APP + 0x57;
 const SEARCH_SETTINGS: u32 = WM_APP + 0x58;
 const NOTIFICATIONS_CHANGED: u32 = WM_APP + 0x59;
-const FLYOUT_CLOSED: u32 = WM_APP + 0x5A;
+/// A flyout kept at the bar opened (`wParam` 1) or closed (0).
+const FLYOUT: u32 = WM_APP + 0x5A;
 const WM_POWERBROADCAST: u32 = 0x0218;
 
 /// A button of the system area.
@@ -141,13 +146,28 @@ enum Entry {
     Gap(f32),
 }
 
+/// The bar's own switches (Aesthetics → Taskbar).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Mine {
+    start: bool,
+    search: bool,
+    task_view: bool,
+    widgets: bool,
+    /// The hidden icons stay behind an arrow.
+    arrow: bool,
+    /// The notification area's icons are large.
+    large: bool,
+}
+
 /// What the system area shows.
 #[derive(Clone, Default)]
 struct Status {
     /// Windows' taskbar settings.
     windows: status::TaskbarButtons,
-    /// The bar's own switches: Search, Task View, Widgets.
-    mine: (bool, bool, bool),
+    /// The bar's own switches.
+    mine: Mine,
+    /// Windows did not put the icons out: they stay behind the arrow.
+    kept: bool,
     tray: tray::Snapshot,
     language: Option<String>,
     network: Option<Network>,
@@ -185,6 +205,11 @@ struct Shared {
     ticks: Option<u64>,
     /// The weather's changes, heard while the bars show.
     weather: Option<u64>,
+    /// The press under way is on the arrow of the hidden icons' box, open:
+    /// the click that ends it closes the box.
+    closes_box: bool,
+    /// The icons Windows was asked to put out.
+    asked_out: HashSet<u64>,
 }
 
 thread_local! {
@@ -202,19 +227,77 @@ pub fn prepare() {
     });
 }
 
-/// The bar's switches for Search, Task View and Widgets, as saved.
-fn switches() -> (bool, bool, bool) {
-    vanta_core::paths::data_dir().map_or((true, true, true), |dir| {
-        let s = vanta_core::settings::load_settings(&dir);
-        (s.bar_search, s.bar_task_view, s.bar_widgets)
-    })
+/// The bar's switches, as saved.
+fn switches() -> Mine {
+    let s = vanta_core::paths::data_dir()
+        .map(|dir| vanta_core::settings::load_settings(&dir))
+        .unwrap_or_default();
+    Mine {
+        start: s.bar_start,
+        search: s.bar_search,
+        task_view: s.bar_task_view,
+        widgets: s.bar_widgets,
+        arrow: s.bar_tray_arrow,
+        large: s.bar_tray_large,
+    }
 }
 
 /// The bar's switches changed (Aesthetics → Taskbar): the rows follow.
 pub fn switched() {
     let mine = switches();
-    SHARED.with(|s| s.borrow_mut().status.mine = mine);
+    let was = SHARED.with(|s| std::mem::replace(&mut s.borrow_mut().status.mine, mine));
+    if mine.arrow && !was.arrow {
+        SHARED.with(|s| s.borrow_mut().asked_out.clear());
+        super::bar::show_icons(None);
+    }
+    ask_out();
     refresh();
+    if mine.large != was.large {
+        repaint_icons();
+    }
+}
+
+/// Has Windows put out the icons it keeps behind its arrow, unless the
+/// bar's stay there too: the bar shows what the taskbar does.
+fn ask_out() {
+    let ids: Vec<u64> = SHARED.with(|s| {
+        let s = &mut *s.borrow_mut();
+        if s.status.mine.arrow || s.watches.is_none() {
+            return Vec::new();
+        }
+        let tucked = s.status.tray.tucked().iter().copied();
+        tucked.filter(|id| s.asked_out.insert(*id)).collect()
+    });
+    if !ids.is_empty() {
+        super::bar::show_icons(Some(ids));
+    }
+}
+
+/// Windows put the icons out that [`ask_out`] asked for, or did not (`out`):
+/// then the arrow is what they are reached by.
+pub(super) fn icons_out(out: bool) {
+    let watching = SHARED.with(|s| {
+        let mut s = s.borrow_mut();
+        s.status.kept = !out;
+        if let Some(t) = s.watches.as_ref().and_then(|w| w.tray.as_ref()) {
+            t.refresh();
+        }
+        s.watches.is_some()
+    });
+    if watching {
+        refresh();
+    }
+}
+
+/// The notification area's icons are drawn again, at their new size.
+fn repaint_icons() {
+    let rows: Vec<Rc<Inner>> =
+        SHARED.with(|s| s.borrow().rows.iter().filter_map(Weak::upgrade).collect());
+    for row in rows {
+        if let Err(e) = row.repaint() {
+            crate::log::error("bar", &e);
+        }
+    }
 }
 
 /// Starts watching for the main screen's bar, `window`: what changes is
@@ -258,11 +341,16 @@ pub fn start(window: &Window) {
         TASKBAR_SETTINGS,
         SEARCH_SETTINGS,
         NOTIFICATIONS_CHANGED,
-        FLYOUT_CLOSED,
         WM_POWERBROADCAST,
     ] {
         window.on_message(message, move |_, _| told(message));
     }
+    window.on_message(FLYOUT, |open, _| {
+        turn_arrow();
+        if open == 0 {
+            leave_taskbar(super::bar::tasks().as_ref());
+        }
+    });
     refresh();
 }
 
@@ -319,6 +407,8 @@ pub fn stop() {
         s.rows.clear();
         s.status.clock = None;
         s.status.weather = None;
+        s.status.kept = false;
+        s.asked_out.clear();
         (s.watches.take(), s.ticks.take(), s.weather.take())
     });
     if let Some(ticks) = ticks {
@@ -459,6 +549,7 @@ fn read_all() {
     let read = Status {
         windows: status::taskbar_buttons(),
         mine: SHARED.with(|s| s.borrow().status.mine),
+        kept: SHARED.with(|s| s.borrow().status.kept),
         tray: tray.unwrap_or_default(),
         language: status::input_language(),
         network: Some(status::network()),
@@ -545,11 +636,56 @@ fn told(message: u32) {
             _ => {}
         }
     });
-    if message == FLYOUT_CLOSED {
-        leave_taskbar(super::bar::tasks().as_ref());
-        return;
+    if message == TRAY_CHANGED {
+        ask_out();
     }
     refresh();
+}
+
+/// A mouse button (`left`: the left one) went down on the bar in the window
+/// `bar`, at `at` in its pixels: the hidden icons' box closes, as it does by
+/// itself on a click anywhere else (the bars never take the focus from it).
+/// On its arrow the click closes it: with the pointer there Windows leaves
+/// it open when the focus goes, for the arrow to do so.
+pub fn pressed(bar: isize, left: bool, at: (f32, f32)) {
+    let open = flyouts::hidden_icons_open();
+    let closes = open && left && on_arrow(bar, at);
+    SHARED.with(|s| s.borrow_mut().closes_box = closes);
+    if open && !closes {
+        leave_flyout();
+    }
+}
+
+/// Whether `at`, in the pixels of the bar in the window `bar`, is on the
+/// hidden icons' arrow.
+pub fn on_arrow(bar: isize, at: (f32, f32)) -> bool {
+    let rows: Vec<Rc<Inner>> =
+        SHARED.with(|s| s.borrow().rows.iter().filter_map(Weak::upgrade).collect());
+    rows.iter()
+        .filter(|row| {
+            let window = row.window.upgrade().and_then(|w| w.hwnd());
+            window.is_some_and(|h| h.0 as isize == bar)
+        })
+        .any(|row| {
+            let (x, y) = (at.0 / row.cx.scale, at.1 / row.cx.scale);
+            row.buttons.borrow().iter().any(|b| {
+                let f = b.base.frame();
+                b.key == Key::Arrow && x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h
+            })
+        })
+}
+
+/// The arrow drawn again: down while its box is open, up otherwise.
+fn turn_arrow() {
+    let rows: Vec<Rc<Inner>> =
+        SHARED.with(|s| s.borrow().rows.iter().filter_map(Weak::upgrade).collect());
+    for row in rows {
+        if row.buttons.borrow().iter().any(|b| b.key == Key::Arrow) {
+            if let Err(e) = row.repaint() {
+                crate::log::error("bar", &e);
+            }
+        }
+    }
 }
 
 /// The keyboard's input language changed, or another app came in front
@@ -577,13 +713,23 @@ pub fn front_changed(model: &Model) {
 /// Gives the foreground back from the hidden taskbar (see
 /// [`flyouts::leave_hidden_taskbar`]): to the app in front before it.
 fn leave_taskbar(model: Option<&Model>) {
+    if flyouts::leave_hidden_taskbar(&front_to_back(model)) {
+        super::bar::look_again();
+    }
+}
+
+/// Takes the focus from the flyout kept at the bar, which closes it: to the
+/// app in front before it.
+fn leave_flyout() {
+    flyouts::leave_flyout(&front_to_back(super::bar::tasks().as_ref()));
+}
+
+/// The apps' windows, front to back.
+fn front_to_back(model: Option<&Model>) -> Vec<isize> {
     let windows: Vec<isize> = model
         .map(|m| m.windows().map(|w| w.hwnd).collect())
         .unwrap_or_default();
-    let ordered = launcher::front_to_back(&windows);
-    if flyouts::leave_hidden_taskbar(&ordered) {
-        super::bar::look_again();
-    }
+    launcher::front_to_back(&windows)
 }
 
 /// Every row shows what is known now.
@@ -602,12 +748,14 @@ fn refresh() {
 fn buttons_of(element: Element, status: &Status, main: bool) -> Vec<(Key, f32)> {
     let tray = &status.tray;
     match element {
-        Element::Start => vec![(Key::Start, SLOT)],
-        Element::Search if status.windows.search && status.mine.0 => vec![(Key::Search, SLOT)],
-        Element::TaskView if status.windows.task_view && status.mine.1 => {
+        Element::Start if status.mine.start => vec![(Key::Start, SLOT)],
+        Element::Search if status.windows.search && status.mine.search => {
+            vec![(Key::Search, SLOT)]
+        }
+        Element::TaskView if status.windows.task_view && status.mine.task_view => {
             vec![(Key::TaskView, SLOT)]
         }
-        Element::Widgets if main && status.windows.widgets && status.mine.2 => {
+        Element::Widgets if main && status.windows.widgets && status.mine.widgets => {
             vec![(Key::Widgets, SLOT)]
         }
         // On the main screen's bar, as Windows 11's (in its Widgets button).
@@ -623,10 +771,14 @@ fn buttons_of(element: Element, status: &Status, main: bool) -> Vec<(Key, f32)> 
         _ if !main => Vec::new(),
         Element::Tray => {
             let mut out = Vec::new();
-            if tray.part(Part::HiddenIcons).is_some() {
+            // With every icon out Windows has no arrow: one with nothing
+            // known behind it holds an icon only it leads to.
+            let needed = status.mine.arrow || status.kept || tray.tucked().is_empty();
+            if tray.part(Part::HiddenIcons).is_some() && needed {
                 out.push((Key::Arrow, NARROW));
             }
-            out.extend(tray.icons().iter().map(|i| (Key::Icon(i.id), NARROW)));
+            let wide = tray_icon(&status.mine).1;
+            out.extend(tray.icons().iter().map(|i| (Key::Icon(i.id), wide)));
             out
         }
         Element::Language if tray.part(Part::Language).is_some() => {
@@ -636,6 +788,16 @@ fn buttons_of(element: Element, status: &Status, main: bool) -> Vec<(Key, f32)> 
         Element::Bell => vec![(Key::Bell, BELL)],
         Element::Desktop if tray.part(Part::Desktop).is_some() => vec![(Key::Desktop, DESKTOP)],
         _ => Vec::new(),
+    }
+}
+
+/// How large an icon of the notification area is drawn, and how wide its
+/// button is.
+fn tray_icon(mine: &Mine) -> (f32, f32) {
+    if mine.large {
+        TRAY_ICON_LARGE
+    } else {
+        TRAY_ICON
     }
 }
 
@@ -669,6 +831,11 @@ fn plan(run: &Run, status: &Status, main: bool) -> Vec<Entry> {
         if gap > 0.0 {
             out.push(Entry::Gap(gap));
         }
+    }
+    // With the show-desktop sliver turned off in Windows' settings, the
+    // last button keeps off the screen's edge; VANTA's clock stands at it.
+    if run.ends_at_edge && last.is_some_and(|l| !matches!(l, Element::Desktop | Element::Clock)) {
+        out.push(Entry::Gap(layout::EDGE));
     }
     out
 }
@@ -752,6 +919,7 @@ fn words(key: Key, status: &Status) -> String {
         Key::Widgets => tr("Windows' widgets").to_owned(),
         // Windows names its button twice over ("Show hidden icons Show hidden
         // icons"); its tooltip says it once.
+        Key::Arrow if flyouts::hidden_icons_open() => tr("Hide hidden icons").to_owned(),
         Key::Arrow => tr("Show hidden icons").to_owned(),
         Key::Language => windows(Part::Language),
         Key::Desktop => windows(Part::Desktop),
@@ -1183,9 +1351,10 @@ impl Inner {
     }
 
     /// Where the flyout of the hidden taskbar's button `part` is kept for
-    /// `b`: the hidden icons' over `b`, the input indicator's on the bar;
-    /// under it, the bar at the screen's top (`04` S1.7).
-    fn keep(&self, b: &Button, part: Part, from: Option<(i32, i32)>) -> Option<flyouts::Keep> {
+    /// `b`: the hidden icons' over `b` and clear of the bar, the input
+    /// indicator's on the bar; under it, the bar at the screen's top
+    /// (`04` S1.7).
+    fn keep(&self, b: &Button, part: Part) -> Option<flyouts::Keep> {
         let bar = self.bar_on_screen()?;
         let top = super::bar::at_top();
         if part == Part::Language {
@@ -1198,9 +1367,12 @@ impl Inner {
         let f = b.base.frame();
         let to = bar.left + ((f.x + f.w / 2.0) * self.cx.scale).round() as i32;
         Some(flyouts::Keep::Over {
-            from: from?,
             to,
-            under: top.then_some(bar.bottom),
+            bar: if top {
+                flyouts::Side::Below(bar.bottom)
+            } else {
+                flyouts::Side::Above(bar.top)
+            },
         })
     }
 
@@ -1237,13 +1409,21 @@ impl Inner {
                 } else {
                     Part::Language
                 };
+                let closes = SHARED.with(|s| std::mem::take(&mut s.borrow_mut().closes_box));
+                let closes = closes && part == Part::HiddenIcons;
+                if closes && !flyouts::hidden_icons_open() {
+                    return;
+                }
                 SHARED.with(|s| {
                     let s = s.borrow();
                     let Some(watch) = s.watches.as_ref().and_then(|w| w.tray.as_ref()) else {
                         return;
                     };
-                    if let Some(keep) = self.keep(b, part, s.status.tray.place(part)) {
-                        flyouts::hold(keep, s.bar, FLYOUT_CLOSED);
+                    // Pressed again, Windows' own arrow closes the box.
+                    if !closes {
+                        if let Some(keep) = self.keep(b, part) {
+                            flyouts::hold(keep, s.bar, FLYOUT);
+                        }
                     }
                     watch.press(part);
                 });
@@ -1281,6 +1461,7 @@ fn paint(cx: &Context, dc: &ID2D1DeviceContext, key: Key, w: f32, h: f32) -> Res
             Key::Search => middle(Icon::Search),
             Key::TaskView => middle(Icon::SquareStack),
             Key::Widgets => middle(Icon::LayoutDashboard),
+            Key::Arrow if flyouts::hidden_icons_open() => middle(Icon::ChevronDown),
             Key::Arrow => middle(Icon::ChevronUp),
             Key::Bell => {
                 middle(Icon::Bell)?;
@@ -1302,9 +1483,9 @@ fn paint(cx: &Context, dc: &ID2D1DeviceContext, key: Key, w: f32, h: f32) -> Res
                         height: icon.image.height,
                         bgra: icon.image.bgra.clone(),
                     };
-                    let x = (w - TRAY_ICON) / 2.0;
-                    let y = (h - TRAY_ICON) / 2.0;
-                    draw_pixels(dc, &pixels, (x, y, TRAY_ICON, TRAY_ICON))
+                    let side = tray_icon(&status.mine).0;
+                    let (x, y) = ((w - side) / 2.0, (h - side) / 2.0);
+                    draw_pixels(dc, &pixels, (x, y, side, side))
                 }
                 None => Ok(()),
             },
@@ -1561,7 +1742,13 @@ mod tests {
                 task_view: true,
                 widgets: true,
             },
-            mine: (true, true, true),
+            mine: Mine {
+                start: true,
+                search: true,
+                task_view: true,
+                widgets: true,
+                ..Mine::default()
+            },
             ..Status::default()
         }
     }
@@ -1612,7 +1799,8 @@ mod tests {
     /// the start (`start`) or centred.
     fn runs(start: bool, zone: Zone) -> Vec<Run> {
         let zones = Zones::windows(start);
-        layout::parts(zones.zone(zone), zone == Zone::Leading)
+        let at_edge = (zone == Zone::Leading, zone == Zone::Trailing);
+        layout::parts(zones.zone(zone), at_edge)
             .into_iter()
             .filter_map(|p| match p {
                 layout::Part::Run(r) => Some(r),
@@ -1643,13 +1831,27 @@ mod tests {
     fn a_button_shows_only_when_windows_and_the_bar_both_show_it() {
         let mut s = status();
         s.windows.search = false;
-        s.mine.1 = false;
+        s.mine.task_view = false;
         assert_eq!(
             keys(&all(&runs(false, Zone::Centre), &s, true)),
             [Key::Start]
         );
-        s.mine.2 = false;
+        s.mine.widgets = false;
         assert!(all(&runs(false, Zone::Leading), &s, true).is_empty());
+    }
+
+    #[test]
+    fn the_start_button_may_be_hidden_on_every_bar() {
+        let mut s = status();
+        s.mine.start = false;
+        for main in [true, false] {
+            for (start, zone) in [(false, Zone::Centre), (true, Zone::Leading)] {
+                assert_eq!(
+                    keys(&all(&runs(start, zone), &s, main)),
+                    [Key::Search, Key::TaskView]
+                );
+            }
+        }
     }
 
     #[test]
@@ -1668,6 +1870,35 @@ mod tests {
     }
 
     #[test]
+    fn every_icon_stands_on_the_bar_unless_the_arrow_is_asked_for() {
+        let mut s = status();
+        s.tray = tray::Snapshot::of(&[Part::HiddenIcons], &[7, 8], &[9]);
+        let icons = |s: &Status| {
+            all(&runs(false, Zone::Trailing), s, true)
+                .into_iter()
+                .filter(|e| matches!(e, Entry::Button(Key::Arrow | Key::Icon(_), _)))
+                .collect::<Vec<_>>()
+        };
+        let small = |id| Entry::Button(Key::Icon(id), 28.0);
+        assert_eq!(icons(&s), [small(7), small(8)]);
+        // Windows did not put the others out: the arrow leads to them.
+        s.kept = true;
+        let arrow = Entry::Button(Key::Arrow, NARROW);
+        assert_eq!(icons(&s), [arrow, small(7), small(8)]);
+        s.kept = false;
+        // Nor is it known what is there: the same.
+        s.tray = tray::Snapshot::of(&[Part::HiddenIcons], &[7, 8], &[]);
+        assert_eq!(icons(&s), [arrow, small(7), small(8)]);
+        s.tray = tray::Snapshot::of(&[], &[7, 8], &[]);
+        assert_eq!(icons(&s), [small(7), small(8)]);
+        s.tray = tray::Snapshot::of(&[Part::HiddenIcons], &[7, 8], &[9]);
+        s.mine.arrow = true;
+        s.mine.large = true;
+        let large = |id| Entry::Button(Key::Icon(id), 36.0);
+        assert_eq!(icons(&s), [arrow, large(7), large(8)]);
+    }
+
+    #[test]
     fn the_tray_without_the_taskbar_read_has_the_status_and_the_bell() {
         let s = status();
         assert_eq!(
@@ -1676,6 +1907,8 @@ mod tests {
                 Entry::Button(Key::Status, status_width(&s)),
                 Entry::Gap(layout::BELL_GAP),
                 Entry::Button(Key::Bell, BELL),
+                // No sliver here: the bell keeps off the screen's edge.
+                Entry::Gap(layout::EDGE),
             ]
         );
     }
@@ -1684,7 +1917,7 @@ mod tests {
     fn centred_runs_keep_windows_gaps_and_part_from_the_apps() {
         let s = status();
         let zones = Zones::of(layout::Preset::Centred, false, &Default::default());
-        let parts = layout::parts(zones.zone(Zone::Centre), false);
+        let parts = layout::parts(zones.zone(Zone::Centre), (false, false));
         let runs: Vec<Run> = parts
             .into_iter()
             .filter_map(|p| match p {

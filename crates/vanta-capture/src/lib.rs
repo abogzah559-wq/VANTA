@@ -19,6 +19,7 @@ pub mod mp4;
 pub mod names;
 pub mod over;
 pub mod pace;
+pub mod proof;
 pub mod protocol;
 pub mod resize;
 pub mod ring;
@@ -27,5 +28,6 @@ pub mod shot;
 pub mod sound;
 pub mod source;
 pub mod stream;
+pub mod turns;
 #[cfg(windows)]
 pub mod win;

@@ -8,6 +8,7 @@ use crate::film::Form;
 use crate::listen::Listen;
 use crate::names::Naming;
 use crate::over::Over;
+use crate::proof::Fault;
 use crate::shot::Shots;
 use crate::sound::Voice;
 use crate::source::Source;
@@ -128,6 +129,9 @@ pub enum Event {
     NotOver(String),
     /// A game's pictures come from inside it now, or no longer (`05` C7).
     Inside(bool),
+    /// What was saved to this file is not what it is to be: these faults,
+    /// and more of it for who is to find out why, a line for each.
+    Wrong(PathBuf, Vec<Fault>, Vec<String>),
     /// Something failed; the text says what.
     Error(String),
 }
@@ -265,6 +269,16 @@ impl Event {
             }
             Self::NotOver(why) => format!("not-over {}", why.replace(['\r', '\n'], " ")),
             Self::Inside(on) => format!("inside {}", u8::from(*on)),
+            // No path has a tab.
+            Self::Wrong(p, faults, lines) => {
+                let faults: Vec<_> = faults.iter().map(|f| f.word()).collect();
+                let lines = lines.iter().map(|l| l.replace(['\r', '\n', '\t'], " "));
+                let all: Vec<String> = [p.display().to_string(), faults.join(",")]
+                    .into_iter()
+                    .chain(lines)
+                    .collect();
+                format!("wrong {}", all.join("\t"))
+            }
             Self::Error(e) => format!("error {}", e.replace('\n', " ")),
         }
     }
@@ -307,6 +321,12 @@ impl Event {
             }
             "not-over" => Some(Self::NotOver(rest.to_string())),
             "inside" => Some(Self::Inside(rest == "1")),
+            "wrong" => {
+                let mut parts = rest.split('\t');
+                let path = parts.next()?.into();
+                let faults = parts.next()?.split(',').filter_map(Fault::parse).collect();
+                Some(Self::Wrong(path, faults, parts.map(Into::into).collect()))
+            }
             "error" => Some(Self::Error(rest.to_string())),
             _ => None,
         }
@@ -726,6 +746,12 @@ mod tests {
             Event::NotOver("webcam: it is gone".into()),
             Event::Inside(true),
             Event::Inside(false),
+            Event::Wrong(
+                PathBuf::from(r"C:\clips\a b (2).mp4"),
+                vec![Fault::Long, Fault::Black],
+                vec!["Length: 590.00 s".into(), "Key frames: 3".into()],
+            ),
+            Event::Wrong("a.mkv".into(), vec![Fault::Shut], Vec::new()),
             Event::Webcam(r"\\?\made#up one&2".into(), "A camera (2)".into()),
             Event::Mended(PathBuf::from("a b.mkv")),
             Event::Full(PathBuf::from(r"D:\Videos\VANTA")),

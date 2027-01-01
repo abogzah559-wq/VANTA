@@ -36,5 +36,4 @@ pub mod speakers;
 pub mod theme;
 pub mod tweaks;
 pub mod volume_health;
-pub mod wallpaper_engine;
 pub mod weather;

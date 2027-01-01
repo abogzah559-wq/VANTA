@@ -782,3 +782,31 @@ fn a_plate_growing_with_its_visual_keeps_its_size_when_restyled() {
     let after = far(&shot);
     assert!(near(after, bytes(RED), 12.0), "{after:?}");
 }
+
+/// The light line at the ends of the bar's plates (0.2.4) shows only when it
+/// is asked for; the glass is the same without it.
+#[test]
+fn a_plate_s_edge_shows_only_when_asked() {
+    let stage = Stage::new((420.0, 320.0));
+    stage.block(GREY, 0.0, 0.0, 420.0, 320.0);
+    let plate = stage.plate(Kind::Frosted, 40.0, 40.0, 200.0, 120.0);
+    plate.show_shadow(false).unwrap();
+    // How much lighter the plate's end is than the glass beside it.
+    let end = |shot: &Shot| {
+        let (x, y) = ((40.0 * shot.scale) as i32, (100.0 * shot.scale) as i32);
+        let line = (0..2).map(|dx| shot.image.rgb(x + dx, y)[1] as f32);
+        line.fold(0.0, f32::max) - shot.at(46.0, 100.0)[1]
+    };
+    let inside = |shot: &Shot| shot.at(140.0, 100.0);
+    let with = stage.shot();
+    plate.show_edge(&stage.ui, false).unwrap();
+    let without = stage.shot();
+    without.save("plate-without-edge");
+    assert!(end(&with) > 10.0, "{}", end(&with));
+    assert!(end(&without).abs() < 6.0, "{}", end(&without));
+    let (a, b) = (inside(&with), inside(&without));
+    assert!(near(a, b, 6.0), "{a:?} {b:?}");
+    // Its highlight and its glass stay when it comes back.
+    plate.show_edge(&stage.ui, true).unwrap();
+    assert!(end(&stage.shot()) > 10.0);
+}

@@ -268,6 +268,9 @@ fn facts(heard: Option<&Heard>) -> String {
     all.join(" · ")
 }
 
+/// The widths of what comes in, what is turned down and what apps hear.
+const WIDTHS: [f32; 3] = [5.0, 4.0, 5.0];
+
 /// A meter with its name and its figure over it.
 struct Column {
     meter: LevelMeter,
@@ -417,10 +420,7 @@ pub(super) fn build(b: &mut Builder, parent: NodeId) -> Result<()> {
     b.live(bypass.clone());
 
     let grid = b.tree().add(
-        Kind::Grid(
-            Grid::new(vec![Track::Flex(5.0), Track::Flex(3.0), Track::Flex(5.0)])
-                .gaps(space::SCALE[5], 0.0),
-        ),
+        Kind::Grid(Grid::new(WIDTHS.map(Track::Flex).to_vec()).gaps(space::SCALE[5], 0.0)),
         Props::default(),
     );
     b.tree().append(card.content(), grid);
@@ -477,6 +477,35 @@ mod tests {
         assert_eq!(share(0.0), 1.0);
         assert_eq!(share(SILENCE), 0.0);
         assert_eq!(share(3.0), 1.0);
+    }
+
+    /// How far it is turned down lost the end of its word in Arabic, beside
+    /// another column.
+    #[test]
+    fn each_figure_has_room_beside_its_name() {
+        use vanta_ui::text::{Para, Text};
+        let text = Text::new().unwrap();
+        let wide = |words: &str, style| {
+            let para = Para::new(super::super::direction()).single_line();
+            text.measure(words, style, para, f32::INFINITY).unwrap().w
+        };
+        let room = super::super::tokens::COLUMN_MIN - 2.0 * space::SCALE[5];
+        let share = (room - 2.0 * space::SCALE[5]) / WIDTHS.iter().sum::<f32>();
+        for language in ["ar", "en"] {
+            crate::i18n::set_language(language);
+            let columns = [
+                ("Microphone", said(-59.0)),
+                ("Turned down", decibels(24.0)),
+                ("Apps hear", said(-59.0)),
+            ];
+            for ((name, figure), width) in columns.into_iter().zip(WIDTHS) {
+                let name = wide(tr(name), Style::CAPTION);
+                let figure = wide(&figure, Style::BODY_STRONG.number());
+                let needs = name + space::SCALE[2] + figure;
+                let has = share * width;
+                assert!(needs <= has, "{language}: {needs} in {has}");
+            }
+        }
     }
 
     #[test]

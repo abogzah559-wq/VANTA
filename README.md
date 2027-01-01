@@ -68,8 +68,8 @@ does it by hand.
   temperatures, power, network. Frame rates come from Windows' own graphics
   events; nothing goes into the game.
 - **The island**: rest the pointer on the plate (or press
-  <kbd>Alt</kbd>+<kbd>I</kbd>) and it opens: what is playing, sound for each
-  app, microphone, devices and their batteries, do not disturb.
+  <kbd>Alt</kbd>+<kbd>I</kbd>) and it opens: what is playing, its time and
+  its controls.
 
   ![The Island page, with a preview of the island](docs/images/island.png)
 
@@ -109,14 +109,13 @@ on your PC.
 
 ### Looks
 
-![The ten kits, as the first start offers them](docs/images/looks.png)
-
-- **Kits**: whole looks with one click, and your own, saved to a file.
+- **Kits**: your whole look saved to a file, and put back with one click,
+  here or on another PC.
 - **App icons**: another icon for any app on the desktop, the Start menu and
   the bar: from a library of about 69,000 open icons, a picture, or one shape
   suggested for every app at once.
-- **Desktop**: pictures, a slideshow or a video behind the icons (paused
-  while you play), and your Wallpaper Engine library.
+- **Desktop**: pictures, a slideshow or a video behind the icons, paused
+  while you play.
 - **Widgets panel** (<kbd>Alt</kbd>+<kbd>W</kbd>): fourteen pieces, from a
   launcher with a calculator to prayer times, a clipboard history and a
   shelf for files.

@@ -104,6 +104,15 @@ pub fn set_background(glass: Glass) {
     }
 }
 
+/// `choice`: "on", "off" or "windows".
+pub fn set_motion(choice: &str) {
+    let s = save(|s| s.motion = choice.to_owned());
+    if let Some(ui) = super::App::running().and_then(|app| app.ui()) {
+        ui.motion()
+            .force_reduced(settings::reduced_motion(&s.motion));
+    }
+}
+
 /// How large VANTA's windows are drawn, 1 as Windows scales them.
 pub fn set_scale(scale: f64) {
     let s = save(|s| s.interface_scale = scale);

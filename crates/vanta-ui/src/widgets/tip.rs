@@ -98,6 +98,11 @@ impl Tips {
         self.0.notes.borrow_mut().insert(node, text.to_owned());
     }
 
+    /// What `node`'s tooltip says; none while it has none.
+    pub fn text(&self, node: NodeId) -> Option<String> {
+        self.0.notes.borrow().get(&node).cloned()
+    }
+
     /// `node` shows no tooltip from now on; the one it shows goes.
     pub fn remove(&self, node: NodeId) -> Result<()> {
         self.0.notes.borrow_mut().remove(&node);

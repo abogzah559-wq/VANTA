@@ -6,8 +6,7 @@
 //!
 //! A theme travels as a `.vantatheme` file: a zip holding `theme.json` (a
 //! [`Pack`]: one theme or several) and each theme's media and still.
-//! VANTA's own themes are installed beside it (`themes\`); the user's are
-//! kept in `<data>\themes\`.
+//! The user's are kept in `<data>\themes\`.
 //!
 //! Legibility (his condition: "everything clear, buttons clear"): text on a
 //! theme takes its [`Colours`]; the scrim over the media is as dark as the

@@ -1127,6 +1127,11 @@ fn make_page(
         let state = under_construction(b, page, frame.groups())?;
         made.empties.borrow_mut().insert(i, state);
     }
+    if i == pages::overview() {
+        frame.fit_whole(b.tree());
+    } else {
+        frame.fit(b.tree());
+    }
     made.index
         .borrow_mut()
         .replace(|s| s.page == i, index, |s| s.page);

@@ -13,14 +13,13 @@ mod page_lab;
 use std::rc::Rc;
 use std::time::Duration;
 
-use page_lab::{settle, wait, Lab, VK_RETURN, VK_RIGHT, VK_SPACE};
+use page_lab::{settle, wait, Lab, VK_RETURN, VK_RIGHT};
 use vanta::home::{pages, parts, starts, tour};
 use vanta::i18n::{set_language, tr};
 use vanta_core::files::Part;
-use vanta_core::kit;
 use vanta_core::settings::Settings;
 use vanta_ui::tokens::Theme;
-use vanta_ui::widgets::{Access, Checked, Role};
+use vanta_ui::widgets::{Access, Role};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_CLOSE, WM_KEYDOWN, WM_KEYUP};
 
@@ -108,16 +107,15 @@ impl Drop for Tour {
 }
 
 #[test]
-fn the_tour_goes_through_its_four_steps_to_the_settings() {
+fn the_tour_goes_through_its_three_steps_to_the_settings() {
     let t = Tour::new("tour-steps", |_| {});
     assert!(tour::is_due());
-    assert_eq!(tour::tiles().len(), kit::builtin().len());
+    assert!(t.says(tr("VANTA bar")));
     t.press(Role::Button, tr("Next"), VK_RETURN);
     assert_eq!(tour::wizard().unwrap().step(), 1);
-    t.press(Role::Button, tr("Next"), VK_RETURN);
     assert!(t.says(tr("Open the capture panel")));
     t.press(Role::Button, tr("Back"), VK_RETURN);
-    assert_eq!(tour::wizard().unwrap().step(), 1);
+    assert_eq!(tour::wizard().unwrap().step(), 0);
     t.press(Role::Button, tr("Next"), VK_RETURN);
     t.press(Role::Button, tr("Next"), VK_RETURN);
     assert!(t.says(tr("You are set")));
@@ -131,25 +129,15 @@ fn the_tour_goes_through_its_four_steps_to_the_settings() {
 #[test]
 fn a_choice_in_the_tour_is_on_at_once() {
     let t = Tour::new("tour-choices", |_| {});
-    let all = kit::builtin();
-    let dark = all.iter().position(|k| k.id == "obsidian").unwrap();
-    t.press(Role::Button, tr(&all[dark].name), VK_SPACE);
-    let s = t.lab.stored();
-    assert!(all[dark].worn(&s));
-    // Its card says so, in the window as it was made again.
-    let chosen = t.get(Role::Button, tr(&all[dark].name));
-    assert!(chosen.selected == Some(true) || chosen.checked == Some(Checked::On));
-    t.press(Role::Button, tr("Next"), VK_RETURN);
     // The arrows choose as they go: from violet over blue to teal, and the
     // keyboard stays on the row while the window is made again in between.
     t.press(Role::RadioButton, tr("Violet"), VK_RIGHT);
     assert_eq!(t.get(Role::RadioButton, tr("Blue")).selected, Some(true));
     t.send(WM_KEYDOWN, usize::from(VK_RIGHT), 1);
     assert_eq!(t.get(Role::RadioButton, tr("Teal")).selected, Some(true));
-    let accent = t.lab.stored().accent.expect("an accent");
+    assert!(t.lab.stored().accent.is_some());
     // The step stays where it was while the window takes the colour on.
-    assert_eq!(tour::wizard().unwrap().step(), 1);
-    assert_ne!(Some(accent), all[dark].accent);
+    assert_eq!(tour::wizard().unwrap().step(), 0);
 }
 
 /// Installed without capture, its shortcuts are not worth knowing.
@@ -157,9 +145,7 @@ fn a_choice_in_the_tour_is_on_at_once() {
 fn a_part_that_was_left_out_has_no_shortcuts_in_the_tour() {
     parts::use_fake(Some((Part::Capture, parts::Why::NotChosen)));
     let t = Tour::new("tour-parts", |_| {});
-    for _ in 0..2 {
-        t.press(Role::Button, tr("Next"), VK_RETURN);
-    }
+    t.press(Role::Button, tr("Next"), VK_RETURN);
     assert!(!t.says(tr("Open the capture panel")));
     assert!(t.says(tr("VANTA's panic key")));
 }
@@ -207,7 +193,7 @@ fn tour_shots() {
             }
             .into();
         });
-        for step in 0..4 {
+        for step in 0..3 {
             tour::wizard().unwrap().go(step).unwrap();
             settle(&t.lab.ui);
             wait(&t.lab.ui, 400);

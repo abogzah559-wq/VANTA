@@ -8,7 +8,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use vanta_capture::protocol::{self, Event, Options};
+use vanta_capture::protocol::{self, Event, Options, Running};
 
 /// The recorder, on what the test asks for.
 pub struct Recorder {
@@ -18,6 +18,9 @@ pub struct Recorder {
     /// What came while something else was waited for.
     before: RefCell<Vec<Event>>,
     pub folder: PathBuf,
+    /// How it runs.
+    #[allow(dead_code)]
+    pub runs: Option<Running>,
 }
 
 /// The recorder these tests are for: the one beside this test, where both
@@ -66,15 +69,27 @@ impl Recorder {
             }
         });
         let to = child.stdin.take().unwrap();
-        let me = Self {
+        let mut me = Self {
             child,
             to,
             from,
             before: RefCell::default(),
             folder,
+            runs: None,
         };
-        me.wait(|e| matches!(e, Event::Ready(_)).then_some(()));
+        me.runs = me.wait(|e| match e {
+            Event::Ready(runs) => Some(Some(*runs)),
+            _ => None,
+        });
         me
+    }
+
+    /// Whether it said something that is `right`, until now.
+    #[allow(dead_code)]
+    pub fn said(&self, right: impl Fn(&Event) -> bool) -> bool {
+        let mut before = self.before.borrow_mut();
+        before.extend(self.from.try_iter());
+        before.iter().any(right)
     }
 
     pub fn say(&mut self, command: &protocol::Command) {

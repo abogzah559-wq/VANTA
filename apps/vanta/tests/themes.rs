@@ -7,6 +7,8 @@
 
 #[path = "../../../crates/vanta-ui/tests/common/mod.rs"]
 mod common;
+#[path = "support/samples.rs"]
+mod samples;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -17,12 +19,15 @@ use vanta::home::{island, overlay, theme};
 use vanta_core::overlay::{Metric, Overlay, Place, Template};
 
 /// The data folder: the overlay on as an island at the top, the island
-/// on, the theme `current`. Its name has a space, a `#` and Arabic
+/// on, the theme `current`, the samples the tests use among the user's. Its name has a space, a `#` and Arabic
 /// letters, as a user's folder may: the loop is played from a file in it.
 fn data(current: Option<&str>) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("themes data #1 بيانات");
     std::fs::create_dir_all(&dir).unwrap();
     std::env::set_var("VANTA_DATA_DIR", &dir);
+    for id in ["aurora", "cobalt", "dune", "ember"] {
+        samples::theme(&dir, id);
+    }
     let mut s = vanta_core::settings::load_settings(&dir);
     s.overlay_enabled = true;
     s.overlay = Overlay {
@@ -275,7 +280,7 @@ fn the_themes_pictured() {
         };
         vanta_core::settings::persist_settings(&dir, &s).unwrap();
     };
-    // The options no bundled theme takes, as the user's: the halftone
+    // The options no sample takes: the halftone
     // screen over Dune (smooth: Ember's own art is a halftone already),
     // Aurora's vignette.
     let mine = dir.join("themes");
@@ -434,29 +439,49 @@ fn the_themes_pictured() {
     }
 }
 
-/// A theme goes out alone in its own file and comes back in: one VANTA
-/// knows is refused, one it does not is added to the user's, and a file
-/// that is not a theme is refused.
+/// VANTA brings no theme: a PC that wore one of 0.2.4's wears none, and the
+/// user's own of that name stays.
+#[test]
+fn a_theme_that_went_leaves_the_surfaces_without_one() {
+    let _only = common::exclusive();
+    for (id, here) in [("signal", false), ("ember", true), ("mine", false)] {
+        let dir = data(Some(id));
+        App::start(no_options(), Duration::from_millis(200)).unwrap();
+        let app = App::running().unwrap();
+        app.follow_overlay();
+        let current = vanta_core::settings::load_settings(&dir).themes.current;
+        // One of the user's that cannot be read now is still the choice.
+        let stays = here || id == "mine";
+        assert_eq!(current.as_deref(), stays.then_some(id));
+        assert_eq!(theme::find(id).is_some(), here);
+        app.end();
+    }
+    data(None);
+}
+
+/// A theme goes out alone in its own file and comes back in: one that is
+/// there already is refused, one that is not is added, and a file that is
+/// not a theme is refused.
 #[test]
 fn a_theme_exports_and_imports() {
     let _only = common::exclusive();
     let dir = data(None);
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("themes-out");
     std::fs::create_dir_all(&out).unwrap();
-    let ember = theme::find("ember").expect("Ember is bundled").theme;
+    let ember = theme::find("ember").expect("taken in").theme;
 
     // Out: the one theme, its media and its still.
     let file = out.join("ember.vantatheme");
     theme::export("ember", &file).unwrap();
     let pack = theme::read_pack(&file).unwrap();
     assert_eq!(pack.themes, vec![ember.clone()]);
-    // In again: VANTA has it already.
+    // In again: it is there already.
     assert!(theme::import(&file)
         .unwrap_err()
         .to_string()
         .contains("ember"));
 
-    // The same, called something else: added to the user's.
+    // The same, called something else: added.
     let mine = out.join("mine.vantatheme");
     rewritten(&file, &mine, |t| t.id = "mine".into());
     let kept = dir.join("themes").join("mine.vantatheme");
@@ -464,7 +489,6 @@ fn a_theme_exports_and_imports() {
     assert_eq!(theme::import(&mine).unwrap(), vec!["mine".to_owned()]);
     assert!(kept.exists());
     let found = theme::find("mine").expect("imported");
-    assert!(!found.own);
     assert_eq!(found.theme.grid, ember.grid);
 
     // Not a theme.

@@ -10,6 +10,7 @@ use crate::codec::{Codec, Rate, Video};
 use crate::film;
 use crate::movie::{Again, Movie};
 use crate::mp4::Colour;
+use crate::proof::Look;
 use crate::protocol::Trim;
 use crate::stream::bad;
 use std::fs::File;
@@ -92,6 +93,7 @@ fn edge(
         },
         size: (w, h),
         fps: ((10_000_000 + each / 2) / each).clamp(1, 240) as u32,
+        after: None,
     };
     let (device, ctx) = device()?;
     let bell = Arc::new(Bell::new()?);
@@ -129,10 +131,7 @@ fn edge(
         }
         let to = &room[given % ROOM];
         film.copy(&picture, &ctx, to, (w, h))?;
-        if given == 0 {
-            encoder.force_key();
-        }
-        encoder.input(to, *time, each)?;
+        encoder.input(to, (*time, each), given == 0)?;
         given += 1;
     }
     encoder.drain()?;
@@ -156,7 +155,7 @@ fn edge(
 }
 
 /// A video as Windows decodes it, one picture after the other.
-struct Decoded {
+pub(super) struct Decoded {
     reader: IMFSourceReader,
     deep: bool,
 }
@@ -165,7 +164,12 @@ const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
 impl Decoded {
     /// On this card where it can, from the key frame at `from` on.
-    fn open(file: &Path, device: Option<&ID3D11Device>, from: i64, deep: bool) -> Result<Self> {
+    pub(super) fn open(
+        file: &Path,
+        device: Option<&ID3D11Device>,
+        from: i64,
+        deep: bool,
+    ) -> Result<Self> {
         // SAFETY: Media Foundation objects made and used here.
         unsafe {
             let mut attributes = None;
@@ -198,7 +202,7 @@ impl Decoded {
 
     /// The picture shown at `time`, which is no earlier than the last one;
     /// files count their times each in its own way: within `near` of it.
-    fn at(&mut self, time: i64, near: i64) -> Result<IMFSample> {
+    pub(super) fn at(&mut self, time: i64, near: i64) -> Result<IMFSample> {
         loop {
             let (mut flags, mut at, mut sample) = (0, 0, None);
             // SAFETY: a live reader; the out pointers outlive the call.
@@ -223,6 +227,33 @@ impl Decoded {
         }
     }
 
+    /// How wide its pictures are, and how high.
+    fn size(&self) -> Result<(usize, usize)> {
+        // SAFETY: a live reader.
+        let size = unsafe {
+            self.reader
+                .GetCurrentMediaType(VIDEO)?
+                .GetUINT64(&MF_MT_FRAME_SIZE)?
+        };
+        Ok(((size >> 32) as usize, (size & 0xFFFF_FFFF) as usize))
+    }
+
+    /// How a picture looks, which is `size`.
+    pub(super) fn look(&self, picture: &IMFSample, (w, h): (u32, u32)) -> Result<Look> {
+        let (wide, _) = self.size()?;
+        let each = if self.deep { 2 } else { 1 };
+        let lines = (w as usize * each, h as usize);
+        // One that is on the card is copied out of it.
+        let px = samples::lines(picture, (wide * each) as isize, lines, |y| y)?;
+        // Black is 16 of 255, and 64 of 1023, which are in the upper bits.
+        Ok(if self.deep {
+            let light = px.as_chunks::<2>().0.iter();
+            Look::of(light.map(|b| u16::from_le_bytes(*b) >> 6), 96)
+        } else {
+            Look::of(px.iter().map(|b| u16::from(*b)), 24)
+        })
+    }
+
     /// Puts a picture into `to`, which is `size`; a decoder's own may be a
     /// little larger, on the right and below.
     fn copy(
@@ -245,13 +276,7 @@ impl Decoded {
             unsafe { ctx.CopySubresourceRegion(to, 0, 0, 0, 0, &from, i, Some(&all)) };
             return Ok(());
         }
-        // SAFETY: a live reader.
-        let size = unsafe {
-            self.reader
-                .GetCurrentMediaType(VIDEO)?
-                .GetUINT64(&MF_MT_FRAME_SIZE)?
-        };
-        let (wide, rows) = ((size >> 32) as usize, (size & 0xFFFF_FFFF) as usize);
+        let (wide, rows) = self.size()?;
         let each = if self.deep { 2 } else { 1 };
         let (long, h) = (w as usize * each, h as usize);
         // The colours are after all the lines there are.
@@ -285,6 +310,17 @@ pub(super) mod tests {
     /// A video of `count` even pictures, each of its own shade, a key frame
     /// every second.
     pub fn film(path: &Path, form: Form, count: usize, software: bool) -> Option<()> {
+        film_of(path, form, count, software, shade)
+    }
+
+    /// The same, in these shades.
+    pub fn film_of(
+        path: &Path,
+        form: Form,
+        count: usize,
+        software: bool,
+        shade: impl Fn(usize) -> u8,
+    ) -> Option<()> {
         let (device, ctx) = if software {
             on_the_processor()
         } else {
@@ -295,6 +331,7 @@ pub(super) mod tests {
             video: Video::default(),
             size: SIZE,
             fps: FPS as u32,
+            after: None,
         };
         let mut encoder = if software {
             Encoder::software(&device, &ctx, &plan, &bell).ok()?
@@ -320,11 +357,8 @@ pub(super) mod tests {
             unsafe {
                 ctx.UpdateSubresource(&room[n % ROOM], 0, None, px.as_ptr().cast(), w, 0);
             }
-            if n % FPS as usize == 0 {
-                encoder.force_key();
-            }
-            let time = n as i64 * EACH;
-            encoder.input(&room[n % ROOM], time, EACH).unwrap();
+            let (time, key) = (n as i64 * EACH, n % FPS as usize == 0);
+            encoder.input(&room[n % ROOM], (time, EACH), key).unwrap();
         }
         encoder.drain().unwrap();
         let end = Instant::now() + PATIENCE;

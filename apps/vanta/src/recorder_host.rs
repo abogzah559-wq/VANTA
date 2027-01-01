@@ -520,6 +520,7 @@ fn is_file(event: &Event) -> bool {
     matches!(
         event,
         Event::Saved(_)
+            | Event::Wrong(..)
             | Event::RecordingPart(_)
             | Event::RecordingSaved(_)
             | Event::Screenshot(_)

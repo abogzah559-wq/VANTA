@@ -46,6 +46,7 @@ use super::bar_parts::Metrics;
 use crate::i18n::tr;
 use vanta_core::bar_look::{Labels, Mark, MarkSide};
 use vanta_shell::browser_profiles;
+use vanta_shell::grouping::{self, Pin};
 use vanta_shell::icon_cache::{self, AppVisual, IconCache};
 use vanta_shell::icons::{self, IconImage};
 use vanta_shell::jumplist::{self, Target};
@@ -117,6 +118,10 @@ const WHEEL_DELTA: i32 = 120;
 struct Shared {
     order: Order,
     model: Model,
+    /// What is known of the pins, to tell which windows are theirs.
+    known: Vec<Pin>,
+    /// The identity Windows gives the windows without a pin of their own.
+    named: HashMap<isize, Named>,
     /// Where the pins are kept (none: nowhere to keep them).
     file: Option<PathBuf>,
     /// Each screen's buttons.
@@ -138,6 +143,14 @@ struct Shared {
     poster: Option<Poster>,
 }
 
+/// The identity Windows gives a window.
+struct Named {
+    app: Option<String>,
+    /// Asked again once the window was in front: an app may tell its own
+    /// only then.
+    settled: bool,
+}
+
 /// An app's icon: its id, the size in pixels and whether the bar is light
 /// (a Store app may have a logo for light taskbars).
 type IconKey = (String, u32, bool);
@@ -149,12 +162,20 @@ thread_local! {
     static KEYS: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The bar comes on with these pins, kept in `file`; saved there at once
-/// when they were Windows' own (`fresh`), read this once.
-pub fn start(file: Option<PathBuf>, pins: Vec<String>, fresh: bool, poster: Option<Poster>) {
+/// The bar comes on with these pins, of which `known` is known, kept in
+/// `file`; saved there at once when they were Windows' own (`fresh`), read
+/// this once.
+pub fn start(
+    file: Option<PathBuf>,
+    pins: Vec<String>,
+    known: Vec<Pin>,
+    fresh: bool,
+    poster: Option<Poster>,
+) {
     SHARED.with(|s| {
         let mut s = s.borrow_mut();
         s.order = Order::new(pins);
+        s.known = known;
         s.file = file;
         s.poster = poster;
         s.model = Model::default();
@@ -177,6 +198,8 @@ pub fn stop() {
         let mut s = s.borrow_mut();
         s.live.clear();
         s.model = Model::default();
+        s.known.clear();
+        s.named.clear();
         s.order = Order::default();
         s.poster = None;
     });
@@ -184,16 +207,88 @@ pub fn stop() {
 
 /// The open apps changed: every bar shows them.
 pub fn update(model: &Model) {
+    name_windows(model);
     if SHARED.with(|s| s.borrow_mut().take(model)) {
         refresh_all();
     }
     profiles_changed();
 }
 
+/// Asks Windows for the identity of the windows whose app has no pin: they
+/// may be a pin's by it.
+fn name_windows(model: &Model) {
+    let ask: Vec<isize> = SHARED.with(|s| {
+        let s = &mut *s.borrow_mut();
+        s.named
+            .retain(|hwnd, _| model.windows().any(|w| w.hwnd == *hwnd));
+        if s.known.is_empty() {
+            return Vec::new();
+        }
+        let unpinned = model.apps.iter().filter(|a| !is_pinned(&s.order, &a.id));
+        unpinned
+            .flat_map(|a| a.windows.iter().map(|w| w.hwnd))
+            .filter(|hwnd| match s.named.get(hwnd) {
+                Some(named) => !named.settled && model.front == *hwnd,
+                None => true,
+            })
+            .collect()
+    });
+    // Nothing is held while the shell is asked.
+    for hwnd in ask {
+        let app = jumplist::window_app_id(hwnd);
+        SHARED.with(|s| {
+            let mut s = s.borrow_mut();
+            let settled = s.named.contains_key(&hwnd);
+            s.named.insert(hwnd, Named { app, settled });
+        });
+    }
+}
+
+/// Reads what is known of the pins again, off the UI thread: one was added.
+fn learn() {
+    let (pins, poster) = SHARED.with(|s| {
+        let s = s.borrow();
+        (s.order.pins(), s.poster.clone())
+    });
+    let Some(poster) = poster else {
+        return;
+    };
+    let started = std::thread::Builder::new()
+        .name("vanta-bar-pins".into())
+        .spawn(move || {
+            let _com = super::overview::icons::Com::new();
+            let known = grouping::read(&pins);
+            poster.post(move || learnt(known));
+        });
+    if let Err(e) = started {
+        crate::log::error("bar", &e);
+    }
+}
+
+/// What is known of the pins came: windows open already may be theirs.
+fn learnt(mut known: Vec<Pin>) {
+    let model = SHARED.with(|s| {
+        let s = &mut *s.borrow_mut();
+        // One unpinned while its app runs keeps its windows.
+        let kept = std::mem::take(&mut s.known).into_iter().filter(|pin| {
+            s.order.find(&pin.id).is_some() && known.iter().all(|new| new.id != pin.id)
+        });
+        let kept: Vec<Pin> = kept.collect();
+        known.extend(kept);
+        s.known = known;
+        s.model.clone()
+    });
+    update(&model);
+}
+
 impl Shared {
     /// Takes the open apps. Whether what the bars show changed.
     fn take(&mut self, model: &Model) -> bool {
-        let model = gathered(model, &self.order);
+        let app = |hwnd: isize| self.named.get(&hwnd)?.app.as_deref();
+        let model = gathered(model, &self.order, |a| {
+            let app = a.windows.iter().find_map(|w| app(w.hwnd));
+            grouping::pin_of(&a.id, app, &self.known).map(str::to_owned)
+        });
         let changed = self.order.sync(model.apps.iter().map(|a| a.id.as_str()));
         let changed = changed || self.model != model;
         self.model = model;
@@ -201,18 +296,20 @@ impl Shared {
     }
 }
 
-/// The open apps as they stand on the bar: the windows of a browser's
-/// default profile gather under the browser's own button when it has one (a
-/// shortcut that names no profile, as Start's), as Windows gathers them,
-/// unless that profile is pinned by itself.
-fn gathered(model: &Model, order: &Order) -> Model {
+/// The open apps as they stand on the bar: an app's windows gather under
+/// the pin that is theirs (`pin_of`) though it is not pinned by its own id;
+/// those of a browser's default profile gather under the browser's own
+/// button when it has one (a shortcut that names no profile, as Start's), as
+/// Windows gathers them, unless that profile is pinned by itself.
+fn gathered(model: &Model, order: &Order, pin_of: impl Fn(&App) -> Option<String>) -> Model {
     let mut out = Model {
         apps: Vec::new(),
         front: model.front,
     };
     for app in &model.apps {
         let own = browser_profiles::default_of(&app.id)
-            .filter(|browser| order.find(browser).is_some() && !is_pinned(order, &app.id));
+            .or_else(|| pin_of(app))
+            .filter(|other| order.find(other).is_some() && !is_pinned(order, &app.id));
         let id = own.unwrap_or_else(|| app.id.clone());
         match out.apps.iter_mut().find(|a| a.id == id) {
             Some(there) => there.windows.extend(app.windows.iter().cloned()),
@@ -308,6 +405,18 @@ pub fn previews(window: &Window) -> Option<super::bar_previews::Previews> {
         .hwnd()
         .and_then(|h| find(h.0 as isize))
         .and_then(|apps| apps.previews())
+}
+
+/// The app whose name shows under the pointer in `window`'s bar, and that
+/// name (tests).
+pub fn named(window: &Window) -> Option<(String, String)> {
+    let apps = window.hwnd().and_then(|h| find(h.0 as isize))?;
+    let around = apps.around.borrow();
+    let tips = &around.as_ref()?.tips;
+    let on = tips.showing()?;
+    let buttons = apps.buttons.borrow();
+    let b = buttons.iter().find(|b| b.base.node == on)?;
+    Some((b.id.clone(), tips.text(on)?))
 }
 
 /// What `window`'s bar shows, in order.
@@ -572,17 +681,20 @@ fn open_jump(target: Target, id: String) {
 /// Pins `id` where it is, or unpins it (it stays while it is `running`),
 /// on every bar, and keeps the pins.
 fn pin_or_unpin(id: &str, running: bool) {
-    let changed = SHARED.with(|s| {
+    let (changed, pinned) = SHARED.with(|s| {
         let mut s = s.borrow_mut();
         if is_pinned(&s.order, id) {
-            s.order.unpin(id, running)
+            (s.order.unpin(id, running), false)
         } else {
-            s.order.pin(id, None)
+            (s.order.pin(id, None), true)
         }
     });
     if changed {
         save();
         refresh_all();
+    }
+    if changed && pinned {
+        learn();
     }
 }
 
@@ -923,6 +1035,9 @@ impl Apps {
             tips.add(more.base.node, tr("More apps"));
         }
         *self.0.around.borrow_mut() = Some(Around { sides, zones, tips });
+        if let Err(e) = self.0.name_buttons() {
+            crate::log::error("bar", &e);
+        }
     }
 }
 
@@ -1299,7 +1414,7 @@ impl Inner {
                     b.restyle()?;
                 }
             }
-            return Ok(());
+            return self.name_buttons();
         }
         let same = {
             let buttons = self.buttons.borrow();
@@ -1313,6 +1428,7 @@ impl Inner {
                 b.take(w);
                 b.restyle()?;
             }
+            self.name_buttons()?;
             self.refit();
             self.refresh_previews();
             if more {
@@ -1327,6 +1443,24 @@ impl Inner {
             None => Ok(()),
         });
         self.refresh_previews();
+        Ok(())
+    }
+
+    /// An app with no window here says its name under the pointer, as on
+    /// Windows' taskbar; one with windows shows those, named.
+    fn name_buttons(&self) -> Result<()> {
+        let around = self.around.borrow();
+        let Some(a) = around.as_ref() else {
+            return Ok(());
+        };
+        for b in self.buttons.borrow().iter() {
+            let node = b.base.node;
+            if b.windows.borrow().is_empty() {
+                a.tips.add(node, &b.name.borrow());
+            } else if a.tips.text(node).is_some() {
+                a.tips.remove(node)?;
+            }
+        }
         Ok(())
     }
 
@@ -1409,6 +1543,9 @@ impl Inner {
         for b in &old {
             if !stays(b) {
                 let parent = b.base.root.Parent().ok();
+                if let Some(a) = self.around.borrow().as_ref() {
+                    a.tips.remove(b.base.node)?;
+                }
                 scene.hide(tree, b.base.node)?;
                 tree.remove(b.base.node);
                 // One that sank has gone already.
@@ -1432,6 +1569,7 @@ impl Inner {
         for b in self.buttons.borrow().iter() {
             b.restyle()?;
         }
+        self.name_buttons()?;
         self.ask_icons();
         Ok(())
     }
@@ -2153,24 +2291,16 @@ impl Inner {
             .count()
     }
 
-    /// The band learns where the row and each app rest.
-    fn place_band(&self, live: &super::bar_magnify::Live) -> Result<()> {
-        let buttons = self.buttons.borrow();
-        let frames: Vec<_> = buttons.iter().map(|b| b.base.frame()).collect();
-        let more = self.more.borrow();
-        let last = more.as_ref().map(|m| m.base.frame());
-        let row = || frames.iter().chain(&last);
-        let start = row().map(|r| r.x).fold(f32::INFINITY, f32::min);
-        let end = row().map(|r| r.x + r.w).fold(f32::NEG_INFINITY, f32::max);
-        if start < end {
-            live.set_row(start, end)?;
-        }
-        for (b, r) in buttons.iter().zip(&frames) {
+    /// The band learns where each app rests.
+    fn place_band(&self) -> Result<()> {
+        for b in self.buttons.borrow().iter() {
+            let r = b.base.frame();
             if let Some(own) = b.parts.borrow().as_ref().and_then(|p| p.band.as_ref()) {
                 own.set_centre(r.x + r.w / 2.0)?;
             }
         }
-        if let (Some(more), Some(r)) = (more.as_ref(), last) {
+        if let Some(more) = self.more.borrow().as_ref() {
+            let r = more.base.frame();
             if let Some(own) = more.parts.borrow().as_ref().and_then(|p| p.band.as_ref()) {
                 own.set_centre(r.x + r.w / 2.0)?;
             }
@@ -2820,6 +2950,9 @@ fn delivered(turn: u32, px: u32, light: bool, got: Vec<(String, String, Option<P
                 crate::log::error("bar", &e);
             }
         }
+        if let Err(e) = apps.name_buttons() {
+            crate::log::error("bar", &e);
+        }
         // Each button is as wide as the name it has now.
         apps.refit();
         if let Err(e) = apps.recount() {
@@ -3032,9 +3165,7 @@ impl Widget for Apps {
             b.arrange()?;
         }
         me.place_more(tree)?;
-        if let Some(live) = me.magnify.as_ref() {
-            me.place_band(live)?;
-        }
+        me.place_band()?;
         me.follow()?;
         me.take_room(tree)
     }
@@ -3271,6 +3402,7 @@ pub fn drop_files(hwnd: isize, screen: (i32, i32)) -> Dropped {
     if pinned {
         save();
         refresh_all();
+        learn();
     }
     Dropped::Pin
 }
@@ -3278,9 +3410,10 @@ pub fn drop_files(hwnd: isize, screen: (i32, i32)) -> Dropped {
 #[cfg(test)]
 mod tests {
     use super::{fitting, icons, listed, named_width, plain, stem, visual, with_used, Listed};
-    use super::{gathered, pinned_as};
+    use super::{gathered, pinned_as, Named, Shared};
     use std::collections::HashMap;
     use vanta_core::bar_look::BarLook;
+    use vanta_shell::grouping::Pin;
     use vanta_shell::order::Order;
     use vanta_shell::tasks::{App, Model, Window};
     use vanta_ui::widgets::menu::What;
@@ -3415,6 +3548,91 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn open_app(id: &str, windows: &[isize]) -> App {
+        App {
+            id: id.to_owned(),
+            windows: windows
+                .iter()
+                .map(|&hwnd| Window {
+                    hwnd,
+                    minimized: false,
+                    elsewhere: false,
+                    flashing: false,
+                    progress: None,
+                    overlay: None,
+                })
+                .collect(),
+        }
+    }
+
+    /// A program pinned by the updater that opens it had a second button
+    /// for its window (0.2.4), and so had one Windows knows by its identity.
+    #[test]
+    fn an_open_app_s_windows_go_into_the_pin_that_opens_it() {
+        let folder = r"c:\users\x\appdata\local\discordcanary";
+        let updater = format!(r"{folder}\update.exe");
+        let program = format!(r"{folder}\app-1.0.812\discordcanary.exe");
+        let other = r"c:\apps\start.exe".to_owned();
+        let pin = |id: &str, app: Option<&str>, starts: Option<&str>| Pin {
+            id: id.to_owned(),
+            app: app.map(str::to_owned),
+            starts: starts.map(str::to_owned),
+        };
+        let mut shared = Shared {
+            order: Order::new([updater.clone(), "files".to_owned(), other.clone()]),
+            known: vec![
+                pin(&updater, None, Some("discordcanary.exe")),
+                pin("files", None, None),
+                pin(&other, Some("Vendor.App"), None),
+            ],
+            ..Shared::default()
+        };
+        let named = |app: &str| Named {
+            app: Some(app.to_owned()),
+            settled: true,
+        };
+        shared.named.insert(3, named("Vendor.App"));
+        shared.named.insert(4, named("Vendor.Third"));
+        let open = Model {
+            apps: vec![
+                open_app(&program, &[1, 2]),
+                open_app(r"d:\vendor\app.exe", &[3]),
+                open_app(r"d:\vendor\third.exe", &[4]),
+            ],
+            front: 2,
+        };
+        assert!(shared.take(&open));
+        let row = |s: &Shared| -> Vec<(String, bool, Vec<isize>)> {
+            let windows = |id: &str| {
+                let app = s.model.apps.iter().find(|a| a.id == id);
+                app.map_or(Vec::new(), |a| a.windows.iter().map(|w| w.hwnd).collect())
+            };
+            let entries = s.order.entries().iter();
+            entries
+                .map(|e| (e.id.clone(), e.pinned, windows(&e.id)))
+                .collect()
+        };
+        let third = (r"d:\vendor\third.exe".to_owned(), false, vec![4]);
+        assert_eq!(
+            row(&shared),
+            [
+                (updater.clone(), true, vec![1, 2]),
+                ("files".to_owned(), true, vec![]),
+                (other.clone(), true, vec![3]),
+                third.clone(),
+            ]
+        );
+        // Told again, nothing changes; unpinned while it runs, it stays.
+        assert!(!shared.take(&open));
+        assert!(shared.order.unpin(&updater, true));
+        assert!(!shared.take(&open));
+        assert_eq!(row(&shared)[0], (updater.clone(), false, vec![1, 2]));
+        // Its program pinned by itself keeps its windows.
+        shared.order.pin(&program, None);
+        shared.take(&open);
+        assert_eq!(row(&shared).last().unwrap().2, [1, 2]);
+    }
+
     /// Edge pinned by dropping its Start shortcut opened its window in a
     /// button of its own beside the pin: the shortcut names no profile, the
     /// window its default one.
@@ -3431,33 +3649,19 @@ mod tests {
             )
         };
         let (default, work) = (profile("Default"), profile("Profile 1"));
-        let app = |id: &str, windows: &[isize]| App {
-            id: id.to_owned(),
-            windows: windows
-                .iter()
-                .map(|&hwnd| Window {
-                    hwnd,
-                    minimized: false,
-                    elsewhere: false,
-                    flashing: false,
-                    progress: None,
-                    overlay: None,
-                })
-                .collect(),
-        };
         let open = Model {
             apps: vec![
-                app(&default, &[1, 2]),
-                app("files", &[3]),
-                app(&work, &[4]),
+                open_app(&default, &[1, 2]),
+                open_app("files", &[3]),
+                open_app(&work, &[4]),
                 // Its profile not read yet.
-                app(&edge, &[5]),
+                open_app(&edge, &[5]),
             ],
             front: 2,
         };
         let shown = |pins: &[&String]| {
             let order = Order::new(pins.iter().map(|p| (*p).clone()));
-            let model = gathered(&open, &order);
+            let model = gathered(&open, &order, |_| None);
             assert_eq!(model.front, 2);
             let row = |a: &App| (a.id.clone(), a.windows.iter().map(|w| w.hwnd).collect());
             model

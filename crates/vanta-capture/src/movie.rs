@@ -127,6 +127,12 @@ impl<F: Read + Seek> Movie<F> {
         keys.find(|p| p.time >= at).map(|p| p.time)
     }
 
+    /// When each key frame is.
+    pub fn keys(&self) -> Vec<i64> {
+        let keys = self.pictures().filter(|p| p.key);
+        keys.map(|p| p.time).collect()
+    }
+
     /// The picture that shows at `at`: when it began.
     pub fn picture_at(&self, at: i64) -> i64 {
         let mut all = self.pictures().rev();
@@ -137,6 +143,12 @@ impl<F: Read + Seek> Movie<F> {
     pub fn pictures_in(&self, from: i64, to: i64) -> Vec<i64> {
         let times = self.pictures().map(|p| p.time);
         times.filter(|t| (from..to).contains(t)).collect()
+    }
+
+    /// Where each picture is.
+    #[cfg(test)]
+    pub fn places(&self) -> Vec<Piece> {
+        self.pictures().copied().collect()
     }
 
     /// How much of the file is between two moments.

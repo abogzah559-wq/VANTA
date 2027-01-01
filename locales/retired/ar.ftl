@@ -616,7 +616,6 @@ hours-and-minutes = ساعات ودقائق
 with-seconds = مع الثواني
 light-or-dark = فاتح أو داكن
 taskbar-theme = ثيم شريط المهام
-start-button = زر ابدأ
 clock-and-date = الساعة والتاريخ
 the-clocks-look-and-colours-on = شكل الساعة وألوانها في شريط المهام
 the-weather-beside-the-apps-on = الطقس بجانب التطبيقات في شريط المهام

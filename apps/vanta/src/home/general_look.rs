@@ -48,6 +48,9 @@ const LANGUAGE_NAMES: [&str; 2] = ["العربية", "English"];
 pub(super) const MODES: [(&str, &str); 3] =
     [("auto", "Automatic"), ("light", "Light"), ("dark", "Dark")];
 
+/// Movement: Windows' choice, or VANTA's own.
+const MOTIONS: [(&str, &str); 3] = [("windows", "Follow Windows"), ("on", "On"), ("off", "Off")];
+
 const DIGITS: [(&str, &str); 2] = [("latin", "Latin"), ("arabic-indic", "Arabic-Indic")];
 
 /// The sizes offered, per cent (`02` §12: 85 to 150).
@@ -454,6 +457,18 @@ pub fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot
     spots.push(("Digits", line.node(), digits.node()));
     rows.push(line);
 
+    let motion = segmented(b, "Motion", &MOTIONS, &s.motion)?;
+    motion.on_change(|i| appearance::set_motion(MOTIONS[i.min(MOTIONS.len() - 1)].0));
+    let line = row(
+        b,
+        "Motion",
+        "How the bar, the island and VANTA's windows open, close and move. Off: short fades.",
+        Trailing::Control(motion.node()),
+    )?;
+    controls.push(motion.items());
+    spots.push(("Motion", line.node(), motion.node()));
+    rows.push(line);
+
     group(b, frame, Some("Appearance"), "Appearance", rows)?;
     b.live(theme);
     b.live(swatches);
@@ -462,6 +477,7 @@ pub fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot
     b.live(size);
     b.live(font);
     b.live(digits);
+    b.live(motion);
     own_colour(b, &own, s.accent)?;
 
     for (name, row, control) in spots {

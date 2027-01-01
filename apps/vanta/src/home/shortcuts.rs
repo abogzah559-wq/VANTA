@@ -39,7 +39,7 @@ use windows::core::Result;
 
 use super::keys::{self, Caution, Verdict};
 use super::options::Index;
-use super::page::Frame;
+use super::page::{columns, over_all, Frame};
 use super::pages;
 use super::settings::{Content, Making, Spot};
 use crate::i18n::{arabic, is_arabic, tr, trf};
@@ -325,6 +325,21 @@ fn note(action: Action, chord: Option<Shortcut>) -> Option<Note> {
     })
 }
 
+/// The group of the page `action` is in.
+fn kind(action: Action) -> &'static str {
+    match action {
+        Action::Overlay
+        | Action::Island
+        | Action::Widgets
+        | Action::Settings
+        | Action::PinOnTop => "General",
+        Action::Microphone | Action::HoldToTalk | Action::HoldToMute | Action::MicrophoneRaw => {
+            "Microphone"
+        }
+        _ => "Capture",
+    }
+}
+
 /// What each action's row shows.
 struct Shown {
     icon: Icon,
@@ -478,10 +493,12 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         s.swap = None;
         s.restore = None;
     });
+    // What another program held may be free by now.
+    keys::try_again();
     let now = keys::now();
     let pending = STATE.with(|s| s.borrow().pending);
     let column = b.tree().add(
-        Kind::Stack(Stack::column().gap(space::SCALE[6])),
+        columns(space::SCALE[6]),
         Props {
             align: Some((Align::Stretch, Align::Start)),
             ..Props::default()
@@ -497,6 +514,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
             ..Props::default()
         },
     );
+    over_all(b.tree(), line);
     b.tree().append(column, line);
     let gap = b
         .tree()
@@ -513,7 +531,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     b.live(reset);
 
     let mut rows = Vec::new();
-    for action in keys::SHOWN {
+    for (i, action) in keys::SHOWN.into_iter().enumerate() {
         let title = keys::title(action);
         let looks = shown(action);
         let waiting = pending.filter(|(a, _)| *a == action).map(|(_, c)| c);
@@ -561,10 +579,26 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         STATE.with(|s| s.borrow_mut().fields.push((action, f.field_node())));
         b.live(f);
         rows.push(row);
+        // The last of its kind: they are a group.
+        let kind = kind(action);
+        if keys::SHOWN
+            .get(i + 1)
+            .is_none_or(|a| self::kind(*a) != kind)
+        {
+            let part = b.tree().add(
+                Kind::Stack(Stack::column().gap(space::SCALE[3])),
+                Props::aligned(Align::Stretch, Align::Start),
+            );
+            b.tree().append(column, part);
+            let name = Label::new(&cx, b.tree(), tr(kind), Style::TITLE, TEXT_PRIMARY).heading();
+            b.tree().append(part, name.node());
+            b.still(name);
+            let rows = std::mem::take(&mut rows);
+            let group = SettingGroup::new(&cx, b.tree(), tr(kind), rows)?;
+            b.tree().append(part, group.node());
+            b.live(group);
+        }
     }
-    let group = SettingGroup::new(&cx, b.tree(), tr("VANTA's actions"), rows)?;
-    b.tree().append(column, group.node());
-    b.live(group);
 
     // The panic key: fixed, the guard's. Nothing to set: the row is read
     // as the text it is, its keys at its end.

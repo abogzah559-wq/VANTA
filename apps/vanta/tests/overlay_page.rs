@@ -51,34 +51,24 @@ fn place_of(m: &str) -> String {
 }
 
 #[test]
-fn a_template_a_place_and_a_look_are_saved_and_the_stage_follows() {
+fn a_shape_a_place_and_a_look_are_saved_and_the_stage_follows() {
     let _only = common::exclusive();
     let lab = open("look", |_| {});
     let stage = overlay_page::stage().unwrap();
     assert!(stage.plated());
-    let cards = [
-        "Notch",
-        "Pill",
-        "Strip",
-        "Corner card",
-        "Minimal",
-        "Vertical",
-    ];
-    let chosen = || -> Vec<&str> {
-        cards
-            .into_iter()
-            .filter(|c| lab.get(Role::Button, c).selected == Some(true))
-            .collect()
-    };
-    assert_eq!(chosen(), ["Notch"]);
+    let chosen = || lab.get(Role::ComboBox, "Shape").value;
+    assert_eq!(chosen().as_deref(), Some("Notch"));
     // A notch is at the middle of an edge.
     let offered = |name: &str| lab.get(Role::RadioButton, name).enabled;
     assert!(offered("Top") && offered("Bottom") && !offered("Middle"));
     assert!(offered("Centre") && !offered("Left") && !offered("Right"));
 
-    lab.press(Role::Button, "Corner card", VK_RETURN);
+    lab.press(Role::ComboBox, "Shape", VK_HOME);
+    for _ in 0..3 {
+        lab.press(Role::ComboBox, "Shape", VK_DOWN);
+    }
     assert_eq!(lab.stored().overlay.template, Template::Corner);
-    assert_eq!(chosen(), ["Corner card"]);
+    assert_eq!(chosen().as_deref(), Some("Corner card"));
     assert_eq!(lab.stored().overlay.placed(), Place::TopLeft);
     assert!(offered("Left") && offered("Right") && !offered("Centre"));
     // The arrows skip what it may not be at.
@@ -87,7 +77,9 @@ fn a_template_a_place_and_a_look_are_saved_and_the_stage_follows() {
     lab.press(Role::RadioButton, "Top", VK_RIGHT);
     assert_eq!(lab.stored().overlay.place, Place::BottomRight);
     // A pill may be anywhere but the middle of the screen.
-    lab.press(Role::Button, "Pill", VK_RETURN);
+    lab.press(Role::ComboBox, "Shape", VK_HOME);
+    lab.press(Role::ComboBox, "Shape", VK_DOWN);
+    assert_eq!(chosen().as_deref(), Some("Pill"));
     assert_eq!(lab.stored().overlay.place, Place::BottomRight);
     assert!(!offered("Centre") || offered("Middle"));
 
@@ -192,7 +184,9 @@ fn the_readings_are_put_in_order_turned_on_and_coloured() {
     assert!(lab.find(Role::RadioButton, "The plate's own").is_none());
 
     // Minimal shows the frame rate alone: the list waits.
-    lab.press(Role::Button, "Minimal", VK_RETURN);
+    lab.press(Role::ComboBox, "Shape", VK_END);
+    lab.press(Role::ComboBox, "Shape", VK_UP);
+    assert_eq!(lab.stored().overlay.template, Template::Minimal);
     assert!(!lab.get(Role::SpinButton, &place_of("CPU load")).enabled);
     assert!(!lab.get(Role::Switch, "CPU load").enabled);
     assert!(!lab.get(Role::Button, &button).enabled);
@@ -449,8 +443,6 @@ fn look_shots(dir: &str, language: &str, theme: &str) {
         settle(&lab.ui);
     };
     write("top");
-    to(Role::Button, tr("Notch"));
-    write("templates");
     let grip = |name: &str| lab.get(Role::SpinButton, &place_of(name)).node;
     to(Role::SpinButton, &place_of("Frame rate"));
     write("readings");
@@ -484,16 +476,19 @@ fn look_shots(dir: &str, language: &str, theme: &str) {
     write("look");
     scroll.scroll_to((0.0, 100_000.0), false);
     write("games");
-    // Each template on the stage.
+    // Each shape on the stage.
     scroll.scroll_to((0.0, 0.0), false);
-    for (name, file) in [
-        ("Pill", "stage-pill"),
-        ("Strip", "stage-strip"),
-        ("Corner card", "stage-corner"),
-        ("Vertical", "stage-vertical"),
+    lab.press(Role::ComboBox, tr("Shape"), VK_HOME);
+    for file in [
+        "stage-pill",
+        "stage-strip",
+        "stage-corner",
+        "stage-minimal",
+        "stage-vertical",
     ] {
-        lab.press(Role::Button, tr(name), VK_RETURN);
+        lab.press(Role::ComboBox, tr("Shape"), VK_DOWN);
         lab.s.window().focus(None, Some(false));
+        scroll.scroll_to((0.0, 0.0), false);
         write(file);
     }
 }

@@ -177,6 +177,31 @@ pub(crate) fn sample(codec: Codec, data: &[u8], heads: &mut Heads) -> Vec<u8> {
     out
 }
 
+/// Whether this is a picture that needs no other, by what it is made of;
+/// `None` where it does not say. An encoder may call one so that a player
+/// cannot begin with.
+pub(crate) fn is_key(codec: Codec, data: &[u8]) -> Option<bool> {
+    if codec == Codec::Av1 {
+        // Each that one begins with has the sequence's header before it.
+        let begins = |(kind, _): (u8, &[u8])| kind == AV1_SEQUENCE;
+        return obus(data).into_iter().any(begins).then_some(true);
+    }
+    // The first slice says it: what is before it is short.
+    let mut rest = data;
+    while let Some(at) = rest.windows(3).position(|w| w == [0, 0, 1]) {
+        rest = &rest[at + 3..];
+        let head = *rest.first()?;
+        let (kind, slices, keys) = match codec {
+            Codec::Hevc => ((head >> 1) & 0x3F, 0..=31, 16..=21),
+            _ => (head & 0x1F, 1..=5, 5..=5),
+        };
+        if slices.contains(&kind) {
+            return Some(keys.contains(&kind));
+        }
+    }
+    None
+}
+
 /// The light of the screen an HDR video was made on, which players use to
 /// show it on another.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -492,6 +517,30 @@ mod tests {
         ];
         let nals = nal_units(&data);
         assert_eq!(nals, vec![&[0x67, 1, 2][..], &[0x68, 3], &[0x65, 4, 5]]);
+    }
+
+    #[test]
+    fn a_key_frame_is_told_by_what_it_is_made_of() {
+        let all = |parts: &[&[u8]]| -> Vec<u8> {
+            let one = |p: &&[u8]| [&START[..], p].concat();
+            parts.iter().flat_map(one).collect()
+        };
+        let sets: [&[u8]; 3] = [&[0x09, 0x10], &[0x67, 100, 0, 40], &[0x68, 0xEE]];
+        let with = |slice: &'static [u8]| all(&[&sets[..], &[slice]].concat());
+        let of = |data: &[u8]| is_key(Codec::H264, data);
+        assert_eq!(of(&with(&[0x65, 1, 2])), Some(true));
+        // Made of none before it, but what comes after it may be.
+        assert_eq!(of(&with(&[0x41, 1, 2])), Some(false));
+        assert_eq!(of(&all(&sets)), None);
+        assert_eq!(of(&[]), None);
+        let of = |kind: u8| is_key(Codec::Hevc, &all(&[&[0x40, 1, 9], &[kind << 1, 1, 7]]));
+        assert_eq!(
+            [0, 1, 19, 20, 21].map(of),
+            [0, 0, 1, 1, 1].map(|k| Some(k == 1))
+        );
+        let of = |obus: &[u8]| is_key(Codec::Av1, obus);
+        assert_eq!(of(&[0x12, 0, 0x0A, 1, 9, 0x32, 1, 7]), Some(true));
+        assert_eq!(of(&[0x12, 0, 0x32, 1, 7]), None);
     }
 
     #[test]

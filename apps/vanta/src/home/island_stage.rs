@@ -9,21 +9,19 @@
 //! ([`super::overlay_stage`]).
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use vanta_core::island::{Page, Timer, Todo, Todos};
-use vanta_core::overlay::{Metric, Template};
+use vanta_core::island::Page;
+use vanta_core::overlay::Template;
 use vanta_core::settings::Settings;
-use vanta_shell::{accessories, audio, media};
+use vanta_shell::media;
 use vanta_ui::glass::{self, Backdrop, Material};
 use vanta_ui::layout::{Align, Insets, Kind, Props, Size, Tree};
 use vanta_ui::motion::Animated;
 use vanta_ui::scene::Scene;
 use vanta_ui::tokens::motion::POP;
 use vanta_ui::tokens::Theme;
-use vanta_ui::widgets::layer::Layer;
 use vanta_ui::widgets::stage::PreviewStage;
 use vanta_ui::widgets::{Context, Widget};
 use windows::core::{Interface, Result};
@@ -37,11 +35,6 @@ use super::theme::{self, Backing, Place};
 use super::tokens::island as t;
 use super::tokens::overlay::EDGE_GAP;
 use crate::i18n::tr;
-
-/// The readings' last minute goes this far up and down, as a share of
-/// each, and so many times.
-const SWING: f64 = 0.12;
-const WAVES: f64 = 3.0;
 
 /// What a stage shows (see the module). Cloning gives another handle.
 #[derive(Clone)]
@@ -66,7 +59,6 @@ struct Drawn {
     _backing: Rc<Backing>,
     _cx: Rc<Context>,
     _tree: Tree,
-    _layer: Layer,
     _scene: Scene,
     _pages: Pages,
 }
@@ -96,11 +88,7 @@ impl Shown {
     pub fn show(&self, s: &Settings) -> Result<()> {
         {
             let old = self.0.settings.borrow();
-            if old.island == s.island
-                && old.overlay == s.overlay
-                && old.themes == s.themes
-                && old.thresholds == s.thresholds
-            {
+            if old.island == s.island && old.overlay == s.overlay && old.themes == s.themes {
                 return Ok(());
             }
         }
@@ -222,12 +210,11 @@ impl Inner {
             .map(|l| super::bar_parts::colour(l.accent, 1.0));
         let cx = Context::over(ui, Theme::Dark, self.cx.direction, scale, accent)?;
         let mut tree = Tree::new();
-        let layer = Layer::new(&cx, &mut tree)?;
         let root = tree.add(
             Kind::Overlay,
             Props::aligned(Align::Stretch, Align::Stretch),
         );
-        let made = Pages::make(&cx, &layer, &mut tree, root, &shared)?;
+        let made = Pages::make(&cx, &mut tree, root, &shared)?;
         tree.set_root(root);
         tree.layout(Size::new(t::WIDTH, t::HEIGHT), scale, self.cx.direction);
         tree.take_changed();
@@ -262,7 +249,6 @@ impl Inner {
             _backing: backing,
             _cx: cx,
             _tree: tree,
-            _layer: layer,
             _scene: scene,
             _pages: made,
         });
@@ -272,49 +258,6 @@ impl Inner {
 
 /// Made-up data for the pages of `s`'s island, `page` in front.
 fn sample(s: &Settings, pages: &[Page], page: Page) -> Rc<Shared> {
-    let device = |id: &str, name: &str| audio::Device {
-        id: id.to_owned(),
-        name: tr(name).to_owned(),
-        is_default: true,
-    };
-    let endpoint = |volume: u32, device: audio::Device| audio::Endpoint {
-        available: true,
-        volume,
-        muted: false,
-        id: device.id.clone(),
-        name: device.name.clone(),
-        devices: vec![device],
-    };
-    let app = |pid: u32, name: &str, volume: u32| audio::AppAudio {
-        pid,
-        pids: vec![pid],
-        exe: String::new(),
-        name: if name.is_empty() {
-            String::new()
-        } else {
-            tr(name).to_owned()
-        },
-        is_system: name.is_empty(),
-        active: true,
-        volume,
-        muted: false,
-    };
-    let accessory = |kind: accessories::Kind, name: &str, percent: u8| accessories::Device {
-        id: name.to_owned(),
-        name: tr(name).to_owned(),
-        kind,
-        percent: Some(percent),
-        conflicting: false,
-    };
-    let todo = |text: &str, done: bool| Todo {
-        text: tr(text).to_owned(),
-        done,
-    };
-    let readings = overlay::sample_readings();
-    let history = super::island_pages::system_values(&readings)
-        .into_iter()
-        .map(|(m, v)| (m, minute(v)))
-        .collect::<Vec<(Metric, VecDeque<f64>)>>();
     Rc::new(Shared {
         sample: true,
         config: RefCell::new(s.island.clone()),
@@ -327,42 +270,9 @@ fn sample(s: &Settings, pages: &[Page], page: Page) -> Rc<Shared> {
             Duration::from_secs(72),
             Duration::from_secs(214),
         ))),
-        sound: RefCell::new(audio::State {
-            output: endpoint(64, device("out", "Speakers")),
-            input: endpoint(80, device("in", "Microphone")),
-        }),
-        apps: RefCell::new(vec![app(1, "", 40), app(2, "Music player", 64)]),
-        accessories: RefCell::new(accessories::Snapshot {
-            state: accessories::State::Ready,
-            devices: vec![
-                accessory(accessories::Kind::Headset, "Headset", 80),
-                accessory(accessories::Kind::Mouse, "Mouse", 45),
-                accessory(accessories::Kind::Keyboard, "Keyboard", 12),
-            ],
-        }),
-        todos: RefCell::new(Some(Todos::from(vec![
-            todo("Call the bank", false),
-            todo("Review the new layout", false),
-            todo("Post the video", true),
-        ]))),
-        timer: RefCell::new(Some(Timer::new(s.island.focus))),
-        rows: RefCell::new(Some(overlay::sample_rows(s))),
-        history: RefCell::new(history),
         area: Cell::new(Insets::all(0.0)),
         ..Shared::default()
     })
-}
-
-/// A minute of a reading that is `v` now, a second each: it goes up and
-/// down a little.
-fn minute(v: f64) -> VecDeque<f64> {
-    let n = t::HISTORY as f64;
-    (0..t::HISTORY)
-        .map(|i| {
-            let at = (n - 1.0 - i as f64) / n * WAVES * std::f64::consts::TAU;
-            v * (1.0 - SWING * at.sin())
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -387,14 +297,5 @@ mod tests {
         assert_eq!(k, 0.675);
         assert!((x - (240.0 - 300.0 * k) / 2.0).abs() < 0.01);
         assert!((y + 200.0 * k - 135.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn a_readings_minute_ends_at_what_it_is_now() {
-        let q = minute(50.0);
-        assert_eq!(q.len(), t::HISTORY);
-        assert!((q[t::HISTORY - 1] - 50.0).abs() < 1e-9);
-        assert!(q.iter().all(|v| (44.0 - 1e-9..=56.0 + 1e-9).contains(v)));
-        assert!(q.iter().any(|v| *v > 55.0) && q.iter().any(|v| *v < 45.0));
     }
 }

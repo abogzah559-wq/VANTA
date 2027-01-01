@@ -42,6 +42,8 @@ impl Glass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Back {
+    /// Nothing: what is under the bar shows as it is.
+    None,
     /// Glass, or the surface's own colour.
     Glass(Glass),
     /// One colour ([`BarLook::back_colour`]).
@@ -154,6 +156,10 @@ pub mod range {
     /// A floating bar's corners, DIP: up to half the deepest bar; a bar's
     /// own depth halves it again (`BarLook::corner_for`).
     pub const CORNER: RangeInclusive<u8> = 0..=44;
+    /// The icon under the pointer while the apps magnify, percent.
+    pub const MAGNIFY: RangeInclusive<u8> = 100..=200;
+    /// The neighbours on each side that grow with it.
+    pub const REACH: RangeInclusive<u8> = 0..=3;
     /// How far a floating bar stands from the screen's edges, DIP
     /// (0.1.0's).
     pub const MARGIN: RangeInclusive<u8> = 0..=12;
@@ -186,6 +192,9 @@ pub struct BarLook {
     pub back_tint: Option<Rgb>,
     /// The hairline along the bar's inner side.
     pub line: bool,
+    /// The light line round each of the bar's plates: at its ends where it
+    /// stands at the screen's edge, all round where it floats.
+    pub outline: bool,
     pub plate: Plate,
     /// What a plate is made of.
     pub plate_glass: Glass,
@@ -212,6 +221,11 @@ pub struct BarLook {
     /// An app under the pointer grows, its neighbours making room
     /// (Muelle's).
     pub magnify: bool,
+    /// The icon under the pointer while the apps magnify, percent of its
+    /// size.
+    pub magnify_by: u8,
+    /// How many neighbours on each side grow with it.
+    pub magnify_reach: u8,
     /// A floating bar's corners; `None`: `r.xl` (`04` S1.7).
     pub corner: Option<u8>,
     /// How far a floating bar stands from the screen's edges; `None`: 8
@@ -234,6 +248,7 @@ impl Default for BarLook {
             back_dim: 0,
             back_tint: None,
             line: true,
+            outline: false,
             plate: Plate::Windows,
             plate_glass: Glass::Clear,
             plate_radius: 8,
@@ -249,6 +264,8 @@ impl Default for BarLook {
             gap: windows::GAP,
             labels: Labels::Never,
             magnify: false,
+            magnify_by: 160,
+            magnify_reach: 2,
             corner: None,
             margin: None,
             hide: Hide::Never,
@@ -271,6 +288,8 @@ impl BarLook {
             icon: fit(self.icon, &range::ICON),
             height: fit(self.height, &range::HEIGHT),
             gap: fit(self.gap, &range::GAP),
+            magnify_by: fit(self.magnify_by, &range::MAGNIFY),
+            magnify_reach: fit(self.magnify_reach, &range::REACH),
             corner: self.corner.map(|c| fit(c, &range::CORNER)),
             margin: self.margin.map(|m| fit(m, &range::MARGIN)),
             ..self.clone()
@@ -278,80 +297,7 @@ impl BarLook {
     }
 }
 
-/// The ready-made themes, in the order they are offered: id and name.
-pub const THEMES: [(&str, &str); 9] = [
-    ("windows", "Windows"),
-    ("clear", "Clear"),
-    ("frosted", "Frosted"),
-    ("liquid", "Liquid"),
-    ("satin", "Satin"),
-    ("smoked", "Smoked"),
-    ("midnight", "Midnight"),
-    ("outline", "Outline"),
-    ("pills", "Pills"),
-];
-
-/// What a look is once one of a theme's parts was changed.
-pub const CUSTOM: &str = "custom";
-
-/// The parts theme `id` sets; `None` for an id that is not a theme's. Each
-/// sets the look's parts and leaves its sizes, names, motion, floating and
-/// hiding as they are (`keep`).
-pub fn theme(id: &str, keep: &BarLook) -> Option<BarLook> {
-    let base = keeping(&BarLook::default(), keep);
-    let glass = |g: Glass| BarLook {
-        back: Back::Glass(g),
-        ..base.clone()
-    };
-    Some(match id {
-        "windows" => base,
-        // 0.1.0's: nothing round the bar.
-        "clear" => BarLook {
-            line: false,
-            ..glass(Glass::Clear)
-        },
-        // 0.1.0's: square plates of glass on frosted glass.
-        "frosted" => BarLook {
-            plate: Plate::Square,
-            plate_radius: 8,
-            plate_border: 0,
-            plate_opacity: 12,
-            ..glass(Glass::Frosted)
-        },
-        "liquid" => glass(Glass::Liquid),
-        "satin" => glass(Glass::Satin),
-        "smoked" => glass(Glass::Smoked),
-        // 0.1.0's: black, a white mark.
-        "midnight" => BarLook {
-            back: Back::Colour,
-            back_colour: [0, 0, 0],
-            line: false,
-            mark_colour: Some([255, 255, 255]),
-            ..base
-        },
-        // 0.1.0's: glass squares with a line round them on a clear bar.
-        "outline" => BarLook {
-            line: false,
-            plate: Plate::Outline,
-            plate_radius: 8,
-            plate_border: 1,
-            plate_opacity: 30,
-            ..glass(Glass::Clear)
-        },
-        // 0.1.0's: pills on a clear bar, a light blue mark.
-        "pills" => BarLook {
-            line: false,
-            plate: Plate::Pill,
-            plate_border: 0,
-            plate_opacity: 15,
-            mark_colour: Some([96, 205, 255]),
-            ..glass(Glass::Clear)
-        },
-        _ => return None,
-    })
-}
-
-/// `parts`, with what a theme or a kit leaves as the user set it taken
+/// `parts`, with what a kit leaves as the user set it taken
 /// from `keep`: the icons' size, the bar's depth and gaps, the names, the
 /// magnifying, the floating, the hiding, the bounce and the minimising.
 pub fn keeping(parts: &BarLook, keep: &BarLook) -> BarLook {
@@ -361,6 +307,8 @@ pub fn keeping(parts: &BarLook, keep: &BarLook) -> BarLook {
         gap: keep.gap,
         labels: keep.labels,
         magnify: keep.magnify,
+        magnify_by: keep.magnify_by,
+        magnify_reach: keep.magnify_reach,
         corner: keep.corner,
         margin: keep.margin,
         hide: keep.hide,
@@ -370,37 +318,13 @@ pub fn keeping(parts: &BarLook, keep: &BarLook) -> BarLook {
     }
 }
 
-/// The theme `look` is, or [`CUSTOM`] when it is none of them.
-pub fn theme_of(look: &BarLook) -> &'static str {
-    THEMES
-        .iter()
-        .map(|(id, _)| *id)
-        .find(|id| theme(id, look).as_ref() == Some(look))
-        .unwrap_or(CUSTOM)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
 
     #[test]
-    fn the_default_is_windows_and_every_theme_reads_back_as_itself() {
-        assert_eq!(theme_of(&BarLook::default()), "windows");
-        for (id, _) in THEMES {
-            let look = theme(id, &BarLook::default()).unwrap();
-            assert_eq!(theme_of(&look), id);
-        }
-        assert!(theme("dusk", &BarLook::default()).is_none());
-        let changed = BarLook {
-            back_dim: 10,
-            ..BarLook::default()
-        };
-        assert_eq!(theme_of(&changed), CUSTOM);
-    }
-
-    #[test]
-    fn a_theme_keeps_the_sizes_names_motion_floating_and_hiding() {
+    fn a_kit_s_parts_keep_the_sizes_names_motion_floating_and_hiding() {
         let mine = BarLook {
             icon: 40,
             height: 64,
@@ -415,7 +339,11 @@ mod tests {
             plate: Plate::Pill,
             ..BarLook::default()
         };
-        let pills = theme("midnight", &mine).unwrap();
+        let parts = BarLook {
+            back_dim: 10,
+            ..BarLook::default()
+        };
+        let pills = keeping(&parts, &mine);
         assert_eq!(
             (
                 pills.icon,
@@ -431,8 +359,7 @@ mod tests {
             (Some(12), Some(4), Hide::Smart)
         );
         assert_eq!((pills.bounce, pills.minimise), (true, Minimise::Genie));
-        assert_eq!(pills.plate, Plate::Windows);
-        assert_eq!(theme_of(&pills), "midnight");
+        assert_eq!((pills.plate, pills.back_dim), (Plate::Windows, 10));
     }
 
     #[test]
@@ -443,6 +370,7 @@ mod tests {
         assert_eq!(json["hide"], "never");
         assert_eq!(json["minimise"], "windows");
         assert_eq!(json["bounce"], false);
+        assert_eq!(json["outline"], false);
         // A file from before a part existed takes its default.
         let old: BarLook = serde_json::from_str(r#"{ "icon": 32 }"#).unwrap();
         assert_eq!(
@@ -458,7 +386,7 @@ mod tests {
         (
             (
                 0usize..6,
-                0usize..3,
+                0usize..4,
                 any::<[u8; 3]>(),
                 proptest::option::of(any::<u8>()),
             ),
@@ -503,7 +431,8 @@ mod tests {
                     back: match a.1 {
                         0 => Back::Glass(Glass::ALL[a.0]),
                         1 => Back::Colour,
-                        _ => Back::Gradient,
+                        2 => Back::Gradient,
+                        _ => Back::None,
                     },
                     back_colour: a.2,
                     back_strength: a.3,
@@ -521,6 +450,8 @@ mod tests {
                     gap: c.5,
                     labels: LABELS[d.0],
                     magnify: d.1,
+                    magnify_by: b.4,
+                    magnify_reach: b.5,
                     corner: d.2,
                     hide: HIDES[d.3],
                     bounce: d.4,
@@ -552,6 +483,8 @@ mod tests {
             prop_assert!(range::BORDER.contains(&once.plate_border));
             prop_assert!(range::PERCENT.contains(&once.plate_opacity));
             prop_assert!(range::PERCENT.contains(&once.back_dim));
+            prop_assert!(range::MAGNIFY.contains(&once.magnify_by));
+            prop_assert!(range::REACH.contains(&once.magnify_reach));
             prop_assert!(once.corner.is_none_or(|c| range::CORNER.contains(&c)));
             let twice = once.clamped();
             prop_assert_eq!(twice, once);

@@ -7,6 +7,7 @@ use crate::light::{luma_chroma, Light};
 use crate::mp4::{self, Mp4Writer, VideoParams};
 use crate::source::Area;
 use crate::win::convert::Converter;
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
@@ -95,15 +96,14 @@ fn encode(
             assert!(Instant::now() < end, "the encoder wants nothing");
             bell.wait(Duration::from_millis(100));
         }
-        if n % (plan.fps * plan.video.key_secs) == 0 {
-            encoder.force_key();
-        }
+        let key = n % (plan.fps * plan.video.key_secs) == 0;
         // Back and forth, so that it always moves.
         let i = n % 18;
         let picture = &pictures[if i < 10 { i } else { 18 - i } as usize];
         let all = Area::whole(w, h);
         let t = conv.convert(picture, all, all, &Light::PLAIN).unwrap();
-        encoder.input(&t, i64::from(n) * long, long).unwrap();
+        let when = (i64::from(n) * long, long);
+        encoder.input(&t, when, key).unwrap();
     }
     let end = Instant::now() + Duration::from_secs(5);
     while packets.len() < count as usize - 2 && Instant::now() < end {
@@ -146,6 +146,9 @@ fn played(made: &Made, format: &GUID) -> (Vec<u8>, IMFMediaType) {
         out.write_video(p.time, p.key, &p.data).unwrap();
     }
     drop(out.finish().unwrap());
+    // What is asked of every file the app saves (`win::prove`).
+    let proof = crate::win::prove(&path, None);
+    assert_eq!(proof.faults(), [], "{:?}", proof.lines());
     // SAFETY: Media Foundation objects made and used here; the buffer is
     // read while it is locked.
     let answer = unsafe {
@@ -202,7 +205,43 @@ fn megabits(made: &Made, fps: u32) -> f64 {
 }
 
 fn plan(video: Video, size: (u32, u32), fps: u32) -> Plan {
-    Plan { video, size, fps }
+    Plan {
+        video,
+        size,
+        fps,
+        after: None,
+    }
+}
+
+thread_local! {
+    /// What this thread's encoders do that they must not, as some cards' do.
+    static DOES: Cell<Option<Unruly>> = const { Cell::new(None) };
+}
+
+/// Has the encoders this thread makes from now on do this.
+pub(in crate::win) fn misbehave(what: Option<Unruly>) {
+    DOES.set(what);
+}
+
+/// It hears nothing of key frames.
+pub(super) fn is_deaf() -> bool {
+    DOES.get() == Some(Unruly::Deaf)
+}
+
+/// Tells it the contrary of what it was told.
+pub(super) fn mislead(plan: &Plan, say: &dyn Fn(&GUID, VARIANT) -> bool) {
+    match DOES.get() {
+        // Once: the next one is told what is right, and has no other order.
+        Some(Unruly::Order) if plan.after.is_none() => {
+            say(&CODECAPI_AVLowLatencyMode, VARIANT::from(false));
+            say(&CODECAPI_AVEncMPVDefaultBPictureCount, VARIANT::from(2u32));
+        }
+        // By the count of the quickest screens there are.
+        Some(Unruly::Deaf) => {
+            say(&CODECAPI_AVEncMPVGOPSize, VARIANT::from(480u32));
+        }
+        _ => {}
+    }
 }
 
 /// 40 pictures of 640 x 360, 30 a second, drawn and encoded by the

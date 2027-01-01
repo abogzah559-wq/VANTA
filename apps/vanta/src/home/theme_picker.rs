@@ -1,8 +1,8 @@
 //! The theme picker (`07` P9, `04` S6) of the Overlay page and the Island
-//! page: a card for each theme, showing it as the open island does, and
-//! one for none; whether the bar takes it too; and the user's own themes:
-//! made from a picture or a video, taken from a file, framed again,
-//! exported, removed (with an Undo).
+//! page: a card for each of the user's own themes, showing it as the open
+//! island does, and one for none; whether the bar takes it too; and the
+//! way to have one: made from a picture or a video, taken from a file,
+//! framed again, exported, removed (with an Undo).
 //!
 //! One theme is worn by every surface, so both pages show the same
 //! choice, and what one changes the other follows. Files are read and
@@ -48,7 +48,8 @@ const PAGES: [&str; 2] = ["Overlay", "Island"];
 /// The cards in a row.
 const COLUMNS: usize = 3;
 
-const HINT: &str = "One theme for the island, the overlay and the clock. Pictures and videos of your own can be themes too.";
+const HINT: &str =
+    "A picture or a video of yours behind the island, the overlay and the clock. Add one below.";
 const CAPTION_NONE: &str = "The glass you chose.";
 const CAPTION_BAR: &str = "Its background wears the theme too, while that bar is on.";
 const CAPTION_ADD: &str = "A picture or a video of yours, or a theme file.";
@@ -56,7 +57,7 @@ const CAPTION_EDIT: &str = "Its name and the part of it you see.";
 const CAPTION_EXPORT: &str = "Save it to a file, to keep or to give away.";
 const CAPTION_REMOVE: &str = "Take it off the list.";
 /// Why the three rows of a theme are off.
-const CAPTION_YOURS: &str = "Only for themes you added.";
+const CAPTION_NONE_ON: &str = "Choose a theme of yours first.";
 
 /// A theme's card.
 struct Card {
@@ -228,12 +229,13 @@ impl Shown {
         }
         self.on_bar.set_on(s.themes.on_bar)?;
         self.on_bar.set_enabled(s.themes.current.is_some())?;
-        let mine = s.themes.current.as_deref().is_some_and(is_users);
+        let on = s.themes.current.as_deref();
+        let on = on.is_some_and(|id| theme::find(id).is_some());
         for (row, name, caption, button) in &self.of_theme {
-            let caption = tr(if mine { caption } else { CAPTION_YOURS });
+            let caption = tr(if on { caption } else { CAPTION_NONE_ON });
             row.set_text(tr(name), Some(caption))?;
             button.set_description(caption);
-            button.set_enabled(mine)?;
+            button.set_enabled(on)?;
         }
         self.show_reading()
     }
@@ -261,18 +263,11 @@ impl Shown {
     }
 }
 
-/// Whether theme `id` is one the user added.
-fn is_users(id: &str) -> bool {
-    theme::find(id).is_some_and(|f| !f.own)
-}
-
 /// What a theme's card says under its name.
 fn about(found: &Found) -> &'static str {
-    match (found.own, found.theme.media.kind) {
-        (true, Kind::Image) => "A picture",
-        (true, Kind::Video) => "A video",
-        (false, Kind::Image) => "Your picture",
-        (false, Kind::Video) => "Your video",
+    match found.theme.media.kind {
+        Kind::Image => "Your picture",
+        Kind::Video => "Your video",
     }
 }
 
@@ -783,14 +778,9 @@ pub(super) fn work<T: Send + 'static>(
 
 // ------------------------------------------------------ the user's themes
 
-/// Opens the editor for the theme worn, one of the user's.
+/// Opens the editor for the theme worn.
 fn edit_worn(page: &'static str) {
-    let Some(found) = saved()
-        .themes
-        .current
-        .and_then(|id| theme::find(&id))
-        .filter(|f| !f.own)
-    else {
+    let Some(found) = saved().themes.current.and_then(|id| theme::find(&id)) else {
         return;
     };
     on_thread(
@@ -858,15 +848,13 @@ fn ask_export(page: &'static str) {
     );
 }
 
-/// Takes the theme worn off the list, if the user added it, offering to
-/// undo it.
+/// Takes the theme worn off the list, offering to undo it.
 fn remove_worn(page: &'static str) {
-    let Some(id) = saved().themes.current.filter(|id| is_users(id)) else {
+    let worn = saved().themes.current;
+    let Some((id, found)) = worn.and_then(|id| theme::find(&id).map(|f| (id, f))) else {
         return;
     };
-    let name = theme::find(&id)
-        .map(|f| theme::name_of(&f.theme).to_owned())
-        .unwrap_or_default();
+    let name = theme::name_of(&found.theme).to_owned();
     // The surfaces let go of it first: its video may be playing.
     save(|t| t.current = None);
     let removed = match theme::remove(&id) {

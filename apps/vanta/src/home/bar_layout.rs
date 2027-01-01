@@ -7,14 +7,16 @@
 //!   apps aligned to the start, Start to the apps lead and Widgets goes
 //!   before the notification area. The weather (`04` S3) follows Widgets:
 //!   Windows 11 draws its weather in the Widgets button.
-//! - `Centred`: those three zones one after the other, in the centre: each
-//!   element keeps its side of the apps.
+//! - `Centred`: those three zones one after the other, in the centre, in one
+//!   island as wide as they are: each element keeps its side of the apps.
 //! - `Split`: `Windows`' zones with the apps centred, each an island.
+//!   Beside an island there is no bar: the pointer reaches what is there.
 //! - `Custom`: what the user dragged where (the edit mode), kept by name.
 //!
 //! The bar is full width (flush with the screen's edge, square, as S1.6's)
 //! or floats: inset [`INSET`] from the screen's edge and sides, its corners
 //! `r.xl` but never more than half its depth. At the top or at the bottom.
+//! An island at the screen's edge stands on it: round where it leaves it.
 
 use std::collections::HashSet;
 
@@ -191,8 +193,11 @@ impl Zones {
         match preset {
             Preset::Windows => Self::windows(start_aligned),
             Preset::Centred => {
-                let windows = Self::windows(start_aligned);
-                Self::new(Vec::new(), windows.0.concat(), Vec::new())
+                // The show-desktop sliver is at the screen's end, where
+                // the pointer meets it: in the middle it has no place.
+                let mut all = Self::windows(start_aligned).0.concat();
+                all.retain(|e| *e != Element::Desktop);
+                Self::new(Vec::new(), all, Vec::new())
             }
             Preset::Split => Self::windows(false),
             Preset::Custom => Self::saved(saved, start_aligned),
@@ -379,11 +384,13 @@ pub struct Run {
     pub apps_after: bool,
     /// It starts at the screen's edge.
     pub at_edge: bool,
+    /// It ends there.
+    pub ends_at_edge: bool,
 }
 
-/// `zone`'s elements in parts; `at_edge`: the zone starts at the screen's
-/// edge.
-pub fn parts(zone: &[Element], at_edge: bool) -> Vec<Part> {
+/// `zone`'s elements in parts; the zone starts at the screen's edge
+/// (`at_edge`), or ends there.
+pub fn parts(zone: &[Element], (at_edge, ends_at_edge): (bool, bool)) -> Vec<Part> {
     let mut out = Vec::new();
     let mut run = Run {
         at_edge,
@@ -403,6 +410,7 @@ pub fn parts(zone: &[Element], at_edge: bool) -> Vec<Part> {
         }
     }
     if !run.elements.is_empty() {
+        run.ends_at_edge = ends_at_edge;
         out.push(Part::Run(run));
     }
     out
@@ -480,16 +488,17 @@ impl Layout {
         Zones::of(self.preset, start_aligned, &self.saved)
     }
 
-    /// Each zone is a piece of glass of its own.
-    pub fn split(&self) -> bool {
-        self.preset == Preset::Split
+    /// Each zone that shows something is a piece of glass of its own, as
+    /// wide as what it holds, with nothing beside it.
+    pub fn islands(&self) -> bool {
+        matches!(self.preset, Preset::Centred | Preset::Split)
     }
 
     /// The pieces' corner radius on a bar `depth` deep: the look's or
-    /// `r.xl`, never more than half the depth, when it floats; square
-    /// otherwise.
+    /// `r.xl`, never more than half the depth, when it floats or is
+    /// islands; square otherwise.
     pub fn corner(&self, depth: f32) -> f32 {
-        if self.floating {
+        if self.floating || self.islands() {
             self.corner.map_or(radius::XL, f32::from).min(depth / 2.0)
         } else {
             0.0
@@ -508,7 +517,7 @@ impl Layout {
     /// piece's end not at the screen's edge.
     pub fn room(&self, zone: Zone, depth: f32, plate: f32) -> (f32, f32) {
         let room = self.end_room(depth, plate);
-        let (start_end, end_end) = if self.split() {
+        let (start_end, end_end) = if self.islands() {
             (true, true)
         } else {
             (zone == Zone::Leading, zone == Zone::Trailing)
@@ -537,9 +546,29 @@ impl Layout {
         (start, end)
     }
 
-    /// `zone` starts at the screen's edge.
-    pub fn flush(&self, zone: Zone) -> bool {
-        !self.floating && zone == Zone::Leading
+    /// Whether `zone` starts at the screen's edge, and ends there.
+    pub fn flush(&self, zone: Zone) -> (bool, bool) {
+        let at = |z: Zone| !self.floating && zone == z;
+        (at(Zone::Leading), at(Zone::Trailing))
+    }
+
+    /// The glass of an island `w` wide at `x` on a bar `whole` wide and
+    /// `depth` deep, as its place and size in the bar. One at the screen's
+    /// edge goes past it by its corners: it is round only where it leaves
+    /// the edge.
+    pub fn island(&self, (x, w): (f32, f32), whole: f32, depth: f32) -> (f32, f32, f32, f32) {
+        if self.floating {
+            return (x, 0.0, w, depth);
+        }
+        let past = self.corner(depth) + 1.0;
+        let start = if x < 1.0 { x - past } else { x };
+        let end = if x + w > whole - 1.0 {
+            x + w + past
+        } else {
+            x + w
+        };
+        let y = if self.top { -past } else { 0.0 };
+        (start, y, end - start, depth + past)
     }
 }
 
@@ -589,7 +618,7 @@ mod tests {
             centred.zone(Zone::Centre),
             [
                 Widgets, Weather, Start, Search, TaskView, Apps, Tray, Language, Status, Clock,
-                Bell, Desktop
+                Bell
             ]
         );
         let start = Zones::of(Preset::Centred, true, &BarZones::default());
@@ -597,11 +626,11 @@ mod tests {
             start.zone(Zone::Centre),
             [
                 Start, Search, TaskView, Apps, Widgets, Weather, Tray, Language, Status, Clock,
-                Bell, Desktop
+                Bell
             ]
         );
-        // The trailing edge's last element is the group's last.
-        assert_eq!(start.zone(Zone::Centre).last(), Some(&Desktop));
+        // The show-desktop sliver is for the screen's end only.
+        assert_eq!(start.find(Desktop), None);
     }
 
     #[test]
@@ -820,13 +849,14 @@ mod tests {
     fn a_zone_is_runs_round_the_apps() {
         let zone = [Widgets, Start, Apps, Tray, Bell];
         assert_eq!(
-            parts(&zone, true),
+            parts(&zone, (true, true)),
             [
                 Part::Run(Run {
                     elements: vec![Widgets, Start],
                     apps_before: false,
                     apps_after: true,
                     at_edge: true,
+                    ends_at_edge: false,
                 }),
                 Part::Apps,
                 Part::Run(Run {
@@ -834,11 +864,12 @@ mod tests {
                     apps_before: true,
                     apps_after: false,
                     at_edge: false,
+                    ends_at_edge: true,
                 }),
             ]
         );
-        assert_eq!(parts(&[Apps], false), [Part::Apps]);
-        assert!(parts(&[], false).is_empty());
+        assert_eq!(parts(&[Apps], (false, false)), [Part::Apps]);
+        assert!(parts(&[], (true, true)).is_empty());
     }
 
     #[test]
@@ -864,8 +895,9 @@ mod tests {
         for z in Zone::ALL {
             assert_eq!(full.room(z, DEPTH, PLATE), (0.0, 0.0), "{z:?}");
         }
-        assert!(full.flush(Zone::Leading));
-        assert!(!full.flush(Zone::Centre));
+        assert_eq!(full.flush(Zone::Leading), (true, false));
+        assert_eq!(full.flush(Zone::Centre), (false, false));
+        assert_eq!(full.flush(Zone::Trailing), (false, true));
     }
 
     #[test]
@@ -881,7 +913,40 @@ mod tests {
         assert_eq!(floating.room(Zone::Leading, DEPTH, PLATE), (room, 0.0));
         assert_eq!(floating.room(Zone::Centre, DEPTH, PLATE), (0.0, 0.0));
         assert_eq!(floating.room(Zone::Trailing, DEPTH, PLATE), (0.0, room));
-        assert!(!floating.flush(Zone::Leading));
+        assert_eq!(floating.flush(Zone::Leading), (false, false));
+    }
+
+    #[test]
+    fn an_island_at_the_edge_is_round_only_where_it_leaves_it() {
+        let mut centred = Layout {
+            preset: Preset::Centred,
+            ..Layout::default()
+        };
+        assert!(centred.islands());
+        let c = centred.corner(DEPTH);
+        assert!(c > 0.0);
+        let past = c + 1.0;
+        // In the middle: past the screen's bottom only.
+        assert_eq!(
+            centred.island((400.0, 200.0), 1000.0, DEPTH),
+            (400.0, 0.0, 200.0, DEPTH + past)
+        );
+        // At either end: past that side too.
+        assert_eq!(
+            centred.island((0.0, 200.0), 1000.0, DEPTH),
+            (-past, 0.0, 200.0 + past, DEPTH + past)
+        );
+        assert_eq!(
+            centred.island((800.0, 200.0), 1000.0, DEPTH),
+            (800.0, 0.0, 200.0 + past, DEPTH + past)
+        );
+        centred.top = true;
+        assert_eq!(centred.island((400.0, 200.0), 1000.0, DEPTH).1, -past);
+        centred.floating = true;
+        assert_eq!(
+            centred.island((0.0, 200.0), 1000.0, DEPTH),
+            (0.0, 0.0, 200.0, DEPTH)
+        );
     }
 
     #[test]
@@ -890,15 +955,14 @@ mod tests {
             preset: Preset::Split,
             ..Layout::default()
         };
-        let inset = (DEPTH - PLATE) / 2.0;
-        assert_eq!(split.room(Zone::Leading, DEPTH, PLATE), (0.0, inset));
-        assert_eq!(split.room(Zone::Centre, DEPTH, PLATE), (inset, inset));
-        assert_eq!(split.room(Zone::Trailing, DEPTH, PLATE), (inset, 0.0));
+        let room = DEPTH / 2.0 - radius::SM;
+        assert_eq!(split.room(Zone::Leading, DEPTH, PLATE), (0.0, room));
+        assert_eq!(split.room(Zone::Centre, DEPTH, PLATE), (room, room));
+        assert_eq!(split.room(Zone::Trailing, DEPTH, PLATE), (room, 0.0));
         let floating = Layout {
             floating: true,
             ..split
         };
-        let room = DEPTH / 2.0 - radius::SM;
         for z in Zone::ALL {
             assert_eq!(floating.room(z, DEPTH, PLATE), (room, room), "{z:?}");
         }

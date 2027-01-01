@@ -248,34 +248,6 @@ impl Pauser {
     }
 }
 
-/// What the players see from their own windows (a program in full screen,
-/// battery, maximised windows over them), for wallpapers no player of
-/// VANTA's shows: Wallpaper Engine's on the screens `shown` (their
-/// rectangles, desktop px).
-pub fn without_player(choice: &Pause, shown: &[[i32; 4]]) -> Option<&'static str> {
-    if shown.is_empty() {
-        return None;
-    }
-    let battery = choice.battery && win::on_battery();
-    let full_screen = choice.full_screen && crate::game_window::foreground_is_fullscreen();
-    let covered = choice.covered && covered(shown);
-    reason_without_player(battery, full_screen, covered)
-}
-
-/// [`without_player`]'s answer from what was read: on battery, a program
-/// in full screen, a window over it on every screen.
-fn reason_without_player(battery: bool, full_screen: bool, covered: bool) -> Option<&'static str> {
-    if battery {
-        Some("on battery")
-    } else if full_screen {
-        Some("a full-screen program is in front")
-    } else if covered {
-        Some("a maximised window covers it")
-    } else {
-        None
-    }
-}
-
 /// A window that hides a whole screen: which (desktop px), and whether it
 /// is maximised, else in full screen.
 type Over = ([i32; 4], bool);
@@ -327,14 +299,6 @@ mod win {
     pub fn remote() -> bool {
         // SAFETY: a plain query.
         unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
-    }
-
-    /// Whether the PC runs on its battery (not plugged in).
-    pub fn on_battery() -> bool {
-        use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-        let mut status = SYSTEM_POWER_STATUS::default();
-        // SAFETY: `status` is a live struct the call fills.
-        unsafe { GetSystemPowerStatus(&mut status) }.is_ok() && status.ACLineStatus == 0
     }
 
     /// The windows that hide a whole screen, from the front back to the
@@ -469,26 +433,6 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_wallpaper_without_a_player_pauses_for_what_a_player_would_see() {
-        assert_eq!(reason_without_player(false, false, false), None);
-        assert_eq!(
-            reason_without_player(true, false, false),
-            Some("on battery")
-        );
-        assert_eq!(
-            reason_without_player(false, true, false),
-            Some("a full-screen program is in front")
-        );
-        assert_eq!(
-            reason_without_player(false, false, true),
-            Some("a maximised window covers it")
-        );
-        // Nothing shown: nothing to pause.
-        assert_eq!(without_player(&Pause::default(), &[]), None);
-        assert!(!covered(&[]));
-    }
 
     #[test]
     fn a_wallpaper_on_several_screens_is_covered_once_each_has_a_window_over_it() {

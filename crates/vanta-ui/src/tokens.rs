@@ -887,7 +887,7 @@ pub mod glass {
     }
 
     pub const CLEAR: Recipe = Recipe {
-        blur: 2.0,
+        blur: 0.0,
         tint: token(WHITE.with_alpha(0.04), WHITE.with_alpha(0.04), Part::Own),
         saturation: 1.0,
         edge: Edge::Gradient {

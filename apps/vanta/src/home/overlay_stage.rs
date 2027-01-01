@@ -1,8 +1,7 @@
 //! The overlay on a stage (`07` P9): a frame of a game drawn by code
 //! ([`super::game_frame`]) and the overlay's own plate over it
 //! ([`super::overlay::staged_sample`]), with sample readings, as the
-//! settings have it. The Overlay page's stage shows it whole; a template's
-//! card shows that template with three readings.
+//! settings have it.
 //!
 //! The stage stands for a screen as wide as itself, so the plate is drawn
 //! at its own size; a plate that would not fit gets a larger screen, and
@@ -11,7 +10,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use vanta_core::overlay::{Metric, Template};
+use vanta_core::overlay::Template;
 use vanta_core::settings::Settings;
 use vanta_ui::layout::Size;
 use vanta_ui::motion::Animated;
@@ -29,8 +28,6 @@ use super::overlay::{self, Staged};
 const SCREENS: [f32; 6] = [1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 /// How much of the screen, across and down, a plate may take there.
 const ROOM: f32 = 0.96;
-/// What a template's card shows.
-const CARD: [Metric; 3] = [Metric::Fps, Metric::Cpu, Metric::Gpu];
 
 /// What a stage shows (see the module). Cloning gives another handle.
 #[derive(Clone)]
@@ -39,8 +36,6 @@ pub struct Shown(Rc<Inner>);
 struct Inner {
     cx: Rc<Context>,
     stage: PreviewStage,
-    /// The template of a card; the settings' own without.
-    card: Option<Template>,
     settings: RefCell<Settings>,
     drawn: RefCell<Option<Drawn>>,
 }
@@ -57,18 +52,11 @@ struct Drawn {
 }
 
 impl Shown {
-    /// `s`'s overlay on `stage`, with its `card`'s template when it is a
-    /// card's.
-    pub fn new(
-        cx: &Rc<Context>,
-        stage: &PreviewStage,
-        card: Option<Template>,
-        s: Settings,
-    ) -> Result<Self> {
+    /// `s`'s overlay on `stage`.
+    pub fn new(cx: &Rc<Context>, stage: &PreviewStage, s: Settings) -> Result<Self> {
         let me = Self(Rc::new(Inner {
             cx: Rc::clone(cx),
             stage: stage.clone(),
-            card,
             settings: RefCell::new(s),
             drawn: RefCell::default(),
         }));
@@ -130,26 +118,12 @@ fn screen_for(size: (f32, f32), stage: (f32, f32)) -> f32 {
 }
 
 impl Inner {
-    /// The settings as this stage shows them.
-    fn as_shown(&self) -> Settings {
-        let mut s = self.settings.borrow().clone();
-        if let Some(t) = self.card {
-            let o = &mut s.overlay;
-            o.template = t;
-            o.place = t.fit(o.place);
-            o.offset = [0, 0];
-            o.scale = 100;
-            o.metrics = CARD.to_vec();
-        }
-        s
-    }
-
     fn draw(&self) -> Result<()> {
         let (w, h) = self.stage.size();
         if w <= 0.0 || h <= 0.0 {
             return Ok(());
         }
-        let s = self.as_shown();
+        let s = self.settings.borrow().clone();
         let ui = &self.cx.ui;
         let screen = overlay::sample_size(ui, &s)?.map_or(1.0, |size| screen_for(size, (w, h)));
         let k = 1.0 / screen;

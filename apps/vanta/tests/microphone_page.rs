@@ -377,6 +377,39 @@ fn a_profile_and_a_slider_are_heard_at_once_and_kept() {
     assert!(!sent.on && sent.output == -0.5);
 }
 
+/// On a large screen all of it stood in one column beside an empty one.
+#[test]
+fn what_is_done_to_the_sound_stands_beside_how_it_is_heard() {
+    use windows::Win32::Foundation::RECT;
+    let p = Page::with("mic-large", Some(DESK), |s| {
+        s.microphone_told = true;
+        s.interface_scale = 0.8;
+    });
+    let (x, y) = common::offscreen();
+    p.lab.s.window().set_bounds(RECT {
+        left: x,
+        top: y,
+        right: x + 1900,
+        bottom: y + 1000,
+    });
+    p.wait();
+    let at = |role, name: &str| p.lab.rect(p.lab.get(role, name).node);
+    let bypass = at(Role::Switch, "Bypass");
+    let noise = at(Role::Slider, "Noise suppression");
+    assert!(noise.x > bypass.x + bypass.w, "{noise:?} {bypass:?}");
+    assert!(noise.y < bypass.y, "{noise:?} {bypass:?}");
+    // A card that opens leaves the others in their column.
+    let before = at(Role::Slider, "Voice clarity");
+    p.lab
+        .press(Role::Button, "More settings: Noise suppression", VK_RETURN);
+    p.wait();
+    let after = at(Role::Slider, "Voice clarity");
+    assert!(
+        after.x == before.x && after.y > before.y,
+        "{after:?} {before:?}"
+    );
+}
+
 /// "How much air" dragged to nothing went away under the hand, and the
 /// focus with it.
 #[test]

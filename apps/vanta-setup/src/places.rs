@@ -423,6 +423,7 @@ mod tests {
         for f in vanta_core::files::FILES {
             std::fs::write(dir.join(f.name), "x").unwrap();
         }
+        std::fs::write(dir.join(r"themes\ember.vantatheme"), "of 0.2.4").unwrap();
         let old = aside(&dir.join("vanta_shell.dll"));
         std::fs::write(&old, "x").unwrap();
         std::fs::write(dir.join("uninstall.exe"), "x").unwrap();

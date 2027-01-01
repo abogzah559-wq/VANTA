@@ -3,8 +3,7 @@
 //! clock's plates and, when asked, the bar, with a scrim over it that keeps
 //! what is drawn on it legible.
 //!
-//! VANTA's own themes are installed beside it (`themes\`, made by `cargo
-//! xtask themes`); the user's are in `<data>\themes\`. One theme is chosen
+//! They are the user's own, in `<data>\themes\`. One theme is chosen
 //! for all the surfaces (`Settings::themes`). Each surface's plate takes a
 //! [`Backing`]: the theme's still (the loop's first frame) under its scrim,
 //! in place of the glass. The video plays only on the open island
@@ -69,22 +68,23 @@ const VIDEO_IN: f32 = 0.120;
 pub struct Found {
     pub file: PathBuf,
     pub theme: Theme,
-    /// VANTA's own, not the user's.
-    pub own: bool,
 }
 
-/// Where VANTA's own themes are: `themes\` beside the program; a
-/// development build also reads the project's `assets\themes\`.
-pub fn own_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|p| p.join("themes")))
-        .into_iter()
-        .collect();
-    if cfg!(debug_assertions) {
-        dirs.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/themes"));
+/// The themes versions up to 0.2.4 brought with them.
+const WENT: [&str; 8] = [
+    "ember", "cobalt", "eclipse", "dune", "aurora", "graphite", "orchid", "signal",
+];
+
+/// The surfaces wear no theme when the one chosen was VANTA's own, which
+/// it no longer has (one of that name the user took in stays); whether `s`
+/// changed.
+pub fn let_go(s: &mut vanta_core::settings::Settings) -> bool {
+    let went = |id: &str| WENT.contains(&id) && find(id).is_none();
+    let goes = s.themes.current.as_deref().is_some_and(went);
+    if goes {
+        s.themes.current = None;
     }
-    dirs
+    goes
 }
 
 /// Where the user's themes are: `<data>\themes\`.
@@ -92,43 +92,36 @@ pub fn user_dir() -> Option<PathBuf> {
     vanta_core::paths::data_dir().map(|d| d.join("themes"))
 }
 
-/// Every theme VANTA knows, its own first; an id met twice is the first's.
+/// Every theme, by its file's name; an id met twice is the first's.
 pub fn all() -> Vec<Found> {
-    let dirs = own_dirs()
-        .into_iter()
-        .map(|d| (d, true))
-        .chain(user_dir().map(|d| (d, false)));
+    let Some(Ok(entries)) = user_dir().map(std::fs::read_dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(core::EXTENSION))
+        })
+        .collect();
+    files.sort();
     let mut seen = HashSet::new();
     let mut found = Vec::new();
-    for (dir, own) in dirs {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
+    for file in files {
+        let pack = match read_pack(&file) {
+            Ok(pack) => pack,
+            Err(e) => {
+                crate::log::error("theme", &format!("{}: {e}", file.display()));
+                continue;
+            }
         };
-        let mut files: Vec<PathBuf> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| {
-                p.extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case(core::EXTENSION))
-            })
-            .collect();
-        files.sort();
-        for file in files {
-            let pack = match read_pack(&file) {
-                Ok(pack) => pack,
-                Err(e) => {
-                    crate::log::error("theme", &format!("{}: {e}", file.display()));
-                    continue;
-                }
-            };
-            for theme in pack.themes {
-                if seen.insert(theme.id.clone()) {
-                    found.push(Found {
-                        file: file.clone(),
-                        theme,
-                        own,
-                    });
-                }
+        for theme in pack.themes {
+            if seen.insert(theme.id.clone()) {
+                found.push(Found {
+                    file: file.clone(),
+                    theme,
+                });
             }
         }
     }
@@ -341,7 +334,7 @@ pub fn reframe(
     zoom: f32,
     name: &str,
 ) -> std::result::Result<(), String> {
-    let found = users(id)?;
+    let found = find(id).ok_or_else(|| format!("no theme {id}"))?;
     rewrite(&found.file, |pack| {
         for t in pack.themes.iter_mut().filter(|t| t.id == id) {
             t.focus = focus;
@@ -357,13 +350,6 @@ pub fn reframe(
 /// `theme`'s name in the language in use.
 pub fn name_of(theme: &Theme) -> &str {
     theme.name_in(if crate::i18n::is_arabic() { "ar" } else { "en" })
-}
-
-/// The theme `id`, when it is the user's.
-fn users(id: &str) -> std::result::Result<Found, String> {
-    find(id)
-        .filter(|f| !f.own)
-        .ok_or_else(|| format!("{id} is not one of the user's"))
 }
 
 /// A theme taken away, kept until this goes, to put it back.
@@ -427,7 +413,7 @@ pub fn remove(id: &str) -> std::result::Result<Removed, String> {
     /// taken away one after the other.
     static NUMBER: AtomicU64 = AtomicU64::new(0);
     let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-    let found = users(id)?;
+    let found = find(id).ok_or_else(|| format!("no theme {id}"))?;
     let dir = user_dir().ok_or("no data folder")?.join("removed");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if number == 0 {
@@ -614,7 +600,6 @@ impl Still {
             found: Found {
                 file: PathBuf::new(),
                 theme,
-                own: false,
             },
             still: surface_of(ui, pixels)?,
         })))
@@ -1594,17 +1579,17 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// VANTA's own themes, and the personal pack when it is there.
-    fn bundled() -> Vec<Found> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("assets/themes"))
-            .expect("assets/themes")
+    /// The sample themes, and the personal pack when it is there.
+    fn samples() -> Vec<Found> {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files: Vec<PathBuf> = std::fs::read_dir(here.join("fixtures/themes"))
+            .expect("fixtures/themes")
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e == core::EXTENSION))
             .collect();
         files.sort();
-        let personal = root.join("_dev/VANTA-themes-personal.vantatheme");
+        let personal = here.join("../../_dev/VANTA-themes-personal.vantatheme");
         if personal.exists() {
             files.push(personal);
         }
@@ -1614,7 +1599,6 @@ mod tests {
             found.extend(pack.themes.into_iter().map(|theme| Found {
                 file: file.clone(),
                 theme,
-                own: true,
             }));
         }
         found
@@ -1811,14 +1795,14 @@ mod tests {
         worst.1
     }
 
-    /// `04` S6: every bundled theme, at every size of every surface,
+    /// `04` S6: every sample, at every size of every surface,
     /// keeps text at 4.5:1 and controls at 3:1 over the lightest part of
     /// what that surface shows: over every frame (the theme's grid of
     /// each cell's lightest) and, pixel by pixel, over its still.
     #[test]
     fn every_theme_keeps_text_and_controls_clear_on_every_surface() {
-        let themes = bundled();
-        assert!(themes.len() >= 8, "the eight originals");
+        let themes = samples();
+        assert!(themes.len() >= 8, "eight far from each other");
         for found in &themes {
             stays_clear(&found.theme, &still(found));
         }
@@ -1855,7 +1839,7 @@ mod tests {
 
     /// `04` S6, for the user's own pictures: whatever they show and
     /// however they are framed, text and controls stay as clear as on
-    /// VANTA's themes.
+    /// the samples.
     #[test]
     fn a_picture_of_the_users_keeps_them_clear_too() {
         let dir = std::env::temp_dir().join(format!("vanta-own-{}", std::process::id()));

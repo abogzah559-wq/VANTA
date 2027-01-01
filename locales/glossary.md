@@ -8,7 +8,7 @@ change.
 
 - **Arabic:** Modern Standard Arabic, warm and brief. Say what the English
   means, not its words. A sentence stays in one language; only product
-  names (VANTA, Wallpaper Engine, NVIDIA, AMD, Intel, Discord, Steam) keep
+  names (VANTA, NVIDIA, AMD, Intel, Discord, Steam) keep
   their Latin letters.
 - **English:** sentence case, plain words, no jargon, no exclamation marks.
 - A value is given in a full sentence with its unit: «حرارة المعالج 86°».
@@ -108,7 +108,7 @@ saying what the page is for. The titles are the section names above.
 | Microphone | A clearer voice in every app: less noise, a steady volume. | صوت أوضح في كل التطبيقات: ضجيج أقل ومستوى صوت ثابت. |
 | Aesthetics | How Windows looks: kits, the taskbar, the clock and the windows. | شكل ويندوز: الأطقم وشريط المهام والساعة والنوافذ. |
 | Apps | Change the icon of any app you see, and put it back whenever you like. | غيّر أيقونة أي تطبيق تراه، وأرجعها متى شئت. |
-| Desktop | Your wallpaper: pictures, videos and Wallpaper Engine. | خلفيتك: صور ومقاطع فيديو وWallpaper Engine. |
+| Desktop | Your wallpaper: pictures and videos. | خلفيتك: صور ومقاطع فيديو. |
 | Tweaks | Windows settings for games, privacy and speed; each one can be undone. | إعدادات ويندوز للألعاب والخصوصية والسرعة، ويمكن التراجع عن كل منها. |
 | Screen light and colour | Your screen's light and colour, set with simple tests, one screen at a time. | إضاءة شاشتك وألوانها، تضبطها باختبارات بسيطة، كل شاشة على حدة. |
 | Device health | How your disks, battery, memory and temperatures are doing. | حال الأقراص والبطارية والذاكرة والحرارة في جهازك. |

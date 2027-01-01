@@ -483,7 +483,8 @@ fn read_slowly(ui: &Rc<Ui>) {
     let Ok(poster) = ui.poster() else {
         return;
     };
-    if shows(Kind::Toggles) {
+    // Whether it is offered here or not: one may have been plugged in.
+    if saved.has(Kind::Toggles) {
         let poster = poster.clone();
         radios::refresh(move || {
             poster.post(radios_read);

@@ -1,10 +1,11 @@
 //! `cargo xtask themes [--out <folder>] [--only <id>] [--frames <n>]`:
-//! VANTA's eight own themes (`04` S6: Ember, Cobalt, Eclipse, Dune,
+//! the eight sample themes the tests wear (`04` S6: Ember, Cobalt, Eclipse, Dune,
 //! Aurora, Graphite, Orchid, Signal), drawn here from primitives (halftone
 //! dot fields over two-colour gradients, drifting grain, an eclipse, a
 //! planet, a horizon), each a still and a 6-s loop that ends where it
 //! starts, encoded to H.264 by Windows' Media Foundation, into
-//! `assets/themes/<id>.vantatheme` (`vanta_core::theme`).
+//! `apps/vanta/fixtures/themes/<id>.vantatheme` (`vanta_core::theme`).
+//! They are not part of VANTA: a person's themes are their own.
 //!
 //! `cargo xtask themes --personal <file> [--media <folder>]`: a theme for
 //! each picture and video in `PLAN-3/refs/media/` that `RIGHTS.md` keeps
@@ -18,9 +19,8 @@ use std::path::{Path, PathBuf};
 
 use vanta_core::theme::{self, Kind, Media, Pack, Theme};
 
-/// The bundled loops: as large as the open island at 150 % (301 DIP), and
-/// small, as the installer is (`08` §1: ≤ 25 MB); the eight take about
-/// 1 MB. Drawn in a frame 960 wide whatever the size.
+/// The loops: as large as the open island at 150 % (301 DIP), and small:
+/// the eight take about 1 MB. Drawn in a frame 960 wide whatever the size.
 const W: u32 = 640;
 const H: u32 = 360;
 const ART_W: f32 = 960.0;
@@ -43,7 +43,7 @@ struct Ask {
 fn ask(args: &[String]) -> Result<Ask, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut a = Ask {
-        out: root.join("assets").join("themes"),
+        out: root.join("apps/vanta/fixtures/themes"),
         only: None,
         frames: None,
         personal: None,

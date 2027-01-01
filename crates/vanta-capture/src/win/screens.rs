@@ -94,6 +94,13 @@ impl Screen {
         })
     }
 
+    /// What Windows calls its graphics card.
+    pub fn card(&self) -> Option<String> {
+        // SAFETY: a plain question to a live adapter.
+        let desc = unsafe { self.adapter.GetDesc() }.ok()?;
+        Some(text(&desc.Description))
+    }
+
     /// Whether it is still connected.
     pub fn is_there(&self) -> bool {
         all().is_ok_and(|all| all.iter().any(|s| s.name == self.name))

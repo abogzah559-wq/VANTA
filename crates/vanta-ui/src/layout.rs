@@ -268,6 +268,93 @@ impl Grid {
     }
 }
 
+/// As many columns side by side as there is room for, each as wide as the
+/// others: the children go down the first, then down the next, in their
+/// order, so that the longest is as short as can be. One whose cell spans
+/// more than one column has the whole width, and those after it begin anew
+/// under it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Columns {
+    /// No column is narrower, unless there is one only.
+    pub least: f32,
+    /// Nor wider, when there are too few children for more of them.
+    pub largest: f32,
+    /// No more columns than this.
+    pub most: usize,
+    pub column_gap: f32,
+    pub row_gap: f32,
+}
+
+impl Columns {
+    /// How many there are in `space` for `count` children.
+    fn number(&self, space: f32, count: usize) -> usize {
+        let room = (space + self.column_gap) / (self.least + self.column_gap);
+        // An endless room has one: they would have no width.
+        let room = if room.is_finite() { room as usize } else { 1 };
+        room.min(self.most).min(count).max(1)
+    }
+}
+
+/// Where each column begins when `heights` go down `count` of them in
+/// their order, `gap` apart, the highest as low as can be: the first
+/// columns take what they can, and none is left empty.
+fn balance(heights: &[f32], count: usize, gap: f32) -> Vec<usize> {
+    // The columns it takes when none is higher than `most`.
+    let begins = |most: f32| {
+        let (mut begins, mut high) = (vec![0], 0.0_f32);
+        for (i, h) in heights.iter().enumerate() {
+            let more = if i == begins[begins.len() - 1] {
+                *h
+            } else {
+                high + gap + h
+            };
+            if more > most + 1e-3 && i > begins[begins.len() - 1] {
+                begins.push(i);
+                high = *h;
+            } else {
+                high = more;
+            }
+        }
+        begins
+    };
+    // The highest column is one of these sums.
+    let mut best = vec![0];
+    let mut least = f32::INFINITY;
+    for first in 0..heights.len() {
+        let mut high = -gap;
+        for h in &heights[first..] {
+            high += gap + h;
+            if high < least {
+                let b = begins(high);
+                let tallest = heights.iter().copied().fold(0.0, f32::max);
+                if b.len() <= count && high + 1e-3 >= tallest {
+                    (best, least) = (b, high);
+                }
+            }
+        }
+    }
+    // A child higher than all the others together: what the first columns
+    // took is enough for more of them.
+    while best.len() < count.min(heights.len()) {
+        let high = |from: usize, to: usize| heights[from..to].iter().map(|h| h + gap).sum::<f32>();
+        let split = (1..heights.len())
+            .filter(|i| !best.contains(i))
+            .map(|i| {
+                let from = best.iter().copied().filter(|b| *b < i).max().unwrap_or(0);
+                let next = best.iter().copied().find(|b| *b > i);
+                let to = next.unwrap_or(heights.len());
+                // By how much the column gets lower.
+                let halves = high(from, i).max(high(i, to));
+                (i, high(from, to) - halves)
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((at, _)) = split else { break };
+        best.push(at);
+        best.sort_unstable();
+    }
+    best
+}
+
 /// A child's place in a grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GridCell {
@@ -377,6 +464,7 @@ pub enum Kind {
     Leaf(Leaf),
     Stack(Stack),
     Grid(Grid),
+    Columns(Columns),
     /// Children on top of each other, each aligned in the whole box.
     Overlay,
     /// A bar's three parts, as wide as they ask: the first child at the
@@ -991,6 +1079,7 @@ impl Tree {
             Kind::Stack(s) if s.wrap => self.wrap(&children, available, s, place),
             Kind::Stack(s) => self.stack(&children, available, s, place),
             Kind::Grid(g) => self.grid(&children, available, &g, place),
+            Kind::Columns(c) => self.columns(&children, available, c, place),
             Kind::Scroll(axis) => self.scrolled(id, &children, available, axis, place),
         }
     }
@@ -1223,6 +1312,79 @@ impl Tree {
             }
             line_at += line_cross + s.line_gap;
         }
+        (size, rects)
+    }
+
+    /// See [`Columns`].
+    fn columns(
+        &mut self,
+        children: &[NodeId],
+        available: Size,
+        c: Columns,
+        place_children: bool,
+    ) -> (Size, Vec<Rect>) {
+        let whole: Vec<bool> = children
+            .iter()
+            .map(|&n| self.node(n).props.cell.column_span > 1)
+            .collect();
+        let count = whole.iter().filter(|w| !**w).count();
+        let number = c.number(available.w, count);
+        // On whole pixels, as it is laid out: a text is as high as it was
+        // measured.
+        let width = (available.w - gaps(c.column_gap, number)) / number as f32;
+        let width = if number == count {
+            width.min(c.largest)
+        } else {
+            width
+        };
+        let width = (width * self.scale).floor() / self.scale;
+        let sizes: Vec<Size> = (children.iter().zip(&whole))
+            .map(|(&n, whole)| {
+                let w = if *whole { available.w } else { width };
+                self.measure(n, Size::new(w, INF))
+            })
+            .collect();
+        let mut slots = vec![(0, 0.0_f32); children.len()];
+        let (mut top, mut first, mut wide) = (0.0_f32, 0, 0.0_f32);
+        while first < children.len() {
+            if whole[first] {
+                slots[first] = (0, top);
+                wide = wide.max(sizes[first].w);
+                top += sizes[first].h + c.row_gap;
+                first += 1;
+                continue;
+            }
+            let run = whole[first..].iter().take_while(|w| !**w).count();
+            let heights: Vec<f32> = sizes[first..first + run].iter().map(|s| s.h).collect();
+            let begins = balance(&heights, number, c.row_gap);
+            let mut end = top;
+            for (k, b) in begins.iter().enumerate() {
+                let until = begins.get(k + 1).copied().unwrap_or(run);
+                let mut y = top;
+                for i in first + b..first + until {
+                    slots[i] = (k, y);
+                    y += sizes[i].h + c.row_gap;
+                    let x = k as f32 * (width + c.column_gap);
+                    wide = wide.max(x + sizes[i].w);
+                }
+                end = end.max(y);
+            }
+            top = end;
+            first += run;
+        }
+        let size = Size::new(wide, (top - c.row_gap).max(0.0));
+        if !place_children {
+            return (size, Vec::new());
+        }
+        let rects = (children.iter().zip(&whole).zip(&sizes).zip(&slots))
+            .map(|(((&n, whole), d), (k, y))| {
+                let p = self.node(n).props;
+                let x = *k as f32 * (width + c.column_gap);
+                let w = if *whole { available.w } else { width };
+                let (x, w) = fit(self.own_align(n).0, x, w, d.w, p.min.w, p.max.w);
+                Rect::new(x, *y, w, d.h)
+            })
+            .collect();
         (size, rects)
     }
 

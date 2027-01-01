@@ -3,14 +3,11 @@
 //! (0.1.0's, kept); it works only while the overlay is on. Its shortcut is
 //! `Settings::shortcuts.island`.
 //!
-//! Also the island's own data, which are not choices: the to-do list (kept
-//! in `island-todo.json` beside the settings) and the focus timer's
-//! phases.
+//! Also the focus timer, which the widgets panel shows, and its phases.
 
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::bar_look::Glass;
 
@@ -19,27 +16,11 @@ use crate::bar_look::Glass;
 #[serde(rename_all = "kebab-case")]
 pub enum Page {
     NowPlaying,
-    Volume,
-    Mixer,
-    Todo,
-    Focus,
-    Devices,
-    Actions,
-    System,
 }
 
 impl Page {
-    /// Every page, in `04`'s order.
-    pub const ALL: [Page; 8] = [
-        Page::NowPlaying,
-        Page::Volume,
-        Page::Mixer,
-        Page::Todo,
-        Page::Focus,
-        Page::Devices,
-        Page::Actions,
-        Page::System,
-    ];
+    /// Every page, in the order they come in.
+    pub const ALL: [Page; 1] = [Page::NowPlaying];
 }
 
 /// A page and whether the panel shows it.
@@ -113,8 +94,10 @@ pub const FOCUS_MAX: u8 = 120;
 #[serde(default)]
 pub struct Island {
     /// Every page in the panel's order, and which it shows.
+    #[serde(deserialize_with = "known_pages")]
     pub pages: Vec<PageChoice>,
     /// The page it opens on.
+    #[serde(deserialize_with = "known_page")]
     pub first: Page,
     pub trigger: Trigger,
     pub size: Size,
@@ -126,6 +109,19 @@ pub struct Island {
     /// only the shortcut opens it.
     pub in_games: bool,
     pub focus: FocusTimes,
+}
+
+/// The choices of the pages there are; up to 0.2.4 there were more.
+fn known_pages<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<PageChoice>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(d)?;
+    let known = all.into_iter().map(serde_json::from_value);
+    Ok(known.filter_map(Result::ok).collect())
+}
+
+/// A page there is; the first one for one that went.
+fn known_page<'de, D: Deserializer<'de>>(d: D) -> Result<Page, D::Error> {
+    let name = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(name).unwrap_or(Page::NowPlaying))
 }
 
 impl Default for Island {
@@ -216,92 +212,6 @@ impl Island {
             .copied()
             .unwrap_or(28);
         f32::from(r)
-    }
-}
-
-/// A row of the to-do list.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Todo {
-    pub text: String,
-    pub done: bool,
-}
-
-/// The to-do list (`04` S4: added with Enter, checked, the done ones
-/// cleared), newest first as the reference's.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Todos {
-    pub rows: Vec<Todo>,
-    /// There is a file, and what is in it could be neither read nor kept.
-    #[serde(skip)]
-    unread: bool,
-}
-
-impl From<Vec<Todo>> for Todos {
-    fn from(rows: Vec<Todo>) -> Self {
-        Self {
-            rows,
-            unread: false,
-        }
-    }
-}
-
-/// The longest row kept, characters.
-pub const TODO_MAX_CHARS: usize = 200;
-
-impl Todos {
-    /// Adds `text` at the top (nothing for blank text).
-    pub fn add(&mut self, text: &str) -> bool {
-        let text: String = text.trim().chars().take(TODO_MAX_CHARS).collect();
-        if text.is_empty() {
-            return false;
-        }
-        self.rows.insert(0, Todo { text, done: false });
-        true
-    }
-
-    pub fn toggle(&mut self, index: usize) {
-        if let Some(t) = self.rows.get_mut(index) {
-            t.done = !t.done;
-        }
-    }
-
-    pub fn clear_done(&mut self) {
-        self.rows.retain(|t| !t.done);
-    }
-
-    pub fn path(dir: &Path) -> PathBuf {
-        dir.join("island-todo.json")
-    }
-
-    /// The list in `dir`, empty when there is none. One that is there and
-    /// cannot be read is not written over; one that is no list any more is
-    /// kept beside the new one.
-    pub fn load(dir: &Path) -> Self {
-        let path = Self::path(dir);
-        let kept = match std::fs::read(&path) {
-            Ok(raw) => {
-                let text = String::from_utf8_lossy(&raw);
-                match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
-                    Ok(list) => return list,
-                    Err(_) => std::fs::copy(&path, path.with_extension("json.corrupt")).is_ok(),
-                }
-            }
-            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-        };
-        Self {
-            unread: !kept,
-            ..Self::default()
-        }
-    }
-
-    /// Writes the list whole (a file beside it, then renamed over it).
-    pub fn save(&self, dir: &Path) -> std::io::Result<()> {
-        if self.unread {
-            return Err(std::io::Error::other("the list there cannot be read"));
-        }
-        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        crate::settings::write_whole(Self::path(dir), text)
     }
 }
 
@@ -436,40 +346,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_page_is_shown_once_in_the_saved_order() {
+    fn every_page_is_shown_once_and_the_last_one_stays() {
         let mut i = Island::default();
-        assert_eq!(i.shown(), Page::ALL.to_vec());
-        i.move_page(Page::Focus, 0);
-        assert_eq!(i.shown()[0], Page::Focus);
-        assert_eq!(i.shown().len(), 8);
-        i.set_on(Page::Mixer, false);
-        assert!(!i.shown().contains(&Page::Mixer));
-        // A file that lost a page and repeated another is mended.
-        i.pages = vec![
-            PageChoice {
-                page: Page::Todo,
-                on: true,
-            },
-            PageChoice {
-                page: Page::Todo,
-                on: false,
-            },
-        ];
-        assert_eq!(i.mended().len(), 8);
-        assert_eq!(i.shown(), vec![Page::Todo]);
-    }
-
-    #[test]
-    fn the_last_page_shown_stays_and_it_opens_on_a_shown_one() {
-        let mut i = Island::default();
+        assert_eq!(i.shown(), Page::ALL);
         for page in Page::ALL {
             i.set_on(page, false);
         }
         assert_eq!(i.shown().len(), 1);
-        i.first = Page::Devices;
         assert_eq!(i.opens_on(), i.shown()[0]);
-        i.set_on(Page::Devices, true);
-        assert_eq!(i.opens_on(), Page::Devices);
+        // A file that repeated a page, or lost them all, is mended.
+        let c = PageChoice {
+            page: Page::NowPlaying,
+            on: true,
+        };
+        for pages in [vec![c, c], Vec::new()] {
+            i.pages = pages;
+            assert_eq!(i.mended().len(), Page::ALL.len());
+            assert_eq!(i.shown(), [Page::NowPlaying]);
+        }
+    }
+
+    /// The pages up to 0.2.4 had are left out of a file that still names
+    /// them, and nothing else of it is lost.
+    #[test]
+    fn a_file_with_the_pages_that_went_is_read() {
+        let text = r#"{"pages":[{"page":"todo","on":true},{"page":"now-playing","on":true},
+            {"page":"mixer","on":false},{"page":"system","on":true}],"first":"focus",
+            "trigger":"click","radius":14,"in_games":true,"focus":{"focus":50,"rest":10}}"#;
+        let i: Island = serde_json::from_str(text).unwrap();
+        assert_eq!(i.shown(), [Page::NowPlaying]);
+        assert_eq!(i.opens_on(), Page::NowPlaying);
+        assert_eq!(
+            (i.trigger, i.radius, i.in_games),
+            (Trigger::Click, 14, true)
+        );
+        assert_eq!((i.focus.focus, i.focus.rest), (50, 10));
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("vanta-settings.json");
+        std::fs::write(&file, format!(r#"{{"language":"ar","island":{text}}}"#)).unwrap();
+        let s = crate::settings::load_settings(dir.path());
+        assert_eq!((s.language.as_str(), s.island), ("ar", i));
+        assert!(!file.with_extension("json.corrupt").exists());
     }
 
     #[test]
@@ -516,47 +433,6 @@ mod tests {
         assert!(t.tick(minutes(21)));
         assert_eq!(t.phase, Phase::Rest);
         assert_eq!(t.left(minutes(21)), minutes(10), "the new break too");
-    }
-
-    #[test]
-    fn to_dos_are_kept_in_their_file() {
-        let dir = std::env::temp_dir().join(format!("vanta-todo-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(Todos::load(&dir), Todos::default());
-        let mut t = Todos::default();
-        t.add("Call");
-        t.save(&dir).unwrap();
-        assert_eq!(Todos::load(&dir), t);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_list_that_cannot_be_read_is_not_lost() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let dir = dir.path();
-        let list = Todos::from(vec![Todo {
-            text: "Call".into(),
-            done: false,
-        }]);
-        list.save(dir).unwrap();
-        // Held by another program: nothing is saved over it.
-        let mut how = std::fs::OpenOptions::new();
-        let held = how.read(true).share_mode(0).open(Todos::path(dir)).unwrap();
-        let mut empty = Todos::load(dir);
-        drop(held);
-        assert!(empty.rows.is_empty());
-        empty.add("Milk");
-        assert!(empty.save(dir).is_err());
-        assert_eq!(Todos::load(dir), list);
-        // Damaged: kept beside the new one.
-        std::fs::write(Todos::path(dir), "{\"rows\": [").unwrap();
-        let mut new = Todos::load(dir);
-        new.add("Bread");
-        new.save(dir).unwrap();
-        assert_eq!(Todos::load(dir), new);
-        let kept = Todos::path(dir).with_extension("json.corrupt");
-        assert_eq!(std::fs::read_to_string(kept).unwrap(), "{\"rows\": [");
     }
 
     fn s(secs: u64) -> Duration {
@@ -618,29 +494,5 @@ mod tests {
                 rest: 10
             })
         );
-    }
-
-    #[test]
-    fn to_dos_are_added_on_top_checked_and_cleared() {
-        let mut t = Todos::default();
-        assert!(!t.add("   "));
-        assert!(t.add(" Milk "));
-        assert!(t.add("Bread"));
-        assert_eq!(t.rows[0].text, "Bread");
-        t.toggle(1);
-        assert_eq!(
-            t.rows.iter().map(|r| r.done).collect::<Vec<_>>(),
-            [false, true]
-        );
-        t.clear_done();
-        assert_eq!(
-            t.rows,
-            vec![Todo {
-                text: "Bread".into(),
-                done: false
-            }]
-        );
-        assert!(t.add(&"x".repeat(500)));
-        assert_eq!(t.rows[0].text.chars().count(), TODO_MAX_CHARS);
     }
 }

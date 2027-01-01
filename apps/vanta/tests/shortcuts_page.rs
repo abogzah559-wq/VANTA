@@ -339,7 +339,7 @@ fn windows_own_keys_the_panic_key_and_another_programs_are_refused() {
     let lab = Lab::new(
         "refused",
         Fake {
-            taken: vec![chord("Ctrl+Alt+K")],
+            taken: vec![chord("Ctrl+Alt+K"), chord("Alt+W")],
             ..Fake::default()
         },
     );
@@ -382,6 +382,10 @@ fn windows_own_keys_the_panic_key_and_another_programs_are_refused() {
         field(&s, WIDGETS).1,
         "Another program holds this shortcut, so it does nothing now. Press other keys."
     );
+    // That program ended: opened again, the page has them work.
+    keys::with_fake(|f| f.taken.clear());
+    page(&ui, Theme::Dark, Direction::Ltr);
+    assert!(!keys::refused(Action::Widgets));
 }
 
 #[test]

@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 
-use vanta_core::bar_look::{self, Back, BarLook, Glass, Mark, Plate, Rgb};
+use vanta_core::bar_look::{Back, BarLook, Glass, Mark, Plate, Rgb};
 use vanta_ui::glass::{Backdrop, Kind, Material, Plate as GlassPlate};
 use vanta_ui::surface::ui_color;
 use vanta_ui::tokens::glass::Knob;
@@ -103,10 +103,14 @@ pub fn kind(glass: Glass) -> Kind {
 /// The material a glass bar is laid on: the user's strength moves the
 /// material's own knob through the range `02` §3 lets the user move it;
 /// the tint takes the user's colour. A bar of colours is drawn over no
-/// glass ([`layers`]), its plate keeping Frosted's shadow and edge.
+/// glass ([`layers`]), its plate keeping Frosted's shadow and edge. A bar
+/// of nothing shows no more than its outline, when it has one: Liquid's, a
+/// light line in a dark one, which is seen on any wallpaper.
 pub fn material(look: &BarLook) -> Material {
-    let Back::Glass(glass) = look.back else {
-        return Material::new(Kind::Frosted);
+    let glass = match look.back {
+        Back::Glass(glass) => glass,
+        Back::None => return Material::new(Kind::Liquid),
+        Back::Colour | Back::Gradient => return Material::new(Kind::Frosted),
     };
     let mut m = Material::new(kind(glass));
     if let (Some(strength), Some(recipe)) = (look.back_strength, m.kind.recipe()) {
@@ -124,14 +128,22 @@ pub fn material(look: &BarLook) -> Material {
 /// on what the look lays the bar on (a glass's colour where nothing shows
 /// through it, the colour, the gradient's middle), darkened as the look
 /// darkens it; Windows' own mode, `system`, when both read alike. A black
-/// or smoked bar in Windows' light mode so keeps light text on it.
-pub fn theme(look: &BarLook, system: Theme) -> Theme {
+/// or smoked bar in Windows' light mode so keeps light text on it. A bar
+/// that lets the wallpaper through is laid on that (`under`, once known).
+pub fn theme(look: &BarLook, system: Theme, under: Option<Rgb>) -> Theme {
     // In a contrast theme the plate is the system's, whatever the look is.
     if let Some(s) = vanta_ui::tokens::system() {
         return s.theme();
     }
     let base = match look.back {
-        Back::Glass(_) => material(look).fallback(system),
+        Back::None => match under {
+            Some(under) => colour(under, 1.0),
+            None => return system,
+        },
+        Back::Glass(_) => match under {
+            Some(under) => colour(under, 1.0),
+            None => material(look).fallback(system),
+        },
         Back::Colour => colour(look.back_colour, 1.0),
         Back::Gradient => {
             let (a, b) = (
@@ -146,7 +158,7 @@ pub fn theme(look: &BarLook, system: Theme) -> Theme {
             }
         }
     };
-    let keep = 1.0 - f32::from(look.back_dim.min(100)) / 100.0;
+    let keep = 1.0 - f32::from(dim(look)) / 100.0;
     let laid_on = Color {
         r: base.r * keep,
         g: base.g * keep,
@@ -186,6 +198,32 @@ pub fn glass_shown(look: &BarLook) -> bool {
     matches!(look.back, Back::Glass(_))
 }
 
+/// Whether the bar's plate casts its shadow: an island (`island`) has
+/// nothing round it, as its window ends where it does.
+pub fn shadow_shown(look: &BarLook, island: bool) -> bool {
+    look.back != Back::None && !island
+}
+
+/// Whether the hairline along the bar's inner side shows: a bar of nothing
+/// has it as its outline.
+pub fn line_shown(look: &BarLook) -> bool {
+    if look.back == Back::None {
+        look.outline
+    } else {
+        look.line
+    }
+}
+
+/// How much darker the bar is than what it is laid on, in percent: a bar of
+/// nothing is not.
+fn dim(look: &BarLook) -> u8 {
+    if look.back == Back::None {
+        0
+    } else {
+        look.back_dim.min(100)
+    }
+}
+
 /// What is laid over a bar's glass, in order: its colour or gradient
 /// (from the leading end; `rtl` for right to left), then the shade that
 /// darkens it.
@@ -194,7 +232,7 @@ pub fn layers(ui: &Ui, look: &BarLook, rtl: bool) -> Result<Vec<CompositionBrush
     let strength = f32::from(look.back_strength.unwrap_or(100).min(100)) / 100.0;
     let mut out = Vec::new();
     match look.back {
-        Back::Glass(_) => {}
+        Back::None | Back::Glass(_) => {}
         Back::Colour => {
             let brush =
                 c.CreateColorBrushWithColor(ui_color(colour(look.back_colour, strength)))?;
@@ -215,8 +253,8 @@ pub fn layers(ui: &Ui, look: &BarLook, rtl: bool) -> Result<Vec<CompositionBrush
             out.push(brush.cast()?);
         }
     }
-    if look.back_dim > 0 {
-        let shade = colour([0, 0, 0], f32::from(look.back_dim.min(100)) / 100.0);
+    if dim(look) > 0 {
+        let shade = colour([0, 0, 0], f32::from(dim(look)) / 100.0);
         out.push(c.CreateColorBrushWithColor(ui_color(shade))?.cast()?);
     }
     Ok(out)
@@ -384,11 +422,6 @@ pub fn glow(cx: &Context, look: &BarLook, front: bool) -> Result<CompositionBrus
     light.cast()
 }
 
-/// The id of the theme `look` is (`vanta_core::bar_look::theme_of`).
-pub fn theme_of(look: &BarLook) -> &'static str {
-    bar_look::theme_of(look)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,7 +435,7 @@ mod tests {
             back_colour: [0, 0, 0],
             ..BarLook::default()
         };
-        assert_eq!(theme(&black, Theme::Light), Theme::Dark);
+        assert_eq!(theme(&black, Theme::Light, None), Theme::Dark);
         let (light, dark) = (TEXT_PRIMARY.dark, TEXT_PRIMARY.light);
         for (window, text, mode) in [(light, dark, Theme::Light), (dark, light, Theme::Dark)] {
             set_system(Some(System {
@@ -412,8 +445,8 @@ mod tests {
                 chosen: text,
             }));
             for look in [&black, &BarLook::default()] {
-                assert_eq!(theme(look, Theme::Dark), mode);
-                assert_eq!(theme(look, Theme::Light), mode);
+                assert_eq!(theme(look, Theme::Dark, None), mode);
+                assert_eq!(theme(look, Theme::Light, None), mode);
             }
         }
         set_system(None);
@@ -437,24 +470,59 @@ mod tests {
     #[test]
     fn a_bar_s_content_reads_on_what_it_is_laid_on() {
         let windows = BarLook::default();
-        assert_eq!(theme(&windows, Theme::Light), Theme::Light);
-        assert_eq!(theme(&windows, Theme::Dark), Theme::Dark);
-        for id in ["midnight", "smoked"] {
-            let dark = bar_look::theme(id, &windows).unwrap();
-            assert_eq!(theme(&dark, Theme::Light), Theme::Dark, "{id}");
-            assert_eq!(theme(&dark, Theme::Dark), Theme::Dark, "{id}");
+        assert_eq!(theme(&windows, Theme::Light, None), Theme::Light);
+        assert_eq!(theme(&windows, Theme::Dark, None), Theme::Dark);
+        let black = Back::Colour;
+        for back in [black, Back::Glass(Glass::Smoked)] {
+            let dark = BarLook {
+                back,
+                back_colour: [0, 0, 0],
+                ..BarLook::default()
+            };
+            assert_eq!(theme(&dark, Theme::Light, None), Theme::Dark, "{back:?}");
+            assert_eq!(theme(&dark, Theme::Dark, None), Theme::Dark, "{back:?}");
         }
         let white = BarLook {
             back: Back::Colour,
             back_colour: [255, 255, 255],
             ..BarLook::default()
         };
-        assert_eq!(theme(&white, Theme::Dark), Theme::Light);
+        assert_eq!(theme(&white, Theme::Dark, None), Theme::Light);
         let dimmed = BarLook {
             back_dim: 100,
             ..BarLook::default()
         };
-        assert_eq!(theme(&dimmed, Theme::Light), Theme::Dark);
+        assert_eq!(theme(&dimmed, Theme::Light, None), Theme::Dark);
+    }
+
+    /// "None" lets everything through: no glass, shadow, shade or line; its
+    /// text reads on the wallpaper that shows, in Windows' mode until that
+    /// is known. So does Clear's.
+    #[test]
+    fn a_bar_of_nothing_shows_only_the_outline_asked_for() {
+        let mut none = BarLook {
+            back: Back::None,
+            back_dim: 40,
+            ..BarLook::default()
+        };
+        assert!(!glass_shown(&none) && !shadow_shown(&none, false) && !line_shown(&none));
+        assert_eq!(dim(&none), 0);
+        none.outline = true;
+        assert!(line_shown(&none));
+        let clear = BarLook {
+            back: Back::Glass(Glass::Clear),
+            ..BarLook::default()
+        };
+        assert!(glass_shown(&clear) && shadow_shown(&clear, false) && line_shown(&clear));
+        assert!(!shadow_shown(&clear, true));
+        for system in [Theme::Dark, Theme::Light] {
+            assert_eq!(theme(&none, system, None), system);
+            assert_eq!(theme(&clear, system, None), system);
+            for look in [&none, &clear] {
+                assert_eq!(theme(look, system, Some([235, 240, 250])), Theme::Light);
+                assert_eq!(theme(look, system, Some([14, 30, 26])), Theme::Dark);
+            }
+        }
     }
 
     #[test]

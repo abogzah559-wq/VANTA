@@ -19,6 +19,7 @@ fn main() {
 #[allow(unsafe_code)]
 mod app {
     use std::io::{BufRead, Write};
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex, MutexGuard};
@@ -33,6 +34,7 @@ mod app {
     use vanta_capture::shot::LIGHT;
     use vanta_capture::sound::RATE;
     use vanta_capture::source::Source;
+    use vanta_capture::turns::Unruly;
     use vanta_capture::win::audio::{AudioNews, AudioOptions, AudioRequest};
     use vanta_capture::win::shots::{copy, write, write_light, Shot};
     use vanta_capture::win::video::{Requests, VideoNews};
@@ -40,6 +42,9 @@ mod app {
     use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_FULL, MF_VERSION};
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
     use windows::Win32::System::SystemInformation::GetLocalTime;
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    };
     use windows::Win32::UI::HiDpi::{
         SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     };
@@ -61,6 +66,60 @@ mod app {
         marks: u32,
     }
 
+    /// What is said with a file that is not what it is to be.
+    #[derive(Default)]
+    struct Facts {
+        card: String,
+        /// Pictures come from inside the game.
+        inside: bool,
+        /// How often an encoder was replaced for its pictures' order, and
+        /// for the key frames it did not make.
+        order: u32,
+        deaf: u32,
+    }
+
+    impl Facts {
+        fn lines(&self, opts: &Options, made: Option<Running>) -> Vec<String> {
+            let mut lines = vec![format!("Graphics card: {}", self.card)];
+            if let Some(m) = made {
+                lines.push(format!(
+                    "Video: {}{}, {} x {}, {} pictures a second, {}",
+                    m.codec.word(),
+                    if m.hdr { " in HDR" } else { "" },
+                    m.width,
+                    m.height,
+                    m.fps,
+                    if m.software {
+                        "encoded by the processor"
+                    } else {
+                        "encoded by the graphics card"
+                    }
+                ));
+                lines.push(format!(
+                    "Replay: {} s, {}",
+                    m.seconds,
+                    if m.memory {
+                        "in memory"
+                    } else {
+                        "on the drive"
+                    }
+                ));
+            }
+            let source = match &opts.source {
+                Source::Window { .. } if self.inside => "a game, from inside it",
+                Source::Window { .. } => "a window",
+                Source::Screen(_) => "a screen",
+                Source::Part { .. } => "a part of a screen",
+            };
+            lines.push(format!("Captured: {source}"));
+            lines.push(format!(
+                "Encoders replaced: {} for the order, {} for the key frames",
+                self.order, self.deaf
+            ));
+            lines
+        }
+    }
+
     struct State {
         ring: Ring,
         recording: Option<Recording>,
@@ -73,6 +132,9 @@ mod app {
         /// How it runs, and what a test recording comes to.
         made: Option<Running>,
         check: Option<Check>,
+        facts: Facts,
+        /// Files that are being looked at.
+        looks: Vec<std::thread::JoinHandle<()>>,
         /// The program whose window is captured, for the files' names: it
         /// may have ended, or not be in front, when a clip is saved.
         program: Option<String>,
@@ -178,6 +240,32 @@ mod app {
         }
     }
 
+    /// Looks at a file that was just saved, and says so if it is not what it
+    /// is to be; `secs`: no longer than this.
+    fn look_at(state: &Arc<Mutex<State>>, opts: &Options, path: PathBuf, secs: Option<u32>) {
+        let (ours, opts) = (Arc::clone(state), opts.clone());
+        let look = std::thread::spawn(move || {
+            com();
+            // SAFETY: this thread's own. A game comes first.
+            unsafe {
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            }
+            let proof = win::prove(&path, secs);
+            let faults = proof.faults();
+            if faults.is_empty() {
+                return;
+            }
+            let s = lock(&ours);
+            let mut lines = s.facts.lines(&opts, s.made);
+            drop(s);
+            lines.extend(proof.lines());
+            emit(&Event::Wrong(path, faults, lines));
+        });
+        let mut s = lock(state);
+        s.looks.retain(|l| !l.is_finished());
+        s.looks.push(look);
+    }
+
     fn save(state: &Arc<Mutex<State>>, opts: &Options, secs: Option<u32>) {
         hear_out(state);
         // The packets are listed under the lock; the file is written
@@ -187,9 +275,12 @@ mod app {
             let clip = s.ring.snapshot(secs.unwrap_or(opts.seconds));
             clip.and_then(|clip| Ok((plan(&s, opts, What::Clip, clip.bytes())?, clip)))
         };
-        let ended = |end: End| {
+        let most = secs.unwrap_or(opts.seconds).min(opts.seconds);
+        let (ours, its) = (Arc::clone(state), opts.clone());
+        let ended = move |end: End| {
             let Err(e) = end.result else {
-                emit(&Event::Saved(end.path));
+                emit(&Event::Saved(end.path.clone()));
+                look_at(&ours, &its, end.path, Some(most));
                 return;
             };
             let _ = std::fs::remove_file(&end.path);
@@ -248,7 +339,10 @@ mod app {
         let ended = move |end: End| {
             if end.goes_on {
                 return match end.result {
-                    Ok(()) => emit(&Event::RecordingPart(end.path)),
+                    Ok(()) => {
+                        emit(&Event::RecordingPart(end.path.clone()));
+                        look_at(&ours, &over, end.path, None);
+                    }
                     Err(e) => emit(&Event::Error(format!("recording: {e}"))),
                 };
             }
@@ -273,7 +367,10 @@ mod app {
             }
             match end.result {
                 Ok(()) if tests => {}
-                Ok(()) => emit(&Event::RecordingSaved(end.path)),
+                Ok(()) => {
+                    emit(&Event::RecordingSaved(end.path.clone()));
+                    look_at(&ours, &over, end.path, None);
+                }
                 Err(e) => emit(&Event::Error(format!("recording: {e}"))),
             }
         };
@@ -521,6 +618,8 @@ mod app {
             heard: i64::MIN,
             made: None,
             check: None,
+            facts: Facts::default(),
+            looks: Vec::new(),
             program: program_of(&opts.source),
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -603,6 +702,7 @@ mod app {
             std::thread::spawn(move || {
                 com();
                 let s2 = Arc::clone(&state);
+                let again = ended.clone();
                 let r = video::run(
                     &vopts,
                     &stop,
@@ -619,7 +719,20 @@ mod app {
                                 return;
                             }
                             VideoNews::Inside(on) => {
+                                lock(&s2).facts.inside = on;
                                 emit(&Event::Inside(on));
+                                return;
+                            }
+                            VideoNews::Card(card) => {
+                                lock(&s2).facts.card = card;
+                                return;
+                            }
+                            VideoNews::TookOver(what) => {
+                                let facts = &mut lock(&s2).facts;
+                                match what {
+                                    Unruly::Order => facts.order += 1,
+                                    Unruly::Deaf => facts.deaf += 1,
+                                }
                                 return;
                             }
                         };
@@ -652,6 +765,10 @@ mod app {
                                 emit(&buffer(&e));
                             }
                         }
+                        // Another encoder's video from here on: a file has
+                        // one's, and the recording goes on in the next.
+                        let other = s.video.is_some();
+                        let cut = s.recording.take_if(|_| other);
                         s.video = Some(VideoParams {
                             width,
                             height,
@@ -673,6 +790,10 @@ mod app {
                         s.made = Some(runs);
                         drop(s);
                         emit(&Event::Ready(runs));
+                        if let Some(r) = cut {
+                            r.film.end();
+                            let _ = again.send(Msg::Command(Command::Record));
+                        }
                     },
                     |p| {
                         lock(&state).take(Kind::Video { key: p.key }, p.time, &p.data);
@@ -815,6 +936,12 @@ mod app {
         // So is a clip or a screenshot that is being saved.
         for save in saves {
             let _ = save.join();
+        }
+        // What was saved last is looked at, but not for long.
+        let until = Instant::now() + Duration::from_secs(5);
+        let looks = std::mem::take(&mut lock(&state).looks);
+        while looks.iter().any(|l| !l.is_finished()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
         }
         // The encoder may wait for input forever once stopped; don't wait long.
         let deadline = std::time::Instant::now() + Duration::from_secs(2);

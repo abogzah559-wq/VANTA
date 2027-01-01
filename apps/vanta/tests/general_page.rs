@@ -216,6 +216,27 @@ fn the_language_the_theme_and_the_digits_change_at_once_and_keep_the_keyboard() 
     assert_eq!(text.digits(), Digits::ArabicIndic);
 }
 
+/// VANTA moves until it is told not to, whatever Windows' animation effects
+/// are; and as Windows says when it is told so.
+#[test]
+fn motion_is_on_until_it_is_turned_off() {
+    let _only = common::exclusive();
+    let lab = Lab::new("motion", |_| {});
+    let is = |stored: &str, forced: Option<bool>| {
+        assert_eq!(lab.stored().motion, stored);
+        assert_eq!(lab.ui.motion().forced(), forced, "{stored}");
+    };
+    assert_eq!(lab.stored().motion, "on");
+    lab.press(Role::RadioButton, tr("On"), VK_LEFT);
+    is("windows", None);
+    lab.key(VK_RIGHT);
+    is("on", Some(false));
+    lab.key(VK_RIGHT);
+    is("off", Some(true));
+    // The next start has it as it was left.
+    lab.app.quit();
+}
+
 #[test]
 fn an_accent_is_worn_at_once_and_the_users_own_joins_the_swatches() {
     let _only = common::exclusive();

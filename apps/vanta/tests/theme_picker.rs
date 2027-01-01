@@ -9,6 +9,8 @@
 mod common;
 #[path = "support/page_lab.rs"]
 mod page_lab;
+#[path = "support/samples.rs"]
+mod samples;
 
 use std::path::{Path, PathBuf};
 
@@ -47,13 +49,19 @@ fn picture(lab: &Lab, name: &str) -> PathBuf {
     path
 }
 
-/// VANTA's Ember loop as a video file of the user's.
+/// Takes the sample theme `id` in, before the app starts.
+fn taken_in(id: &str) {
+    samples::theme(&vanta_core::paths::data_dir().unwrap(), id);
+}
+
+/// A sample's loop as a video file of the user's.
 fn video(lab: &Lab, name: &str) -> PathBuf {
     use std::io::Read;
-    let found = theme::find("ember").expect("Ember is bundled");
-    let mut zip = zip::ZipArchive::new(std::fs::File::open(&found.file).unwrap()).unwrap();
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/themes/ember.vantatheme");
+    let media = theme::read_pack(&file).unwrap().themes.remove(0).media;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
     let mut bytes = Vec::new();
-    zip.by_name(&found.theme.media.file)
+    zip.by_name(&media.file)
         .unwrap()
         .read_to_end(&mut bytes)
         .unwrap();
@@ -64,7 +72,7 @@ fn video(lab: &Lab, name: &str) -> PathBuf {
 
 /// The themes the user added.
 fn mine() -> Vec<theme::Found> {
-    theme::all().into_iter().filter(|f| !f.own).collect()
+    theme::all()
 }
 
 fn chosen() -> Vec<Option<String>> {
@@ -102,19 +110,18 @@ fn save(lab: &Lab, word: &str, done: impl Fn() -> bool + 'static) {
 #[test]
 fn a_theme_is_chosen_from_its_card_and_none_takes_it_off() {
     let _only = common::exclusive();
-    let lab = open("choose", |_| {});
+    let lab = open("choose", |_| taken_in("ember"));
     let cards = theme_picker::cards(PAGE);
     let ids: Vec<Option<String>> = cards.iter().map(|(id, _)| id.clone()).collect();
-    let every: Vec<Option<String>> = std::iter::once(None)
-        .chain(theme::all().into_iter().map(|f| Some(f.theme.id)))
-        .collect();
-    assert_eq!(ids, every);
+    assert_eq!(ids, [None, Some("ember".to_owned())], "the user's alone");
     assert_eq!(chosen(), [None]);
-    // Nothing is worn: the bar has none to take, nor is one the user's.
+    // Nothing is worn: the bar has none to take, nor is there one to edit.
     let bar = "Also on the VANTA bar";
     assert!(!lab.get(Role::Switch, bar).enabled);
     let edit = trf("{}, {}", &[&tr("Edit…"), &tr("Edit this theme")]);
-    assert!(!lab.get(Role::Button, &edit).enabled);
+    let off = lab.get(Role::Button, &edit);
+    assert!(!off.enabled);
+    assert_eq!(off.description, tr("Choose a theme of yours first."));
 
     let ember = theme::find("ember").unwrap().theme;
     lab.press(Role::Button, ember.name_in("en"), VK_RETURN);
@@ -123,10 +130,7 @@ fn a_theme_is_chosen_from_its_card_and_none_takes_it_off() {
     // Worn by every surface: the stage's plate has it too.
     let stage = overlay_page::stage().unwrap();
     assert_eq!(stage.settings().themes.current.as_deref(), Some("ember"));
-    // One of VANTA's own is not the user's to change, and it says so.
-    let off = lab.get(Role::Button, &edit);
-    assert!(!off.enabled);
-    assert_eq!(off.description, tr("Only for themes you added."));
+    assert!(lab.get(Role::Button, &edit).enabled);
     lab.press(Role::Switch, bar, VK_SPACE);
     assert!(lab.stored().themes.on_bar && lab.is_on(bar));
 
@@ -368,6 +372,7 @@ fn look_shots(dir: &str, language: &str, theme: &str) {
         s.language = language.into();
         s.appearance = theme.into();
         s.themes.current = Some("ember".into());
+        taken_in("ember");
     });
     let write = |name: &str| {
         settle(&lab.ui);
@@ -393,7 +398,7 @@ fn look_shots(dir: &str, language: &str, theme: &str) {
     write("editor");
     lab.press(Role::Slider, tr("Zoom"), VK_END);
     write("editor-close");
-    save(&lab, "Add theme", || mine().len() == 1);
+    save(&lab, "Add theme", || mine().len() == 2);
     assert!(lab.until(20, || theme_picker::pictured(PAGE)));
     to(lab.get(Role::Switch, tr("Also on the VANTA bar")).node);
     write("rows");

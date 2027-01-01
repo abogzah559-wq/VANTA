@@ -94,7 +94,7 @@ This is the rule the code is organised around.
   is, so no seam shows where they meet it. Its page
   (`overlay_page.rs`) shows the same plate, with readings made up for it,
   over a game's picture drawn by code (`overlay_stage.rs`,
-  `game_frame.rs`): once at the top and once on each template's card. A
+  `game_frame.rs`). A
   slider moves the plate on the stage as it is dragged and is saved when
   let go; everything else is saved, and followed by the overlay, at once.
 - **Themes** (`apps/vanta/src/home/theme.rs`, `04` S6) are the picture or
@@ -102,8 +102,8 @@ This is the rule the code is organised around.
   and, if asked, the VANTA bar's. A theme is a `.vantatheme` file: a zip
   of its manifest, its media, a still and a grid of the media's lightest
   values, from which the scrim that keeps text at 4.5:1 is worked out for
-  every surface's size and crop. The user's are in the data folder's
-  `themes`; VANTA's own beside the program. The picker
+  every surface's size and crop. They are the user's own, in the data
+  folder's `themes`. The picker
   (`theme_picker.rs`) makes one of the user's picture or video on a
   thread (`theme_media.rs`, `video_frames.rs`: Windows' own codecs, every
   frame looked at); its editor (`theme_crop.rs`) sets the point that
@@ -117,11 +117,8 @@ This is the rule the code is organised around.
   plate fades out over it and in as it returns. With the panel closed
   the island only hears the plate's pointer messages and Windows'
   audio events (for the microphone's mute, which the plate and the tray
-  icon show). Media, app and accessory watches run only while the panel
-  is open; the seconds and the microphone's meter only for the page in
-  front. Do not disturb is Windows' own, set through its undocumented
-  quiet-hours settings object (`vanta-shell::quiet`); the switch shows
-  only when that object answers. The pages draw from the `Shared` they
+  icon show). The media sessions are watched only while the panel is
+  open. The pages draw from the `Shared` they
   are made with, so the island's own page of settings (`island_page.rs`)
   shows the same ones on its stage (`island_stage.rs`), in a small tree
   and scene of their own, with a `Shared` made up for it: nothing is read

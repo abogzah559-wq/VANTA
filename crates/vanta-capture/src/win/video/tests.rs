@@ -692,6 +692,95 @@ fn a_key_frame_comes_by_the_clock_and_not_by_the_count() {
     assert!(t.take(550).1);
 }
 
+/// Gives `count` pictures, `fps` a second, to an encoder on the processor
+/// that does `what` it must not, as the video side does; what the last one
+/// that took over made, and how many did.
+fn with_an_unruly_one(what: Unruly, fps: i64, count: i64) -> (Vec<Packet>, usize, Encoder) {
+    use super::super::encoder::tests::{misbehave, start};
+    use super::super::{on_the_processor, texture};
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+    start();
+    let (d, c) = on_the_processor();
+    let bell = Arc::new(Bell::new().unwrap());
+    let plan = Plan {
+        video: Video::default().in_software(),
+        size: (320, 180),
+        fps: 30,
+        after: None,
+    };
+    misbehave(Some(what));
+    let mut encoder = Encoder::software(&d, &c, &plan, &bell).unwrap();
+    let mut conv = Converter::new(&d, &c, plan.size, plan.fps, false).unwrap();
+    let bind = (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32;
+    let picture = texture(&d, 320, 180, DXGI_FORMAT_B8G8R8A8_UNORM, bind).unwrap();
+    let all = Area::whole(320, 180);
+    let (mut turn, mut packets, mut took) = (Turn::new(30, 2), Vec::new(), 0);
+    for n in 0..count {
+        encoder.hand(&mut |p| packets.push(p)).unwrap();
+        let (time, key) = turn.take(n * 30 / fps);
+        let mut key = key;
+        if let Some(what) = encoder.unruly(time) {
+            took += 1;
+            if take_over((&d, &c), &mut conv, &mut encoder, &bell, what).unwrap() {
+                packets.clear();
+            }
+            key = true;
+        }
+        let px: Vec<u32> = (0..320 * 180)
+            .map(|i: u32| (i + n as u32 * 7).wrapping_mul(0x40_3020))
+            .collect();
+        // SAFETY: the pixels are exactly the texture's.
+        unsafe { c.UpdateSubresource(&picture, 0, None, px.as_ptr().cast(), 320 * 4, 0) };
+        let t = conv.convert(&picture, all, all, &Light::PLAIN).unwrap();
+        encoder.input(&t, (time, 333_333), key).unwrap();
+    }
+    encoder.drain().unwrap();
+    encoder.hand(&mut |p| packets.push(p)).unwrap();
+    misbehave(None);
+    (packets, took, encoder)
+}
+
+#[test]
+fn an_encoder_that_mixes_the_order_is_replaced() {
+    let (packets, took, encoder) = with_an_unruly_one(Unruly::Order, 30, 90);
+    assert_eq!(took, 1);
+    // The first few are lost with it, and none after them.
+    assert!(packets.len() > 75, "{}", packets.len());
+    assert!(packets[0].key);
+    assert!(packets.windows(2).all(|p| p[1].time > p[0].time));
+    // It is a whole video, and plays.
+    let path = std::env::temp_dir().join(format!("vanta-order-{}.mp4", std::process::id()));
+    let video = crate::mp4::VideoParams {
+        width: 320,
+        height: 180,
+        codec: encoder.codec,
+        colour: Colour::Sdr,
+    };
+    crate::film::make(&path, (crate::film::Form::Mp4, &video, &[]), 0, |out| {
+        packets
+            .iter()
+            .try_for_each(|p| out.video(p.time, p.key, &p.data))
+    })
+    .unwrap();
+    let proof = super::super::prove(&path, Some(3));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(proof.faults(), [], "{:?}", proof.lines());
+}
+
+/// Five minutes of a picture that hardly changes were ten, when the card's
+/// encoder counts pictures and not time.
+#[test]
+fn an_encoder_that_makes_no_key_frames_is_replaced() {
+    let (packets, took, _) = with_an_unruly_one(Unruly::Deaf, 1, 40);
+    assert!((6..=8).contains(&took), "{took}");
+    assert!(packets.len() >= 38, "{}", packets.len());
+    let keys = packets.iter().filter(|p| p.key).map(|p| p.time);
+    let end = packets[packets.len() - 1].time;
+    let keys: Vec<i64> = keys.chain([end]).collect();
+    let most = keys.windows(2).map(|k| k[1] - k[0]).max().unwrap();
+    assert!(packets[0].key && most <= 60_000_000, "{keys:?}");
+}
+
 /// A screen in HDR hands over its light. This one is not in HDR, and hands
 /// it over all the same when asked: white is 1.0.
 #[test]
@@ -851,14 +940,15 @@ fn without_an_encoder_on_the_card_the_processor_does_less_and_does_it() {
     assert!(vh <= 1080 && vh > 0);
     assert!(until(&mut c, |c| pixel(c, 50, 50) == Some(ORANGE)));
     let mut packets = Vec::new();
-    encoder.force_key();
     for n in 0..20 {
         let light = c.light();
         let (picture, area) = c.picture().unwrap();
         let to = fit(area.w, area.h, vw, vh);
         let texture = conv.convert(picture, area, to, &light).unwrap();
         assert!(encoder.wants().unwrap());
-        encoder.input(&texture, n * 333_333, 333_333).unwrap();
+        encoder
+            .input(&texture, (n * 333_333, 333_333), n == 0)
+            .unwrap();
         encoder.hand(&mut |p| packets.push(p)).unwrap();
     }
     assert_eq!(packets.len(), 20, "each is answered at once");

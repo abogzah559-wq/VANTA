@@ -24,19 +24,18 @@
 //!
 //! While the island is on it follows the microphone's mute (Windows'
 //! endpoint events, no polling): the overlay's plate and the tray's icon
-//! show a muted microphone. What its pages read (the media sessions, the
-//! apps' sound, the accessories) is watched only while the panel is open.
+//! show a muted microphone. What its pages read (the media sessions) is
+//! watched only while the panel is open.
 
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-use vanta_core::island::{Island, Page, Timer, Todos, Trigger, HOVER_INTENT};
-use vanta_core::overlay::{Metric, Template};
-use vanta_shell::{accessories, audio, media};
+use vanta_core::island::{Island, Page, Timer, Trigger, HOVER_INTENT};
+use vanta_core::overlay::Template;
+use vanta_shell::{audio, media};
 use vanta_ui::glass::{self, Backdrop, Material};
 use vanta_ui::input::{Event, Key};
 use vanta_ui::layout::{Insets, Rect};
@@ -56,9 +55,8 @@ use windows::UI::Composition::{
 };
 use windows_numerics::{Vector2, Vector3};
 
-use super::island_pages::{self as pages, Changed, Pages};
+use super::island_pages::{Changed, Pages};
 use super::overlay::{self, Resting};
-use super::overlay_face as face;
 use super::tokens::island as t;
 
 /// The pointer left a window (winuser.h's `WM_MOUSELEAVE`).
@@ -87,15 +85,8 @@ pub struct Shared {
     pub current: Cell<usize>,
     pub track: RefCell<Option<media::Track>>,
     pub media: RefCell<Option<media::Watch>>,
-    pub sound: RefCell<audio::State>,
-    pub apps: RefCell<Vec<audio::AppAudio>>,
-    pub accessories: RefCell<accessories::Snapshot>,
-    pub todos: RefCell<Option<Todos>>,
+    /// The focus timer, which the widgets panel shows.
     pub timer: RefCell<Option<Timer>>,
-    /// The overlay's readings, a minute of each (the System page).
-    pub history: RefCell<Vec<(Metric, VecDeque<f64>)>>,
-    /// A sample's readings, as the overlay's plate writes them.
-    pub rows: RefCell<Option<Vec<(Metric, face::Cell)>>>,
     /// The pages as built, which hear what changed.
     pub built: RefCell<Option<Pages>>,
     /// The panel's place in its window.
@@ -103,28 +94,6 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// The to-do list, read from its file the first time.
-    pub fn todos(&self) -> std::cell::RefMut<'_, Todos> {
-        std::cell::RefMut::map(self.todos.borrow_mut(), |t| {
-            t.get_or_insert_with(|| {
-                vanta_core::paths::data_dir()
-                    .map(|dir| Todos::load(&dir))
-                    .unwrap_or_default()
-            })
-        })
-    }
-
-    /// Keeps the to-do list in its file.
-    pub fn save_todos(&self) {
-        if let (Some(dir), Some(todos)) =
-            (vanta_core::paths::data_dir(), self.todos.borrow().as_ref())
-        {
-            if let Err(e) = todos.save(&dir) {
-                crate::log::info(&format!("island: saving the to-do list: {e}"));
-            }
-        }
-    }
-
     /// The focus timer, as the settings set its phases.
     pub fn timer(&self) -> std::cell::RefMut<'_, Timer> {
         let times = self.config.borrow().focus;
@@ -133,12 +102,6 @@ impl Shared {
             t.retime(times, now());
             t
         })
-    }
-
-    /// The readings the System page shows: a sample's own, or the
-    /// overlay's as they are now.
-    pub fn rows(&self) -> Vec<(Metric, face::Cell)> {
-        self.rows.borrow().clone().unwrap_or_else(overlay::rows)
     }
 
     /// Tells the built pages what changed.
@@ -307,8 +270,6 @@ struct State {
     leave: u64,
     /// The microphone's mute, followed while the island is on.
     sound: Option<audio::Watch>,
-    apps: Option<audio::Watch>,
-    accessories: Option<accessories::Watch>,
     mic_muted: Option<bool>,
     /// The theme chosen in the settings.
     themes: vanta_core::theme::Themes,
@@ -400,8 +361,8 @@ pub fn follow(ui: &Rc<Ui>) {
         let poster = ui.poster().ok();
         let watch = poster.map(|poster| {
             audio::watch(move |state: &audio::State| {
-                let state = state.clone();
-                poster.post_quiet(move || sound_changed(state));
+                let muted = state.input.available && state.input.muted;
+                poster.post_quiet(move || sound_changed(muted));
             })
         });
         STATE.with(|st| st.borrow_mut().sound = watch);
@@ -473,19 +434,13 @@ pub fn stop() {
         s.timer_due += 1;
         s.tick += 1;
         let muted = std::mem::take(&mut s.mic_muted);
-        (
-            s.panel.take(),
-            s.sound.take(),
-            s.apps.take(),
-            s.accessories.take(),
-            muted,
-        )
+        (s.panel.take(), s.sound.take(), muted)
     });
-    let (panel, sound, apps, acc, muted) = gone;
+    let (panel, sound, muted) = gone;
     if let Some(p) = panel {
         p.window.close();
     }
-    drop((sound, apps, acc));
+    drop(sound);
     let shared = self::shared();
     shared.media.borrow_mut().take();
     shared.built.borrow_mut().take();
@@ -569,8 +524,7 @@ pub fn plate_hidden() {
     }
 }
 
-/// The overlay's reading of the second came: the game in front, the
-/// System page's minute.
+/// The overlay's reading of the second came: the game in front.
 pub fn reading() {
     if !on() {
         return;
@@ -583,26 +537,6 @@ pub fn reading() {
     if changed {
         take_pointer();
         play_theme();
-    }
-    if let Some(r) = overlay::readings() {
-        let shared = self::shared();
-        {
-            let mut h = shared.history.borrow_mut();
-            for (m, v) in pages::system_values(&r) {
-                match h.iter_mut().find(|(k, _)| *k == m) {
-                    Some((_, q)) => {
-                        q.push_back(v);
-                        while q.len() > t::HISTORY {
-                            q.pop_front();
-                        }
-                    }
-                    None => h.push((m, VecDeque::from([v]))),
-                }
-            }
-        }
-        if is_open() {
-            shared.changed(Changed::Readings);
-        }
     }
 }
 
@@ -674,20 +608,14 @@ fn pointer_on_plate() {
     });
 }
 
-/// The microphone or the speakers changed (on the UI thread).
-fn sound_changed(state: audio::State) {
-    let muted = state.input.available && state.input.muted;
-    let (changed, shared) = STATE.with(|s| {
+/// The microphone is muted or not (on the UI thread).
+fn sound_changed(muted: bool) {
+    let changed = STATE.with(|s| {
         let mut s = s.borrow_mut();
-        let changed = s.on && s.mic_muted.replace(muted) != Some(muted);
-        (changed, Rc::clone(&s.shared))
+        s.on && s.mic_muted.replace(muted) != Some(muted)
     });
-    *shared.sound.borrow_mut() = state;
     if changed {
         super::microphone_mute::told(muted);
-    }
-    if is_open() {
-        shared.changed(Changed::Sound);
     }
 }
 
@@ -864,18 +792,9 @@ fn area(geo: &Geo) -> Insets {
     }
 }
 
-/// Builds the pages again, after their rows came or went (soon, out of
-/// the input's way).
+/// Builds the pages again, in other colours (soon, out of the input's
+/// way).
 pub fn rebuild() {
-    rebuild_then(false);
-}
-
-/// Builds them again, the to-do field keeping the keys.
-pub fn rebuild_keeping_field() {
-    rebuild_then(true);
-}
-
-fn rebuild_then(field: bool) {
     let Some(ui) = STATE.with(|s| s.borrow().ui.upgrade()) else {
         return;
     };
@@ -897,7 +816,7 @@ fn rebuild_then(field: bool) {
                     crate::log::error("island", &e);
                 }
             }
-            if field || focused {
+            if focused {
                 if let Some(n) = p.first() {
                     view.window().focus(Some(n), Some(false));
                 }
@@ -996,9 +915,8 @@ fn start_watches(ui: &Rc<Ui>) {
         return;
     };
     if shared.media.borrow().is_none() {
-        let p = poster.clone();
         let watch = media::Watch::start(move || {
-            p.post_quiet(|| {
+            poster.post_quiet(|| {
                 let shared = self::shared();
                 let track = shared
                     .media
@@ -1014,43 +932,9 @@ fn start_watches(ui: &Rc<Ui>) {
         }
         *shared.media.borrow_mut() = watch;
     }
-    // Opened again while closing, they still run.
-    let (apps_on, accessories_on) = STATE.with(|s| {
-        let s = s.borrow();
-        (s.apps.is_some(), s.accessories.is_some())
-    });
-    if !apps_on {
-        let p = poster.clone();
-        let apps = audio::watch_apps(move |apps: &[audio::AppAudio]| {
-            let apps = apps.to_vec();
-            p.post_quiet(move || {
-                let shared = self::shared();
-                *shared.apps.borrow_mut() = apps;
-                shared.changed(Changed::Apps);
-            });
-        });
-        STATE.with(|s| s.borrow_mut().apps = Some(apps));
-    }
-    if !accessories_on {
-        let p = poster;
-        let acc = accessories::watch(move |snap: &accessories::Snapshot| {
-            let snap = snap.clone();
-            p.post_quiet(move || {
-                let shared = self::shared();
-                *shared.accessories.borrow_mut() = snap;
-                shared.changed(Changed::Accessories);
-            });
-        });
-        STATE.with(|s| s.borrow_mut().accessories = acc);
-    }
 }
 
 fn stop_watches() {
-    let gone = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        (s.apps.take(), s.accessories.take())
-    });
-    drop(gone);
     self::shared().media.borrow_mut().take();
 }
 
@@ -1085,18 +969,13 @@ fn check_pointer_later(ui: &Rc<Ui>) {
     });
 }
 
-/// A second's tick while a page that counts seconds is in front (the
-/// track's time, the focus timer); the focus timer's phase end, whatever
-/// is in front.
+/// A second's tick while the page in front counts seconds (the track's
+/// time).
 fn tick_page(ui: &Rc<Ui>) {
     let shared = self::shared();
     let counts = is_open() && {
         let page = shared.pages.borrow().get(shared.current.get()).copied();
-        match page {
-            Some(Page::NowPlaying) => shared.track.borrow().as_ref().is_some_and(|t| t.playing),
-            Some(Page::Focus) => shared.timer().running(),
-            _ => false,
-        }
+        page == Some(Page::NowPlaying) && shared.track.borrow().as_ref().is_some_and(|t| t.playing)
     };
     let tick = STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -1132,8 +1011,6 @@ pub fn timer_changed() {
         s.timer_due += 1;
         s.timer_due
     });
-    shared.changed(Changed::Timer);
-    tick_page(&ui);
     let Some(end) = due else {
         return;
     };
@@ -1405,30 +1282,13 @@ fn hear_panel(window: &Window) {
         }
     });
     for msg in [WM_MOUSEWHEEL, WM_MOUSEHWHEEL] {
-        window.on_message(msg, move |wparam, lparam| wheel(msg, wparam, lparam));
+        window.on_message(msg, move |wparam, _| wheel(msg, wparam));
     }
 }
 
-/// The wheel over the panel turns its pages, but over a list that
-/// scrolls (it scrolls).
-fn wheel(msg: u32, wparam: usize, lparam: isize) {
-    let x = (lparam & 0xFFFF) as i16 as i32;
-    let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+/// The wheel over the panel turns its pages.
+fn wheel(msg: u32, wparam: usize) {
     let delta = ((wparam >> 16) & 0xFFFF) as i16;
-    let view = STATE.with(|s| s.borrow().panel.as_ref().map(|p| p.view.clone()));
-    let shared = self::shared();
-    let area = shared.built.borrow().as_ref().and_then(Pages::scrolls);
-    let scrolls = match (view, area) {
-        (Some(view), Some(node)) => {
-            let at = view.window().from_screen(x, y);
-            let frame = view.with_tree(|tree| tree.frame(node));
-            matches!((at, frame), (Some((px, py)), Some(f)) if px >= f.x && px < f.x + f.w && py >= f.y && py < f.y + f.h)
-        }
-        _ => false,
-    };
-    if scrolls && msg == WM_MOUSEWHEEL {
-        return;
-    }
     let step = WHEEL_TURN.with(|w| {
         let total = w.get() + i32::from(delta);
         let steps = total / 120;

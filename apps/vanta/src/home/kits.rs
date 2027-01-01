@@ -1,5 +1,5 @@
-//! Kits (`04` S7, [`vanta_core::kit`]): VANTA's ten and those taken from
-//! `.vantakit` files, kept in `<data>\kits\` (at most
+//! Kits (`04` S7, [`vanta_core::kit`]): the user's own, taken from
+//! `.vantakit` files and kept in `<data>\kits\` (at most
 //! [`kit::MINE_MOST`]). Putting one on writes the settings, every surface
 //! follows them, and the old look fades into the new ([`super::fade`]);
 //! what it changed is kept so Undo can put it back.
@@ -16,8 +16,8 @@ fn mine_dir() -> Option<PathBuf> {
     vanta_core::paths::data_dir().map(|d| d.join("kits"))
 }
 
-/// The kits taken from files, by name; each one's id is its file's name.
-pub fn mine() -> Vec<Kit> {
+/// The kits, by name; each one's id is its file's name.
+pub fn all() -> Vec<Kit> {
     let Some(dir) = mine_dir() else {
         return Vec::new();
     };
@@ -34,18 +34,11 @@ pub fn mine() -> Vec<Kit> {
             let text = std::fs::read_to_string(&p).ok()?;
             let mut k = kit::from_file(&text).ok()?;
             k.id = p.file_stem()?.to_string_lossy().into_owned();
-            Some(k)
+            Some(known_theme(k))
         })
         .collect();
     kits.sort_by_key(|k| k.name.to_lowercase());
     kits.truncate(kit::MINE_MOST);
-    kits
-}
-
-/// VANTA's ten, then those taken from files.
-pub fn all() -> Vec<Kit> {
-    let mut kits = kit::builtin();
-    kits.extend(mine());
     kits
 }
 
@@ -82,7 +75,7 @@ fn known_theme(mut k: Kit) -> Kit {
 
 /// Adds the kit in `file`; it is kept in `<data>\kits\`.
 pub fn import(file: &Path) -> Result<Kit, NotAdded> {
-    let have = mine();
+    let have = all();
     if have.len() >= kit::MINE_MOST {
         return Err(NotAdded::Full);
     }
@@ -95,11 +88,7 @@ pub fn import(file: &Path) -> Result<Kit, NotAdded> {
     let text = std::fs::read_to_string(file).map_err(|_| NotAdded::Unreadable)?;
     let mut k = known_theme(kit::from_file(&text).map_err(NotAdded::Refused)?);
     let named = |n: &str| n.to_lowercase();
-    if kit::builtin()
-        .iter()
-        .chain(have.iter())
-        .any(|h| named(&h.name) == named(&k.name))
-    {
+    if have.iter().any(|h| named(&h.name) == named(&k.name)) {
         return Err(NotAdded::Twice);
     }
     let dir = mine_dir().ok_or(NotAdded::Unreadable)?;
@@ -131,7 +120,7 @@ fn file_stem(name: &str) -> String {
     }
 }
 
-/// Takes away the kit `id` taken from a file.
+/// Takes away the kit `id`.
 pub fn remove(id: &str) -> bool {
     let Some(dir) = mine_dir() else {
         return false;

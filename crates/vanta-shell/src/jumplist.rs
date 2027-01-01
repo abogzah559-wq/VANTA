@@ -282,6 +282,38 @@ pub fn for_app(id: &str, windows: &[isize]) -> Vec<Group> {
     Vec::new()
 }
 
+/// The identity Windows gives the window `hwnd`, as its taskbar groups it:
+/// what the window or its program declares, or else its program's.
+#[must_use]
+pub fn window_app_id(hwnd: isize) -> Option<String> {
+    // SAFETY: The resolver lives through the call, and the string it
+    // returns is freed once read.
+    unsafe {
+        let resolver: IApplicationResolver = CoCreateInstance::<_, IUnknown>(
+            &CLSID_APPLICATION_RESOLVER,
+            None,
+            CLSCTX_INPROC_SERVER,
+        )
+        .ok()?
+        .cast()
+        .ok()?;
+        let mut app_id = PWSTR::null();
+        let (mut prevented, mut explicit, mut embedded) =
+            (BOOL::default(), BOOL::default(), BOOL::default());
+        resolver
+            .GetAppIDForWindow(
+                HWND(hwnd as *mut _),
+                &mut app_id,
+                &mut prevented,
+                &mut explicit,
+                &mut embedded,
+            )
+            .ok()
+            .ok()?;
+        take_string(app_id)
+    }
+}
+
 /// The identity Windows files the jump list of the bar's app `id` under, as the
 /// taskbar works it out: from the app's open window when it has one, or
 /// else from its shortcut or program.
@@ -290,6 +322,15 @@ pub fn app_id(id: &str, window: Option<isize>) -> Option<String> {
     if let Some(profile) = crate::browser_profiles::Profile::parse(id) {
         return Some(profile.aumid().to_owned());
     }
+    window
+        .and_then(window_app_id)
+        .or_else(|| identity(id, pins::shortcut_for_program(id)))
+}
+
+/// The identity Windows gives the bar's app `id` itself, opened by the
+/// shortcut `link` when it has one.
+#[must_use]
+pub fn identity(id: &str, link: Option<String>) -> Option<String> {
     // SAFETY: The resolver and the shell item live through each call, and
     // each returned string is freed once read.
     unsafe {
@@ -301,25 +342,6 @@ pub fn app_id(id: &str, window: Option<isize>) -> Option<String> {
         .ok()?
         .cast()
         .ok()?;
-        if let Some(hwnd) = window {
-            let mut app_id = PWSTR::null();
-            let (mut prevented, mut explicit, mut embedded) =
-                (BOOL::default(), BOOL::default(), BOOL::default());
-            if resolver
-                .GetAppIDForWindow(
-                    HWND(hwnd as *mut _),
-                    &mut app_id,
-                    &mut prevented,
-                    &mut explicit,
-                    &mut embedded,
-                )
-                .is_ok()
-            {
-                if let Some(app_id) = take_string(app_id) {
-                    return Some(app_id);
-                }
-            }
-        }
         if let Some(aumid) = id.strip_prefix("shell:AppsFolder\\") {
             return Some(aumid.to_owned());
         }
@@ -334,9 +356,7 @@ pub fn app_id(id: &str, window: Option<isize>) -> Option<String> {
             return Some(EXPLORER_APP_ID.to_owned());
         }
         // A program's shortcut can give it its own identity (a browser's).
-        if let Some(link) = pins::shortcut_for_program(id)
-            .or_else(|| tracker::is_shortcut(id).then(|| id.to_owned()))
-        {
+        if let Some(link) = link.or_else(|| tracker::is_shortcut(id).then(|| id.to_owned())) {
             let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(link), None).ok()?;
             let mut app_id = PWSTR::null();
             resolver

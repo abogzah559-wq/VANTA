@@ -714,40 +714,9 @@ pub fn fade(shown: bool, delay: f32) {
     }
 }
 
-/// The last readings (the island's System page keeps their minute).
+/// The last readings (tests).
 pub fn readings() -> Option<Readings> {
     STATE.with(|s| s.borrow().last.as_ref().map(|l| l.readings.clone()))
-}
-
-/// The plate's cells as they are now, each with the reading it begins
-/// with, the clock's left out: the island's System page shows them large.
-pub fn rows() -> Vec<(Metric, face::Cell)> {
-    STATE.with(|s| {
-        let s = s.borrow();
-        let Some(last) = s.last.as_ref() else {
-            return Vec::new();
-        };
-        let mut r = last.readings.clone();
-        r.graph = s.graph.iter().copied().collect();
-        rows_of(&r, &s.config, &s.thresholds)
-    })
-}
-
-/// [`rows`] of the overlay `s` has, with the made-up readings.
-pub(super) fn sample_rows(s: &vanta_core::settings::Settings) -> Vec<(Metric, face::Cell)> {
-    rows_of(&sample_readings(), &s.overlay, &s.thresholds)
-}
-
-fn rows_of(
-    r: &Readings,
-    o: &Overlay,
-    thresholds: &HashMap<String, ComponentThresholds>,
-) -> Vec<(Metric, face::Cell)> {
-    let words = |w: &str| crate::i18n::tr(w).to_string();
-    face::metric_cells(r, o, thresholds, &words)
-        .into_iter()
-        .filter(|(m, _)| *m != Metric::Clock)
-        .collect()
 }
 
 /// A game plays: the frame service reads one in front.

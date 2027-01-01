@@ -58,6 +58,13 @@ dbg_macro = "warn"
 todo = "warn"
 undocumented_unsafe_blocks = "warn"
 
+# A debug build says the line a fault is at and no more, and of others' code
+# not even that: it compiles and links faster, in far less room.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 # Sound is handled as it comes, in a debug build too; with its checks.
 [profile.dev.package.vanta-audio]
 opt-level = 2

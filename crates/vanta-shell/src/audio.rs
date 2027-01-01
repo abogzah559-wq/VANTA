@@ -1,7 +1,6 @@
 //! Windows' sound: the default output's and input's volume and mute, the
 //! devices of each and which is the default, and each app's own volume on
-//! the default output (the island's "Volume & devices" and "App mixer"
-//! pages, `04` S4). Ported from Lucent 2.1.5
+//! the default output. Ported from Lucent 2.1.5
 //! (`src-tauri/src/win32/audio.rs`, MIT), with the input side added,
 //! the apps followed by Windows' session events rather than read when
 //! asked, and the thread started by the first [`watch`] and ended with
@@ -14,13 +13,8 @@
 //! binds the endpoints again when a default device changes or a device
 //! comes or goes; while the apps are followed, `IAudioSessionNotification`
 //! and each session's `IAudioSessionEvents` say when one starts, stops or
-//! changes. Nothing is polled. A command (a volume set, a device chosen)
-//! is sent to the thread and never waited for: the state it leads to comes
+//! changes. Nothing is polled. A command (a volume set) is sent to the thread and never waited for: the state it leads to comes
 //! to the watchers as every other change does.
-//!
-//! The default device is changed through the shell's `IPolicyConfig`, the
-//! interface Windows' own Sound settings use: Windows documents none for
-//! it.
 #![allow(unsafe_code)]
 
 use std::sync::mpsc::{self, Sender};
@@ -198,7 +192,6 @@ enum Command {
     StepOf(String, i32),
     /// `None` turns it over.
     Mute(Flow, Option<bool>),
-    Default(String),
     /// A default device changed, or a device came or went.
     Rebind,
     /// An endpoint's volume callback: its volume and mute now.
@@ -207,8 +200,6 @@ enum Command {
     Apps(bool),
     /// A session started, stopped or changed.
     AppsChanged,
-    AppVolume(u32, u32),
-    AppMute(u32, bool),
     Stop,
 }
 
@@ -310,40 +301,6 @@ pub fn running() -> bool {
     lock().tx.is_some()
 }
 
-/// The default microphone's level as Windows meters it
-/// (`IAudioMeterInformation`), read on the thread that made it (which has
-/// COM). It opens no stream of its own, so Windows shows no microphone in
-/// use for VANTA: the level is what the device gives the apps that record,
-/// and nothing while none does.
-#[cfg(windows)]
-pub struct Meter(windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation);
-
-#[cfg(windows)]
-impl Meter {
-    /// The default microphone's meter; none without a microphone.
-    pub fn input() -> Option<Self> {
-        use windows::Win32::Media::Audio::{
-            eCapture, eConsole, IMMDeviceEnumerator, MMDeviceEnumerator,
-        };
-        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
-        // SAFETY: COM calls on this thread, which the caller set up.
-        unsafe {
-            let devices: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-            let device = devices.GetDefaultAudioEndpoint(eCapture, eConsole).ok()?;
-            device.Activate(CLSCTX_ALL, None).ok().map(Self)
-        }
-    }
-
-    /// Its peak since the last read, 0 to 1.
-    pub fn peak(&self) -> f32 {
-        // SAFETY: a meter of this thread.
-        unsafe { self.0.GetPeakValue() }
-            .unwrap_or(0.0)
-            .clamp(0.0, 1.0)
-    }
-}
-
 fn send(command: Command) -> Result<(), String> {
     let h = lock();
     let tx = h.tx.as_ref().ok_or("nothing watches the sound")?;
@@ -372,22 +329,6 @@ pub fn step_device(id: &str, delta: i32) -> Result<(), String> {
 /// silence, in every app.
 pub fn set_mute(flow: Flow, muted: Option<bool>) -> Result<(), String> {
     send(Command::Mute(flow, muted))
-}
-
-/// Makes the device `id` the default of its flow (for every role, as
-/// Windows' Sound settings do).
-pub fn set_default(id: &str) -> Result<(), String> {
-    send(Command::Default(id.to_string()))
-}
-
-/// Sets the volume of the app `pid` belongs to (all of its sessions).
-pub fn set_app_volume(pid: u32, volume: u32) -> Result<(), String> {
-    send(Command::AppVolume(pid, volume.min(100)))
-}
-
-/// Mutes or un-mutes the app `pid` belongs to.
-pub fn set_app_mute(pid: u32, muted: bool) -> Result<(), String> {
-    send(Command::AppMute(pid, muted))
 }
 
 fn start(h: &mut Hub) {
@@ -440,9 +381,9 @@ mod win {
         IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
     };
     use windows::Win32::Media::Audio::{
-        eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionDisconnectReason,
-        AudioSessionState, AudioSessionStateActive, AudioSessionStateExpired, EDataFlow, ERole,
-        IAudioSessionControl, IAudioSessionControl2, IAudioSessionEvents, IAudioSessionEvents_Impl,
+        eCapture, eConsole, eRender, AudioSessionDisconnectReason, AudioSessionState,
+        AudioSessionStateActive, AudioSessionStateExpired, EDataFlow, ERole, IAudioSessionControl,
+        IAudioSessionControl2, IAudioSessionEvents, IAudioSessionEvents_Impl,
         IAudioSessionManager2, IAudioSessionNotification, IAudioSessionNotification_Impl,
         IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl,
         ISimpleAudioVolume, MMDeviceEnumerator, AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE,
@@ -455,8 +396,8 @@ mod win {
     };
 
     use super::{
-        group_key, group_sessions, publish, publish_apps, scalar_to_percent, stepped, AppAudio,
-        Command, Device, Endpoint, Flow, RawSession, State,
+        group_sessions, publish, publish_apps, scalar_to_percent, stepped, AppAudio, Command,
+        Device, Endpoint, Flow, RawSession, State,
     };
 
     /// `PKEY_Device_FriendlyName`.
@@ -612,84 +553,6 @@ mod win {
             let _ = self.tx.send(Command::AppsChanged);
             Ok(())
         }
-    }
-
-    #[allow(non_snake_case, dead_code, clippy::missing_safety_doc)]
-    mod policy {
-        use windows::core::{interface, IUnknown, IUnknown_Vtbl, GUID, HRESULT, PCWSTR};
-        use windows::Win32::Foundation::PROPERTYKEY;
-        use windows::Win32::Media::Audio::ERole;
-
-        /// `CLSID_PolicyConfigClient`.
-        pub const CLSID_POLICY_CONFIG_CLIENT: GUID =
-            GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
-
-        /// Every slot up to `SetDefaultEndpoint` is declared: the order is
-        /// the vtable's.
-        #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
-        pub unsafe trait IPolicyConfig: IUnknown {
-            pub fn GetMixFormat(
-                &self,
-                device: PCWSTR,
-                format: *mut *mut core::ffi::c_void,
-            ) -> HRESULT;
-            pub fn GetDeviceFormat(
-                &self,
-                device: PCWSTR,
-                default: i32,
-                format: *mut *mut core::ffi::c_void,
-            ) -> HRESULT;
-            pub fn ResetDeviceFormat(&self, device: PCWSTR) -> HRESULT;
-            pub fn SetDeviceFormat(
-                &self,
-                device: PCWSTR,
-                endpoint: *mut core::ffi::c_void,
-                mix: *mut core::ffi::c_void,
-            ) -> HRESULT;
-            pub fn GetProcessingPeriod(
-                &self,
-                device: PCWSTR,
-                default: i32,
-                period: *mut i64,
-                minimum: *mut i64,
-            ) -> HRESULT;
-            pub fn SetProcessingPeriod(&self, device: PCWSTR, period: *mut i64) -> HRESULT;
-            pub fn GetShareMode(&self, device: PCWSTR, mode: *mut core::ffi::c_void) -> HRESULT;
-            pub fn SetShareMode(&self, device: PCWSTR, mode: *mut core::ffi::c_void) -> HRESULT;
-            pub fn GetPropertyValue(
-                &self,
-                device: PCWSTR,
-                store: i32,
-                key: *const PROPERTYKEY,
-                value: *mut core::ffi::c_void,
-            ) -> HRESULT;
-            pub fn SetPropertyValue(
-                &self,
-                device: PCWSTR,
-                store: i32,
-                key: *const PROPERTYKEY,
-                value: *mut core::ffi::c_void,
-            ) -> HRESULT;
-            pub fn SetDefaultEndpoint(&self, device: PCWSTR, role: ERole) -> HRESULT;
-            pub fn SetEndpointVisibility(&self, device: PCWSTR, visible: i32) -> HRESULT;
-        }
-    }
-
-    fn set_default_endpoint(id: &str) -> Result<(), String> {
-        let wide: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
-        // SAFETY: `wide` is a NUL-ended string that lives through the calls.
-        unsafe {
-            let config: policy::IPolicyConfig =
-                CoCreateInstance(&policy::CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
-                    .map_err(|e| format!("IPolicyConfig: {e}"))?;
-            for role in [eConsole, eMultimedia, eCommunications] {
-                config
-                    .SetDefaultEndpoint(PCWSTR(wide.as_ptr()), role)
-                    .ok()
-                    .map_err(|e| format!("SetDefaultEndpoint: {e}"))?;
-            }
-        }
-        Ok(())
     }
 
     fn take(p: PWSTR) -> String {
@@ -943,27 +806,6 @@ mod win {
         group_sessions(&raw, crate::names::display_name)
     }
 
-    /// Runs `f` on every session of the app `pid` belongs to.
-    fn for_app(
-        device: &IMMDevice,
-        pid: u32,
-        f: impl Fn(&ISimpleAudioVolume) -> windows::core::Result<()>,
-    ) -> Result<(), String> {
-        let all = sessions(device);
-        let key = all
-            .iter()
-            .find(|(r, _)| r.pid == pid && !r.expired)
-            .map(|(r, _)| group_key(r))
-            .ok_or("this app plays no sound")?;
-        for (r, volume) in all
-            .iter()
-            .filter(|(r, _)| !r.expired && group_key(r) == key)
-        {
-            f(volume).map_err(|e| format!("session {}: {e}", r.pid))?;
-        }
-        Ok(())
-    }
-
     struct Worker {
         enumerator: IMMDeviceEnumerator,
         tx: Sender<Command>,
@@ -1024,11 +866,6 @@ mod win {
         fn apply(&mut self, command: Command) -> Result<(), String> {
             match command {
                 Command::Rebind => {
-                    self.rebind();
-                    self.read_all();
-                }
-                Command::Default(id) => {
-                    set_default_endpoint(&id)?;
                     self.rebind();
                     self.read_all();
                 }
@@ -1120,18 +957,6 @@ mod win {
                 }
                 Command::Apps(on) => self.follow_apps(on),
                 Command::AppsChanged => self.apps_changed(),
-                Command::AppVolume(pid, v) => {
-                    let b = self.output.as_ref().ok_or("no output device")?;
-                    // SAFETY: a session's volume of this thread.
-                    for_app(&b.device, pid, |s| unsafe {
-                        s.SetMasterVolume(v as f32 / 100.0, &CONTEXT)
-                    })?;
-                }
-                Command::AppMute(pid, m) => {
-                    let b = self.output.as_ref().ok_or("no output device")?;
-                    // SAFETY: a session's volume of this thread.
-                    for_app(&b.device, pid, |s| unsafe { s.SetMute(m, &CONTEXT) })?;
-                }
                 Command::Stop => {}
             }
             Ok(())
@@ -1170,13 +995,7 @@ mod win {
                 if matches!(command, Command::Stop) {
                     break;
                 }
-                let apps = matches!(
-                    command,
-                    Command::Apps(_)
-                        | Command::AppsChanged
-                        | Command::AppVolume(..)
-                        | Command::AppMute(..)
-                );
+                let apps = matches!(command, Command::Apps(_) | Command::AppsChanged);
                 if w.apply(command).is_ok() && !apps {
                     publish(w.state.clone());
                 }
@@ -1239,16 +1058,6 @@ mod win {
                 .as_ref()
                 .map(|b| read_apps(&b.device))
                 .unwrap_or_default()
-        }
-
-        pub fn for_app(&self, pid: u32, volume: u32, muted: bool) -> Result<(), String> {
-            let b = self.0.output.as_ref().ok_or("no output")?;
-            // SAFETY: a session's volume of this thread.
-            for_app(&b.device, pid, |s| unsafe {
-                s.SetMasterVolume(volume as f32 / 100.0, &CONTEXT)
-            })?;
-            // SAFETY: as above.
-            for_app(&b.device, pid, |s| unsafe { s.SetMute(muted, &CONTEXT) })
         }
     }
 }
@@ -1359,7 +1168,7 @@ mod tests {
 
     /// This computer's default output and input: their volume and mute
     /// written back as they are (nothing heard changes), read again the
-    /// same; the default device chosen again is still the default.
+    /// same.
     #[cfg(windows)]
     #[test]
     fn the_default_devices_take_their_own_volume_back() {
@@ -1382,8 +1191,6 @@ mod tests {
             w.apply(Command::Step(flow, 0)).expect("a step of nothing");
             w.apply(Command::StepOf(e.id.clone(), 0))
                 .expect("the same by its name");
-            w.apply(Command::Default(e.id.clone()))
-                .expect("the same default");
             let after = w.state();
             let a = after.endpoint(flow);
             assert_eq!(
@@ -1393,31 +1200,16 @@ mod tests {
         }
     }
 
-    /// This computer's apps playing: each set to its own volume and mute
-    /// (nothing heard changes) reads back the same.
+    /// This computer's apps playing: each has a name.
     #[cfg(windows)]
     #[test]
-    fn each_app_takes_its_own_volume_back() {
+    fn each_app_playing_has_a_name() {
         let Some((w, _rx)) = win::worker() else {
             return;
         };
-        let before = w.apps();
-        for app in &before {
+        for app in w.apps() {
             assert!(app.is_system || !app.name.is_empty());
-            w.for_app(app.pid, app.volume, app.muted).expect("set");
         }
-        let after = w.apps();
-        for app in &before {
-            if let Some(again) = after.iter().find(|a| a.pid == app.pid) {
-                assert_eq!(
-                    (again.volume, again.muted),
-                    (app.volume, app.muted),
-                    "{}",
-                    app.name
-                );
-            }
-        }
-        assert!(w.for_app(u32::MAX, 50, false).is_err(), "no such app");
     }
 
     /// The thread starts with the first watch, tells it the sound, and

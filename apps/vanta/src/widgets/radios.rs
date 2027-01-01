@@ -42,6 +42,11 @@ impl Radios {
         }
     }
 
+    /// Whether there is one to switch; yes until Windows was asked.
+    pub fn any(&self) -> bool {
+        !self.known || self.wifi.is_some() || self.bluetooth.is_some()
+    }
+
     /// With one radio taken as switched (shown at once, before Windows
     /// has answered).
     pub fn with(mut self, kind: Kind, on: bool) -> Self {
@@ -58,6 +63,15 @@ static NOW: Mutex<Radios> = Mutex::new(Radios {
     bluetooth: None,
     known: false,
 });
+
+/// What [`read`] answers in a test, whatever this PC has.
+static PRETENDED: Mutex<Option<Radios>> = Mutex::new(None);
+
+/// From now on the PC has these radios, until `None` (tests).
+#[doc(hidden)]
+pub fn pretend(has: Option<Radios>) {
+    *PRETENDED.lock_safe() = has;
+}
 
 /// What was last heard.
 pub fn last() -> Radios {
@@ -94,6 +108,9 @@ pub fn switch(kind: Kind, on: bool, then: impl FnOnce() + Send + 'static) {
 }
 
 pub(crate) fn read() -> Radios {
+    if let Some(has) = *PRETENDED.lock_safe() {
+        return has;
+    }
     #[cfg(windows)]
     {
         win::read().unwrap_or(Radios {

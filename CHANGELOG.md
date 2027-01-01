@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.2.5](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.5)
+
+### New
+
+* Every tray icon stands beside the clock on the VANTA bar, small or large.
+  "Behind an arrow" keeps Windows' way.
+* The bar in the middle of the screen is an island as wide as what it holds,
+  and clicks pass between the islands to what is behind them.
+* Bar material "None": no glass and no tint, with an outline if you like.
+  "Clear" is clear now.
+* Magnify on hover has a strength and a number of neighbours, and the row no
+  longer slides sideways under the pointer.
+* The bar's Start button and its outline can be turned on or off.
+* General > Motion: follow Windows, on or off. It starts on.
+* Every clip and recording is opened and looked at after it is saved. A notice
+  says what is wrong, with a report to copy.
+* A notice says once which of VANTA's shortcuts another program has.
+
+### Fixed
+
+* A replay could be longer than asked for and play black. A graphics card's
+  encoder that hands pictures over out of order, or without key frames, is
+  replaced by another.
+* A running app no longer gets a second button beside its pin.
+* The arrow beside the clock opens the hidden icons, not the keyboard
+  layouts. They open over the bar, and a second click closes them.
+* A pinned app that is not running shows its name under the pointer.
+* The input language stays on the bar after Windows asks for permission.
+* A split bar at the screen's edge no longer shows a light line at its ends.
+* A large settings window uses its width: up to three columns.
+* The Overview keeps its last minute, and the Game card shows a dash when no
+  game runs.
+* The widgets panel has no empty Wi-Fi and Bluetooth card on a PC without
+  them, and "Recent" in an app's menu is in VANTA's language.
+
+### Removed
+
+* Wallpaper Engine's library, and the kits, bar themes, overlay templates and
+  themes that came with VANTA. Your own stay, and so does every control.
+* The island's old pages. It has what is playing until its new pages come. The
+  focus timer stays in the widgets panel.
+
 ## [0.2.4](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.2.4)
 
 ### Mended

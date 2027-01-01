@@ -89,6 +89,10 @@ turned on.
   kept in memory, it is limited by the memory you allow as well as by time.
   Raise the memory, lower the quality, or set "Where it is kept" to Drive
   or Automatic.
+- **"The video isn't right"**: every file is opened again once it is saved.
+  One that Windows can't show whole, that is longer than you chose, or whose
+  picture is black is said to be so. "Copy report" puts what was found on
+  the clipboard. If "Codec" on the Capture page is HEVC or AV1, try H.264.
 - **A recording ended in a crash or a power cut**: open VANTA again. It
   finishes the file when it starts and tells you.
 - **Clips cannot be saved to Videos or Documents**: Windows' "Controlled

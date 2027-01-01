@@ -2783,8 +2783,13 @@ fn the_overview_reads_only_while_it_is_seen() {
     let read = overview.readings();
     wait(&ui, 1500);
     assert_eq!(overview.readings(), read);
+    // The sparklines are as they were left, and go on.
+    let before = overview.lines();
+    assert!(before[0].len() >= 2 && before[2].len() >= 3, "{before:?}");
     settings.choose(pages::overview()).unwrap();
+    assert_eq!(overview.lines(), before);
     assert!(until(&ui, Duration::from_secs(3), || overview.readings() > read));
+    assert!(overview.lines()[2].len() > before[2].len());
 
     // Minimized, it rests; restored, it reads again.
     let hwnd = settings.window().hwnd().unwrap();
@@ -2814,12 +2819,17 @@ fn the_overview_reads_only_while_it_is_seen() {
     }
     assert!(!sensors::running(), "nothing reads with the window closed");
     assert!(app.ui().is_none());
+    let before = overview.lines();
     drop(overview);
     assert_eq!(
         vanta::home::overview::Overview::alive(),
         0,
         "the page went with the window"
     );
+    // Opened again, its sparklines are not empty.
+    app.open_settings().unwrap();
+    let after = app.settings().expect("made").overview().lines();
+    assert!(after[2].starts_with(&before[2]), "{before:?} {after:?}");
     app.quit();
     app.end();
 }
@@ -3198,6 +3208,136 @@ fn pages_from_the_sidebar_shots() {
     app.end();
     std::env::remove_var("VANTA_DATA_DIR");
     let _ = std::fs::remove_dir_all(&data);
+}
+
+/// G1: maximised on a screen of 2560 x 1440 two thirds of the window were
+/// empty. What a page holds is beside each other there, from its start to
+/// its end where it has enough; in the window VANTA opens, under each
+/// other.
+#[test]
+fn a_page_uses_the_width_of_a_large_window() {
+    let _only = common::exclusive();
+    let _data = OwnData::new("width");
+    vanta::i18n::set_language("en");
+    let ui = Ui::new().unwrap();
+    ui.motion().force_reduced(Some(true));
+    let s = large(&ui, Direction::Ltr);
+    // A page's width, the room for it, and where its groups begin.
+    let look = |s: &SettingsWindow, i: usize| {
+        let frame = s.frame(i).unwrap();
+        s.view()
+            .with_tree(|t| {
+                let groups = t.absolute(frame.groups());
+                let room = t.absolute(frame.node()).w - 2.0 * 32.0;
+                let mut starts = Vec::new();
+                let mut all = vec![frame.groups()];
+                while let Some(n) = all.pop() {
+                    if matches!(t.kind(n), vanta_ui::layout::Kind::Columns(_)) {
+                        all.extend(t.children(n));
+                    } else if t.absolute(n).h > 0.0 {
+                        starts.push(t.absolute(n).x as i32);
+                    }
+                }
+                starts.sort_unstable();
+                starts.dedup();
+                (groups.w, room, starts.len())
+            })
+            .unwrap()
+    };
+    for (i, page) in pages::all().enumerate() {
+        s.choose(i).unwrap();
+        wait(&ui, 300);
+        let (wide, room, columns) = look(&s, i);
+        eprintln!("{}: {wide} of {room}, {columns} columns", page.title);
+        let whole = [
+            "Overview",
+            "Overlay",
+            "Island",
+            "Aesthetics",
+            "Capture",
+            "General",
+        ];
+        if whole.contains(&page.title) {
+            assert!(wide > room * 0.97, "{}: {wide} of {room}", page.title);
+            let right = if page.title == "Overview" { 1 } else { 3 };
+            assert_eq!(columns, right, "{}", page.title);
+        }
+    }
+    drop(s);
+    settle(&ui);
+    let s = SettingsWindow::at_scale(
+        &ui,
+        Theme::Dark,
+        Direction::Ltr,
+        Some(common::offscreen()),
+        Place::default(),
+        vanta::home::content(),
+        1.0,
+    )
+    .unwrap();
+    s.window().show(false);
+    for (i, page) in pages::all().enumerate() {
+        s.choose(i).unwrap();
+        wait(&ui, 300);
+        let (wide, room, columns) = look(&s, i);
+        assert_eq!(columns, 1, "{}", page.title);
+        assert!((wide - room).abs() <= 1.0, "{}: {wide} {room}", page.title);
+    }
+}
+
+/// Every page in a window as large as a screen of 2560 x 1440 at 100 %
+/// gives it (G1): pictures in `VANTA_SHOTS`. Run by hand: the pages read
+/// this PC.
+#[test]
+#[ignore = "writes pictures; run by hand"]
+fn pages_on_a_large_screen_shots() {
+    let dir = std::env::var("VANTA_SHOTS").expect("VANTA_SHOTS names a folder");
+    let _only = common::exclusive();
+    let _data = OwnData::new("large");
+    for (language, direction) in [("ar", Direction::Rtl), ("en", Direction::Ltr)] {
+        vanta::i18n::set_language(language);
+        let ui = Ui::new().unwrap();
+        ui.motion().force_reduced(Some(true));
+        let s = large(&ui, direction);
+        for (i, page) in pages::all().enumerate() {
+            s.choose(i).unwrap();
+            wait(&ui, 1500);
+            let image = common::capture(s.window().hwnd().unwrap(), true).unwrap();
+            let name = page.title.replace(' ', "-").to_lowercase();
+            std::fs::write(format!("{dir}/{i:02}-{name}-{language}.bmp"), image.bmp()).unwrap();
+        }
+    }
+    vanta::i18n::set_language("en");
+}
+
+/// The settings window with the app's pages, as wide as a screen of
+/// 2560 x 1440 makes it: on a smaller screen, drawn smaller.
+fn large(ui: &Rc<Ui>, direction: Direction) -> SettingsWindow {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SetWindowPos, SM_CXSCREEN, SWP_NOMOVE, SWP_NOZORDER,
+    };
+    // SAFETY: no memory is passed.
+    let scale = unsafe { GetSystemMetrics(SM_CXSCREEN) } as f32 / 2560.0;
+    let s = SettingsWindow::at_scale(
+        ui,
+        Theme::Dark,
+        direction,
+        Some(common::offscreen()),
+        Place::default(),
+        vanta::home::content(),
+        scale,
+    )
+    .unwrap();
+    let px = |v: f32| (v * scale) as i32;
+    // SAFETY: this thread's window.
+    unsafe {
+        let hwnd = s.window().hwnd().unwrap();
+        let how = SWP_NOMOVE | SWP_NOZORDER;
+        SetWindowPos(hwnd, None, 0, 0, px(2560.0), px(1392.0), how).unwrap();
+    }
+    s.window().show(false);
+    settle(ui);
+    s
 }
 
 /// The settings window on Overview, with [`page`]'s options, not shown.

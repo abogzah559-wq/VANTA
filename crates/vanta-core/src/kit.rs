@@ -1,9 +1,9 @@
 //! Kits (`04` S7): one choice that sets how VANTA's surfaces on the
 //! desktop look together: the bar's parts and layout, the clock, the
 //! weather, the theme behind the island, the overlay's template, VANTA's
-//! accent and the look of the apps' icons. VANTA has ten ([`builtin`]);
-//! more come from `.vantakit` files ([`from_file`]). Plain data: the app
-//! puts one on and follows it.
+//! accent and the look of the apps' icons. They are the user's own: made of
+//! what is on ([`Kit::of`]) and taken from `.vantakit` files
+//! ([`from_file`]). Plain data: the app puts one on and follows it.
 //!
 //! A kit changes how things look, never whether they show or where
 //! ([`Kit::put_on`]): the clock's and the weather's switches, the clock's
@@ -12,8 +12,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::bar_look::{self, Back, BarLook, Plate, Rgb};
-use crate::clock::{BarSide, Clock, DateForm, Face, Font, Hours, Weight};
+use crate::bar_look::{self, BarLook, Rgb};
+use crate::clock::{Clock, DateForm};
 use crate::overlay::Template;
 use crate::settings::Settings;
 use crate::weather::Weather;
@@ -42,11 +42,10 @@ pub enum Icons {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kit {
-    /// A built-in's name in lowercase; a file's name, as the app keeps it.
+    /// Its file's name, as the app keeps it.
     #[serde(skip)]
     pub id: String,
-    /// Its name and one line about it (a built-in's in English: the app
-    /// shows them in its language).
+    /// Its name and one line about it.
     pub name: String,
     pub about: String,
     /// The bar's parts; the user's sizes and behaviour are kept
@@ -227,123 +226,6 @@ fn cut(text: &str, most: usize) -> String {
         .to_owned()
 }
 
-/// A bar theme of S1.8 by id, over Windows' sizes.
-fn bar(id: &str) -> BarLook {
-    bar_look::theme(id, &BarLook::default()).unwrap_or_default()
-}
-
-/// The ten kits, in `04`'s order (`_dev/decisions.md` S7 kits: each is the
-/// bar theme, the island theme and 0.1.0's kit of its name where there
-/// is one).
-pub fn builtin() -> Vec<Kit> {
-    let kit = |name: &str, about: &str| Kit {
-        id: name.to_lowercase(),
-        name: name.to_owned(),
-        about: about.to_owned(),
-        ..Kit::default()
-    };
-    // 0.1.0's Modern and Mono faces.
-    let modern = Font::Installed("Segoe UI Variable Display".to_owned());
-    let mono = Font::Installed("Cascadia Mono".to_owned());
-    let green = [108, 229, 168];
-    vec![
-        Kit {
-            bar: bar("windows"),
-            ..kit("Windows", "Everything as Windows comes")
-        },
-        Kit {
-            bar: bar("midnight"),
-            icons: Icons::Dark,
-            ..kit("Obsidian", "Deep and dark, a violet accent")
-        },
-        Kit {
-            bar: bar("clear"),
-            clock: Clock {
-                face: Face::Thin,
-                font: modern.clone(),
-                ..Clock::default()
-            },
-            weather: Weather {
-                font: modern,
-                ..Weather::default()
-            },
-            icons: Icons::Clear,
-            ..kit("Clear", "Nothing but your desktop behind")
-        },
-        Kit {
-            bar: bar("frosted"),
-            clock: Clock {
-                face: Face::Line,
-                accent: Some([96, 205, 255]),
-                date: DateForm::Short,
-                ..Clock::default()
-            },
-            accent: Some([0x1F, 0xA6, 0xBF]),
-            icons: Icons::Smoked,
-            ..kit("Frost", "Frosted glass, a light blue line by the time")
-        },
-        Kit {
-            bar: bar("liquid"),
-            ..kit("Liquid", "Liquid glass along the bar")
-        },
-        Kit {
-            bar: bar("satin"),
-            ..kit("Satin", "Satin glass along the bar")
-        },
-        Kit {
-            bar: bar("smoked"),
-            icons: Icons::Smoked,
-            ..kit("Smoke", "Smoked glass along the bar")
-        },
-        Kit {
-            theme: Some("ember".to_owned()),
-            accent: Some([0xC7, 0x7F, 0x12]),
-            ..kit("Ember", "Embers behind the island, an amber accent")
-        },
-        Kit {
-            theme: Some("cobalt".to_owned()),
-            ..kit("Cobalt", "Cobalt blue behind the island")
-        },
-        Kit {
-            bar: BarLook {
-                back: Back::Colour,
-                back_colour: [10, 14, 12],
-                back_strength: Some(92),
-                line: false,
-                plate: Plate::Outline,
-                plate_border: 1,
-                plate_radius: 2,
-                plate_opacity: 55,
-                plate_colour: Some(green),
-                mark_colour: Some(green),
-                ..BarLook::default()
-            },
-            clock: Clock {
-                face: Face::Large,
-                font: mono.clone(),
-                weight: Weight::Regular,
-                hours: Hours::H24,
-                date: DateForm::Numbers,
-                time_colour: Some(green),
-                date_colour: Some(green),
-                bar: BarSide::Hidden,
-                ..Clock::default()
-            },
-            weather: Weather {
-                font: mono,
-                weight: Weight::Regular,
-                ..Weather::default()
-            },
-            accent: Some([0x2E, 0x9E, 0x62]),
-            icons: Icons::Tinted {
-                hue: 0.41,
-                strength: 0.85,
-            },
-            ..kit("Terminal", "Green on black, fixed-width figures")
-        },
-    ]
-}
-
 /// A `.vantakit` file.
 #[derive(Serialize, Deserialize)]
 struct File {
@@ -414,34 +296,51 @@ pub fn from_file(text: &str) -> Result<Kit, Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clock::{Corner, Place};
+    use crate::bar_look::{Back, Plate};
+    use crate::clock::{BarSide, Corner, Face, Font, Hours, Place, Weight};
     use crate::weather::Unit;
 
-    #[test]
-    fn there_are_the_ten_of_the_plan_in_its_order() {
-        let names: Vec<String> = builtin().into_iter().map(|k| k.name).collect();
-        assert_eq!(
-            names,
-            [
-                "Windows", "Obsidian", "Clear", "Frost", "Liquid", "Satin", "Smoke", "Ember",
-                "Cobalt", "Terminal"
-            ]
-        );
-        let ids: Vec<String> = builtin().into_iter().map(|k| k.id).collect();
-        assert_eq!(ids[1], "obsidian");
-        // No two look the same.
-        let kits = builtin();
-        let s = Settings::default();
-        for (i, a) in kits.iter().enumerate() {
-            for b in &kits[i + 1..] {
-                assert_ne!(
-                    Worn::of(&a.put_on(&s)),
-                    Worn::of(&b.put_on(&s)),
-                    "{} and {}",
-                    a.name,
-                    b.name
-                );
-            }
+    /// A kit that sets something of everything a kit has.
+    fn sample() -> Kit {
+        let green = [108, 229, 168];
+        let mono = Font::Installed("Cascadia Mono".to_owned());
+        Kit {
+            name: "Terminal".to_owned(),
+            about: "Green on black".to_owned(),
+            bar: BarLook {
+                back: Back::Colour,
+                back_colour: [10, 14, 12],
+                back_strength: Some(92),
+                line: false,
+                plate: Plate::Outline,
+                plate_border: 1,
+                plate_radius: 2,
+                plate_opacity: 55,
+                plate_colour: Some(green),
+                mark_colour: Some(green),
+                ..BarLook::default()
+            },
+            clock: Clock {
+                face: Face::Large,
+                font: mono.clone(),
+                weight: Weight::Regular,
+                hours: Hours::H24,
+                date: DateForm::Numbers,
+                time_colour: Some(green),
+                date_colour: Some(green),
+                bar: BarSide::Hidden,
+                ..Clock::default()
+            },
+            weather: Weather {
+                font: mono,
+                ..Weather::default()
+            },
+            accent: Some([0x2E, 0x9E, 0x62]),
+            icons: Icons::Tinted {
+                hue: 0.41,
+                strength: 0.85,
+            },
+            ..Kit::default()
         }
     }
 
@@ -457,7 +356,7 @@ mod tests {
         s.bar_look.icon = 32;
         s.bar_look.hide = bar_look::Hide::Smart;
         s.bar_layout = "custom".to_owned();
-        let terminal = builtin().pop().unwrap();
+        let terminal = sample();
         let on = terminal.put_on(&s);
         assert!(!on.clock.on);
         assert_eq!(
@@ -485,22 +384,14 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_kit_is_worn_by_new_settings() {
-        let windows = &builtin()[0];
-        assert!(windows.worn(&Settings::default()));
+    fn a_kit_that_sets_nothing_is_worn_by_new_settings() {
+        assert!(Kit::default().worn(&Settings::default()));
     }
 
     #[test]
     fn a_kit_travels_as_a_file() {
-        let frost = builtin().swap_remove(3);
-        let back = from_file(&to_file(&frost)).unwrap();
-        assert_eq!(
-            Kit {
-                id: frost.id.clone(),
-                ..back
-            },
-            frost
-        );
+        let kit = sample();
+        assert_eq!(from_file(&to_file(&kit)).unwrap(), kit);
     }
 
     /// A kit is made to be given away: it does not say where its maker is.
@@ -574,7 +465,7 @@ mod tests {
     #[test]
     fn what_is_on_becomes_a_kit_that_puts_it_back() {
         let mut s = Settings::default();
-        s = builtin()[6].put_on(&s);
+        s = sample().put_on(&s);
         s.clock.face = Face::Analog;
         let mine = Kit::of(&s, "Mine", "");
         assert!(mine.worn(&s));

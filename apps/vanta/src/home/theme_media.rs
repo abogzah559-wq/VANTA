@@ -435,17 +435,27 @@ mod tests {
         assert_eq!(read(&gone, &mut |_| true).err(), Some(Fault::Unread));
     }
 
-    /// VANTA's own video theme `id`: its loop.
+    /// The sample theme `id`.
+    fn sample(id: &str) -> crate::home::theme::Found {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/themes");
+        let file = dir.join(format!("{id}.vantatheme"));
+        let theme = crate::home::theme::read_pack(&file)
+            .unwrap()
+            .themes
+            .remove(0);
+        crate::home::theme::Found { file, theme }
+    }
+
+    /// Its loop.
     fn own_video(id: &str) -> Vec<u8> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/themes");
-        let f = std::fs::File::open(dir.join(format!("{id}.vantatheme"))).unwrap();
+        let found = sample(id);
+        let f = std::fs::File::open(&found.file).unwrap();
         let mut zip = zip::ZipArchive::new(f).unwrap();
-        let name = {
-            let pack = crate::home::theme::read_pack(&dir.join(format!("{id}.vantatheme")));
-            pack.unwrap().themes[0].media.file.clone()
-        };
         let mut bytes = Vec::new();
-        zip.by_name(&name).unwrap().read_to_end(&mut bytes).unwrap();
+        zip.by_name(&found.theme.media.file)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
         bytes
     }
 
@@ -479,10 +489,10 @@ mod tests {
             lighter += usize::from(*a > b.saturating_add(10));
         }
         assert!(lighter > 20, "{lighter} cells are lighter later on");
-        // And much as VANTA's own maker has it, which took the drawn
+        // And much as the samples' maker has it, which took the drawn
         // frames: the encoder leaves their dots softer and their edges
         // lighter.
-        let own = crate::home::theme::find("ember").unwrap();
+        let own = sample("ember");
         assert_eq!((t.grid.w, t.grid.h), (own.theme.grid.w, own.theme.grid.h));
         let mean =
             |values: &[u8]| values.iter().map(|&v| f32::from(v)).sum::<f32>() / values.len() as f32;

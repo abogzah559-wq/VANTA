@@ -2,7 +2,6 @@
 
 use crate::desktop_background::DesktopBackground;
 use crate::shortcut::Shortcuts;
-use crate::wallpaper_engine::{WeChoice, WeSlot};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -130,6 +129,22 @@ pub fn wants_dark(appearance: &str, windows_is_dark: bool) -> bool {
         "light" => false,
         "dark" => true,
         _ => windows_is_dark,
+    }
+}
+
+/// VANTA moves until it is told not to, whatever Windows' animation effects
+/// are.
+pub fn default_motion() -> String {
+    "on".to_string()
+}
+
+/// Whether every movement is a short fade: always, never, or (none) as
+/// Windows' animation effects say.
+pub fn reduced_motion(motion: &str) -> Option<bool> {
+    match motion {
+        "windows" => None,
+        "off" => Some(true),
+        _ => Some(false),
     }
 }
 
@@ -278,6 +293,10 @@ pub struct Settings {
     /// VANTA's own look: "auto" follows Windows, or always "light" or "dark".
     #[serde(default = "default_appearance")]
     pub appearance: String,
+    /// VANTA's own movement: "on" (default), "off" (short fades) or
+    /// "windows" (as Windows' animation effects are).
+    #[serde(default = "default_motion")]
+    pub motion: String,
     /// How large VANTA's own windows are drawn, 0.85 to 1.5 (1 = as Windows
     /// scales them).
     #[serde(default = "default_interface_scale")]
@@ -370,6 +389,10 @@ pub struct Settings {
     /// sound, and said yes (`06` M1): said once.
     #[serde(default)]
     pub microphone_told: bool,
+    /// The shortcuts that another program held when VANTA started, which the
+    /// user was told of: once for each, while it is held.
+    #[serde(default)]
+    pub shortcuts_told: Vec<String>,
     /// The microphone's page shows every stage as a module, not five
     /// sliders (`06` M5).
     #[serde(default)]
@@ -591,10 +614,20 @@ pub struct Settings {
     /// shows while Windows' taskbar settings show it and this is on.
     #[serde(default = "default_true")]
     pub bar_search: bool,
+    /// The bar shows a Start button.
+    #[serde(default = "default_true")]
+    pub bar_start: bool,
     #[serde(default = "default_true")]
     pub bar_task_view: bool,
     #[serde(default = "default_true")]
     pub bar_widgets: bool,
+    /// The bar's hidden icons stay behind an arrow, as Windows' taskbar has
+    /// them; off, every icon of the notification area stands on the bar.
+    #[serde(default)]
+    pub bar_tray_arrow: bool,
+    /// Those icons larger than Windows'.
+    #[serde(default)]
+    pub bar_tray_large: bool,
     /// How the bar arranges what it shows (`04` S1.7): "windows" (as
     /// Windows' taskbar), "centred" (one group in the middle), "split"
     /// (three islands) or "custom" (`bar_zones`).
@@ -890,15 +923,6 @@ pub struct Settings {
     /// and put back in a profile without one.
     #[serde(default)]
     pub desktop_background_before: Option<DesktopBackground>,
-    /// The active profile's Wallpaper Engine choice (#306); `None` = leave
-    /// it alone. Part of the profile's look.
-    #[serde(default)]
-    pub wallpaper_engine: Option<WeChoice>,
-    /// Wallpaper Engine's own wallpapers, kept the first time a profile
-    /// changed them and put back in a profile that leaves it alone
-    /// (`wallpaper_engine::step`).
-    #[serde(default)]
-    pub wallpaper_engine_before: Option<Vec<WeSlot>>,
 
     // ---- Legacy migration shims (schema version 0) --------------------------
     // These fields existed in older settings files as eight flat values.
@@ -1200,6 +1224,7 @@ impl Default for Settings {
             interface_scale: default_interface_scale(),
             ui_font: String::new(),
             digits: default_digits(),
+            motion: default_motion(),
             thresholds: default_thresholds(),
             alert_cooldown_secs: default_alert_cooldown_secs(),
             notifications: true,
@@ -1220,6 +1245,7 @@ impl Default for Settings {
             microphone_device: None,
             microphone_notify: true,
             microphone_told: false,
+            shortcuts_told: Vec::new(),
             microphone_studio: false,
             microphone_seen: String::new(),
             microphone_muted_alert: true,
@@ -1279,8 +1305,11 @@ impl Default for Settings {
             taskbar_style: default_taskbar_style(),
             vanta_bar: false,
             bar_search: true,
+            bar_start: true,
             bar_task_view: true,
             bar_widgets: true,
+            bar_tray_arrow: false,
+            bar_tray_large: false,
             bar_layout: default_bar_layout(),
             bar_zones: BarZones::default(),
             bar_floating: false,
@@ -1368,8 +1397,6 @@ impl Default for Settings {
             look_profile: None,
             desktop_background: None,
             desktop_background_before: None,
-            wallpaper_engine: None,
-            wallpaper_engine_before: None,
             warning_cpu_temp: None,
             critical_cpu_temp: None,
             warning_gpu_temp: None,
@@ -1464,8 +1491,7 @@ impl<'de> Deserialize<'de> for SpectrumColor {
 
 /// What a Control Center profile holds of the app's own settings: how the
 /// dashboard looks (floating or not, and the floating panels' size, #599),
-/// the overlay's content, the alert thresholds, the desktop background and
-/// what Wallpaper Engine does. A
+/// the overlay's content, the alert thresholds and the desktop background. A
 /// profile always holds all of them. Everything else (window layer,
 /// display profile, overlay placement, notifications, start-up, …) applies
 /// to the whole app and stays out of profiles.
@@ -1497,8 +1523,6 @@ pub struct ProfileLook {
     pub thresholds: HashMap<String, ComponentThresholds>,
     #[serde(default)]
     pub desktop_background: Option<DesktopBackground>,
-    #[serde(default)]
-    pub wallpaper_engine: Option<WeChoice>,
     /// Floating panels or the fixed dashboard (#599). `None` in a look
     /// saved before it was part of the profile: the mode is left as it is,
     /// so nobody's floating panels turn off at the first switch.

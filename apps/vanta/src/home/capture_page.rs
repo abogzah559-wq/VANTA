@@ -53,7 +53,7 @@ use super::capture_sources;
 use super::capture_test;
 use super::capture_video::{self, of_preset, preset, wanted, Pc};
 use super::options::Index;
-use super::page::Frame;
+use super::page::{columns, over_all, Frame};
 use super::pages;
 use super::parts;
 use super::settings::{Content, Making, Spot};
@@ -738,14 +738,14 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     capture_files::ask_again();
     let mut spots = Spots { page, frame, index };
 
-    let column = b.tree().add(
-        Kind::Stack(Stack::column().gap(space::CARD_GAP)),
+    let all = b.tree().add(
+        columns(space::CARD_GAP),
         Props {
             align: Some((Align::Stretch, Align::Start)),
             ..Props::default()
         },
     );
-    b.tree().append(frame.groups(), column);
+    b.tree().append(frame.groups(), all);
     let software = pc.as_ref().is_some_and(|p| p.has.is_empty());
     if software {
         let (height, fps) = SOFTWARE;
@@ -754,36 +754,37 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
             &[&height, &fps],
         );
         let banner = Banner::new(&cx, b.tree(), Tone::Warn, &text, None)?;
-        b.tree().append(column, banner.node());
+        over_all(b.tree(), banner.node());
+        b.tree().append(all, banner.node());
         b.still(banner);
     }
-    let running = Rc::new(running(b, column, usize::from(software))?);
+    let running = Rc::new(running(b, all, usize::from(software))?);
     running.show();
     RUNNING.with(|r| *r.borrow_mut() = Rc::downgrade(&running));
     b.keep(running);
-    heading(b, column, "Sources");
+    let column = part(b, all, "Sources");
     let sources = Rc::new(capture_sources::build(b, column, &mut spots)?);
     sources.show(&s)?;
     SOURCES.with(|s| *s.borrow_mut() = Rc::downgrade(&sources));
     b.keep(sources);
 
-    heading(b, column, "Quality");
+    let column = part(b, all, "Quality");
     let cards = cards(b, column, &mut spots)?;
     let plain = plain(b, column, &mut spots, pc.as_ref())?;
 
-    heading(b, column, "Audio");
+    let column = part(b, all, "Audio");
     let sound = Rc::new(capture_sound::build(b, column, &mut spots)?);
     sound.show(&s)?;
     SOUND.with(|s| *s.borrow_mut() = Rc::downgrade(&sound));
     b.keep(sound);
 
-    heading(b, column, "Instant replay");
+    let column = part(b, all, "Instant replay");
     let replay = Rc::new(capture_replay::build(b, column, &mut spots)?);
     replay.show(&s)?;
     REPLAY.with(|s| *s.borrow_mut() = Rc::downgrade(&replay));
     b.keep(replay);
 
-    heading(b, column, "Files");
+    let column = part(b, all, "Files");
     let files = Rc::new(capture_files::build(b, column, &mut spots)?);
     files.show(&s)?;
     FILES.with(|s| *s.borrow_mut() = Rc::downgrade(&files));
@@ -793,7 +794,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     SHOTS.with(|s| *s.borrow_mut() = Rc::downgrade(&shots));
     b.keep(shots);
 
-    heading(b, column, "Extras");
+    let column = part(b, all, "Extras");
     let control = Rc::new(capture_control::build(b, column, &mut spots)?);
     control.show(&s)?;
     CONTROL.with(|s| *s.borrow_mut() = Rc::downgrade(&control));
@@ -804,7 +805,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     OVER.with(|s| *s.borrow_mut() = Rc::downgrade(&over));
     b.keep(over);
 
-    heading(b, column, "Advanced");
+    let column = part(b, all, "Advanced");
     let codecs = codecs(pc.as_ref());
     let advanced = advanced(b, column, &mut spots, &codecs, pc.is_some())?;
     let controls = Rc::new(Controls {
@@ -830,6 +831,7 @@ fn running(b: &mut Builder, column: NodeId, at: usize) -> Result<Running> {
     let cx = Rc::clone(b.cx());
     let mut banner = |text| -> Result<Banner> {
         let banner = Banner::new(&cx, b.tree(), Tone::Info, tr(text), None)?;
+        over_all(b.tree(), banner.node());
         b.still(banner.clone());
         Ok(banner)
     };
@@ -845,12 +847,18 @@ fn running(b: &mut Builder, column: NodeId, at: usize) -> Result<Running> {
     })
 }
 
-/// The name of a part of the page, over it.
-pub(super) fn heading(b: &mut Builder, column: NodeId, name: &'static str) {
+/// A part of the page, in `all`: its name over what it holds.
+fn part(b: &mut Builder, all: NodeId, name: &'static str) -> NodeId {
     let cx = Rc::clone(b.cx());
+    let column = b.tree().add(
+        Kind::Stack(Stack::column().gap(space::CARD_GAP)),
+        Props::aligned(Align::Stretch, Align::Start),
+    );
+    b.tree().append(all, column);
     let heading = Label::new(&cx, b.tree(), tr(name), Style::TITLE, TEXT_PRIMARY).heading();
     b.tree().append(column, heading.node());
     b.still(heading);
+    column
 }
 
 /// The presets' cards, two to a row.

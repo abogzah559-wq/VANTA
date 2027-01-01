@@ -9,18 +9,18 @@
 mod common;
 #[path = "support/page_lab.rs"]
 mod page_lab;
+#[path = "support/samples.rs"]
+mod samples;
 
 use vanta::home::{island, island_page, keys, overlay, pages};
-use vanta::i18n::{tr, trf};
+use vanta::i18n::tr;
 use vanta_core::bar_look::Glass;
 use vanta_core::island::{Page, Size, Trigger, RADII};
 use vanta_core::overlay::{Metric, Overlay, Place, Template};
 use vanta_core::settings::Settings;
 use vanta_core::shortcut::{Action, Shortcut};
 use vanta_ui::clip;
-use vanta_ui::layout::Rect;
-use vanta_ui::widgets::{Access, Role, Widget};
-use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE};
+use vanta_ui::widgets::{Role, Widget};
 
 use page_lab::*;
 
@@ -28,84 +28,6 @@ use page_lab::*;
 /// them.
 fn open(what: &str, change: impl FnOnce(&mut Settings)) -> Lab {
     Lab::new(what, pages::island(), island_page::content(), change)
-}
-
-fn place_of(page: &str) -> String {
-    trf("Place of {}", &[&tr(page)])
-}
-
-/// The island's pages on the page from the top, by the places of their
-/// grips.
-fn listed(lab: &Lab) -> Vec<String> {
-    let mut grips: Vec<(Access, Rect)> = lab
-        .elements()
-        .into_iter()
-        .filter(|(a, _)| a.role == Role::SpinButton)
-        .collect();
-    grips.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
-    grips.into_iter().map(|(a, _)| a.name).collect()
-}
-
-#[test]
-fn the_pages_are_put_in_order_and_the_stage_shows_them() {
-    let _only = common::exclusive();
-    let lab = open("pages", |_| {});
-    let stage = island_page::stage().unwrap();
-    let shown = || lab.stored().island.shown();
-    assert_eq!(listed(&lab).len(), Page::ALL.len());
-    assert_eq!(stage.pages(), Page::ALL);
-    assert_eq!(stage.page(), Some(Page::NowPlaying), "the one it opens on");
-
-    // From the keyboard: the focus goes with the row.
-    lab.focus(lab.get(Role::SpinButton, &place_of("Now playing")).node);
-    lab.key(VK_DOWN);
-    assert_eq!(shown()[..2], [Page::Volume, Page::NowPlaying]);
-    assert_eq!(listed(&lab)[1], place_of("Now playing"));
-    assert_eq!(stage.pages(), shown());
-    lab.key(VK_END);
-    assert_eq!(shown().last(), Some(&Page::NowPlaying));
-
-    // Off: it keeps its place, the stage has no dot for it. On again: the
-    // stage turns to it.
-    lab.press(Role::Switch, "To-do", VK_SPACE);
-    assert!(!shown().contains(&Page::Todo) && !lab.is_on("To-do"));
-    assert_eq!(listed(&lab)[2], place_of("To-do"));
-    assert_eq!(stage.pages(), shown());
-    lab.key(VK_SPACE);
-    assert!(shown().contains(&Page::Todo));
-    assert_eq!(stage.page(), Some(Page::Todo));
-
-    // The page it opens on, one that is off among them.
-    lab.press(Role::Switch, "Devices", VK_SPACE);
-    lab.press(Role::ComboBox, "Page it opens on", VK_END);
-    let stored = lab.stored().island;
-    assert_eq!(stored.first, *Page::ALL.last().unwrap());
-    assert_eq!(stage.page(), Some(stored.first));
-    while lab.stored().island.first != Page::Devices {
-        lab.key(VK_UP);
-    }
-    assert!(lab.is_on("Devices"));
-    assert_eq!(stage.page(), Some(Page::Devices));
-}
-
-#[test]
-fn one_page_stays() {
-    let _only = common::exclusive();
-    let lab = open("one", |s| {
-        for page in Page::ALL {
-            s.island.set_on(page, page == Page::Mixer);
-        }
-    });
-    let of = |name: &str| lab.get(Role::Switch, name);
-    assert!(lab.is_on("App mixer") && !of("App mixer").enabled);
-    assert_eq!(
-        of("App mixer").description,
-        tr("The island shows one page at least.")
-    );
-    assert_eq!(island_page::stage().unwrap().pages(), [Page::Mixer]);
-    lab.press(Role::Switch, "System", VK_SPACE);
-    assert!(of("App mixer").enabled);
-    assert_eq!(of("App mixer").description, tr("Each app's own volume."));
 }
 
 #[test]
@@ -132,59 +54,6 @@ fn what_opens_it_and_how_it_looks_are_saved_and_the_stage_follows() {
     lab.press(Role::RadioButton, "28", VK_LEFT);
     assert_eq!(island().radius, RADII[RADII.len() - 2]);
     assert_eq!(stage.settings().island, island());
-
-    // The focus timer: its time on the stage once the slider settles.
-    lab.press(Role::Slider, "Focus", VK_RIGHT);
-    wait(&lab.ui, 600);
-    assert_eq!(island().focus.focus, 30);
-    assert_eq!(stage.page(), Some(Page::Focus));
-    lab.press(Role::Slider, "Break", VK_RIGHT);
-    wait(&lab.ui, 600);
-    assert_eq!(island().focus.rest, 10);
-    let says = lab.get(Role::Slider, "Break").value;
-    assert_eq!(says.as_deref(), Some("10 minutes"));
-}
-
-/// The focus timer's times are on two pages, the widgets panel's too: a
-/// change on one shows on the other.
-#[test]
-fn the_focus_timers_times_are_the_same_on_both_pages() {
-    let _only = common::exclusive();
-    let lab = Lab::new("times", pages::island(), vanta::home::content(), |_| {});
-    let minutes = |page: usize| {
-        lab.s.choose(page).unwrap();
-        lab.rest();
-        // The page before it leaves once it has faded.
-        let both = || {
-            lab.all(Role::Slider)
-                .iter()
-                .filter(|a| a.name == "Focus")
-                .count()
-                > 1
-        };
-        for _ in 0..100 {
-            if !both() {
-                break;
-            }
-            wait(&lab.ui, 50);
-        }
-        ["Focus", "Break"].map(|n| lab.get(Role::Slider, n).value.unwrap_or_default())
-    };
-    let change = |name: &str| {
-        lab.focus(lab.get(Role::Slider, name).node);
-        lab.key(VK_RIGHT);
-        wait(&lab.ui, 600);
-    };
-    assert_eq!(minutes(pages::island()), ["25 minutes", "5 minutes"]);
-    change("Break");
-    assert_eq!(minutes(pages::aesthetics()), ["25 min", "10 min"]);
-    let mut w = vanta::widgets::current();
-    w.on = true;
-    vanta::widgets::save(&w);
-    vanta::home::aesthetics_widgets::shown_again();
-    change("Focus");
-    assert_eq!(minutes(pages::island()), ["30 minutes", "10 minutes"]);
-    assert_eq!(lab.stored().island.focus.focus, 30);
 }
 
 /// A key changed on Shortcuts is the one the pages say from then on (they
@@ -252,7 +121,7 @@ fn the_panels_settings_button_opens_this_page() {
     island::settings().unwrap();
     lab.rest();
     assert_eq!(lab.s.place().page, pages::island());
-    assert!(lab.find(Role::Switch, "To-do").is_some());
+    assert!(lab.find(Role::Switch, "Opens in games").is_some());
 }
 
 /// Every page of the panel on the stage, joined to each edge and away from
@@ -303,58 +172,6 @@ fn every_page_is_whole_on_the_stage() {
     }
 }
 
-/// The Devices page's texts stand clear of the icons and the batteries
-/// beside them, in both directions (in Arabic the names were drawn over
-/// the icons).
-#[test]
-fn the_devices_names_stand_beside_their_icons() {
-    let _only = common::exclusive();
-    for language in ["en", "ar"] {
-        let run = move || {
-            let lab = open(&format!("devices-{language}"), |s| {
-                s.language = language.into();
-            });
-            let stage = island_page::stage().unwrap();
-            stage.turn_to(Page::Devices).unwrap();
-            settle(&lab.ui);
-            clip::watch(true);
-            lab.ui.surfaces().redraw_all().unwrap();
-            let drawn = clip::take();
-            clip::watch(false);
-            let rtl = language == "ar";
-            // From the start edge: where a text's ink begins and ends.
-            let span = |text: &str| {
-                let d = drawn
-                    .iter()
-                    .find(|d| d.text == text)
-                    .unwrap_or_else(|| panic!("{text} is not drawn"));
-                let (from, to) = (d.ink.x, d.ink.x + d.ink.w);
-                if rtl {
-                    (d.room.w - to, d.room.w - from, d.room.w)
-                } else {
-                    (from, to, d.room.w)
-                }
-            };
-            for name in ["Headset", "Mouse", "Keyboard"] {
-                // The icon is 16 wide, 8 from it.
-                let (from, to, w) = span(tr(name));
-                assert!((23.0..27.0).contains(&from), "{language} {name}: {from}");
-                assert!(to < w - 36.0 - 8.0 - 40.0, "{language} {name}: {to} of {w}");
-            }
-            for percent in [80, 45, 12].map(|n| trf("{}%", &[&n])) {
-                let (from, to, w) = span(&percent);
-                assert!(from > w - 36.0 - 1.0, "{language} {percent}: {from} of {w}");
-                assert!(
-                    (w - 3.0..=w + 1.0).contains(&to),
-                    "{language} {percent}: {to} of {w}"
-                );
-            }
-        };
-        // The next UI of a thread waits for the last one's queue.
-        std::thread::spawn(run).join().unwrap();
-    }
-}
-
 /// The page in both languages and themes, in `VANTA_SHOTS`'s folder:
 /// `cargo test -p vanta --test island_page island_page_shots --
 /// --ignored` (`VANTA_SHOTS_FEW`: two looks).
@@ -386,6 +203,7 @@ fn look_shots(dir: &str, language: &str, theme: &str) {
         s.language = language.into();
         s.appearance = theme.into();
         s.island_enabled = true;
+        samples::theme(&vanta_core::paths::data_dir().unwrap(), "ember");
     });
     let write = |name: &str| {
         settle(&lab.ui);
@@ -408,38 +226,22 @@ fn look_shots(dir: &str, language: &str, theme: &str) {
         settle(&lab.ui);
     };
     write("top");
-    to(Role::SpinButton, &place_of("Now playing"));
-    write("pages");
-    // One held between two others.
-    let grip = |name: &str| lab.get(Role::SpinButton, &place_of(name)).node;
-    let r = lab.rect(grip("Sound"));
-    let at = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    let row = lab.rect(grip("App mixer")).y - r.y;
-    lab.mouse(WM_LBUTTONDOWN, true, at);
-    lab.mouse(WM_MOUSEMOVE, true, (at.0, at.1 + row * 0.4));
-    lab.mouse(WM_MOUSEMOVE, true, (at.0, at.1 + row * 1.3));
-    write("drag");
-    lab.key(VK_ESCAPE);
-    lab.mouse(WM_LBUTTONUP, false, at);
     to(Role::RadioButton, tr("Pointing"));
     write("behaviour");
-    to(Role::Slider, tr("Focus"));
-    write("timer");
-    // The panel's pages, one after the other, each on another edge.
+    // The panel on each edge.
     scroll.scroll_to((0.0, 0.0), false);
     let stage = island_page::stage().unwrap();
     let mut s = lab.stored();
-    for (i, page) in Page::ALL.into_iter().enumerate() {
-        let (template, place) = [
-            (Template::Notch, Place::Top),
-            (Template::Island, Place::TopRight),
-            (Template::Bar, Place::Bottom),
-            (Template::Corner, Place::BottomLeft),
-        ][i % 4];
+    let edges = [
+        (Template::Notch, Place::Top),
+        (Template::Island, Place::TopRight),
+        (Template::Bar, Place::Bottom),
+        (Template::Corner, Place::BottomLeft),
+    ];
+    for (i, (template, place)) in edges.into_iter().enumerate() {
         s.overlay.template = template;
         s.overlay.place = place;
         stage.show(&s).unwrap();
-        stage.turn_to(page).unwrap();
         write(&format!("stage-{i}"));
     }
     // Its looks.
@@ -459,7 +261,6 @@ fn look_shots(dir: &str, language: &str, theme: &str) {
         s.island.radius = radius;
         s.themes.current = theme.map(str::to_owned);
         stage.show(&s).unwrap();
-        stage.turn_to(Page::ALL[i]).unwrap();
         write(&format!("look-{i}"));
     }
 }

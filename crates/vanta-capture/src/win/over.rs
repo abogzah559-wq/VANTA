@@ -1059,6 +1059,11 @@ mod tests {
                 eprintln!("this renderer has no ten bit video");
                 continue;
             };
+            // Black first: a new texture may hold what was left in memory.
+            let mut px = vec![64u16 << 6; (w * h) as usize];
+            px.resize((w * h * 3 / 2) as usize, 512 << 6);
+            // SAFETY: the pixels are exactly the texture's.
+            unsafe { c.UpdateSubresource(&t, 0, None, px.as_ptr().cast(), w * 2, 0) };
             let mut over = drawer(&d, &c);
             // One that has just begun: all of it is seen.
             over.hands = Some(Hands::still(Pressed {

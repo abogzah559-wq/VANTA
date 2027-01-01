@@ -45,6 +45,8 @@ pub mod bar_flight;
 #[cfg(windows)]
 pub mod bar_full;
 #[cfg(windows)]
+pub mod bar_ground;
+#[cfg(windows)]
 pub mod bar_hide;
 #[cfg(windows)]
 pub mod bar_layout;
@@ -203,7 +205,6 @@ pub mod tweaks;
 #[cfg(windows)]
 pub mod desktop;
 #[cfg(windows)]
-pub mod desktop_engine;
 #[cfg(windows)]
 pub mod typography;
 #[cfg(windows)]
@@ -505,6 +506,7 @@ mod run {
         // (`01` §9).
         crate::shell_mods::start_explorer();
         app.hold_shortcuts();
+        super::keys::tell(&app);
         if let Some(tray) = app.tray.borrow().as_ref() {
             crate::single_instance::listen_for_show(tray.poster());
             crate::single_instance::listen_for_quit(tray.closer());
@@ -777,10 +779,17 @@ mod run {
                 }
             }));
             if let Some(dir) = vanta_core::paths::data_dir() {
-                let s = vanta_core::settings::load_settings(&dir);
+                let mut s = vanta_core::settings::load_settings(&dir);
+                if super::theme::let_go(&mut s) {
+                    if let Err(e) = vanta_core::settings::persist_settings(&dir, &s) {
+                        crate::log::error("themes", &e);
+                    }
+                }
                 apply_typography(&ui, &s.ui_font, &s.digits)?;
                 ui.set_accent(s.accent_now().map(|c| super::bar_parts::colour(c, 1.0)));
                 ui.set_zoom(vanta_core::settings::interface_scale(s.interface_scale));
+                ui.motion()
+                    .force_reduced(vanta_core::settings::reduced_motion(&s.motion));
             }
             *self.ui.borrow_mut() = Some(Rc::clone(&ui));
             Self::follow_contrast(&ui)?;
@@ -1173,24 +1182,16 @@ mod run {
                 return;
             };
             let s = vanta_core::settings::load_settings(&dir);
-            if !self.hold(super::overlay::SHORTCUT, s.shortcuts.overlay) {
-                crate::log::info("the overlay's shortcut is held by another program");
-            }
-            if !self.hold(super::keys::SETTINGS, s.shortcuts.settings) {
-                crate::log::info("the settings window's shortcut is held by another program");
-            }
-            if !self.hold(super::extras::SHORTCUT, s.shortcuts.pin_on_top) {
-                crate::log::info("the keep-on-top shortcut is held by another program");
-            }
+            // What another program holds is said once all of them were tried
+            // ([`super::keys::tell`]).
+            self.hold(super::overlay::SHORTCUT, s.shortcuts.overlay);
+            self.hold(super::keys::SETTINGS, s.shortcuts.settings);
+            self.hold(super::extras::SHORTCUT, s.shortcuts.pin_on_top);
             for (action, id, _) in super::capture_host::KEYS {
-                if !self.hold(id, s.shortcuts.get(action)) {
-                    crate::log::info("a capture shortcut is held by another program");
-                }
+                self.hold(id, s.shortcuts.get(action));
             }
             for (action, id) in super::microphone_mute::KEYS {
-                if !self.hold(id, s.shortcuts.get(action)) {
-                    crate::log::info("a microphone shortcut is held by another program");
-                }
+                self.hold(id, s.shortcuts.get(action));
             }
             drop(s);
             super::widgets_panel::hold();

@@ -41,6 +41,7 @@ use super::bar_layout::{self, Layout, Part, Zone};
 use vanta_core::bar_look::{BarLook, Hide};
 use vanta_core::guard::Held;
 use vanta_shell::appbar::{AppBar, Edge, ABN_FULLSCREENAPP, ABN_POSCHANGED};
+use vanta_shell::grouping::{self, Pin};
 use vanta_shell::tasks::{Model, Watcher};
 use vanta_shell::{order, pins, taskbar};
 use vanta_ui::glass::{Backdrop, Plate};
@@ -56,7 +57,7 @@ use vanta_ui::ui::{Poster, Ui};
 use vanta_ui::view::{Build, View};
 use vanta_ui::widgets::choice::{Toggle, WeakToggle};
 use vanta_ui::widgets::Widget;
-use vanta_ui::Window;
+use vanta_ui::{WeakWindow, Window};
 use windows::core::{Interface, BOOL};
 use windows::Win32::Foundation::{LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -66,7 +67,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilterEx, RegisterWindowMessageW, MSGFLT_ALLOW, PBT_APMRESUMEAUTOMATIC,
-    WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEMOVE, WM_POWERBROADCAST,
+    WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE,
+    WM_POWERBROADCAST, WM_RBUTTONDOWN,
 };
 use windows::UI::Composition::SpriteVisual;
 use windows_numerics::{Vector2, Vector3};
@@ -104,13 +106,16 @@ const LATE_TASKBAR: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs
 /// (`REFRESH_DELAY_MS`).
 const DISPLAYS_DELAY: Duration = Duration::from_millis(120);
 
+/// By when an island that moves is where it goes ([`MOVE`]).
+const MOVED: Duration = Duration::from_millis(800);
+
 /// Windows 11's taskbar, DIPs: a bar's depth on a screen whose taskbar
 /// could not be measured.
 const DEPTH: f32 = 48.0;
 
 /// The pins the bar starts with, read on the bar's thread: VANTA's own,
-/// or Windows' (read this once: `true`).
-type Pins = Option<(Vec<String>, bool)>;
+/// or Windows' (read this once: `true`), and what is known of each.
+type Pins = Option<(Vec<String>, bool, Vec<Pin>)>;
 
 /// Where VANTA keeps the bar's pins.
 fn pins_file(dir: &std::path::Path) -> PathBuf {
@@ -126,6 +131,10 @@ enum Job {
     Give(Poster),
     /// Hide it again: Explorer showed it, or a new one (`04` S1.11).
     Again(Poster),
+    /// Put these icons of the notification area out on it, for the bar.
+    IconsOut(Poster, Vec<u64>),
+    /// And back where they were.
+    IconsBack,
 }
 
 /// One screen's bar.
@@ -133,7 +142,7 @@ struct Screen {
     window: Window,
     /// What it shows over its glass: the apps.
     view: View,
-    /// Its glass: one piece, or an island a zone (`Split`).
+    /// Its glass: one piece, or an island a zone.
     pieces: Vec<Piece>,
     /// Where they show now (tests).
     shown: Rc<RefCell<Vec<Rect>>>,
@@ -149,7 +158,7 @@ struct Piece {
     /// The theme behind it, when "also on the bar" is on (`04` S6).
     theme: Rc<super::theme::Backing>,
     line: SpriteVisual,
-    /// An island's glass and hairline (`Split`), which slide with what
+    /// An island's glass and hairline, which slide with what
     /// its zone holds; none for the one piece the window's size.
     slides: Option<(Animated, Animated)>,
     /// Where it was last placed; none while it shows nothing.
@@ -169,17 +178,21 @@ impl Drop for Screen {
     }
 }
 
-/// A bar's glass: one piece the size of its window, or (`Split`) an island
-/// round each zone that shows something; full width, the glass's edge lies
-/// past the screen's edge and the hairline runs along the inner side.
+/// A bar's glass: one piece the size of its window, or an island round each
+/// zone that shows something ([`Layout::islands`]), the window's only parts;
+/// full width, the glass's edge lies past the screen's edge and the
+/// hairline runs along the inner side.
 struct Glass {
     node: NodeId,
     pieces: Vec<Piece>,
-    /// Each zone's node and what it holds (`Split`'s islands).
+    /// Each zone's node and what it holds (the islands').
     zones: Vec<(NodeId, NodeId)>,
-    floating: bool,
-    top: bool,
+    layout: Layout,
     ui: Weak<Ui>,
+    window: WeakWindow,
+    /// Counts the times the islands moved: the window keeps where they
+    /// were until the last has ended.
+    moves: Rc<Cell<u32>>,
     scale: f32,
     /// Where the pieces show, as last placed.
     shown: Rc<RefCell<Vec<Rect>>>,
@@ -209,7 +222,12 @@ impl Widget for Glass {
                 .collect()
         };
         let px = 1.0 / self.scale;
-        *self.shown.borrow_mut() = frames.iter().flatten().copied().collect();
+        let was = self
+            .shown
+            .replace(frames.iter().flatten().copied().collect());
+        if !self.zones.is_empty() {
+            self.cut(&ui, whole, was)?;
+        }
         for (piece, frame) in self.pieces.iter().zip(frames) {
             let Some(r) = frame else {
                 piece.at.set(None);
@@ -229,25 +247,21 @@ impl Widget for Glass {
                 .filter(|&was| was != r)
                 .map(|_| MOVE);
             piece.plate.set_scale(&ui, self.scale)?;
-            let (x, y, w, h, line) = if self.floating {
+            let (x, y, w, h, line) = if !self.zones.is_empty() {
+                let (x, y, w, h) = self.layout.island((r.x, r.w), whole.w, r.h);
+                (x, r.y + y, w, h, 0.0)
+            } else if self.layout.floating {
                 (r.x, r.y, r.w, r.h, 0.0)
             } else {
-                // Past the window's sides and its long edges; an island's
-                // side inside the window keeps its edge.
-                let start = if r.x <= px { r.x - 1.0 } else { r.x };
-                let end = if r.x + r.w >= whole.w - px {
-                    r.x + r.w + 1.0
-                } else {
-                    r.x + r.w
-                };
-                (start, r.y - 1.0, end - start, r.h + 2.0, r.w)
+                // Past the window's sides and its long edges.
+                (r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0, r.w)
             };
             piece.plate.set_size(&ui, w, h)?;
             piece.theme.set_sizes(&[(w, h)])?;
             let (at, size) = (Vector3 { X: x, Y: y, Z: 0.0 }, Vector2 { X: w, Y: h });
             let line_at = Vector3 {
                 X: r.x,
-                Y: if self.top { r.y + r.h - px } else { r.y },
+                Y: if self.layout.top { r.y + r.h - px } else { r.y },
                 Z: 0.0,
             };
             let line_size = Vector2 { X: line, Y: px };
@@ -266,6 +280,49 @@ impl Widget for Glass {
             }
         }
         Ok(())
+    }
+}
+
+impl Glass {
+    /// The window is where its islands are, `was` where they were: between
+    /// them the pointer reaches what is under it. While they move it is in
+    /// both places.
+    fn cut(&self, ui: &Ui, whole: Rect, was: Vec<Rect>) -> windows::core::Result<()> {
+        let Some(window) = self.window.upgrade() else {
+            return Ok(());
+        };
+        let scale = self.scale;
+        let deep = (whole.h * scale).ceil() as i32;
+        let parts = move |frames: &[Rect]| -> Vec<RECT> {
+            let part = |r: &Rect| RECT {
+                left: (r.x * scale).floor() as i32,
+                top: 0,
+                right: ((r.x + r.w) * scale).ceil() as i32,
+                bottom: deep,
+            };
+            frames.iter().map(part).collect()
+        };
+        let now = parts(&self.shown.borrow());
+        let old = parts(&was);
+        if old == now || old.is_empty() {
+            if self.moves.get() == 0 {
+                window.show_parts(Some(now));
+            }
+            return Ok(());
+        }
+        let turn = self.moves.get() + 1;
+        self.moves.set(turn);
+        window.show_parts(Some([old, now].concat()));
+        let (moves, shown) = (Rc::clone(&self.moves), Rc::clone(&self.shown));
+        let window = self.window.clone();
+        ui.after(MOVED, move || {
+            if moves.get() == turn {
+                moves.set(0);
+                if let Some(window) = window.upgrade() {
+                    window.show_parts(Some(parts(&shown.borrow())));
+                }
+            }
+        })
     }
 }
 
@@ -351,7 +408,7 @@ fn bar_theme(look: &BarLook, themed: bool) -> Theme {
     if themed {
         Theme::Dark
     } else {
-        super::bar_parts::theme(look, system_theme())
+        super::bar_parts::theme(look, system_theme(), super::bar_ground::under(look))
     }
 }
 
@@ -594,6 +651,27 @@ enum Take {
     NoGuard,
 }
 
+/// Windows' taskbar puts out the icons `ids`, which it keeps behind its
+/// arrow, for the bar to show them; none: those put out go back.
+pub(super) fn show_icons(ids: Option<Vec<u64>>) {
+    STATE.with(|s| {
+        // Told while the bars change: the next word of the tray asks again.
+        let Ok(mut s) = s.try_borrow_mut() else {
+            return;
+        };
+        let Some(poster) = s.ui.as_ref().and_then(|ui| ui.poster().ok()) else {
+            return;
+        };
+        if s.taken {
+            let job = match ids {
+                Some(ids) => Job::IconsOut(poster, ids),
+                None => Job::IconsBack,
+            };
+            send(&mut s, job);
+        }
+    });
+}
+
 /// Tries until the taskbar is hidden, for as long as what is missing may
 /// still come and `wait` (between two tries) says to go on.
 fn take_patiently(mut take: impl FnMut() -> Take, mut wait: impl FnMut() -> bool) -> bool {
@@ -652,12 +730,12 @@ fn run(job: Job) {
             // S1.3: read once, then VANTA's).
             let pins: Pins = taken
                 .then(|| {
-                    order::load(&pins_file(&dir))
+                    let _com = super::overview::icons::Com::new();
+                    let (pins, fresh) = order::load(&pins_file(&dir))
                         .map(|p| (p, false))
-                        .or_else(|| {
-                            let _com = super::overview::icons::Com::new();
-                            pins::taskbar_pins_if_readable().map(|p| (p, true))
-                        })
+                        .or_else(|| pins::taskbar_pins_if_readable().map(|p| (p, true)))?;
+                    let known = grouping::read(&pins);
+                    Some((pins, fresh, known))
                 })
                 .flatten();
             if !taken {
@@ -678,6 +756,16 @@ fn run(job: Job) {
         Job::Again(poster) => {
             let taken = !ENDING.load(Ordering::Relaxed) && taskbar::take_over(&dir);
             poster.post(move || retaken(taken));
+        }
+        Job::IconsOut(poster, ids) => {
+            // Given back meanwhile: they are not wanted out any more.
+            if WANTED.load(Ordering::Relaxed) && !ENDING.load(Ordering::Relaxed) {
+                let out = taskbar::icons_out(&dir, &ids);
+                poster.post(move || super::bar_system::icons_out(out));
+            }
+        }
+        Job::IconsBack => {
+            taskbar::icons_back(&dir);
         }
         Job::Give(poster) => {
             let back = taskbar::give_back(&dir);
@@ -740,10 +828,11 @@ fn told(taken: bool, asked: Option<u64>, at: Instant, pins: Pins) {
     let Some((ui, places)) = wanted else {
         return;
     };
-    let (pins, fresh) = pins.unwrap_or_default();
+    let (pins, fresh, known) = pins.unwrap_or_default();
     super::bar_apps::start(
         data_dir().map(|d| pins_file(&d)),
         pins,
+        known,
         fresh,
         ui.poster().ok(),
     );
@@ -962,6 +1051,7 @@ fn make(ui: &Rc<Ui>, places: &[Place]) -> bool {
                 s.screens = screens;
                 s.again.unmade = 0;
             });
+            follow_ground(ui);
             return true;
         }
         // Unplugged, or not awake yet: nobody sees a taskbar either.
@@ -1062,7 +1152,7 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
         window.set_title(crate::i18n::tr("VANTA bar"))?;
         window.use_host_backdrop();
         let corner = layout.corner(deep as f32 / window.scale());
-        let pieces = (0..if layout.split() { Zone::ALL.len() } else { 1 })
+        let pieces = (0..if layout.islands() { Zone::ALL.len() } else { 1 })
             .map(|_| {
                 // Frosted: Windows 11's taskbar is acrylic (`02` §3's
                 // materials).
@@ -1086,7 +1176,7 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
                     super::theme::dimmest(),
                     themed,
                 )?;
-                dress(ui, &plate, &look, backing.shows())?;
+                dress(ui, &plate, &look, backing.shows(), layout.islands())?;
                 window.root().Children()?.InsertAtTop(plate.visual())?;
                 // Along its inner side a hairline, as Windows 11's taskbar
                 // has and as the app's own (the sidebar's edge): one
@@ -1095,9 +1185,9 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
                 // light one.
                 let line = ui.compositor().CreateSpriteVisual()?;
                 hairline(ui, &line, theme)?;
-                line.SetIsVisible(look.line)?;
+                line.SetIsVisible(super::bar_parts::line_shown(&look))?;
                 window.root().Children()?.InsertAtTop(&line)?;
-                let slides = if layout.split() {
+                let slides = if layout.islands() {
                     plate.follow_size(ui)?;
                     Some((
                         Animated::new(ui.motion(), &plate.visual().cast()?)?,
@@ -1176,6 +1266,10 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
                         depth,
                         super::bar_parts::Metrics::of(&super::bar_parts::current()).plate,
                     );
+                    // Whole pixels: what the zone holds ends where it does.
+                    let scale = cx.scale;
+                    let whole = |v: f32| (v * scale).round() / scale;
+                    let (start, end) = (whole(start), whole(end));
                     let holder = b.tree().add(
                         vanta_ui::layout::Kind::Padding(Insets {
                             start,
@@ -1270,10 +1364,15 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
                 b.still(Glass {
                     node: glass,
                     pieces: pieces.clone(),
-                    zones: if layout.split() { holders } else { Vec::new() },
-                    floating: layout.floating,
-                    top: layout.top,
+                    zones: if layout.islands() {
+                        holders
+                    } else {
+                        Vec::new()
+                    },
+                    layout,
                     ui: Weak::clone(&ui),
+                    window: window.downgrade(),
+                    moves: Rc::default(),
                     scale,
                     shown: Rc::clone(&shown),
                 });
@@ -1373,6 +1472,13 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
                 h.pointer_out();
             }
         });
+        for down in [WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN] {
+            let bar = window.hwnd().map_or(0, |h| h.0 as isize);
+            window.on_message(down, move |_, at| {
+                let (x, y) = (at as i16, (at >> 16) as i16);
+                super::bar_system::pressed(bar, down == WM_LBUTTONDOWN, (x.into(), y.into()));
+            });
+        }
         // What Windows changes under it (`04` S1.11), told to every
         // window of the desktop: each bar's notice is one.
         if restarted != 0 {
@@ -1429,9 +1535,17 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
 /// not and the layers over it.
 /// `plate` as `look` has it; over a theme its glass and its layers give
 /// way to the theme.
-fn dress(ui: &Ui, plate: &Plate, look: &BarLook, themed: bool) -> windows::core::Result<()> {
+fn dress(
+    ui: &Ui,
+    plate: &Plate,
+    look: &BarLook,
+    themed: bool,
+    island: bool,
+) -> windows::core::Result<()> {
     plate.set_material(ui, super::bar_parts::material(look))?;
+    plate.show_edge(ui, look.outline)?;
     plate.show_glass(ui, super::bar_parts::glass_shown(look) && !themed)?;
+    plate.show_shadow(super::bar_parts::shadow_shown(look, island) || themed && !island)?;
     let rtl = super::direction() == vanta_ui::layout::Direction::Rtl;
     let layers = if themed {
         Vec::new()
@@ -1461,6 +1575,19 @@ pub fn look_changed() {
         if worn(&ui) != before {
             restyle();
         }
+        follow_ground(&ui);
+    }
+}
+
+/// A bar the wallpaper shows through follows it: read again when it is
+/// another.
+fn follow_ground(ui: &Ui) {
+    let look = super::bar_parts::current();
+    match ui.poster() {
+        Ok(poster) => super::bar_ground::follow(&look, at_top(), move || {
+            poster.post(restyle);
+        }),
+        Err(e) => crate::log::error("bar", &e),
     }
 }
 
@@ -1504,6 +1631,7 @@ pub fn restyle() {
         .iter()
         .any(|(_, pieces)| pieces.iter().any(|p| p.theme.shows()));
     THEMED.with(|t| t.set(themed));
+    let islands = STATE.with(|s| s.borrow().layout.islands());
     let theme = bar_theme(&look, themed);
     // The minimise effect as the look has it now (`04` S1.9).
     let model = STATE.with(|s| s.borrow().tasks.as_ref().map(Watcher::model));
@@ -1518,8 +1646,8 @@ pub fn restyle() {
             .and_then(|()| {
                 pieces.iter().try_for_each(|p| {
                     p.plate.set_theme(&ui, theme)?;
-                    dress(&ui, &p.plate, &look, p.theme.shows())?;
-                    p.line.SetIsVisible(look.line)?;
+                    dress(&ui, &p.plate, &look, p.theme.shows(), islands)?;
+                    p.line.SetIsVisible(super::bar_parts::line_shown(&look))?;
                     hairline(&ui, &p.line, theme)
                 })
             });
@@ -1547,7 +1675,7 @@ pub fn relook() {
     if new.height != old.height
         || new.icon != old.icon
         || new.gap != old.gap
-        || new.magnify != old.magnify
+        || super::bar_magnify::Band::of(&new) != super::bar_magnify::Band::of(&old)
         || new.hide != old.hide
     {
         let Some(ui) = STATE.with(|s| s.borrow().ui.clone()) else {
@@ -1558,6 +1686,9 @@ pub fn relook() {
         drop(gone);
         make(&ui, &places);
         return;
+    }
+    if let Some(ui) = STATE.with(|s| s.borrow().ui.clone()) {
+        follow_ground(&ui);
     }
     restyle();
 }
@@ -1844,7 +1975,7 @@ pub fn relayout() {
     };
     if new.floating != old.floating
         || new.top != old.top
-        || new.split() != old.split()
+        || new.islands() != old.islands()
         || new.corner != old.corner
         || new.margin != old.margin
     {

@@ -32,7 +32,7 @@ use windows::core::Result;
 
 use super::alert_watch;
 use super::options::Index;
-use super::page::Frame;
+use super::page::{columns, Frame};
 use super::pages;
 use super::settings::{Content, Making, Spot};
 use crate::i18n::{arabic, tr, trf};
@@ -349,7 +349,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     let greys = Rc::new(Greys::default());
     greys.flags.set(Flags::of(&s));
     let column = b.tree().add(
-        Layout::Stack(Stack::column().gap(space::SCALE[6])),
+        columns(space::SCALE[6]),
         Props {
             align: Some((Align::Stretch, Align::Start)),
             ..Props::default()

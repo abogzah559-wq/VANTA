@@ -31,8 +31,6 @@
 //!   its artwork, timeline and seeking, and the player's buttons (Muelle's
 //!   `apps/dock`).
 //! - [`names`]: apps' readable names.
-//! - [`accessories`]: the Bluetooth accessories connected and their batteries,
-//!   where Windows exposes them (`04` S4; Muelle 0.1.34's, MIT).
 //! - [`audio`]: the default output's and input's volume, mute and device,
 //!   and each app's volume (`04` S4; Lucent 2.1.5's, MIT).
 //! - [`quiet`]: Windows' do not disturb, read and set (`04` S4).
@@ -47,7 +45,6 @@ pub(crate) fn log(what: &str) {
     }
 }
 
-pub mod accessories;
 #[cfg(windows)]
 pub mod appbar;
 pub mod attention;
@@ -60,6 +57,7 @@ mod command_line;
 mod control_panel;
 #[cfg(windows)]
 pub mod flyouts;
+pub mod grouping;
 #[cfg(windows)]
 pub mod icon_cache;
 #[cfg(windows)]

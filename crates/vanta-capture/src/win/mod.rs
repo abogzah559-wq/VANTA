@@ -12,6 +12,7 @@ mod hands;
 #[cfg(feature = "game-hook")]
 pub mod inside;
 mod over;
+mod prove;
 mod samples;
 pub mod screens;
 #[cfg(test)]
@@ -84,6 +85,8 @@ fn awake_100ns() -> i64 {
 /// paused or asleep taken out, so what was captured before a pause and after it join
 /// with no hole in a clip; and as fast as the sound card counts, so that
 /// video and sound stay together for hours.
+pub use prove::prove;
+
 pub mod clock {
     use super::{awake_100ns, qpc_100ns};
     use crate::pace::{Awake, Course};

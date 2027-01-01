@@ -8,8 +8,8 @@
 //! It reads once a second while it is seen ([`Overview::set_watching`]:
 //! the window shown, not minimized, the page chosen) and not at all
 //! otherwise (`01` §5). Its figures change in place (`02` §5: live numbers
-//! do not animate). A sparkline starts again when the readings start
-//! again: a pause leaves no line across it.
+//! do not animate). A sparkline keeps its last minute while VANTA runs:
+//! the page opens with it, and it goes on with the next reading.
 //!
 //! What VANTA is doing comes from the features themselves
 //! ([`provide`]). One that does not exist yet is absent from the page
@@ -51,6 +51,9 @@ const ROW: f32 = 32.0;
 const FULL: f64 = 0.9;
 /// A tile's figure: large, its digits all one width (`02` §2).
 const FIGURE: Style = Style::DISPLAY.number();
+
+/// The figure of what has none.
+const NONE: &str = "—";
 
 const GIB: f64 = 1_073_741_824.0;
 const MIB: f64 = 1_048_576.0;
@@ -145,9 +148,8 @@ pub fn windows_name(system: &sensors::System) -> String {
     name
 }
 
-/// Each tile's figure and the line under it: numbers or words, never
-/// dashes, as 0.1.0's tiles (a share not read yet is 0%, a card without
-/// counters is idle, no game is "FPS" alone).
+/// Each tile's figure and the line under it: a share not read yet is 0%, a
+/// card without counters is idle, and with no game there is no frame rate.
 pub fn tiles(r: &Reading) -> [(String, String); 4] {
     let idle = || tr("Idle").to_owned();
     let cpu = (percent(r.cpu.unwrap_or(0.0)), r.system.processor.clone());
@@ -165,9 +167,9 @@ pub fn tiles(r: &Reading) -> [(String, String); 4] {
     );
     let game = match &r.game {
         Game::Playing { name, fps, .. } => (trf("{} FPS", &[&fps.round()]), name.clone()),
-        Game::None => (tr("FPS").to_owned(), tr("No game running").to_owned()),
+        Game::None => (NONE.to_owned(), tr("No game running").to_owned()),
         Game::Unknown => (
-            tr("FPS").to_owned(),
+            NONE.to_owned(),
             tr("The VANTA FPS service is not running").to_owned(),
         ),
     };
@@ -226,6 +228,9 @@ thread_local! {
     /// The pages that read: a reading posted to the UI thread finds its
     /// page by its number.
     static LIVE: RefCell<Vec<(u64, Weak<Inner>)>> = RefCell::default();
+    /// What the sparklines show: kept when the window closes, and its page
+    /// with it.
+    static KEPT: RefCell<History> = RefCell::default();
 }
 
 /// `feature` fills `slot` on pages made from now on.
@@ -319,7 +324,6 @@ struct Inner {
     id: u64,
     watch: RefCell<Option<Watch>>,
     latest: RefCell<Option<Reading>>,
-    history: RefCell<History>,
     readings: Cell<u64>,
     /// Programs' icons, by program and size in pixels; none when it has
     /// none.
@@ -412,7 +416,6 @@ impl Overview {
             id,
             watch: RefCell::default(),
             latest: RefCell::default(),
-            history: RefCell::default(),
             readings: Cell::new(0),
             icons: RefCell::default(),
             asked: RefCell::default(),
@@ -436,8 +439,7 @@ impl Overview {
         *self.0.rebuild.borrow_mut() = Some(Rc::new(f));
     }
 
-    /// It reads while `on` (see the module); a new start clears the
-    /// sparklines.
+    /// It reads while `on` (see the module).
     pub fn set_watching(&self, on: bool) {
         if on == self.watching() {
             return;
@@ -455,7 +457,6 @@ impl Overview {
         else {
             return;
         };
-        *self.0.history.borrow_mut() = History::default();
         let id = self.0.id;
         let watch = sensors::watch(move |r| {
             let r = r.clone();
@@ -482,6 +483,16 @@ impl Overview {
             .borrow()
             .as_ref()
             .map(|s| s.tiles.iter().map(|t| t.figure.text()).collect())
+            .unwrap_or_default()
+    }
+
+    /// What each tile's sparkline shows, oldest first.
+    pub fn lines(&self) -> Vec<Vec<f64>> {
+        self.0
+            .shown
+            .borrow()
+            .as_ref()
+            .map(|s| s.tiles.iter().map(|t| t.line.values()).collect())
             .unwrap_or_default()
     }
 
@@ -745,7 +756,7 @@ impl Overview {
                     .zip(&r.drives)
                     .any(|(a, b)| a.letter != b.letter)
         });
-        self.0.history.borrow_mut().add(&r);
+        KEPT.with_borrow_mut(|h| h.add(&r));
         self.0.readings.set(self.0.readings.get() + 1);
         *self.0.latest.borrow_mut() = Some(r);
         if drives_changed {
@@ -774,17 +785,19 @@ impl Overview {
             }
             st.say()?;
         }
+        let lines = KEPT.with_borrow(History::lines);
+        for (tile, values) in s.tiles.iter().zip(&lines) {
+            if tile.line.values() != *values {
+                tile.line.set_values(values)?;
+            }
+        }
         let latest = self.0.latest.borrow();
         let Some(r) = latest.as_ref() else {
             return Ok(());
         };
-        let lines = self.0.history.borrow().lines();
-        for ((tile, (figure, caption)), values) in s.tiles.iter().zip(tiles(r)).zip(&lines) {
+        for (tile, (figure, caption)) in s.tiles.iter().zip(tiles(r)) {
             tile.figure.set_text(&figure)?;
             tile.caption.set_text(&caption)?;
-            if tile.line.values() != *values {
-                tile.line.set_values(values)?;
-            }
             tile.line.set_description(&figure);
         }
         let px = icon_pixels(&s.cx);
@@ -1213,13 +1226,10 @@ mod tests {
         assert_eq!(
             t[3],
             (
-                "FPS".to_owned(),
+                "—".to_owned(),
                 "The VANTA FPS service is not running".to_owned()
             )
         );
-        for (figure, _) in &t {
-            assert!(!figure.contains('-') && !figure.contains('—'), "{figure}");
-        }
         let r = Reading {
             game: Game::playing("Heaven", 143.6),
             ..r

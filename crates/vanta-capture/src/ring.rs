@@ -17,6 +17,10 @@ use std::sync::Arc;
 /// A second, 100 ns units.
 const SECOND: i64 = 10_000_000;
 
+/// Two key frames are never so far apart: where there was no picture for so
+/// long, a clip begins after that.
+const FAR: i64 = 10 * SECOND;
+
 /// How long a piece of sound is at most: an AAC frame at 48 kHz.
 const PIECE: i64 = 213_334;
 
@@ -404,7 +408,8 @@ impl Ring {
 
     /// What a clip of the last `secs` seconds (at most the replay's
     /// length) is made of, starting at the key frame just before that
-    /// point. Taken quickly: the clip is written from it afterwards
+    /// point, or the first one after it where that one is far back. Taken
+    /// quickly: the clip is written from it afterwards
     /// without holding up the capture.
     pub fn snapshot(&mut self, secs: u32) -> io::Result<Snapshot> {
         let want = (i64::from(secs) * 10_000_000).min(self.keep);
@@ -415,6 +420,10 @@ impl Ring {
             for (ei, e) in seg.index.iter().enumerate() {
                 if e.kind == KEY {
                     if e.time > from {
+                        let before = self.segments[start.0].index.get(start.1);
+                        if before.is_some_and(|b| from - b.time > FAR) {
+                            start = (si, ei);
+                        }
                         break 'find;
                     }
                     start = (si, ei);
@@ -550,6 +559,33 @@ mod tests {
                 let first = all[0].time - sound[0];
                 assert!((0..LONG).contains(&first), "{sooner}, {secs}: {first}");
                 assert!(sound.windows(2).all(|w| w[1] - w[0] == LONG));
+            }
+        }
+    }
+
+    /// Nothing came for a while: none of that is in a clip that begins in it.
+    #[test]
+    fn a_clip_is_no_longer_than_asked_for_with_a_hole_before_it() {
+        for dir in [
+            None,
+            Some(std::env::temp_dir().join(format!("ring-hole-{}", std::process::id()))),
+        ] {
+            let mut ring = Ring::new(dir.as_deref(), 300).unwrap();
+            // A minute and a half, six minutes of nothing, a minute.
+            let times = (0..90 * 30).chain(450 * 30..510 * 30);
+            for n in times {
+                let key = n % 60 == 0;
+                let t = n * SECOND / 30;
+                ring.push(Kind::Video { key }, t, &frame(key)).unwrap();
+            }
+            for (secs, long) in [(300, 60), (600, 60), (30, 30), (59, 60)] {
+                let clip = ring.snapshot(secs).unwrap();
+                let times: Vec<i64> = (clip.parts.iter())
+                    .flat_map(|(_, entries)| entries.iter().map(|e| e.time))
+                    .collect();
+                let was = (times[times.len() - 1] - times[0]) as f64 / SECOND as f64;
+                let more = was - f64::from(long);
+                assert!((-0.1..=2.0).contains(&more), "{secs}: {was}");
             }
         }
     }
@@ -697,8 +733,9 @@ mod tests {
         /// every segment starts on a key frame, the ring never reaches
         /// further back than its window plus the segments being filled,
         /// a limited ring stays under its limit, and a clip of any length
-        /// starts on the last key frame at or before the point asked for
-        /// and runs to the newest packet.
+        /// starts on the last key frame at or before the point asked for,
+        /// or on the first one after it where that one is far back, and
+        /// runs to the newest packet.
         #[test]
         fn the_ring_keeps_its_window_and_a_clip_starts_on_a_key_frame(
             keep_secs in 5u32..90,
@@ -748,12 +785,15 @@ mod tests {
             proptest::prop_assert!(first.kind == KEY, "a clip starts on a key frame");
             let from = newest - (i64::from(clip_secs) * 10_000_000).min(keep);
             // The last key frame still kept at or before the point asked
-            // for, or the oldest one kept when the clip asks for more.
-            let wanted = key_times
+            // for, or the oldest one kept when the clip asks for more; not
+            // one far back while another comes after that point.
+            let before = key_times
                 .iter()
                 .copied()
                 .rfind(|t| *t >= front && *t <= from)
                 .unwrap_or(front);
+            let after = key_times.iter().copied().find(|t| *t > from);
+            let wanted = after.filter(|_| from - before > FAR).unwrap_or(before);
             proptest::prop_assert_eq!(first.time, wanted);
             proptest::prop_assert_eq!(entries.last().map(|e| e.time), Some(newest));
             // Each in its own order, none twice.

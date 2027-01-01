@@ -16,14 +16,12 @@ use std::time::Duration;
 
 use vanta::home::clean_desktop::{self, Gave, Now};
 use vanta::home::desktop::{self, Given};
-use vanta::home::desktop_engine;
 use vanta::home::pages;
 use vanta::home::settings::{Place, SettingsWindow};
 use vanta::i18n::tr;
 use vanta_core::desktop::{Facts, Source};
 use vanta_core::desktop_background::{DesktopBackground, Fit, Screen, ScreenPicture};
 use vanta_core::ledger::{Album, Value};
-use vanta_core::wallpaper_engine::Wallpaper;
 use vanta_ui::clip;
 use vanta_ui::layout::{Direction, NodeId};
 use vanta_ui::tokens::Theme;
@@ -100,8 +98,6 @@ impl Lab {
             ..Given::default()
         };
         desktop::use_windows(Some(given.clone()));
-        // No Wallpaper Engine library of this PC's.
-        desktop_engine::use_library(Some((Vec::new(), false)));
         clean_desktop::use_windows(Some(Now {
             icons: true,
             arrows: true,
@@ -132,7 +128,6 @@ impl Lab {
 impl Drop for Lab {
     fn drop(&mut self) {
         desktop::use_windows(None);
-        desktop_engine::use_library(None);
         clean_desktop::use_windows(None);
         match self.before.take() {
             Some(v) => std::env::set_var("VANTA_DATA_DIR", v),
@@ -298,10 +293,9 @@ fn press(ui: &Rc<Ui>, s: &SettingsWindow, role: Role, name: &str, vk: u16) {
     done(ui);
 }
 
-/// The source "Video": one up from the last, Wallpaper Engine.
+/// The source "Video": the last.
 fn to_video(ui: &Rc<Ui>, s: &SettingsWindow, name: &str) {
     press(ui, s, Role::ComboBox, name, VK_END);
-    press(ui, s, Role::ComboBox, name, VK_UP);
 }
 
 const VK_DOWN: u16 = 0x28;
@@ -667,13 +661,7 @@ fn the_rows_follow_the_screen_picked() {
         fit: Fit::Custom,
         ..one_each(&lab.red, &lab.blue)
     });
-    let (night, neon) = (
-        paper(&lab, "1", "Night Sea", "scene", &[]),
-        paper(&lab, "2", "Neon City", "scene", &[]),
-    );
-    st.desktop.engine = Some(one_each(&night.file, &neon.file));
     vanta_core::settings::persist_settings(&lab.dir, &st).unwrap();
-    desktop_engine::use_library(Some((vec![night, neon], true)));
     let ui = Ui::new().unwrap();
     let s = page(&ui, Direction::Ltr, 1.0);
     press(&ui, &s, Role::ComboBox, "Screen", VK_DOWN);
@@ -683,17 +671,6 @@ fn the_rows_follow_the_screen_picked() {
     let (left, right) = (bg.view_for(LEFT), bg.view_for(RIGHT));
     assert_eq!((right.zoom, right.y), (4.0, -1.0), "the screen picked");
     assert_eq!((left.zoom, left.y), (1.0, 0.0), "the other as it was");
-    s.window().close();
-
-    // Wallpaper Engine's: the wallpaper chosen is that screen's.
-    let mut st = lab.saved();
-    st.desktop.source = Some(Source::WallpaperEngine);
-    vanta_core::settings::persist_settings(&lab.dir, &st).unwrap();
-    lab.give(|_| {});
-    let s = page(&ui, Direction::Ltr, 1.0);
-    press(&ui, &s, Role::ComboBox, "Screen", VK_DOWN);
-    click(&ui, &s, Role::Switch, "In My collection");
-    assert_eq!(lab.saved().desktop.library.mine, ["2"]);
     s.window().close();
 }
 
@@ -1166,202 +1143,6 @@ fn the_quality_rows_follow_what_the_video_is() {
     s.window().close();
 }
 
-/// Types `text` into what has the keys in the page's window.
-fn type_into(s: &SettingsWindow, text: &str) {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_CHAR};
-    let hwnd = s.window().hwnd().unwrap();
-    for c in text.encode_utf16() {
-        // SAFETY: a message to a live window of this thread.
-        unsafe { SendMessageW(hwnd, WM_CHAR, Some(WPARAM(usize::from(c))), Some(LPARAM(1))) };
-    }
-}
-
-const VK_RETURN: u16 = 0x0D;
-
-/// A Wallpaper Engine wallpaper of the lab's: its preview one of the
-/// lab's pictures.
-fn paper(lab: &Lab, id: &str, title: &str, kind: &str, tags: &[&str]) -> Wallpaper {
-    Wallpaper {
-        file: lab.dir.join(id).join("project.json").display().to_string(),
-        id: id.to_owned(),
-        title: title.to_owned(),
-        kind: kind.to_owned(),
-        preview: Some(lab.blue.clone()),
-        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
-        media: None,
-    }
-}
-
-#[test]
-fn the_wallpaper_engine_library_is_searched_chosen_from_and_collected() {
-    let _only = common::exclusive();
-    vanta::i18n::set_language("en");
-    let lab = Lab::new("engine", 2);
-    let mut found = vec![
-        paper(&lab, "1", "Night Sea", "video", &["Nature", "Relaxing"]),
-        paper(&lab, "2", "Neon City", "scene", &["Cyberpunk"]),
-        paper(&lab, "3", "Old Site", "web", &[]),
-    ];
-    for i in 1..=23 {
-        found.push(paper(
-            &lab,
-            &format!("f{i}"),
-            &format!("Filler {i:02}"),
-            "scene",
-            &[],
-        ));
-    }
-    let neon = found[1].file.clone();
-    desktop_engine::use_library(Some((found, true)));
-    let ui = Ui::new().unwrap();
-    let s = page(&ui, Direction::Ltr, 1.0);
-    press(
-        &ui,
-        &s,
-        Role::ComboBox,
-        "Personalize your background",
-        VK_END,
-    );
-    assert_eq!(
-        vanta_core::desktop::source(&lab.saved()),
-        Some(Source::WallpaperEngine)
-    );
-    assert!(!has(&s, Role::ComboBox, "Choose a fit"), "it fits itself");
-    assert!(!has(&s, Role::Slider, "Dim"), "Wallpaper Engine draws it");
-    // The first 24, then Show all.
-    assert!(has(&s, Role::Button, "Night Sea"));
-    assert!(has(&s, Role::Button, "Filler 21"));
-    assert!(!has(&s, Role::Button, "Filler 22"));
-    assert!(has(&s, Role::Button, "Show all"));
-
-    // A word of the title; then a kind none of those is: nothing.
-    let search = node(&s, Role::Edit, "Search wallpapers");
-    let search = into_view(&ui, &s, search);
-    click_node(&s, search);
-    type_into(&s, "night");
-    settle(&ui);
-    assert!(has(&s, Role::Button, "Night Sea"));
-    assert!(!has(&s, Role::Button, "Neon City"));
-    assert!(!has(&s, Role::Button, "Show all"));
-    click(&ui, &s, Role::ToggleButton, "Scene");
-    assert!(!has(&s, Role::Button, "Night Sea"));
-    click(&ui, &s, Role::Button, "Show every wallpaper");
-    assert!(has(&s, Role::Button, "Neon City"));
-    assert!(has(&s, Role::Button, "Show all"));
-
-    // Chosen: on both screens, its preview in the preview.
-    click(&ui, &s, Role::Button, "Neon City");
-    let saved = lab.saved();
-    assert_eq!(saved.desktop.engine.as_ref().unwrap().path, neon);
-    assert!(saved.desktop.engine.as_ref().unwrap().screens.is_empty());
-    assert_eq!(saved.desktop_background, None, "Windows' picture is left");
-    drawn(&ui);
-
-    // My collection, and a collection of its own.
-    click(&ui, &s, Role::Switch, "In My collection");
-    assert_eq!(lab.saved().desktop.library.mine, ["2"]);
-    press(&ui, &s, Role::ComboBox, "In collection", VK_END);
-    let name = node(&s, Role::Edit, "Name the collection");
-    let name = into_view(&ui, &s, name);
-    click_node(&s, name);
-    type_into(&s, " Calm ");
-    press(&ui, &s, Role::Edit, "Name the collection", VK_RETURN);
-    let library = lab.saved().desktop.library;
-    assert_eq!(library.collections.len(), 1);
-    assert_eq!(library.collections[0].name, "Calm");
-    assert_eq!(library.collections[0].items, ["2"]);
-    assert!(!has(&s, Role::Edit, "Name the collection"));
-
-    // Shown by collection; deleting it keeps the wallpapers.
-    press(&ui, &s, Role::ComboBox, "Collection", VK_END);
-    assert!(has(&s, Role::Button, "Neon City"));
-    assert!(!has(&s, Role::Button, "Night Sea"));
-    click(&ui, &s, Role::Button, "Delete collection");
-    assert!(lab.saved().desktop.library.collections.is_empty());
-    assert!(has(&s, Role::Button, "Night Sea"));
-    press(&ui, &s, Role::ComboBox, "Collection", VK_END);
-    assert!(has(&s, Role::Button, "Neon City"), "My collection");
-    assert!(!has(&s, Role::Button, "Night Sea"));
-    press(&ui, &s, Role::ComboBox, "Collection", VK_HOME);
-    click(&ui, &s, Role::Button, "Show all");
-    assert!(has(&s, Role::Button, "Filler 23"));
-    s.window().close();
-
-    // Nothing found and Wallpaper Engine not installed: where to get it.
-    let mut st = lab.saved();
-    st.desktop.engine = None;
-    vanta_core::settings::persist_settings(&lab.dir, &st).unwrap();
-    desktop_engine::use_library(Some((Vec::new(), false)));
-    let s = page(&ui, Direction::Ltr, 1.0);
-    assert!(has(&s, Role::Button, "Get Wallpaper Engine"));
-    assert!(!has(&s, Role::Edit, "Search wallpapers"));
-    s.window().close();
-}
-
-#[test]
-fn what_needs_wallpaper_engine_is_greyed_and_a_video_plays_without_it() {
-    let _only = common::exclusive();
-    vanta::i18n::set_language("en");
-    let lab = Lab::new("needs", 1);
-    // A video wallpaper on disk (its project.json and file), and a scene.
-    let mut sea = paper(&lab, "1", "Night Sea", "video", &[]);
-    let folder = lab.dir.join("1");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join("project.json"),
-        r#"{"title":"Night Sea","type":"video","file":"sea.mp4"}"#,
-    )
-    .unwrap();
-    std::fs::write(folder.join("sea.mp4"), b"video").unwrap();
-    sea.media = Some(folder.join("sea.mp4").display().to_string());
-    let city = paper(&lab, "2", "Neon City", "scene", &[]);
-    let found = vec![sea.clone(), city.clone()];
-
-    // Not installed: the scene is greyed and cannot be chosen.
-    desktop_engine::use_library(Some((found.clone(), false)));
-    let ui = Ui::new().unwrap();
-    let s = page(&ui, Direction::Ltr, 1.0);
-    press(
-        &ui,
-        &s,
-        Role::ComboBox,
-        "Personalize your background",
-        VK_END,
-    );
-    assert!(!has_enabled(&s, "Neon City"), "it needs Wallpaper Engine");
-    assert!(has_enabled(&s, "Night Sea"), "VANTA plays a video itself");
-    click(&ui, &s, Role::Button, "Neon City");
-    assert_eq!(lab.saved().desktop.engine, None, "nothing chosen");
-
-    // The video: played by VANTA, so its sound and every pause reason.
-    click(&ui, &s, Role::Button, "Night Sea");
-    assert_eq!(lab.saved().desktop.engine.unwrap().path, sea.file);
-    assert_eq!(
-        vanta_core::desktop::players(&lab.saved(), &[]),
-        vec![(None, sea.media.clone().unwrap())]
-    );
-    assert!(has(&s, Role::Switch, "Play its sound"));
-    assert!(has(&s, Role::Switch, "While on battery"));
-    assert!(!has(&s, Role::Button, "Open Wallpaper Engine"));
-    s.window().close();
-
-    // Installed, the scene chosen: its frame rate and quality are
-    // Wallpaper Engine's; it pauses for every reason (`-control pause`).
-    let mut st = lab.saved();
-    st.desktop.engine.as_mut().unwrap().path = city.file.clone();
-    vanta_core::settings::persist_settings(&lab.dir, &st).unwrap();
-    desktop_engine::use_library(Some((found, true)));
-    let s = page(&ui, Direction::Ltr, 1.0);
-    assert!(has_enabled(&s, "Neon City"));
-    assert!(has(&s, Role::Button, "Open Wallpaper Engine"));
-    assert!(!has(&s, Role::Switch, "Play its sound"));
-    assert!(has(&s, Role::Switch, "While the PC is busy"));
-    assert!(has(&s, Role::Switch, "While on battery"));
-    assert!(vanta_core::desktop::players(&lab.saved(), &[]).is_empty());
-    s.window().close();
-}
-
 #[test]
 fn a_video_that_is_gone_is_said_so() {
     let _only = common::exclusive();
@@ -1452,16 +1233,6 @@ fn desktop_shots() {
     };
     std::fs::create_dir_all(&out).unwrap();
     let lab = Lab::new("shots", 2);
-    // Wallpaper Engine's library, read from a sample of its layout
-    // (`VANTA_WE_SAMPLE`: a folder whose `Steam` is a Steam folder).
-    let library = std::env::var_os("VANTA_WE_SAMPLE")
-        .map(|root| {
-            use vanta_core::wallpaper_engine as we;
-            let steam = we::steam_libraries_at(&PathBuf::from(root).join("Steam"));
-            we::read_library(&we::library_roots(None, &steam))
-        })
-        .unwrap_or_default();
-    desktop_engine::use_library(Some((library.clone(), true)));
     // Windows' own pictures, as a PC has them.
     let web = r"C:\Windows\Web\Wallpaper";
     let windows: Vec<String> = [
@@ -1554,9 +1325,7 @@ fn desktop_shots() {
                 )
                 .unwrap();
             };
-            // VANTA_SHOTS_ENGINE: only Wallpaper Engine's.
-            let all = std::env::var_os("VANTA_SHOTS_ENGINE").is_none();
-            if all {
+            {
                 shot("");
                 let scroll = s.frame(pages::desktop()).unwrap().scroll().clone();
                 scroll.scroll_to((0.0, 100_000.0), false);
@@ -1619,80 +1388,6 @@ fn desktop_shots() {
                 wait(&ui, 300);
                 shot("-quality");
                 click(&ui, &s, Role::Switch, tr("Play its sound"));
-            }
-            if !library.is_empty() {
-                // Wallpaper Engine's library (the lab's sample), then one
-                // chosen, words that find nothing, and none installed.
-                let background = tr("Personalize your background");
-                press(&ui, &s, Role::ComboBox, background, VK_END);
-                // The library's name at the top of what scrolls, or
-                // `more` further down.
-                let library_at = |s: &SettingsWindow, more: f32| {
-                    let search = node(s, Role::Edit, tr("Search wallpapers"));
-                    let search = into_view(&ui, s, search);
-                    let scroll = s.frame(pages::desktop()).unwrap().scroll().clone();
-                    let r = s
-                        .view()
-                        .snapshot()
-                        .and_then(|snap| {
-                            snap.elements.into_iter().find(|e| e.access.node == search)
-                        })
-                        .unwrap()
-                        .rect;
-                    let area = s.view().with_tree(|t| t.absolute(scroll.node())).unwrap();
-                    let offset = scroll.state().offset.1;
-                    let to = offset + r.y - area.y - 44.0 + more;
-                    scroll.scroll_to((0.0, to.max(0.0)), false);
-                    settle(&ui);
-                    wait(&ui, 600);
-                };
-                library_at(&s, 0.0);
-                shot("-engine");
-                library_at(&s, 260.0);
-                shot("-engine-grid");
-                click(&ui, &s, Role::Button, "Neon Rain");
-                let scroll = s.frame(pages::desktop()).unwrap().scroll().clone();
-                scroll.scroll_to((0.0, 0.0), false);
-                settle(&ui);
-                wait(&ui, 600);
-                shot("-engine-chosen");
-                into_view(&ui, &s, node(&s, Role::ComboBox, tr("In collection")));
-                wait(&ui, 300);
-                shot("-engine-rows");
-                // A scene: its smart pause, and its frame rate and quality
-                // Wallpaper Engine's own (`07` P3.3, P3.5).
-                into_view(&ui, &s, node(&s, Role::Button, tr("Open Wallpaper Engine")));
-                wait(&ui, 300);
-                shot("-engine-own");
-                // A video: VANTA plays it, with its sound and every pause.
-                click(&ui, &s, Role::Button, "Ocean Dusk");
-                into_view(&ui, &s, node(&s, Role::Switch, tr("Play its sound")));
-                wait(&ui, 300);
-                shot("-engine-video");
-                click(&ui, &s, Role::Button, "Neon Rain");
-                let search = node(&s, Role::Edit, tr("Search wallpapers"));
-                let search = into_view(&ui, &s, search);
-                click_node(&s, search);
-                type_into(&s, "zzz");
-                settle(&ui);
-                library_at(&s, 0.0);
-                shot("-engine-none");
-                click(&ui, &s, Role::Button, tr("Show every wallpaper"));
-                desktop_engine::use_library(Some((Vec::new(), false)));
-                press(&ui, &s, Role::ComboBox, background, VK_UP);
-                press(&ui, &s, Role::ComboBox, background, VK_END);
-                let get = node(&s, Role::Button, tr("Get Wallpaper Engine"));
-                into_view(&ui, &s, get);
-                wait(&ui, 300);
-                shot("-engine-missing");
-                // Its wallpapers there, but not Wallpaper Engine: all but
-                // the videos greyed.
-                desktop_engine::use_library(Some((library.clone(), false)));
-                press(&ui, &s, Role::ComboBox, background, VK_UP);
-                press(&ui, &s, Role::ComboBox, background, VK_END);
-                library_at(&s, 150.0);
-                shot("-engine-needs");
-                desktop_engine::use_library(Some((library.clone(), true)));
             }
             press(
                 &ui,

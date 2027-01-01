@@ -43,7 +43,7 @@ use windows::core::Result;
 
 use super::options::Index;
 use super::overview::size;
-use super::page::Frame;
+use super::page::{columns, Frame};
 use super::pages;
 use super::settings::{Content, Making, Spot};
 use crate::i18n::{arabic, tr, trf};
@@ -506,7 +506,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         s.rebuilding = false;
     });
     let column = b.tree().add(
-        Layout::Stack(Stack::column().gap(space::SCALE[6])),
+        columns(space::SCALE[6]),
         Props {
             align: Some((Align::Stretch, Align::Start)),
             ..Props::default()

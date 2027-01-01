@@ -1,6 +1,6 @@
 //! Backup and restore: every choice made in VANTA (the settings, the
-//! taskbar and window looks, the bar's pins, the widgets panel, the to-do
-//! list, the kits and themes taken from files, the app icons with their
+//! taskbar and window looks, the bar's pins, the widgets panel, the kits
+//! and themes taken from files, the app icons with their
 //! pictures and shapes) in one file, to keep or to carry to another PC.
 //!
 //! The file is a zip with a manifest. What Windows had before VANTA is never
@@ -36,7 +36,6 @@ const FILES: &[&str] = &[
     "app-icons.json",
     "bar-pins.json",
     "widgets.json",
-    "island-todo.json",
     "microphone.json",
 ];
 const SETTINGS: &str = "vanta-settings.json";
@@ -80,7 +79,6 @@ const MAX_FILES: usize = 600;
 /// this PC's own.
 const THIS_PC: &[&str] = &[
     "desktopBackgroundBefore",
-    "wallpaperEngineBefore",
     "gameProfileBefore",
     "autostartEnabled",
     "appLookDrawn",
@@ -874,7 +872,7 @@ mod tests {
         .unwrap();
         // Never in a backup: it is the PC's.
         std::fs::write(a.join("accent-before.json"), b"{}").unwrap();
-        std::fs::write(b.join(SETTINGS), br#"{"wallpaperEngineBefore":[]}"#).unwrap();
+        std::fs::write(b.join(SETTINGS), br#"{"gameProfileBefore":[]}"#).unwrap();
 
         let mut file = Cursor::new(Vec::new());
         let made = pack(&env(&a, r"C:\Users\old"), &mut file).unwrap();
@@ -904,7 +902,7 @@ mod tests {
         assert_eq!(s["language"], "ar");
         // What Windows had before VANTA stays this PC's.
         assert!(s.get("desktopBackgroundBefore").is_none());
-        assert!(s["wallpaperEngineBefore"].is_array());
+        assert!(s["gameProfileBefore"].is_array());
         let l: AppLooks =
             serde_json::from_slice(&std::fs::read(b.join(APP_LOOKS)).unwrap()).unwrap();
         let home = b.join(PICTURES).join("0.png");
@@ -927,7 +925,6 @@ mod tests {
         let files = [
             ("bar-pins.json", "[\"x\"]"),
             ("widgets.json", "{\"notes\":\"milk\"}"),
-            ("island-todo.json", "{\"rows\":[]}"),
             ("kits/My kit.vantakit", "{}"),
             ("kits/\u{637}\u{642}\u{645}.vantakit", "{}"),
             ("themes/waves.vantatheme", "theme"),

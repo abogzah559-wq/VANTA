@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use vanta_capture::codec::Able;
 use vanta_capture::names::{self, What};
+use vanta_capture::proof::Fault;
 use vanta_capture::protocol::{Event, Keep, Options, Trim, MIN_SECS};
 use vanta_capture::shelf::Shot;
 use vanta_capture::shot::LIGHT;
@@ -213,6 +214,8 @@ pub enum Told {
     Back(bool),
     /// Files were copied, or another program has the clipboard.
     Copied(bool),
+    /// A report on a video that is not right was.
+    Reported,
     /// A part of a video is in a file of its own; false: it begins a little
     /// before the moment asked for.
     Trimmed(Saved, bool),
@@ -329,8 +332,46 @@ fn seen(path: &Path) -> Saved {
     }
 }
 
+/// What is wrong with a video, in the words of its toast; the first that is
+/// explains the others.
+fn wrong(faults: &[Fault]) -> &'static str {
+    match faults.first() {
+        Some(Fault::Long) => "It is longer than you chose.",
+        Some(Fault::Times) => "Pictures are out of order.",
+        Some(Fault::Black) => "Its picture is black.",
+        Some(Fault::Shut) | None => "Windows can't show it all.",
+    }
+}
+
+/// The report on a video that is not right, for who is to find out why: no
+/// name of a file or of a person is in it.
+fn report(faults: &[Fault], lines: &[String]) -> String {
+    let windows = vanta_core::os::caps::Windows::this();
+    let mut all = vec![
+        format!(
+            "VANTA {}, Windows {}.{}",
+            env!("CARGO_PKG_VERSION"),
+            windows.build,
+            windows.revision
+        ),
+        format!(
+            "A saved video is not right: {}",
+            faults
+                .iter()
+                .map(|f| f.word())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    ];
+    all.extend_from_slice(lines);
+    all.join("\r\n")
+}
+
 /// `event` with what the drive says of it.
 fn looked_at(event: Event) -> Told {
+    if let Event::Wrong(_, faults, lines) = &event {
+        crate::log::error("capture", &report(faults, lines).replace("\r\n", "; "));
+    }
     if let Some((path, kind)) = file_of(&event) {
         let saved = seen(path);
         return match event {
@@ -386,6 +427,8 @@ pub enum Act {
     Undo(Box<Gone>),
     /// The instant replay, on.
     Replay,
+    /// This text, on the clipboard.
+    Report(String),
     /// The Capture page's Folder.
     Folder,
 }
@@ -398,6 +441,7 @@ impl Act {
             Self::Undo(_) => tr("Undo"),
             Self::Delete(_) => tr("Delete"),
             Self::Replay => tr("Turn on"),
+            Self::Report(_) => tr("Copy report"),
             Self::Folder => tr("Change"),
         }
     }
@@ -417,6 +461,13 @@ impl Act {
                 tell(Told::Back(back));
             }),
             Self::Replay => capture_page::save(|s| s.capture_replay = true),
+            Self::Report(text) => aside("capture-report", move || {
+                tell(if crate::widgets::clipboard::copy_text(&text) {
+                    Told::Reported
+                } else {
+                    Told::Copied(false)
+                });
+            }),
             Self::Folder => {
                 let shown = super::App::running().map(|a| a.show_option("Folder", "Capture"));
                 if let Some(Err(e)) = shown {
@@ -591,6 +642,11 @@ pub fn message(told: &Told, s: &Settings) -> Option<(Message, Vec<Act>)> {
             "Copied",
             tr("Paste it in a folder, a chat or an email.").to_owned(),
         ),
+        Told::Reported => plain(
+            Icon::Copy,
+            "Copied",
+            tr("Paste it in a chat or an email.").to_owned(),
+        ),
         Told::Copied(false) => Some((warn("Not copied", "Another app has the clipboard."), vec![])),
         Told::Of(Shown::ReplayOff) => Some((
             warn("Nothing was saved", "Instant replay is off."),
@@ -699,6 +755,10 @@ fn said(
                 "Windows finds no microphone now.",
             ),
         },
+        Event::Wrong(_, faults, lines) => Some((
+            warn("The video isn't right", wrong(faults)),
+            vec![Act::Report(report(faults, lines))],
+        )),
         Event::NotOver(e) if e.starts_with("webcam") => some(
             "You aren't in the video",
             "The camera is off or another app has it.",
@@ -836,6 +896,7 @@ mod tests {
         all.extend([gone, some, for_good].map(|gone| Told::Deleted(Box::new(gone))));
         all.extend([true, false].map(Told::Back));
         all.extend([true, false].map(Told::Copied));
+        all.push(Told::Reported);
         let file = Saved {
             path: r"D:\Videos\VANTA\Ride\Ride 1.mp4".into(),
             bytes: 104_857_600,
@@ -862,6 +923,10 @@ mod tests {
             Event::Missing(Voice::Mic, "none".into()),
             Event::NotOver("webcam: gone".into()),
             Event::NotOver("mouse and keys: gone".into()),
+            Event::Wrong("a.mp4".into(), vec![Fault::Shut], vec![]),
+            Event::Wrong("a.mp4".into(), vec![Fault::Long], vec![]),
+            Event::Wrong("a.mp4".into(), vec![Fault::Times], vec![]),
+            Event::Wrong("a.mp4".into(), vec![Fault::Black], vec![]),
             Event::Error("replay buffer: gone".into()),
             Event::Error("save: gone".into()),
             Event::Error("recording: gone".into()),
@@ -921,6 +986,7 @@ mod tests {
                     | Told::Deleted(_)
                     | Told::Back(_)
                     | Told::Copied(_)
+                    | Told::Reported
                     | Told::Trimmed(..)
             );
             done || asked.contains(t)
@@ -938,6 +1004,22 @@ mod tests {
         // The recorder's words for what the user cannot do anything about.
         let video = Event::Error("video: lost".into());
         assert!(message(&Told::Of(Shown::Said(video)), &Settings::default()).is_none());
+    }
+
+    #[test]
+    fn a_video_that_is_not_right_has_a_report_without_its_name() {
+        let path = PathBuf::from(r"D:\Videos\VANTA\Someone\Ride 1.mp4");
+        let lines = vec!["Length: 590.00 s".to_owned(), "Key frames: 3".to_owned()];
+        let event = Event::Wrong(path, vec![Fault::Long, Fault::Black], lines);
+        let told = Told::Of(Shown::Said(event));
+        let (m, acts) = message(&told, &Settings::default()).unwrap();
+        assert_eq!(m.line, "It is longer than you chose.");
+        let [Act::Report(text)] = &acts[..] else {
+            panic!("{acts:?}");
+        };
+        assert!(text.starts_with("VANTA "), "{text}");
+        assert!(text.contains("long, black") && text.contains("Key frames: 3"));
+        assert!(!text.contains("Someone") && !text.contains("Ride"));
     }
 
     #[test]

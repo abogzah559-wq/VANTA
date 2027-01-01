@@ -13,6 +13,20 @@ Only the list for the version being released is used. Everything inside this
 comment is ignored.
 -->
 
+# 0.2.5
+- **Clips you can trust** — every clip and recording is checked after it is saved, and VANTA says what is wrong. An encoder that made long black files is replaced by another.
+- **A tidier bar** — every tray icon beside the clock, one button for each app, and a centred bar that lets clicks through around it.
+- **More of your screen** — a large settings window uses its width.
+- **Smoother** — VANTA moves even with Windows' animation effects off. General > Motion changes it.
+- **Less to carry** — Wallpaper Engine, the ready-made kits and themes and the island's old pages are gone. What you made stays.
+
+## العربية
+- **مقاطع تثق بها** — كل مقطع وتسجيل يُفحص بعد حفظه، ويخبرك VANTA إن كان فيه خلل. والمشفّر الذي كان يصنع ملفات طويلة سوداء يُستبدل بغيره.
+- **شريط أرتب** — كل أيقونات العلبة بجانب الساعة، وزر واحد لكل تطبيق، وشريط في الوسط تمرّ النقرات من حوله.
+- **استغلال أكبر للشاشة** — نافذة الإعدادات الكبيرة تستعمل عرضها كله.
+- **أنعم** — يتحرك VANTA حتى مع إيقاف حركات ويندوز. غيّر ذلك من «عام» ثم «الحركة».
+- **أخف** — أزيل Wallpaper Engine والأطقم والثيمات الجاهزة وصفحات الجزيرة القديمة. ما صنعته أنت باقٍ.
+
 # 0.2.4
 - **Steadier through a long day** — closing the settings window no longer leaves its drawings in memory. In twelve hours with everything on, VANTA grows about half as much as before.
 

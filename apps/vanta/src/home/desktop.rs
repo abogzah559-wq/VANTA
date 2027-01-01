@@ -55,7 +55,7 @@ use windows::Win32::Graphics::Direct2D::{ID2D1DeviceContext, D2D1_ROUNDED_RECT};
 
 use super::aesthetics_look::COLOURS;
 use super::options::Index;
-use super::page::Frame;
+use super::page::{columns, over_all, Frame};
 use super::pages;
 use super::settings::{Content, Making, Spot};
 use crate::file_dialog::{self, Owner};
@@ -68,11 +68,10 @@ const PAGE: &str = "Desktop";
 const GROUP_GAP: f32 = space::SCALE[6];
 
 /// What the background can be, in the order the select lists it.
-const SOURCES: [(Source, &str); 4] = [
+const SOURCES: [(Source, &str); 3] = [
     (Source::Picture, "Picture"),
     (Source::Slideshow, "Slideshow"),
     (Source::Video, "Video"),
-    (Source::WallpaperEngine, "Wallpaper Engine"),
 ];
 
 /// The fits a picture offers (Span is "Across all screens").
@@ -217,7 +216,6 @@ pub fn fresh() {
         // A picture may be another under the same name by now.
         s.thumbs.clear();
     });
-    super::desktop_engine::fresh();
 }
 
 /// The settings window went: the small pictures are let go.
@@ -242,13 +240,6 @@ pub fn screens_changed() {
         STATE.with(|s| s.borrow_mut().screens = None);
         rebuild_later();
     }
-}
-
-/// The page's way to the UI thread from another.
-pub(super) fn poster() -> Option<vanta_ui::Poster> {
-    STATE
-        .with(|s| s.borrow().ui.upgrade())
-        .and_then(|ui| ui.poster().ok())
 }
 
 /// From now on the page reads `given` in place of Windows and gives it
@@ -811,9 +802,6 @@ fn thumb_read(path: String, read: Option<(RgbImage, (u32, u32))>, new_facts: boo
     if new_facts && !given {
         rebuild_later();
     }
-    if let Some(t) = &thumb {
-        super::desktop_engine::thumb_ready(&path, &t.rgb);
-    }
     let Some(shown) = SHOWN.with(|s| s.borrow().upgrade()) else {
         return;
     };
@@ -1085,14 +1073,6 @@ fn preview_of(
             (Some(Source::Picture), Some(b)) if desktop::picture_chosen(s) => {
                 (b.path_for(&x.id).to_owned(), b.fit, b.view_for(&x.id), true)
             }
-            // A Wallpaper Engine wallpaper: its preview picture, not
-            // adjusted (Wallpaper Engine draws it).
-            (Some(Source::WallpaperEngine), _) if engine_preview(s, &x.id).is_some() => (
-                engine_preview(s, &x.id).unwrap_or_default(),
-                Fit::Fill,
-                View::default(),
-                false,
-            ),
             (Some(Source::Slideshow), _) if first_picture(&s.desktop.album).is_some() => (
                 first_picture(&s.desktop.album).unwrap_or_default(),
                 bg.map_or(Fit::Fill, |b| b.fit),
@@ -1116,16 +1096,6 @@ fn preview_of(
         .collect()
 }
 
-/// The preview picture of the Wallpaper Engine wallpaper chosen for the
-/// screen `id`.
-fn engine_preview(s: &Settings, id: &str) -> Option<String> {
-    let file = s.desktop.engine.as_ref()?.path_for(id);
-    if file.is_empty() {
-        return None;
-    }
-    super::desktop_engine::preview_of(file)
-}
-
 /// No choice yet.
 fn nothing() -> DesktopBackground {
     DesktopBackground {
@@ -1142,7 +1112,6 @@ fn nothing() -> DesktopBackground {
 /// greyed then); before a video, what the first one chosen takes.
 fn chosen_for(s: &mut Settings, source: Source) -> Option<&mut DesktopBackground> {
     match source {
-        Source::WallpaperEngine => s.desktop.engine.as_mut(),
         Source::Video => Some(chosen_video(s)),
         // Its fit is kept with the picture's.
         Source::Slideshow => Some(s.desktop_background.get_or_insert_with(nothing)),
@@ -1158,30 +1127,6 @@ fn chosen_for(s: &mut Settings, source: Source) -> Option<&mut DesktopBackground
 /// The picture Windows shows, as last read.
 fn windows_picture() -> Option<DesktopBackground> {
     STATE.with(|s| s.borrow().shows.as_ref().and_then(desktop::shown_picture))
-}
-
-/// The Wallpaper Engine wallpaper chosen (its `project.json`) goes where
-/// the screens' choice says.
-pub(super) fn choose_engine(file: String) {
-    let (each, screen, screens) = STATE.with(|s| {
-        let s = s.borrow();
-        (s.each, s.screen, s.screens.clone().unwrap_or_default())
-    });
-    save(move |s| {
-        s.desktop.source = Some(Source::WallpaperEngine);
-        s.video_wallpaper_enabled = false;
-        let ids: Vec<String> = screens.iter().map(|x| x.id.clone()).collect();
-        let e = s.desktop.engine.get_or_insert_with(nothing);
-        let one_each = (each || !e.screens.is_empty()) && ids.len() > 1;
-        match ids.get(screen).filter(|_| one_each) {
-            Some(id) => e.set_screen(id, file, &ids),
-            None => {
-                e.path = file;
-                e.screens.clear();
-            }
-        }
-    });
-    rebuild_later();
 }
 
 /// The video's choice, made from 0.1.0's video choices the first time.
@@ -1450,13 +1395,9 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         }
     });
     let video = source == Source::Video;
-    let engine = source == Source::WallpaperEngine;
-    // The rows show the picture's choice, the video's, or Wallpaper
-    // Engine's.
+    // The rows show the picture's choice or the video's.
     let bg = if video {
         s.desktop.video.clone().or_else(|| desktop::video(&s))
-    } else if engine {
-        s.desktop.engine.clone()
     } else {
         s.desktop_background.clone()
     };
@@ -1486,7 +1427,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     let stage = frame.stage(b, tr("Preview of your screens"))?;
 
     let column = b.tree().add(
-        Kind::Stack(Stack::column().gap(GROUP_GAP)),
+        columns(GROUP_GAP),
         Props {
             align: Some((Align::Stretch, Align::Start)),
             ..Props::default()
@@ -1496,6 +1437,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     if let Some(why) = &failed {
         let text = format!("{} {why}", tr("Windows did not take the background."));
         let banner = Banner::new(&cx, b.tree(), Tone::Warn, &text, None)?;
+        over_all(b.tree(), banner.node());
         b.tree().append(column, banner.node());
         b.live(banner);
     }
@@ -1520,6 +1462,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         };
         if let Some(text) = problem {
             let banner = Banner::new(&cx, b.tree(), Tone::Warn, tr(text), None)?;
+            over_all(b.tree(), banner.node());
             b.tree().append(column, banner.node());
             b.live(banner);
         }
@@ -1560,27 +1503,6 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     // The screens, when there is more than one.
     let several = screens.len() > 1;
     let each_now = several && (each || bg.as_ref().is_some_and(|b| !b.screens.is_empty()));
-    // The Wallpaper Engine wallpaper on the screen the page chooses for.
-    let engine_file = if engine {
-        let on = screens
-            .get(if each_now { screen } else { 0 })
-            .map_or("", |x| x.id.as_str());
-        bg.as_ref().map_or("", |b| b.path_for(on)).to_owned()
-    } else {
-        String::new()
-    };
-    // A Wallpaper Engine choice (`07` P3.3): the videos VANTA plays for
-    // it, and whether Wallpaper Engine shows the rest.
-    let (engine_videos, engine_others) = if engine {
-        let ids: Vec<String> = screens.iter().map(|x| x.id.clone()).collect();
-        let videos: Vec<String> = desktop::players(&s, &ids)
-            .into_iter()
-            .map(|(_, path)| path)
-            .collect();
-        (videos, !desktop::engine_asks(&s, &ids).0.is_empty())
-    } else {
-        (Vec::new(), false)
-    };
     if several && source != Source::Slideshow {
         let mode = if fit == Fit::Span {
             ACROSS
@@ -1589,13 +1511,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         } else {
             SAME
         };
-        // Wallpaper Engine's wallpapers go on a screen each.
-        let modes = if engine {
-            &SCREENS[..ACROSS]
-        } else {
-            &SCREENS[..]
-        };
-        let how = select(b, "Screens", modes, mode.min(modes.len() - 1))?;
+        let how = select(b, "Screens", &SCREENS, mode)?;
         how.on_change(move |i| {
             STATE.with(|s| {
                 let mut s = s.borrow_mut();
@@ -1628,8 +1544,6 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
                 why
             } else if video {
                 "One video on every screen, one each, or one across them all."
-            } else if engine {
-                "One wallpaper on every screen, or one each."
             } else {
                 "One picture on every screen, one each, or one across them all."
             }),
@@ -1754,14 +1668,6 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         spots.push(("Choose a video", r.clone(), Some(browse_button.node())));
         rows.push(r);
         b.live(browse_button);
-    } else if engine {
-        // The wallpaper chosen from the library below (`07` P3.2).
-        rows.extend(super::desktop_engine::chosen_rows(
-            b,
-            &s,
-            &engine_file,
-            &mut spots,
-        )?);
     } else {
         let browse_button = Button::new(&cx, b.tree(), tr("Browse…"), Variant::Secondary)?
             .describe(tr("Choose an album"));
@@ -1838,7 +1744,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
             _ => *f != Fit::Custom,
         })
         .collect();
-    if fit != Fit::Span && !engine {
+    if fit != Fit::Span {
         let at = fits.iter().position(|(f, _)| *f == fit).unwrap_or(0);
         let names: Vec<&str> = fits.iter().map(|(_, n)| *n).collect();
         let how = select(b, "Choose a fit", &names, at)?;
@@ -1939,7 +1845,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         spots.push(("Full quality", r.clone(), Some(full.node())));
         rows.push(r);
     }
-    if video || !engine_videos.is_empty() {
+    if video {
         // Off at first (`07`: muted by default).
         let sound = Toggle::new(&cx, b.tree(), "")?.on(!s.video_wallpaper_muted);
         sound.on_change(|on| {
@@ -1981,9 +1887,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
 
     // The adjustments, on a picture or the video once one is chosen.
     let mut adjust_rows = Vec::new();
-    if !matches!(source, Source::Slideshow | Source::WallpaperEngine)
-        && bg.as_ref().is_some_and(|b| b.paths().next().is_some())
-    {
+    if source != Source::Slideshow && bg.as_ref().is_some_and(|b| b.paths().next().is_some()) {
         let rows = &mut adjust_rows;
         let adjust = Adjust::of(&s);
         let dim = slider(
@@ -2079,9 +1983,6 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     // When the video pauses by itself (`07` P3.4), once one is chosen.
     let pause_rows = if video && bg.as_ref().is_some_and(|b| b.paths().next().is_some()) {
         smart_pause(b, &s, &mut spots)?
-    } else if engine_others || !engine_videos.is_empty() {
-        // Wallpaper Engine's wallpapers pause with it (`-control pause`).
-        smart_pause(b, &s, &mut spots)?
     } else {
         Vec::new()
     };
@@ -2093,17 +1994,6 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
             .map(str::to_owned)
             .collect();
         quality(b, &s, &paths, &mut spots)?
-    } else if engine {
-        let mut rows = if engine_videos.is_empty() {
-            Vec::new()
-        } else {
-            quality(b, &s, &engine_videos, &mut spots)?
-        };
-        // Its own wallpapers' are Wallpaper Engine's settings (`07` P3.5).
-        if engine_others {
-            rows.push(super::desktop_engine::own_settings(b, &mut spots)?);
-        }
-        rows
     } else {
         Vec::new()
     };
@@ -2111,10 +2001,8 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     // The way back.
     let back = Button::new(&cx, b.tree(), tr("Put back"), Variant::Secondary)?
         .describe(tr("Windows' own background"));
-    // A video plays over Windows' picture, and so does Wallpaper Engine:
-    // putting back stops it.
-    let playing =
-        !desktop::players(&s, &[]).is_empty() || !desktop::engine_asks(&s, &[]).0.is_empty();
+    // A video plays over Windows' picture: putting back stops it.
+    let playing = !desktop::players(&s, &[]).is_empty();
     back.set_enabled((applied || playing) && !busy())?;
     STATE.with(|st| st.borrow_mut().built_busy = busy());
     back.on_invoke(put_back);
@@ -2133,10 +2021,6 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     let mut background_rows = background_rows;
     background_rows.push(r);
     group(b, column, "Background", background_rows)?;
-    if engine {
-        // The library (`07` P3.2).
-        super::desktop_engine::build(b, column, &s, &engine_file)?;
-    }
     if !adjust_rows.is_empty() {
         group(b, column, "Adjustments", adjust_rows)?;
     }

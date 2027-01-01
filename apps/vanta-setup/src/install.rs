@@ -325,7 +325,6 @@ fn copy(pc: &Pc, o: &Options, payload: &mut Payload, journal: &mut Journal) -> R
     } else {
         places::make_dir(&o.dir, journal)?;
     }
-    places::make_dir(&o.dir.join(files::THEMES), journal)?;
     let new = |name: &str| o.dir.join(format!("{name}.new"));
     for name in &names {
         let to = new(name);
@@ -342,6 +341,11 @@ fn copy(pc: &Pc, o: &Options, payload: &mut Payload, journal: &mut Journal) -> R
     for name in files::GONE.iter().copied().chain(unwanted.map(|f| f.name)) {
         places::set_aside(&o.dir.join(name), journal)?;
     }
+    // Empty once what was put aside in it is gone.
+    let themes = o.dir.join(files::THEMES);
+    journal.after(move || {
+        let _ = std::fs::remove_dir(themes);
+    });
     for name in &names {
         places::put(&new(name), &o.dir.join(name), journal)?;
     }

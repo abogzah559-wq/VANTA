@@ -16,11 +16,6 @@
 //! While a player runs, [`crate::video_pause`] says when it should pause
 //! (`07` P3.4); the player is told by a line on its input, "pause" or
 //! "play".
-//!
-//! A Wallpaper Engine wallpaper of the page's (`07` P3.3) plays here when
-//! it is a video; the others go to Wallpaper Engine through
-//! [`crate::engine_supervisor`], which this loop drives, paused with the
-//! players.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -120,33 +115,14 @@ pub fn follow(dir: PathBuf) {
             let data = dir.clone();
             run(&dir, move || {
                 let s = settings::load_settings(&data);
-                let attached = vanta_core::desktop_background::screens();
-                let screens: Vec<String> = attached.iter().map(|x| x.id.clone()).collect();
-                let (shows, closes) = vanta_core::desktop::engine_asks(&s, &screens);
-                // Where Wallpaper Engine shows VANTA's choice: what the
-                // smart pause looks at for it.
-                let shown: Vec<[i32; 4]> = attached
-                    .iter()
-                    .filter(|x| {
-                        shows
-                            .iter()
-                            .any(|(on, _)| on.as_deref().is_none_or(|id| id == x.id))
-                    })
-                    .map(|x| x.rect)
+                let screens: Vec<String> = vanta_core::desktop_background::screens()
+                    .into_iter()
+                    .map(|x| x.id)
                     .collect();
                 Look {
                     videos: vanta_core::desktop::players(&s, &screens),
                     pause: vanta_core::desktop::pause(&s),
                     afresh: afresh(&s),
-                    engine: Some((
-                        crate::engine_supervisor::Ask {
-                            shows,
-                            closes,
-                            paused: false,
-                        },
-                        screens,
-                        shown,
-                    )),
                 }
             });
         });
@@ -190,9 +166,6 @@ struct Look {
     videos: Vec<(Option<String>, String)>,
     pause: vanta_core::desktop::Pause,
     afresh: (bool, bool),
-    /// What Wallpaper Engine is asked for, on the attached screens, and
-    /// the screens it shows it on (VANTA's Desktop page only).
-    engine: Option<(crate::engine_supervisor::Ask, Vec<String>, Vec<[i32; 4]>)>,
 }
 
 /// What a player reads only as it starts (`07` P3.5): the power-saving
@@ -334,7 +307,6 @@ fn run(dir: &Path, look: impl Fn() -> Look) {
     let mut pauser: Option<crate::video_pause::Pauser> = None;
     let mut why: Option<&'static str> = None;
     let mut started_with: Option<(bool, bool)> = None;
-    let mut engine_driver: Option<crate::engine_supervisor::Driver> = None;
     loop {
         if again_now.swap(false, Ordering::AcqRel) {
             read = None;
@@ -343,7 +315,6 @@ fn run(dir: &Path, look: impl Fn() -> Look) {
             videos,
             pause,
             afresh,
-            engine,
         } = match read.take_if(|(_, at)| at.elapsed() < READ_AGAIN) {
             Some((look, at)) => {
                 read = Some((look.clone(), at));
@@ -387,14 +358,10 @@ fn run(dir: &Path, look: impl Fn() -> Look) {
         gave_up.dedup();
         note_failed(gave_up);
         // Why the players should pause, read only while one runs.
-        let mut players: Vec<u32> = slots
+        let players: Vec<u32> = slots
             .values()
             .filter_map(|s| s.child.as_ref().map(std::process::Child::id))
             .collect();
-        // Wallpaper Engine's, while VANTA's wallpapers show in it.
-        if let Some(driver) = &engine_driver {
-            players.extend(driver.processes());
-        }
         let now = if players.is_empty() {
             pauser = None;
             None
@@ -416,18 +383,7 @@ fn run(dir: &Path, look: impl Fn() -> Look) {
         for slot in slots.values_mut() {
             slot.tell(now.is_some());
         }
-        if let Some((mut ask, screens, shown)) = engine {
-            // Without a player there, what a player would see itself too.
-            ask.paused =
-                now.is_some() || crate::video_pause::without_player(&pause, &shown).is_some();
-            engine_driver
-                .get_or_insert_with(|| crate::engine_supervisor::Driver::new(dir.to_path_buf()))
-                .step(&ask, &screens);
-        }
-        let engine_busy = engine_driver
-            .as_ref()
-            .is_some_and(crate::engine_supervisor::Driver::busy);
-        if slots.is_empty() && !engine_busy {
+        if slots.is_empty() {
             let _ = changed.recv();
         } else {
             let _ = changed.recv_timeout(Duration::from_secs(1));

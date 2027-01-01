@@ -2,7 +2,7 @@
 //! (`04` S5, [`super::overlay`]) under a stage that shows its own plate
 //! over a frame of a game ([`super::overlay_stage`]).
 //!
-//! The switch; the templates as cards; the readings, each with its colour
+//! The switch; the readings, each with its colour
 //! and its switch, put in order by dragging ([`OrderGroup`]); where the
 //! plate stands; how it looks; the theme it wears
 //! ([`super::theme_picker`]); when it shows; and each game's own rule. A
@@ -23,7 +23,7 @@ use vanta_core::conflicts::Feature;
 use vanta_core::overlay::{Compat, Metric, Overlay, Place, Template, SCALE_MAX, SCALE_MIN};
 use vanta_core::settings::Settings;
 use vanta_core::shortcut::Action;
-use vanta_ui::layout::{Align, Grid, GridCell, Kind, NodeId, Props, Size, Stack, Track};
+use vanta_ui::layout::{Align, Kind, NodeId, Props, Size, Stack};
 use vanta_ui::text::Style;
 use vanta_ui::tokens::widget::{SWATCH, SWATCH_GAP, SWATCH_RING, SWATCH_RING_GAP};
 use vanta_ui::tokens::{space, Color, Theme, TEXT_PRIMARY, TEXT_SECONDARY};
@@ -32,13 +32,12 @@ use vanta_ui::widgets::button::{Button, Variant};
 use vanta_ui::widgets::choice::Toggle;
 use vanta_ui::widgets::colour::{ColorButton, ColorSwatchRow};
 use vanta_ui::widgets::dialog::Popover;
-use vanta_ui::widgets::frame::{SettingGroup, SettingRow, Tile, Trailing};
+use vanta_ui::widgets::frame::{SettingGroup, SettingRow, Trailing};
 use vanta_ui::widgets::label::{Label, Value};
 use vanta_ui::widgets::order::OrderGroup;
 use vanta_ui::widgets::pick::Segmented;
 use vanta_ui::widgets::range::Slider;
 use vanta_ui::widgets::select::Select;
-use vanta_ui::widgets::stage::PreviewStage;
 use vanta_ui::widgets::{Range, Widget};
 use windows::core::Result;
 
@@ -55,8 +54,8 @@ use crate::i18n::{arabic, is_arabic, tr, trf};
 /// The page's title, as the settings window's index has it.
 const PAGE: &str = "Overlay";
 
-/// The templates' names and what each is.
-const TEMPLATES: [(Template, &str, &str); 6] = [
+/// The plate's shapes: their names and what each is.
+const SHAPES: [(Template, &str, &str); 6] = [
     (Template::Notch, "Notch", "Joined to the screen's edge."),
     (Template::Island, "Pill", "A little away from the edge."),
     (Template::Bar, "Strip", "As wide as the screen."),
@@ -83,7 +82,7 @@ const COMPATS: [(Compat, &str); 3] = [
 /// How far the plate may be moved from its place, DIP, either way.
 const SHIFT: i16 = 200;
 
-const CAPTION_HEIGHT: &str = "How high on the screen it shows. Some templates have fewer places.";
+const CAPTION_HEIGHT: &str = "How high on the screen it shows. Some shapes have fewer places.";
 const CAPTION_SIDE: &str = "Which side of the screen it shows at.";
 const CAPTION_SCREEN: &str = "The screen it shows on.";
 const CAPTION_ONE_SCREEN: &str = "There is one screen.";
@@ -143,7 +142,7 @@ struct Controls {
     stage: Stage,
     row: SettingRow,
     on: Toggle,
-    cards: Vec<(Template, Tile, Stage)>,
+    shape: (SettingRow, Select),
     hint: Value,
     list: OrderGroup,
     /// By the list's rows: the reading, its switch and its colour.
@@ -240,7 +239,15 @@ fn listed(o: &Overlay) -> Vec<Metric> {
     all
 }
 
-/// The place across and down of it that a template's plate is at, moved
+/// Where `template` is in [`SHAPES`].
+fn shape_at(template: Template) -> usize {
+    SHAPES
+        .iter()
+        .position(|(t, ..)| *t == template)
+        .unwrap_or_default()
+}
+
+/// The place across and down of it that a shape's plate is at, moved
 /// to (`x`, `y`): none where it may not be.
 fn place_at(template: Template, x: i32, y: i32) -> Option<Place> {
     template.places().iter().copied().find(|p| p.at() == (x, y))
@@ -288,10 +295,10 @@ impl Controls {
         self.row
             .set_text(tr("Performance overlay"), Some(&opens(s)))?;
         self.on.set_on(s.overlay_enabled)?;
-        for (t, tile, card) in &self.cards {
-            tile.set_chosen(*t == o.template)?;
-            card.show(s)?;
-        }
+        let (row, shape) = &self.shape;
+        let at = shape_at(o.template);
+        shape.set_chosen(Some(at))?;
+        row.set_text(tr("Shape"), Some(tr(SHAPES[at].2)))?;
         self.show_readings(o)?;
         let (x, y) = o.placed().at();
         for (i, (v, _)) in DOWN.into_iter().enumerate() {
@@ -403,7 +410,7 @@ impl Controls {
 /// What stands over the readings' list.
 fn hint(minimal: bool) -> &'static str {
     if minimal {
-        "The Minimal template shows the frame rate alone."
+        "Minimal shows the frame rate alone."
     } else {
         "Drag a reading by its grip to move it. The plate shows them in this order."
     }
@@ -525,7 +532,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     let cx = Rc::clone(b.cx());
     let s = saved();
     let stage = frame.stage(b, tr("Overlay preview"))?;
-    let stage = Stage::new(&cx, &stage, None, s.clone())?;
+    let stage = Stage::new(&cx, &stage, s.clone())?;
     let mut spots = Spots {
         page,
         frame,
@@ -546,7 +553,6 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     });
     group(b, column, "Performance overlay", vec![row])?;
 
-    let cards = templates(b, &s, &mut spots)?;
     let readings = readings(b, frame, &s, &mut spots)?;
     let placed = position(b, &s, &mut spots)?;
     let look = look(b, &s, &mut spots)?;
@@ -579,7 +585,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         stage,
         row: said,
         on,
-        cards,
+        shape: look.shape,
         hint: readings.hint,
         list: readings.list,
         readings: readings.rows,
@@ -591,9 +597,9 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         screen: placed.screen,
         screens: placed.screens,
         shift: placed.shift,
-        material: look.0,
-        size: look.1,
-        warnings: look.2,
+        material: look.material,
+        size: look.size,
+        warnings: look.warnings,
         in_games,
         captures,
         games,
@@ -603,56 +609,6 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
     SHOWN.with(|s| *s.borrow_mut() = Rc::downgrade(&controls));
     b.keep(controls);
     Ok(())
-}
-
-/// The templates' cards, three to a row.
-fn templates(
-    b: &mut Builder,
-    s: &Settings,
-    spots: &mut Spots,
-) -> Result<Vec<(Template, Tile, Stage)>> {
-    const COLUMNS: usize = 3;
-    let cx = Rc::clone(b.cx());
-    let column = section(b, spots, "Template");
-    let grid = b.tree().add(
-        Kind::Grid(
-            Grid::new(vec![Track::Flex(1.0); COLUMNS]).gaps(space::CARD_GAP, space::CARD_GAP),
-        ),
-        Props::aligned(Align::Stretch, Align::Start),
-    );
-    b.tree().append(column, grid);
-    spots.add("Template", grid, grid);
-    let mut cards = Vec::new();
-    for (i, (template, name, about)) in TEMPLATES.into_iter().enumerate() {
-        let tile = Tile::new(&cx, b.tree(), tr(name), space::SCALE[2])?.describe(tr(about));
-        let props = b.tree().props(tile.node());
-        b.tree().set_props(
-            tile.node(),
-            Props {
-                cell: GridCell::at(i / COLUMNS, i % COLUMNS),
-                align: Some((Align::Stretch, Align::Stretch)),
-                ..props
-            },
-        );
-        b.tree().append(grid, tile.node());
-        // Shown before what it holds, which goes in it.
-        b.live(tile.clone());
-        let stage = PreviewStage::new(&cx, b.tree(), tr(name))?.nested()?;
-        b.tree().append(tile.content(), stage.node());
-        let card = Stage::new(&cx, &stage, Some(template), s.clone())?;
-        b.still(stage);
-        for (text, style, colour) in [
-            (name, Style::BODY_STRONG, TEXT_PRIMARY),
-            (about, Style::CAPTION, TEXT_SECONDARY),
-        ] {
-            let label = Label::new(&cx, b.tree(), tr(text), style, colour).unread();
-            b.tree().append(tile.content(), label.node());
-            b.still(label);
-        }
-        tile.on_invoke(move || save(|o| o.template = template));
-        cards.push((template, tile, card));
-    }
-    Ok(cards)
 }
 
 /// The readings' part of the page.
@@ -937,15 +893,27 @@ fn position(b: &mut Builder, s: &Settings, spots: &mut Spots) -> Result<Placed> 
     })
 }
 
-/// The rows of [`look`] the page comes back to: material, size, warnings.
-type Looks = ((SettingRow, Select), (SettingRow, Slider), Toggle);
+/// The rows of [`look`] the page comes back to.
+struct Looks {
+    shape: (SettingRow, Select),
+    material: (SettingRow, Select),
+    size: (SettingRow, Slider),
+    warnings: Toggle,
+}
 
-/// How the plate looks: its material, its size and the warning colours.
+/// How the plate looks: its shape, its material, its size and the warning
+/// colours.
 fn look(b: &mut Builder, s: &Settings, spots: &mut Spots) -> Result<Looks> {
     let cx = Rc::clone(b.cx());
     let o = &s.overlay;
     let column = section(b, spots, "Look");
     let layer = b.layer().clone();
+    let shapes: Vec<String> = SHAPES.iter().map(|(_, n, _)| tr(n).to_owned()).collect();
+    let shape = Select::new(&cx, &layer, b.tree(), tr("Shape"), &shapes, None)?;
+    shape.on_change(|i| save(|o| o.template = SHAPES[i.min(SHAPES.len() - 1)].0));
+    let node = shape.node();
+    let says = tr(SHAPES[shape_at(o.template)].2);
+    let shape_row = spots.row(b, "Shape", says, Trailing::Control(node), node)?;
     let material = Select::new(
         &cx,
         &layer,
@@ -990,10 +958,17 @@ fn look(b: &mut Builder, s: &Settings, spots: &mut Spots) -> Result<Looks> {
     size.on_settle(|v| save(|o| o.scale = number(v)));
     let (third, warnings) = spots.switch(b, "Warning colours", tr(CAPTION_WARNINGS), o.warnings)?;
     warnings.on_change(|on| save(|o| o.warnings = on));
-    group(b, column, "Look", vec![first, second.clone(), third])?;
+    let rows = vec![shape_row.clone(), first, second.clone(), third];
+    group(b, column, "Look", rows)?;
+    b.live(shape.clone());
     b.live(material.clone());
     b.live(size.clone());
-    Ok(((material_row, material), (second, size), warnings))
+    Ok(Looks {
+        shape: (shape_row, shape),
+        material: (material_row, material),
+        size: (second, size),
+        warnings,
+    })
 }
 
 /// Each game's rule, and the way to give one to another game.
@@ -1159,9 +1134,9 @@ mod tests {
     }
 
     #[test]
-    fn every_template_has_a_card_and_only_its_places_are_offered() {
-        let cards: Vec<Template> = TEMPLATES.iter().map(|(t, ..)| *t).collect();
-        assert_eq!(cards, Template::ALL);
+    fn every_shape_is_offered_and_only_its_places_are() {
+        let shapes: Vec<Template> = SHAPES.iter().map(|(t, ..)| *t).collect();
+        assert_eq!(shapes, Template::ALL);
         // A corner card has no middle; a notch no side.
         assert_eq!(place_at(Template::Corner, 0, -1), None);
         assert_eq!(place_at(Template::Corner, 1, -1), Some(Place::TopRight));
@@ -1169,7 +1144,7 @@ mod tests {
         assert_eq!(place_at(Template::Notch, 0, 1), Some(Place::Bottom));
         // The middle of the screen is no place.
         assert_eq!(place_at(Template::Vertical, 0, 0), None);
-        // From every place a template may be at, another is one step away.
+        // From every place a shape may be at, another is one step away.
         for t in Template::ALL {
             for p in t.places() {
                 let (x, y) = p.at();

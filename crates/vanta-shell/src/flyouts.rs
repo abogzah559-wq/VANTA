@@ -6,9 +6,10 @@
 //!
 //! The hidden icons' flyout opens above the button of Windows' hidden
 //! taskbar that was pressed for it ([`crate::tray`]), not above the bar's
-//! own: [`hold`] moves it over the bar's button, as Muelle keeps its
-//! hidden-icons flyout under its own arrow (`keep_under`), and keeps it
-//! there while it stays open. The input indicator's opens in the display's
+//! own, and at the height of that taskbar, which may be lower than the bar's
+//! top: [`hold`] moves it over the bar's button, its foot on the bar's top,
+//! as Muelle keeps its hidden-icons flyout under its own arrow
+//! (`keep_under`), and keeps it there while it stays open. The input indicator's opens in the display's
 //! corner, as from the taskbar, but on the hidden taskbar's edge, which may
 //! be down out of sight: [`hold`] keeps it on the bar's. Under a bar at the
 //! screen's top (`04` S1.7) both hang from the bar's foot instead, as
@@ -179,21 +180,25 @@ const MARGIN: i32 = 6;
 /// Where [`hold`] keeps a flyout of the hidden taskbar, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keep {
-    /// The hidden icons' flyout: taken when it shows above `from` (the
-    /// left and right of the hidden taskbar's button pressed for it), kept
-    /// centred on `to` (the centre of the bar's own button); under a bar
-    /// at the screen's top, hanging from `under`, the bar's foot.
-    Over {
-        from: (i32, i32),
-        to: i32,
-        under: Option<i32>,
-    },
+    /// The hidden icons' flyout: kept centred on `to` (the centre of the
+    /// bar's own button) and clear of the bar, whichever side of it the
+    /// screen's middle is.
+    Over { to: i32, bar: Side },
     /// The input indicator's flyout: kept with its bottom on `top`, the
     /// bar's top edge, where Windows puts it on its taskbar's.
     Above { top: i32 },
     /// The input indicator's flyout under a bar at the screen's top: kept
     /// with its top on `bottom`, the bar's foot.
     Below { bottom: i32 },
+}
+
+/// The side of the bar a flyout opens to, and the bar's edge there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// Over a bar at the screen's foot: the bar's top.
+    Above(i32),
+    /// Under a bar at the screen's top: the bar's foot.
+    Below(i32),
 }
 
 /// The flyout being kept at the bar.
@@ -205,7 +210,7 @@ struct Held {
     flyout: isize,
     /// Until when a flyout may show, then until when the hook stays.
     until: Option<Instant>,
-    /// Told when the flyout closes.
+    /// Told when the flyout opens (`wParam` 1) and when it closes (0).
     window: isize,
     message: u32,
 }
@@ -215,8 +220,8 @@ thread_local! {
 }
 
 /// Keeps the next flyout of the hidden taskbar that Explorer shows where
-/// `keep` says, while it is open. Posts `message` to `window` when it
-/// closes. On the UI thread: Windows' events come through its message loop.
+/// `keep` says, while it is open. Posts `message` to `window` when it opens
+/// (`wParam` 1) and when it closes (0). On the UI thread: Windows' events come through its message loop.
 pub fn hold(keep: Keep, window: isize, message: u32) {
     release();
     // SAFETY: A read-only lookup of the taskbar's process.
@@ -267,6 +272,27 @@ pub fn holding() -> bool {
     flyout != 0 && unsafe { IsWindowVisible(HWND(flyout as *mut _)) }.as_bool()
 }
 
+/// Whether the hidden icons' flyout is open at the bar.
+#[must_use]
+pub fn hidden_icons_open() -> bool {
+    matches!(HELD.with(Cell::get).keep, Some(Keep::Over { .. })) && holding()
+}
+
+/// Tells the bar's window that the flyout opened or closed.
+fn tell(held: Held, open: bool) {
+    if held.window != 0 {
+        // SAFETY: Posting only, to the bar's window.
+        unsafe {
+            let _ = PostMessageW(
+                Some(HWND(held.window as *mut _)),
+                held.message,
+                WPARAM(usize::from(open)),
+                LPARAM(0),
+            );
+        }
+    }
+}
+
 /// Stops following the flyout.
 pub fn release() {
     let held = HELD.with(|h| h.replace(Held::default()));
@@ -308,7 +334,7 @@ unsafe extern "system" fn on_event(
         let Some(rect) = window_rect(hwnd) else {
             return;
         };
-        if !is_held_flyout(hwnd, rect, keep) {
+        if !is_held_flyout(hwnd, keep) {
             // Another of Explorer's popups: not the pressed button's.
             crate::taskbar::hide_ghost_popup(hwnd);
             return;
@@ -317,6 +343,7 @@ unsafe extern "system" fn on_event(
         held.until = None;
         HELD.with(|h| h.set(held));
         place(hwnd, rect, keep);
+        tell(held, true);
         return;
     }
     if raw != held.flyout {
@@ -329,17 +356,7 @@ unsafe extern "system" fn on_event(
         if held.until.is_none() {
             held.until = Some(now + HOLD_AFTER);
             HELD.with(|h| h.set(held));
-            if held.window != 0 {
-                // SAFETY: Posting only, to the bar's window.
-                unsafe {
-                    let _ = PostMessageW(
-                        Some(HWND(held.window as *mut _)),
-                        held.message,
-                        WPARAM(0),
-                        LPARAM(0),
-                    );
-                }
-            }
+            tell(held, false);
         }
         return;
     }
@@ -353,12 +370,16 @@ unsafe extern "system" fn on_event(
 /// The window of the input indicator's flyout, which lists the keyboards.
 const INPUT_FLYOUT: &str = "Shell_InputSwitchTopLevelWindow";
 
-/// Whether `hwnd`, just shown at `rect`, is the flyout `keep` is for.
-fn is_held_flyout(hwnd: HWND, rect: RECT, keep: Keep) -> bool {
+/// Whether `hwnd`, which Explorer just showed or moved, is the flyout `keep`
+/// is for. One that is there but out of sight is not: the taskbar's row of
+/// apps has a window of the same kind for those that do not fit.
+fn is_held_flyout(hwnd: HWND, keep: Keep) -> bool {
     match keep {
-        Keep::Over { from, .. } => {
-            let center = rect.left + (rect.right - rect.left) / 2;
-            is_overflow(hwnd) && (from.0..=from.1).contains(&center)
+        Keep::Over { .. } => {
+            // SAFETY: Read-only check of a window that may be gone.
+            is_overflow(hwnd)
+                && unsafe { IsWindowVisible(hwnd) }.as_bool()
+                && !crate::tracker::is_cloaked(hwnd)
         }
         Keep::Above { .. } | Keep::Below { .. } => crate::tracker::class_name(hwnd) == INPUT_FLYOUT,
     }
@@ -376,7 +397,7 @@ fn is_overflow(hwnd: HWND) -> bool {
 /// Moves `flyout`, now at `rect`, where `keep` says.
 fn place(flyout: HWND, rect: RECT, keep: Keep) {
     match keep {
-        Keep::Over { to, under, .. } => keep_over(flyout, rect, to, under),
+        Keep::Over { to, bar } => keep_over(flyout, rect, to, bar),
         Keep::Above { top } => keep_above(flyout, rect, top),
         Keep::Below { bottom } => keep_below(flyout, rect, bottom),
     }
@@ -457,21 +478,15 @@ fn window_rect(hwnd: HWND) -> Option<RECT> {
 }
 
 /// Moves `flyout` (keeping its size) so it is centred on `to`, inside its
-/// display: at the height Windows gave it, or hanging from `under` (the
-/// clear space Windows 11 leaves round it for its shadow over the bar's
-/// foot, Muelle's `keep_under`). Does nothing once it is there.
-fn keep_over(flyout: HWND, rect: RECT, to: i32, under: Option<i32>) {
-    let Some(screen) = crate::taskbar::screen_at(POINT {
-        x: to,
-        y: rect.bottom - 1,
-    }) else {
+/// display and clear of the bar.
+fn keep_over(flyout: HWND, rect: RECT, to: i32, bar: Side) {
+    let (Side::Above(edge) | Side::Below(edge)) = bar;
+    let Some(screen) = crate::taskbar::screen_at(POINT { x: to, y: edge }) else {
         return;
     };
-    let left = centred(screen, rect.right - rect.left, to);
-    let top = under.map_or(rect.top, |foot| foot - shadow_space(flyout));
-    if (left, top) == (rect.left, rect.top) {
+    let Some((left, top)) = over(screen, rect, to, bar, shadow_space(flyout)) else {
         return;
-    }
+    };
     // SAFETY: Moves a window of the same user session; its size and
     // z-order stay as Windows set them.
     unsafe {
@@ -485,6 +500,23 @@ fn keep_over(flyout: HWND, rect: RECT, to: i32, under: Option<i32>) {
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
         );
     }
+}
+
+/// Where a flyout at `rect` goes to be centred on `to` and clear of the bar:
+/// its foot on the bar's top, so that `space`, what Windows 11 leaves clear
+/// round it for its shadow, parts the two as over its own taskbar; or
+/// hanging from the bar's foot, that space over the bar (Muelle's
+/// `keep_under`). None once it is there, and while it covers its whole
+/// display (`screen`), as it does before Windows lays it out.
+fn over(screen: RECT, rect: RECT, to: i32, bar: Side, space: i32) -> Option<(i32, i32)> {
+    let height = rect.bottom - rect.top;
+    let left = centred(screen, rect.right - rect.left, to);
+    let top = match bar {
+        Side::Above(top) => (top - height).max(screen.top),
+        Side::Below(foot) => foot - space,
+    };
+    (height < screen.bottom - screen.top && (left, top) != (rect.left, rect.top))
+        .then_some((left, top))
 }
 
 /// The clear space Windows 11 leaves round its hidden icons' flyout inside
@@ -525,6 +557,25 @@ pub fn leave_hidden_taskbar(windows: &[isize]) -> bool {
             return false;
         }
         crate::taskbar::dismiss_hidden_tooltips();
+    }
+    focus_front(windows);
+    true
+}
+
+/// Closes the flyout kept at the bar as a click on another window does: the
+/// focus goes to the first of `windows` on screen, or to the desktop.
+pub fn leave_flyout(windows: &[isize]) {
+    if holding() {
+        focus_front(windows);
+    }
+}
+
+/// Gives the focus to the first of `windows` (front to back) that is on
+/// screen, or to the desktop when none is.
+fn focus_front(windows: &[isize]) {
+    // SAFETY: Read-only checks and one focus request; they have no effect
+    // on a window that is gone, or when Windows refuses the request.
+    unsafe {
         let front = windows
             .iter()
             .map(|&raw| HWND(raw as *mut _))
@@ -537,7 +588,6 @@ pub fn leave_hidden_taskbar(windows: &[isize]) -> bool {
         if !front.is_invalid() {
             let _ = SetForegroundWindow(front);
         }
-        true
     }
 }
 
@@ -566,6 +616,38 @@ mod tests {
             bottom: 1024,
         };
         assert_eq!(centred(left, 200, -640), -740);
+    }
+
+    /// On a screen 2560 by 1440 the hidden taskbar had the box 44 pixels
+    /// lower than the bar's top: over the clock, the volume and the arrow.
+    #[test]
+    fn the_hidden_icons_open_over_the_bar_and_never_on_it() {
+        let screen = RECT {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1440,
+        };
+        let low = RECT {
+            left: 60,
+            top: 1240,
+            right: 252,
+            bottom: 1436,
+        };
+        let bar = Side::Above(1392);
+        let (left, top) = over(screen, low, 230, bar, 12).expect("it is moved");
+        assert_eq!((left, top), (134, 1392 - 196));
+        let placed = RECT {
+            left,
+            top,
+            right: left + 192,
+            bottom: 1392,
+        };
+        assert_eq!(over(screen, placed, 230, bar, 12), None);
+        // Before Windows lays it out it covers the whole display.
+        assert_eq!(over(screen, screen, 230, bar, 12), None);
+        // Under a bar at the top it hangs from the bar's foot.
+        assert_eq!(over(screen, low, 230, Side::Below(48), 12), Some((134, 36)));
     }
 
     /// The input indicator's flyout on this laptop's screen (125%):

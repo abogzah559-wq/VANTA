@@ -1,5 +1,5 @@
-//! The Aesthetics page's look of the bar (`04` S1.8): a theme, then every
-//! part by itself, in three groups (what the bar is laid on, its apps, its
+//! The Aesthetics page's look of the bar (`04` S1.8): every part by
+//! itself, in three groups (what the bar is laid on, its apps, its
 //! size and place), over the page's preview ([`super::bar_preview`]).
 //! A change is saved at once and the bars restyle in the same callback
 //! ([`super::bar::relook`]); the height, the corners and the margins, which
@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use vanta_core::bar_look::{
-    self, range, Back, BarLook, Glass, Hide, Labels, Mark, MarkSide, Minimise, Plate, Rgb,
+    range, Back, BarLook, Glass, Hide, Labels, Mark, MarkSide, Minimise, Plate, Rgb,
 };
 use vanta_ui::layout::{Align, Kind, Props, Stack};
 use vanta_ui::text::Style;
@@ -29,7 +29,6 @@ use vanta_ui::widgets::{Range, Widget};
 use windows::core::Result;
 
 use super::bar_layout::Layout;
-use super::bar_magnify::Band;
 use super::bar_parts;
 use super::bar_preview::Preview;
 use super::options::Index;
@@ -38,7 +37,8 @@ use super::settings::Spot;
 use crate::i18n::{arabic, tr};
 
 /// What a bar is laid on, as the select lists it.
-const BACKS: [(Back, &str); 8] = [
+const BACKS: [(Back, &str); 9] = [
+    (Back::None, "None"),
     (Back::Glass(Glass::Solid), "Solid"),
     (Back::Glass(Glass::Clear), "Clear"),
     (Back::Glass(Glass::Frosted), "Frosted"),
@@ -120,15 +120,20 @@ const CAPTION_MARK: &str = "The mark of an app with windows open.";
 const CAPTION_HIGHLIGHT: &str = "A plate behind the app whose window is in front.";
 const CAPTION_ICON: &str = "At most the bar's height less 8: make the bar higher for larger ones.";
 const CAPTION_LABELS: &str = "Each app's name beside its icon.";
-const CAPTION_MAGNIFY: &str = "The app under the pointer grows, its neighbours making room. Not while the icons are as large as their buttons.";
-const CAPTION_MINIMISE: &str = "Windows: it shrinks toward its app, while Windows animates windows. Genie: it pours into its app. Neither while animations are off in Windows.";
-const CAPTION_BOUNCE: &str = "An app hops while it opens and when it asks for attention. Not while animations are off in Windows.";
+const CAPTION_MAGNIFY: &str = "The app under the pointer grows, its neighbours making room.";
+const CAPTION_MAGNIFY_BY: &str = "100 % is its own size. It grows to the bar's height at most: a higher bar or smaller icons leave more room.";
+const CAPTION_REACH: &str = "On each side of the app under the pointer.";
+const CAPTION_MINIMISE: &str = "Windows: it shrinks toward its app, while Windows animates windows. Genie: it pours into its app, while VANTA's motion is on (General).";
+const CAPTION_BOUNCE: &str = "An app hops while it opens and when it asks for attention, while VANTA's motion is on (General).";
 const CAPTION_FLOATING_ONLY: &str = "While the bar floats.";
+const CAPTION_ROUND: &str = "While the bar floats, or with Centred or Split.";
+const CAPTION_LINE: &str = "On a bar as wide as the screen.";
 const CAPTION_HIDE: &str = "Smart hides it only while a window reaches under it.";
 // What a row needs to be live, said under it as for the floating bar's.
 const CAPTION_COLOURED: &str = "With Colour or Gradient.";
 const CAPTION_GRADIENT: &str = "With Gradient.";
 const CAPTION_GLASS: &str = "Not with Solid, Colour or Gradient.";
+const CAPTION_OUTLINE: &str = "A thin light line round each part of the bar.";
 const CAPTION_FILLED: &str = "With Square or Pill.";
 const CAPTION_CORNERED: &str = "With Square or Outline.";
 const CAPTION_DRESSED: &str = "With Square, Pill or Outline.";
@@ -138,7 +143,6 @@ const CAPTION_MARKED: &str = "While a mark shows.";
 struct Controls {
     /// The window's theme: the materials' own strengths differ by it.
     colours: vanta_ui::tokens::Theme,
-    theme: Select,
     back: Select,
     strength: Slider,
     dim: Slider,
@@ -146,6 +150,7 @@ struct Controls {
     colour2: ColorSwatchRow,
     tint: ColorSwatchRow,
     line: Toggle,
+    outline: Toggle,
     plate: Select,
     glass: Select,
     radius: Slider,
@@ -160,6 +165,8 @@ struct Controls {
     gap: Slider,
     labels: Segmented,
     magnify: Toggle,
+    magnify_by: Slider,
+    magnify_reach: Slider,
     minimise: Select,
     bounce: Toggle,
     height: Slider,
@@ -201,7 +208,7 @@ fn themed() -> bool {
 /// more or less.
 fn strength_of(look: &BarLook, own: impl Fn(Glass) -> Option<u8>) -> Option<u8> {
     match (look.back, look.back_strength) {
-        (Back::Glass(Glass::Solid), _) => None,
+        (Back::None | Back::Glass(Glass::Solid), _) => None,
         (_, Some(s)) => Some(s),
         (Back::Glass(g), None) => own(g),
         (_, None) => Some(100),
@@ -340,10 +347,6 @@ impl Controls {
     /// Every control as `look` and `layout` have it, and live where the
     /// part counts.
     fn show(&self, look: &BarLook, layout: &Layout) -> Result<()> {
-        let theme = bar_look::theme_of(look);
-        let at = bar_look::THEMES.iter().position(|(id, _)| *id == theme);
-        self.theme
-            .set_chosen(Some(at.unwrap_or(bar_look::THEMES.len())))?;
         self.back.set_chosen(Some(index_of(&BACKS, look.back)))?;
         // A theme on the bar covers what the bar is laid on.
         let bare = !themed();
@@ -352,7 +355,7 @@ impl Controls {
         self.strength.set_value(f64::from(strength.unwrap_or(0)))?;
         self.strength.set_enabled(bare && strength.is_some())?;
         self.dim.set_value(f64::from(look.back_dim))?;
-        self.dim.set_enabled(bare)?;
+        self.dim.set_enabled(bare && look.back != Back::None)?;
         let coloured = bare && matches!(look.back, Back::Colour | Back::Gradient);
         let bar_colours: Vec<(Rgb, &str)> =
             BAR_COLOURS.iter().chain(COLOURS.iter()).copied().collect();
@@ -372,6 +375,10 @@ impl Controls {
         self.tint.select(swatch_at(&tints, look.back_tint, true))?;
         self.tint.set_enabled(glass)?;
         self.line.set_on(look.line)?;
+        // What is round has no straight side for it.
+        self.line
+            .set_enabled(!layout.floating && !layout.islands())?;
+        self.outline.set_on(look.outline)?;
         self.plate.set_chosen(Some(index_of(&PLATES, look.plate)))?;
         let dressed = matches!(look.plate, Plate::Square | Plate::Pill | Plate::Outline);
         let filled = matches!(look.plate, Plate::Square | Plate::Pill);
@@ -405,11 +412,11 @@ impl Controls {
         self.gap.set_value(f64::from(look.gap))?;
         self.labels.select(index_of(&LABELS, look.labels))?;
         self.magnify.set_on(look.magnify)?;
-        let grows = Band::of(&BarLook {
-            magnify: true,
-            ..look.clone()
-        });
-        self.magnify.set_enabled(grows.is_some() || look.magnify)?;
+        self.magnify_by.set_value(f64::from(look.magnify_by))?;
+        self.magnify_by.set_enabled(look.magnify)?;
+        self.magnify_reach
+            .set_value(f64::from(look.magnify_reach))?;
+        self.magnify_reach.set_enabled(look.magnify)?;
         self.minimise
             .set_chosen(Some(index_of(&MINIMISES, look.minimise)))?;
         self.bounce.set_on(look.bounce)?;
@@ -417,7 +424,8 @@ impl Controls {
         let depth = f32::from(look.height);
         self.corner
             .set_value(f64::from(layout.corner(depth).round()))?;
-        self.corner.set_enabled(layout.floating)?;
+        self.corner
+            .set_enabled(layout.floating || layout.islands())?;
         self.margin.set_value(f64::from(layout.inset().round()))?;
         self.margin.set_enabled(layout.floating)?;
         self.hide.select(index_of(&HIDES, look.hide))?;
@@ -438,25 +446,6 @@ pub fn build(
     let layer = b.layer().clone();
     let look = bar_parts::saved();
     let preview = Preview::new(&cx, stage, look.clone(), layout())?;
-
-    let theme_names: Vec<String> = bar_look::THEMES
-        .iter()
-        .map(|(_, n)| tr(n).to_owned())
-        .chain([tr("Custom").to_owned()])
-        .collect();
-    let theme = Select::new(&cx, &layer, b.tree(), tr("Theme"), &theme_names, None)?;
-    theme.on_change(|i| {
-        if let Some((id, _)) = bar_look::THEMES.get(i) {
-            save(|l| {
-                if let Some(t) = bar_look::theme(id, l) {
-                    *l = t;
-                }
-            });
-        } else {
-            // "Custom" says what is on already: it is not a look to put on.
-            shown_again();
-        }
-    });
 
     let back = Select::new(&cx, &layer, b.tree(), tr("Material"), &names(&BACKS), None)?;
     back.on_change(|i| save(|l| l.back = BACKS[i.min(BACKS.len() - 1)].0));
@@ -503,6 +492,8 @@ pub fn build(
     });
     let line = Toggle::new(&cx, b.tree(), "")?.on(look.line);
     line.on_change(|on| save(|l| l.line = on));
+    let outline = Toggle::new(&cx, b.tree(), "")?.on(look.outline);
+    outline.on_change(|on| save(|l| l.outline = on));
 
     let plate = Select::new(
         &cx,
@@ -556,6 +547,12 @@ pub fn build(
     labels.on_change(|i| save(|l| l.labels = LABELS[i.min(LABELS.len() - 1)].0));
     let magnify = Toggle::new(&cx, b.tree(), "")?.on(look.magnify);
     magnify.on_change(|on| save(|l| l.magnify = on));
+    let magnify_by = slider(b, "How much it grows (%)", &range::MAGNIFY, 5.0)?;
+    magnify_by.on_change(|v| preview_only(|l| l.magnify_by = number(v)));
+    magnify_by.on_settle(|v| save(|l| l.magnify_by = number(v)));
+    let magnify_reach = slider(b, "Neighbours that grow with it", &range::REACH, 1.0)?;
+    magnify_reach.on_change(|v| preview_only(|l| l.magnify_reach = number(v)));
+    magnify_reach.on_settle(|v| save(|l| l.magnify_reach = number(v)));
     let minimise = Select::new(
         &cx,
         &layer,
@@ -589,7 +586,6 @@ pub fn build(
 
     let controls = Controls {
         colours: cx.theme,
-        theme: theme.clone(),
         back: back.clone(),
         strength: strength.clone(),
         dim: dim.clone(),
@@ -597,6 +593,7 @@ pub fn build(
         colour2: colour2.clone(),
         tint: tint.clone(),
         line: line.clone(),
+        outline: outline.clone(),
         plate: plate.clone(),
         glass: glass.clone(),
         radius: radius.clone(),
@@ -611,6 +608,8 @@ pub fn build(
         gap: gap.clone(),
         labels: labels.clone(),
         magnify: magnify.clone(),
+        magnify_by: magnify_by.clone(),
+        magnify_reach: magnify_reach.clone(),
         minimise: minimise.clone(),
         bounce: bounce.clone(),
         height: height.clone(),
@@ -620,11 +619,7 @@ pub fn build(
     };
 
     type Row<'a> = (&'a str, Option<&'a str>, Trailing);
-    let groups: [(&str, Vec<Row>); 4] = [
-        (
-            "Look",
-            vec![("Theme", None, Trailing::Control(theme.node()))],
-        ),
+    let groups: [(&str, Vec<Row>); 3] = [
         (
             "Background",
             vec![
@@ -654,7 +649,16 @@ pub fn build(
                     Trailing::Control(colour2.node()),
                 ),
                 ("Tint", Some(CAPTION_GLASS), Trailing::Control(tint.node())),
-                ("Line along the edge", None, Trailing::Toggle(line.clone())),
+                (
+                    "Line along the edge",
+                    Some(CAPTION_LINE),
+                    Trailing::Toggle(line.clone()),
+                ),
+                (
+                    "Outline round the bar",
+                    Some(CAPTION_OUTLINE),
+                    Trailing::Toggle(outline.clone()),
+                ),
             ],
         ),
         (
@@ -723,6 +727,16 @@ pub fn build(
                     Trailing::Toggle(magnify.clone()),
                 ),
                 (
+                    "How much it grows (%)",
+                    Some(CAPTION_MAGNIFY_BY),
+                    Trailing::Control(magnify_by.node()),
+                ),
+                (
+                    "Neighbours that grow with it",
+                    Some(CAPTION_REACH),
+                    Trailing::Control(magnify_reach.node()),
+                ),
+                (
                     "Minimise windows using",
                     Some(CAPTION_MINIMISE),
                     Trailing::Control(minimise.node()),
@@ -740,7 +754,7 @@ pub fn build(
                 ("Height", None, Trailing::Control(height.node())),
                 (
                     "Round corners",
-                    Some(CAPTION_FLOATING_ONLY),
+                    Some(CAPTION_ROUND),
                     Trailing::Control(corner.node()),
                 ),
                 (
@@ -792,7 +806,6 @@ pub fn build(
         b.tree().append(column, group.node());
         b.live(group);
     }
-    b.live(theme);
     b.live(back);
     b.live(strength);
     b.live(dim);
@@ -811,6 +824,8 @@ pub fn build(
     b.live(icon);
     b.live(gap);
     b.live(labels);
+    b.live(magnify_by);
+    b.live(magnify_reach);
     b.live(minimise);
     b.live(height);
     b.live(corner);
@@ -840,6 +855,7 @@ mod tests {
             strength_of(&look, |g| (g == Glass::Frosted).then_some(63))
         };
         assert_eq!(of(Back::Glass(Glass::Solid), Some(40)), None);
+        assert_eq!(of(Back::None, Some(40)), None);
         assert_eq!(of(Back::Glass(Glass::Frosted), None), Some(63));
         assert_eq!(of(Back::Glass(Glass::Frosted), Some(40)), Some(40));
         assert_eq!(of(Back::Colour, None), Some(100));

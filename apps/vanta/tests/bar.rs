@@ -13,6 +13,8 @@
 
 #[path = "../../../crates/vanta-ui/tests/common/mod.rs"]
 mod common;
+#[path = "support/samples.rs"]
+mod samples;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -35,8 +37,8 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, SystemParametersInfoW,
-    GWL_EXSTYLE, SM_CMONITORS, SM_CYSCREEN, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    WindowFromPoint, GWL_EXSTYLE, SM_CMONITORS, SM_CYSCREEN, SPI_GETWORKAREA,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
 
 /// Windows' main taskbar, if Explorer shows one.
@@ -193,12 +195,15 @@ fn data() -> PathBuf {
     std::env::set_var("VANTA_DATA_DIR", &dir);
     // Every test starts with the default clock and no theme, whatever a
     // test that stopped half way left saved (a docked clock moves the
-    // zones; a theme on the bar darkens it).
+    // zones; a theme on the bar darkens it). The hidden icons stay behind
+    // their arrow: which of them are out is the user's.
     let mut s = vanta_core::settings::load_settings(&dir);
     let themes = vanta_core::theme::Themes::default();
-    if s.clock != vanta_core::clock::Clock::default() || s.themes != themes {
-        s.clock = vanta_core::clock::Clock::default();
+    let clock = vanta_core::clock::Clock::default();
+    if s.clock != clock || s.themes != themes || !s.bar_tray_arrow {
+        s.clock = clock;
         s.themes = themes;
+        s.bar_tray_arrow = true;
         vanta_core::settings::persist_settings(&dir, &s).unwrap();
     }
     dir
@@ -794,9 +799,8 @@ fn an_app_opened_later_is_seen_on_the_bar() {
     app.set_bar(true).unwrap();
     assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
         && bar::screens() == screens()));
-    let base = vanta_core::bar_look::BarLook::default();
-    for (look, _) in vanta_core::bar_look::THEMES {
-        set_look(&dir, &vanta_core::bar_look::theme(look, &base).unwrap());
+    for (look, parts) in whole_looks() {
+        set_look(&dir, &parts);
         bar::relook();
         settle(&app);
         rest(&app, 300);
@@ -820,7 +824,7 @@ fn an_app_opened_later_is_seen_on_the_bar() {
             "{look}: closed, its button goes"
         );
     }
-    set_look(&dir, &base);
+    set_look(&dir, &vanta_core::bar_look::BarLook::default());
     app.set_bar(false).unwrap();
     assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
         && bar::screens() == 0));
@@ -971,6 +975,9 @@ fn bar_shots() {
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let dir = data();
     let themed = std::env::var("VANTA_BAR_THEME").ok();
+    if let Some(id) = &themed {
+        samples::theme(&dir, id);
+    }
     let mut s = vanta_core::settings::load_settings(&dir);
     s.themes = vanta_core::theme::Themes {
         on_bar: themed.is_some(),
@@ -1376,6 +1383,22 @@ fn the_bar_s_apps_do_what_windows_11_s_taskbar_does() {
     assert_eq!(ids[0], MSINFO, "{ids:?}");
     assert!(app_of(&w, MSINFO).is_some_and(|s| s.pinned && s.windows == 0));
 
+    // Not running, it says its name under the pointer (0.2.4 said nothing).
+    let pointer = Pointer::keep();
+    pointer.away();
+    rest(&app, 300);
+    pointer.to(&w, middle_of(&w, MSINFO));
+    let named = || vanta::home::bar_apps::named(&w);
+    assert!(
+        turn_for(&app, Duration::from_secs(3), || named().is_some()).is_some(),
+        "no name under the pointer"
+    );
+    let name = app_of(&w, MSINFO).unwrap().name;
+    assert_eq!(named(), Some((MSINFO.to_owned(), name)));
+    pointer.away();
+    assert!(turn_for(&app, Duration::from_secs(3), || named().is_none()).is_some());
+    drop(pointer);
+
     // 2: an app that is not pinned opens: its button comes after the others.
     let mut started = Command::new(CHARMAP).spawn().unwrap();
     assert!(
@@ -1395,6 +1418,19 @@ fn the_bar_s_apps_do_what_windows_11_s_taskbar_does() {
     let ids = ids_of(&w);
     assert_eq!(ids.iter().filter(|i| *i == MSINFO).count(), 1, "{ids:?}");
     assert_eq!(ids[0], MSINFO);
+    // Its window shows over it from now on, named.
+    {
+        let pointer = Pointer::keep();
+        pointer.to(&w, middle_of(&w, MSINFO));
+        let previews = vanta::home::bar_apps::previews(&w).expect("the bar's previews");
+        let shows = || previews.showing().is_some_and(|(id, _)| id == MSINFO);
+        assert!(turn_for(&app, Duration::from_secs(3), shows).is_some());
+        rest(&app, 700);
+        assert_eq!(vanta::home::bar_apps::named(&w), None);
+        pointer.away();
+        let gone = || previews.showing().is_none();
+        assert!(turn_for(&app, Duration::from_secs(3), gone).is_some());
+    }
 
     // 22, 23: a middle click and a Shift+click open new instances.
     let at = middle_of(&w, CHARMAP);
@@ -3716,6 +3752,19 @@ fn each_layout_places_the_bar_and_its_elements() {
             let items = items_of(&w);
             let get = |name: &str| frame_of(&w, name).unwrap_or_else(|| panic!("{what}: {name}"));
             let (start, status) = (get("Start"), get("Status"));
+            // The hidden icons' box, open, is closed by a click on its
+            // arrow; by the focus going for one anywhere else.
+            if let Some(arrow) = frame_of(&w, "Arrow") {
+                let window = w.hwnd().unwrap().0 as isize;
+                let middle = |r: vanta_ui::layout::Rect| {
+                    let k = w.scale();
+                    ((r.x + r.w / 2.0) * k, (r.y + r.h / 2.0) * k)
+                };
+                use vanta::home::bar_system::on_arrow;
+                assert!(on_arrow(window, middle(arrow)), "{what}");
+                assert!(!on_arrow(window, middle(status)), "{what}");
+                assert!(!on_arrow(window + 1, middle(arrow)), "{what}");
+            }
             // Each element on its side of the apps, in reading order.
             if rtl {
                 assert!(start.x > status.x, "{what}");
@@ -3726,6 +3775,39 @@ fn each_layout_places_the_bar_and_its_elements() {
             let last = items.last().unwrap().1;
             let mut glass = bar::glass(&w);
             glass.sort_by(|a, b| a.x.total_cmp(&b.x));
+            // The bar is where its glass is: between islands and beside
+            // them the pointer reaches what is under it.
+            let own = w.hwnd().unwrap();
+            let there = |x: f32| {
+                let at = windows::Win32::Foundation::POINT {
+                    x: r.left + (x * w.scale()) as i32,
+                    y: (r.top + r.bottom) / 2,
+                };
+                // SAFETY: a plain query.
+                (unsafe { WindowFromPoint(at) }) == own
+            };
+            let mut open: Vec<f32> = glass
+                .windows(2)
+                .map(|two| (two[0].x + two[0].w + two[1].x) / 2.0)
+                .collect();
+            let (first_glass, last_glass) = (glass[0], glass[glass.len() - 1]);
+            if first_glass.x > 4.0 {
+                open.push(first_glass.x / 2.0);
+            }
+            if last_glass.x + last_glass.w < width - 4.0 {
+                open.push((last_glass.x + last_glass.w + width) / 2.0);
+            }
+            assert_eq!(
+                open.is_empty(),
+                !matches!(preset, "centred" | "split"),
+                "{what}"
+            );
+            assert!(
+                turn_until(&app, Duration::from_secs(3), || {
+                    open.iter().all(|&x| !there(x)) && glass.iter().all(|g| there(g.x + g.w / 2.0))
+                }),
+                "{what}: {glass:?}"
+            );
             match preset {
                 "centred" => {
                     // One group, in the middle, nothing apart.
@@ -3735,7 +3817,12 @@ fn each_layout_places_the_bar_and_its_elements() {
                         let gap = pair[1].1.x - (pair[0].1.x + pair[0].1.w);
                         assert!(gap <= 12.5, "{what}: {} to {}: {gap}", pair[0].0, pair[1].0);
                     }
+                    // One island round it, no wider than it needs.
                     assert_eq!(glass.len(), 1, "{what}");
+                    let (left, right) = (first.x - glass[0].x, glass[0].x + glass[0].w);
+                    let right = right - (last.x + last.w);
+                    assert!((4.0..=24.0).contains(&left), "{what}: {left}");
+                    assert!((left - right).abs() <= 1.0, "{what}: {left} {right}");
                 }
                 "split" => {
                     // An island round each zone that shows something; the
@@ -3746,7 +3833,7 @@ fn each_layout_places_the_bar_and_its_elements() {
                             glass
                                 .iter()
                                 .any(|g| g.x <= f.x + 0.5 && f.x + f.w <= g.x + g.w + 0.5),
-                            "{what}: {name} is not in an island"
+                            "{what}: {name} at {f:?} is not in an island: {glass:?}"
                         );
                     }
                     let trailing = if rtl {
@@ -4230,13 +4317,78 @@ fn set_look(dir: &Path, look: &vanta_core::bar_look::BarLook) {
     vanta_core::settings::persist_settings(dir, &s).unwrap();
 }
 
-/// The looks S1.8's pictures show: each theme, then parts by themselves.
+/// Whole looks, far apart from each other: each material, and plates and
+/// marks of their own.
+fn whole_looks() -> Vec<(&'static str, vanta_core::bar_look::BarLook)> {
+    use vanta_core::bar_look::{Back, BarLook, Glass, Plate};
+    let glass = |g: Glass| BarLook {
+        back: Back::Glass(g),
+        ..BarLook::default()
+    };
+    vec![
+        ("windows", BarLook::default()),
+        (
+            "clear",
+            BarLook {
+                line: false,
+                ..glass(Glass::Clear)
+            },
+        ),
+        (
+            "frosted",
+            BarLook {
+                plate: Plate::Square,
+                plate_radius: 8,
+                plate_border: 0,
+                plate_opacity: 12,
+                ..glass(Glass::Frosted)
+            },
+        ),
+        ("liquid", glass(Glass::Liquid)),
+        ("satin", glass(Glass::Satin)),
+        ("smoked", glass(Glass::Smoked)),
+        (
+            "midnight",
+            BarLook {
+                back: Back::Colour,
+                back_colour: [0, 0, 0],
+                line: false,
+                mark_colour: Some([255, 255, 255]),
+                ..BarLook::default()
+            },
+        ),
+        (
+            "outline",
+            BarLook {
+                line: false,
+                plate: Plate::Outline,
+                plate_radius: 8,
+                plate_border: 1,
+                plate_opacity: 30,
+                ..glass(Glass::Clear)
+            },
+        ),
+        (
+            "pills",
+            BarLook {
+                line: false,
+                plate: Plate::Pill,
+                plate_border: 0,
+                plate_opacity: 15,
+                mark_colour: Some([96, 205, 255]),
+                ..glass(Glass::Clear)
+            },
+        ),
+    ]
+}
+
+/// The looks S1.8's pictures show: whole ones, then parts by themselves.
 fn looks_to_show() -> Vec<(String, vanta_core::bar_look::BarLook, bool)> {
-    use vanta_core::bar_look::{self, Back, BarLook, Glass, Labels, Mark, MarkSide, Plate};
+    use vanta_core::bar_look::{Back, BarLook, Glass, Labels, Mark, MarkSide, Plate};
     let base = BarLook::default();
-    let mut out: Vec<(String, BarLook, bool)> = bar_look::THEMES
-        .iter()
-        .map(|(id, _)| ((*id).to_owned(), bar_look::theme(id, &base).unwrap(), false))
+    let mut out: Vec<(String, BarLook, bool)> = whole_looks()
+        .into_iter()
+        .map(|(id, look)| (id.to_owned(), look, false))
         .collect();
     let part = |f: &dyn Fn(&mut BarLook)| {
         let mut l = base.clone();
@@ -4348,6 +4500,161 @@ fn looks_to_show() -> Vec<(String, vanta_core::bar_look::BarLook, bool)> {
     out
 }
 
+/// A picture of bright (or dark) stripes, colours and fine lines in a window
+/// under the bar while it lives: what shows through a bar is told by it.
+struct Ground(windows::Win32::Foundation::HWND);
+
+impl Ground {
+    fn lay(dir: &Path, strip: RECT, bright: bool) -> Self {
+        use windows::core::HSTRING;
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, LoadImageW, SendMessageW, SetWindowPos, HWND_TOP, IMAGE_BITMAP,
+            LR_LOADFROMFILE, STM_SETIMAGE, SWP_NOACTIVATE, SWP_SHOWWINDOW, WINDOW_STYLE,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+        };
+        let (w, h) = (strip.right - strip.left, strip.bottom - strip.top);
+        let file = dir.join(if bright { "bright.bmp" } else { "dark.bmp" });
+        image::RgbImage::from_fn(w as u32, h as u32, |x, y| {
+            let (low, high) = if bright { (205, 250) } else { (12, 60) };
+            let line = (x / 3 + y / 3) % 8 == 0;
+            let band = (x / 60) % 4;
+            let v = |on: bool| if on != line { high } else { low };
+            image::Rgb([v(band != 1), v(band != 2), v(band != 3)])
+        })
+        .save(&file)
+        .unwrap();
+        // SAFETY: Windows' own picture control with a picture of ours,
+        // never active; destroyed when dropped.
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                None,
+                WS_POPUP | WINDOW_STYLE(0x0E),
+                strip.left,
+                strip.top,
+                w,
+                h,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let picture = LoadImageW(
+                None,
+                &HSTRING::from(file.as_path()),
+                IMAGE_BITMAP,
+                0,
+                0,
+                LR_LOADFROMFILE,
+            )
+            .unwrap();
+            SendMessageW(
+                hwnd,
+                STM_SETIMAGE,
+                Some(WPARAM(IMAGE_BITMAP.0 as usize)),
+                Some(LPARAM(picture.0 as isize)),
+            );
+            let top = Some(HWND_TOP);
+            let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            SetWindowPos(hwnd, top, strip.left, strip.top, w, h, flags).unwrap();
+            Self(hwnd)
+        }
+    }
+}
+
+impl Drop for Ground {
+    fn drop(&mut self) {
+        // SAFETY: our own window.
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(self.0);
+        }
+    }
+}
+
+/// What each material lets through, on a bright and on a dark picture, at
+/// the bar's whole width and in the middle (`<ground>-<layout>-<material>`).
+/// `VANTA_SHOTS=<folder> cargo test -p vanta --test bar bar_material_shots
+/// -- --ignored`.
+#[test]
+#[ignore = "takes the taskbar and writes pictures; run by hand"]
+fn bar_material_shots() {
+    use vanta_core::bar_look::{Back as Under, Glass};
+    use windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN;
+    let out = std::env::var("VANTA_SHOTS").expect("VANTA_SHOTS names a folder");
+    std::fs::create_dir_all(&out).unwrap();
+    let _only = common::exclusive();
+    // SAFETY: this thread's own awareness, for physical pixels.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let dir = data();
+    guard_beside();
+    let back = Back(dir.clone());
+    taskbar::give_back(&dir);
+    let taskbar = rect_of(shell().expect("a Windows taskbar"));
+    let pointer = Pointer::keep();
+    pointer.away();
+    // SAFETY: a plain query.
+    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let deep = taskbar.bottom - taskbar.top;
+    let strip = RECT {
+        left: 0,
+        top: taskbar.bottom - deep * 3 / 2,
+        right: sw,
+        bottom: taskbar.bottom,
+    };
+    App::start(no_options(), Duration::from_millis(200)).unwrap();
+    let app = App::running().unwrap();
+    vanta::i18n::set_language("ar");
+    let backs = [
+        ("none", Under::None, false),
+        ("none-outline", Under::None, true),
+        ("clear", Under::Glass(Glass::Clear), false),
+        ("frosted", Under::Glass(Glass::Frosted), false),
+        ("liquid", Under::Glass(Glass::Liquid), false),
+        ("smoked", Under::Glass(Glass::Smoked), false),
+    ];
+    for bright in [true, false] {
+        let ground = if bright { [235; 3] } else { [36; 3] };
+        vanta::home::bar_ground::use_fake(Some(ground));
+        let laid = Ground::lay(&dir, strip, bright);
+        for layout in ["windows", "centred"] {
+            set_layout(&dir, layout, layout == "centred", false);
+            for (name, under, outline) in backs {
+                let mut s = vanta_core::settings::load_settings(&dir);
+                s.bar_look.back = under;
+                s.bar_look.outline = outline;
+                vanta_core::settings::persist_settings(&dir, &s).unwrap();
+                if bar::on() {
+                    bar::relayout();
+                    bar::relook();
+                } else {
+                    app.set_bar(true).unwrap();
+                }
+                assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
+                    && main_bar().is_some_and(|w| frame_of(&w, "Status").is_some())));
+                settle(&app);
+                let on = if bright { "bright" } else { "dark" };
+                write_screen(strip, &out, &format!("{on}-{layout}-{name}"));
+            }
+        }
+        drop(laid);
+    }
+    vanta::home::bar_ground::use_fake(None);
+    let mut s = vanta_core::settings::load_settings(&dir);
+    s.bar_look = Default::default();
+    vanta_core::settings::persist_settings(&dir, &s).unwrap();
+    set_layout(&dir, "windows", false, false);
+    vanta::i18n::set_language("en");
+    app.set_bar(false).unwrap();
+    assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
+        && bar::screens() == 0));
+    app.quit();
+    app.end();
+    drop(back);
+}
+
 /// S1.8's pictures (`02` §12): the bar in each look of
 /// [`looks_to_show`], the apps of `bar_apps_shots` on it (System
 /// Information and Character Map open, the latter in front with two
@@ -4436,11 +4743,7 @@ fn bar_look_shots() {
         pointer.away();
         let mut floating = false;
         for (name, look, floats) in &looks {
-            if attempt
-                && !vanta_core::bar_look::THEMES
-                    .iter()
-                    .any(|(id, _)| id == name)
-            {
+            if attempt && !whole_looks().iter().any(|(id, _)| id == name) {
                 continue;
             }
             // Some looks only: `VANTA_ONLY=names,glow`.
@@ -4635,6 +4938,22 @@ fn bar_magnify_shots() {
     let app = App::running().unwrap();
     let looks = [
         ("", vanta_core::bar_look::BarLook::default()),
+        (
+            "most-",
+            vanta_core::bar_look::BarLook {
+                magnify_by: 200,
+                magnify_reach: 3,
+                ..vanta_core::bar_look::BarLook::default()
+            },
+        ),
+        (
+            "alone-",
+            vanta_core::bar_look::BarLook {
+                magnify_by: 200,
+                magnify_reach: 0,
+                ..vanta_core::bar_look::BarLook::default()
+            },
+        ),
         (
             "deep-",
             vanta_core::bar_look::BarLook {
@@ -5571,8 +5890,8 @@ fn the_page_s_look_reaches_the_bar_and_its_preview_at_once() {
         );
     };
     let before = saved();
-    let now = press(Role::ComboBox, "Theme", false, VK_DOWN);
-    at_once("theme", &before, &now);
+    let now = press(Role::ComboBox, "Material", false, VK_DOWN);
+    at_once("material", &before, &now);
     let before = now;
     let now = press(Role::ComboBox, "Mark", false, VK_DOWN);
     at_once("mark", &before, &now);
@@ -5627,6 +5946,7 @@ fn a_theme_lies_behind_the_bar_only_when_asked() {
     pointer.away();
     set_layout(&dir, "windows", false, false);
     set_look(&dir, &vanta_core::bar_look::BarLook::default());
+    samples::theme(&dir, "cobalt");
     let choose = |on_bar| {
         let mut s = vanta_core::settings::load_settings(&dir);
         s.themes = Themes {
@@ -5741,25 +6061,17 @@ fn a_page_s_select_takes_the_arrows_before_its_scroll() {
     };
     let page = scrolled();
     assert!(page.max > 0.0, "the page has room to scroll");
-    let theme = find(Role::ComboBox, "Theme");
-    window.focus(Some(theme.node), Some(true));
-    press(VK_DOWN);
-    assert_eq!(
-        find(Role::ComboBox, "Theme").value.as_deref(),
-        Some("Clear")
-    );
-    // End is "Custom", which says what is on and puts nothing on: the theme
-    // on stays the one chosen.
+    let chosen = || find(Role::ComboBox, "Mark").value;
+    let first = chosen();
+    window.focus(Some(find(Role::ComboBox, "Mark").node), Some(true));
     press(VK_END);
-    assert_eq!(
-        find(Role::ComboBox, "Theme").value.as_deref(),
-        Some("Clear")
-    );
+    let last = chosen();
+    assert_ne!(last, first);
     press(VK_HOME);
-    assert_eq!(
-        find(Role::ComboBox, "Theme").value.as_deref(),
-        Some("Windows")
-    );
+    press(VK_DOWN);
+    assert_ne!(chosen(), last);
+    press(VK_HOME);
+    assert_eq!(chosen(), first, "Home is the first again");
     assert_eq!(scrolled().value, page.value, "the page stayed");
     // From a switch, which takes no arrows, End scrolls the page down.
     let switch = find(Role::Switch, vanta::i18n::tr("VANTA bar"));
@@ -6498,8 +6810,11 @@ fn every_option_of_the_bar_s_look_shows_its_control() {
     for name in ["Button shape", "Mark", "Minimise windows using"] {
         assert!(has(name, Role::ComboBox), "no dropdown for {name}");
     }
-    for name in ["Magnify on hover", "Bounce"] {
+    for name in ["Outline round the bar", "Magnify on hover", "Bounce"] {
         assert!(has(name, Role::Switch), "no switch for {name}");
+    }
+    for name in ["How much it grows (%)", "Neighbours that grow with it"] {
+        assert!(has(name, Role::Slider), "no slider for {name}");
     }
     s.window().close();
 }
@@ -6776,6 +7091,7 @@ fn the_bar_follows_what_windows_changes_under_it() {
     let back = Back(data());
     let pointer = Pointer::keep();
     pointer.away();
+    vanta::i18n::set_language("en");
     let bar = Followed::start();
     bar.follows("on", Duration::from_secs(5));
 

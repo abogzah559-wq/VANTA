@@ -82,7 +82,7 @@ pub fn items(app: &App, groups: Vec<Group>) -> (Vec<Item>, Vec<Target>) {
             Section::Frequent => tr("Frequent").to_owned(),
             Section::Recent => tr("Recent").to_owned(),
             Section::Tasks => tr("Tasks").to_owned(),
-            Section::Custom(name) => name,
+            Section::Custom(name) => plain(&name).map_or(name, str::to_owned),
         }));
         for entry in group.entries {
             match entry {
@@ -125,6 +125,15 @@ pub fn items(app: &App, groups: Vec<Group>) -> (Vec<Item>, Vec<Target>) {
         _ => items.push(Item::action(CLOSE, tr("Close all windows")).icon(Icon::X)),
     }
     (items, jump)
+}
+
+/// A heading an app wrote itself that says what Windows' own say, in
+/// VANTA's language: some write "Recent" in English on every PC.
+fn plain(name: &str) -> Option<&'static str> {
+    ["Recent", "Frequent", "Tasks"]
+        .into_iter()
+        .find(|word| word.eq_ignore_ascii_case(name.trim()))
+        .map(tr)
 }
 
 /// How long the menu waits for its jump list. It is usually there in a few
@@ -432,6 +441,33 @@ mod tests {
         assert_eq!(items[2].id, CLOSE);
         let (items, _) = super::items(&app(true, 3), Vec::new());
         assert_eq!(items[2].label, "Close all windows");
+    }
+
+    /// An app's own "Recent" is in VANTA's language as Windows' is; what
+    /// else it calls a group is its own.
+    #[test]
+    fn an_app_s_own_recent_is_in_vantas_language() {
+        crate::i18n::set_language("ar");
+        let group = |name: &str| Group {
+            section: Section::Custom(name.to_owned()),
+            entries: vec![Entry::Separator],
+        };
+        let app = App {
+            name: "Some app",
+            icon: None,
+            pinned: true,
+            windows: 0,
+        };
+        let groups = ["Recent", "recent ", "Most visited"].map(group).to_vec();
+        let (items, _) = items(&app, groups);
+        let headings: Vec<&str> = (items.iter())
+            .filter(|i| i.what == What::Heading)
+            .map(|i| i.label.as_str())
+            .collect();
+        let recent = tr("Recent");
+        crate::i18n::set_language("en");
+        assert_ne!(recent, "Recent");
+        assert_eq!(headings, [recent, recent, "Most visited"]);
     }
 
     /// A jump list goes first, each group under its heading, then a line,

@@ -46,8 +46,8 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_USE_IMMERSIVE_DARK_MODE,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, CreateRectRgn, GetMonitorInfoW, MonitorFromWindow, ScreenToClient,
-    SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromWindow,
+    ScreenToClient, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGN_OR,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -248,6 +248,10 @@ pub(crate) struct WindowInner {
     /// Its root visual is as large as its client area, in DIPs
     /// ([`Window::overlay`]): its children may place themselves by it.
     fills: Cell<bool>,
+    /// The parts of it that are there ([`Window::show_parts`]), and what is
+    /// left of it for now ([`Window::leave_only`]).
+    parts: RefCell<Option<Vec<RECT>>>,
+    left: Cell<Option<RECT>>,
 }
 
 /// Told of a window message (its `wParam` and `lParam`).
@@ -609,6 +613,8 @@ impl Window {
             held: Cell::new(None),
             hooks: RefCell::default(),
             fills: Cell::new(false),
+            parts: RefCell::default(),
+            left: Cell::new(None),
         });
         ui.windows
             .borrow_mut()
@@ -1165,15 +1171,19 @@ impl Window {
     }
 
     /// Leaves only `part` of the window (pixels from its corner) shown and
-    /// under the pointer; none: all of it again.
+    /// under the pointer; none: all of it again, or its parts.
     pub fn leave_only(&self, part: Option<RECT>) {
-        if let Some(hwnd) = self.0.hwnd.get() {
-            // SAFETY: the window belongs to this thread; Windows owns the
-            // region once it is the window's.
-            unsafe {
-                let region = part.map(|r| CreateRectRgn(r.left, r.top, r.right, r.bottom));
-                let _ = SetWindowRgn(hwnd, region, false);
-            }
+        self.0.left.set(part);
+        self.0.cut_out();
+    }
+
+    /// Only `parts` of the window (pixels from its corner) are there: beside
+    /// them nothing shows, and the pointer reaches what is under the window.
+    /// None: all of it.
+    pub fn show_parts(&self, parts: Option<Vec<RECT>>) {
+        if *self.0.parts.borrow() != parts {
+            *self.0.parts.borrow_mut() = parts;
+            self.0.cut_out();
         }
     }
 
@@ -1186,6 +1196,31 @@ impl Window {
 }
 
 impl WindowInner {
+    /// Gives the window the shape its parts make.
+    fn cut_out(&self) {
+        let Some(hwnd) = self.hwnd.get() else {
+            return;
+        };
+        let parts = match self.left.get() {
+            Some(left) => Some(vec![left]),
+            None => self.parts.borrow().clone(),
+        };
+        // SAFETY: the window belongs to this thread; Windows owns the
+        // region once it is the window's, the others go here.
+        unsafe {
+            let region = parts.map(|parts| {
+                let all = CreateRectRgn(0, 0, 0, 0);
+                for r in parts {
+                    let one = CreateRectRgn(r.left, r.top, r.right, r.bottom);
+                    let _ = CombineRgn(Some(all), Some(all), Some(one), RGN_OR);
+                    let _ = DeleteObject(one.into());
+                }
+                all
+            });
+            let _ = SetWindowRgn(hwnd, region, false);
+        }
+    }
+
     fn set_scale(&self, scale: f32) -> Result<()> {
         self.scale.set(scale);
         self.input.borrow_mut().set_settings(settings(scale));

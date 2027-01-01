@@ -1,5 +1,6 @@
 //! The Aesthetics page's Kits section (`04` S7, [`super::kits`]): a card
-//! for each kit, two to a row, each with the desktop that kit makes,
+//! for each kit of the user's, two to a row (a line that says how to have
+//! one, while there is none), each with the desktop that kit makes,
 //! drawn live by the desktop preview's own painters
 //! ([`Preview::card`]), a light following the pointer over it. Pressing
 //! one puts the kit on, the desktop's surfaces fading from the old look to
@@ -18,7 +19,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use vanta_core::kit::{self, Kit, Refused, Worn};
+use vanta_core::kit::{Kit, Refused, Worn};
 use vanta_ui::icon::Icon;
 use vanta_ui::layout::{Align, Grid, GridCell, Kind, Props, Stack, Track};
 use vanta_ui::text::Style;
@@ -47,12 +48,14 @@ pub const UNDO_FOR: Duration = Duration::from_secs(10);
 /// What importing does.
 const IMPORT_CAPTION: &str = "Adds a kit from a .vantakit file, up to six.";
 
+/// What the section says while there is no kit.
+const NONE_YET: &str = "No kits yet. Export saves your look as one, and Import adds it here.";
+
 /// What exporting does.
 const EXPORT_CAPTION: &str = "Saves what is on now as a kit in a .vantakit file.";
 
 /// What removing does.
-const REMOVE_CAPTION: &str =
-    "Takes the kit you wear off the list, if it came from a file. Your look stays.";
+const REMOVE_CAPTION: &str = "Takes the kit you wear off the list. Your look stays.";
 
 /// The section as built; it lasts as long as its window.
 struct Shown {
@@ -75,21 +78,6 @@ fn saved() -> vanta_core::settings::Settings {
     vanta_core::paths::data_dir()
         .map(|d| vanta_core::settings::load_settings(&d))
         .unwrap_or_default()
-}
-
-/// How many of the kits are VANTA's own: those after came from files.
-fn builtin() -> usize {
-    kit::builtin().len()
-}
-
-/// A kit's name and line as the card shows them: VANTA's in the UI's
-/// language, one from a file as it came.
-fn words(k: &Kit, mine: bool) -> (String, String) {
-    if mine {
-        (k.name.clone(), k.about.clone())
-    } else {
-        (tr(&k.name).to_owned(), tr(&k.about).to_owned())
-    }
 }
 
 /// The section's kits (tests).
@@ -135,12 +123,27 @@ pub fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot
     let s = saved();
     let kits = kits::all();
     let worn = kits.iter().position(|k| k.worn(&s));
+    if kits.is_empty() {
+        let none = Label::new(&cx, b.tree(), tr(NONE_YET), Style::BODY, TEXT_SECONDARY);
+        b.tree().append(grid, none.node());
+        let props = b.tree().props(none.node());
+        b.tree().set_props(
+            none.node(),
+            Props {
+                cell: GridCell {
+                    column_span: 2,
+                    ..GridCell::at(0, 0)
+                },
+                ..props
+            },
+        );
+        b.still(none);
+    }
     let mut tiles = Vec::new();
     let mut previews = Vec::new();
     for (i, k) in kits.iter().enumerate() {
-        let mine = i >= builtin();
-        let (name, about) = words(k, mine);
-        let tile = Tile::new(&cx, b.tree(), &name, space::SCALE[2])?.describe(&about);
+        let (name, about) = (&k.name, &k.about);
+        let tile = Tile::new(&cx, b.tree(), name, space::SCALE[2])?.describe(about);
         let props = b.tree().props(tile.node());
         b.tree().set_props(
             tile.node(),
@@ -158,15 +161,15 @@ pub fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot
             .accent
             .map_or(ACCENT_DEFAULT, |c| super::bar_parts::colour(c, 1.0));
         let kit_cx = Context::tinted(&cx.ui, cx.theme, cx.direction, cx.scale, accent)?;
-        let stage = PreviewStage::new(&kit_cx, b.tree(), &name)?.nested()?;
+        let stage = PreviewStage::new(&kit_cx, b.tree(), name)?.nested()?;
         b.tree().append(tile.content(), stage.node());
         previews.push(Preview::card(&kit_cx, &stage, k.put_on(&s))?);
         b.still(stage);
-        let label = Label::new(&cx, b.tree(), &name, Style::BODY_STRONG, TEXT_PRIMARY);
+        let label = Label::new(&cx, b.tree(), name, Style::BODY_STRONG, TEXT_PRIMARY);
         b.tree().append(tile.content(), label.node());
         b.still(label);
         if !about.is_empty() {
-            let line = Label::new(&cx, b.tree(), &about, Style::CAPTION, TEXT_SECONDARY);
+            let line = Label::new(&cx, b.tree(), about, Style::CAPTION, TEXT_SECONDARY);
             b.tree().append(tile.content(), line.node());
             b.still(line);
         }
@@ -185,7 +188,7 @@ pub fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot
     export.on_invoke(ask_export);
     let remove =
         Button::new(&cx, b.tree(), tr("Remove"), Variant::Secondary)?.describe(tr(REMOVE_CAPTION));
-    remove.set_enabled(worn.is_some_and(|w| w >= builtin()))?;
+    remove.set_enabled(worn.is_some())?;
     remove.on_invoke(|| later(remove_worn));
     let mut rows = Vec::new();
     let mut spots = vec![("Kits", grid, grid)];
@@ -291,15 +294,14 @@ fn put_on(i: usize) {
     let Some(worn) = worn else {
         return;
     };
-    let (name, _) = words(&k, i >= builtin());
     // Most of a kit is the bar's: with the bar off it would seem to have
     // done nothing.
     let says = if super::bar::on() {
-        trf("{} is on.", &[&name])
+        trf("{} is on.", &[&k.name])
     } else {
         trf(
             "{} is on. Its taskbar, clock and weather show once the VANTA bar is on.",
-            &[&name],
+            &[&k.name],
         )
     };
     let message = Message::new(Icon::CircleCheck, tr("Kit applied"), says)
@@ -330,10 +332,7 @@ pub fn chosen_again() {
             crate::log::error("kits", &e);
         }
     }
-    if let Err(e) = shown
-        .remove
-        .set_enabled(worn.is_some_and(|w| w >= builtin()))
-    {
+    if let Err(e) = shown.remove.set_enabled(worn.is_some()) {
         crate::log::error("kits", &e);
     }
 }
@@ -360,11 +359,10 @@ fn built_again() {
     }
 }
 
-/// Takes the kit worn off the list, if it came from a file.
+/// Takes the kit worn off the list.
 fn remove_worn() {
     let s = saved();
-    let mine = kits::mine();
-    if let Some(k) = mine.iter().find(|k| k.worn(&s)) {
+    if let Some(k) = kits::all().iter().find(|k| k.worn(&s)) {
         if kits::remove(&k.id) {
             built_again();
         }
@@ -406,7 +404,7 @@ fn imported(path: PathBuf) {
             say(tr("Kit added. Click it to put it on."), Tone::Ok);
         }
         Err(NotAdded::Full) => say(
-            tr("You have six kits from files. Remove one to add another."),
+            tr("You have six kits. Remove one to add another."),
             Tone::Warn,
         ),
         Err(NotAdded::Refused(Refused::Older)) => say(

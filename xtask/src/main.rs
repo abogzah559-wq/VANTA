@@ -85,7 +85,7 @@ fn main() {
             eprintln!("  soak app [--hours <h>] [--exe <vanta.exe>] [--round <s>] [--explorer <min>] [--sleep <min>] [--sound <min>] [--out <file>] — the installed app kept busy for hours: whether it stays up and the same size (it restarts Explorer: a virtual machine or a spare PC)");
             eprintln!("  verify-clean snapshot <file> | compare <file> [--kept] — whether VANTA, taken off, left Windows as it was (in a virtual machine)");
             eprintln!("  video <file> --out <folder> [--from <ms>] [--to <ms>] — every frame of a video as a picture, timed");
-            eprintln!("  themes [--only <id>] [--frames <n>] — VANTA's own themes into assets/themes/; --personal <file> [--media <folder>]: the local-only media as one theme file");
+            eprintln!("  themes [--only <id>] [--frames <n>] — the tests' sample themes into apps/vanta/fixtures/themes/; --personal <file> [--media <folder>]: the local-only media as one theme file");
             exit(1);
         }
     };

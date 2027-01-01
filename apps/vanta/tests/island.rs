@@ -1,7 +1,6 @@
 //! The island (`04` S4) on this computer's screen: with the overlay on,
 //! its plate takes the pointer (it opens by it); the shortcut opens the
-//! panel from the plate, over it, its pages turn round from either end,
-//! and it closes back into the plate. Opened only by the shortcut, or
+//! panel from the plate, over it, and it closes back into the plate. Opened only by the shortcut, or
 //! with the island off, the plate lets the pointer through again.
 #![cfg(windows)]
 #![allow(unsafe_code)]
@@ -85,15 +84,9 @@ fn through(hwnd: HWND) -> bool {
 }
 
 /// Every surface drawn again, watched: its texts clipped at `scale`
-/// (`02` §12), each said with `page`. Windows' names for the sound devices
-/// are as long as Windows makes them: cut with an ellipsis, as in Windows'
-/// own sound flyout, they are not counted.
-fn clipped(app: &App, scale: f32, page: &str) -> Vec<String> {
-    let sound = vanta_shell::audio::latest();
-    let windows: Vec<&str> = (sound.output.devices.iter())
-        .chain(&sound.input.devices)
-        .map(|d| d.name.as_str())
-        .collect();
+/// (`02` §12). What plays is as long as it is: cut with an ellipsis, it is
+/// not counted.
+fn clipped(app: &App, scale: f32) -> Vec<String> {
     let ui = app.ui().unwrap();
     clip::watch(true);
     ui.surfaces().redraw_all().unwrap();
@@ -101,8 +94,8 @@ fn clipped(app: &App, scale: f32, page: &str) -> Vec<String> {
     clip::watch(false);
     drawn
         .iter()
-        .filter(|d| d.clipped(scale) && !(d.cut && windows.contains(&d.text.as_str())))
-        .map(|d| format!("{page}: {:?}{}", d.text, if d.cut { " cut" } else { "" }))
+        .filter(|d| d.clipped(scale) && !d.cut)
+        .map(|d| d.text.clone())
         .collect()
 }
 
@@ -122,21 +115,6 @@ fn the_plate_opens_into_the_panel_and_closes_back() {
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let dir = data(|_| {});
     let lang = std::env::var("VANTA_ISLAND_LANG").unwrap_or_else(|_| "en".into());
-    // The pictures show a list, one of three done (the reference's).
-    let mut todos = vanta_core::island::Todos::default();
-    if std::env::var("VANTA_ISLAND_SHOTS").is_ok() {
-        let rows: [&str; 3] = if lang == "ar" {
-            ["الاتصال بالبنك", "مراجعة التصميم الجديد", "نشر الفيديو"]
-        } else {
-            ["Call the bank", "Review the new layout", "Post the video"]
-        };
-        // Each goes on top: the last first.
-        for r in rows.iter().rev() {
-            todos.add(r);
-        }
-        todos.toggle(2);
-    }
-    todos.save(&dir).unwrap();
     vanta::i18n::set_language(&lang);
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
@@ -187,30 +165,16 @@ fn the_plate_opens_into_the_panel_and_closes_back() {
     assert_eq!(island::current(), Some(Page::NowPlaying));
     shot(panel.hwnd().unwrap(), &format!("{lang}-0"));
     let scale = panel.scale();
-    let mut cut = clipped(&app, scale, "NowPlaying");
+    let cut = clipped(&app, scale);
 
-    // Its pages turn, round from either end; no page's text is clipped.
-    for (i, page) in Page::ALL.iter().enumerate().skip(1) {
-        island::turn(1);
-        turn_until(&app, Duration::from_millis(120), || false);
-        assert_eq!(island::current(), Some(*page));
-        turn_until(&app, Duration::from_millis(400), || false);
-        cut.extend(clipped(&app, scale, &format!("{page:?}")));
-        if std::env::var("VANTA_ISLAND_SHOTS").is_ok() {
-            turn_until(&app, Duration::from_millis(200), || false);
-            shot(panel.hwnd().unwrap(), &format!("{lang}-{i}"));
-        }
-    }
     assert!(
         cut.is_empty(),
         "clipped at {scale} ({lang}):\n{}",
         cut.join("\n")
     );
+    // One page turns to none.
     island::turn(1);
     assert_eq!(island::current(), Some(Page::NowPlaying));
-    island::turn(-1);
-    assert_eq!(island::current(), Some(Page::System));
-    island::turn(1);
 
     // It closes back into the plate, which takes the pointer again.
     island::shortcut();
@@ -222,17 +186,14 @@ fn the_plate_opens_into_the_panel_and_closes_back() {
     assert!(overlay::window().is_some_and(|w| w.visible()));
     assert!(!through(plate));
 
-    // Opened again while it closes, it grows back from where it is, on
-    // the page it showed; opened after, on the first page.
+    // Opened again while it closes, it grows back from where it is.
     island::shortcut();
     turn_until(&app, Duration::from_millis(900), || false);
-    island::turn(2);
     island::shortcut();
     turn_until(&app, Duration::from_millis(60), || false);
     assert!(panel.visible());
     island::shortcut();
     assert!(island::is_open());
-    assert_eq!(island::current(), Some(Page::ALL[2]));
     turn_until(&app, Duration::from_millis(900), || false);
     assert!(through(plate));
     island::shortcut();

@@ -21,10 +21,7 @@ serde_json = "1"
 windows-core = "0.62"
 # The media sessions' asynchronous calls (`media`), waited for with a timeout.
 windows-future = "0.3"
-# The device watchers' extra properties (`accessories`).
-windows-collections = "0.3"
 windows = { version = "0.62", features = [
-    "Devices_Enumeration",
     "Foundation",
     "Media_Control",
     "Networking_Connectivity",

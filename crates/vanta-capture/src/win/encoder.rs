@@ -10,6 +10,8 @@
 use super::{fail, Bell};
 use crate::codec::{about, peak, Able, Codec, Rate, Video};
 use crate::mp4::Colour;
+use crate::stream;
+use crate::turns::{Turns, Unruly};
 use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
@@ -37,6 +39,8 @@ pub struct Plan {
     pub size: (u32, u32),
     /// Frames a second.
     pub fps: u32,
+    /// What the encoder before this one did that it must not.
+    pub after: Option<Unruly>,
 }
 
 impl Plan {
@@ -120,6 +124,8 @@ pub struct Encoder {
     mft: IMFTransform,
     api: Option<ICodecAPI>,
     kind: Kind,
+    plan: Plan,
+    turns: Turns,
     /// The output samples are the encoder's own (hardware ones give them).
     provides: bool,
     out_size: u32,
@@ -243,6 +249,7 @@ pub fn on(device: &ID3D11Device, ctx: &ID3D11DeviceContext) -> Vec<Able> {
             },
             size: (1920, 1080),
             fps: 60,
+            after: None,
         };
         Encoder::hardware(device, ctx, &plan, codec, hdr, &bell).is_ok()
     };
@@ -279,6 +286,10 @@ impl Encoder {
             }
             for codec in plan.video.codec.first() {
                 if deep && codec == Codec::H264 {
+                    continue;
+                }
+                // Only H.264 has a kind of video without any other order.
+                if plan.after == Some(Unruly::Order) && codec != Codec::H264 {
                     continue;
                 }
                 match Self::hardware(device, ctx, plan, codec, deep, bell) {
@@ -386,6 +397,7 @@ impl Encoder {
             let out = of(&subtype(codec))?;
             out.SetUINT32(&MF_MT_AVG_BITRATE, about)?;
             let profile = match (codec, deep) {
+                (Codec::H264, _) if plan.after == Some(Unruly::Order) => eAVEncH264VProfile_Base.0,
                 (Codec::H264, _) => eAVEncH264VProfile_High.0,
                 (Codec::Hevc, false) => eAVEncH265VProfile_Main_420_8.0,
                 (Codec::Hevc, true) => eAVEncH265VProfile_Main_420_10.0,
@@ -433,6 +445,8 @@ impl Encoder {
                 mft,
                 api,
                 kind,
+                plan: *plan,
+                turns: Turns::default(),
                 provides,
                 out_size: info.cbSize.max(w * h),
                 size: plan.size,
@@ -453,6 +467,44 @@ impl Encoder {
 
     pub fn is_software(&self) -> bool {
         matches!(self.kind, Kind::Software { .. })
+    }
+
+    /// Pictures a second, at the most.
+    pub fn fps(&self) -> u32 {
+        self.plan.fps
+    }
+
+    /// Whether another is to take its place, and what for.
+    pub fn unruly(&self, now: i64) -> Option<Unruly> {
+        let every = i64::from(self.plan.video.key_secs) * 10_000_000;
+        self.turns.unruly(now, every)
+    }
+
+    /// Another in its place that does not do what this one does: it begins
+    /// with a key frame. It may make another kind of video.
+    pub fn instead(
+        &self,
+        device: &ID3D11Device,
+        ctx: &ID3D11DeviceContext,
+        bell: &Arc<Bell>,
+        what: Unruly,
+    ) -> Result<Self> {
+        let mut plan = self.plan;
+        plan.after = Some(what);
+        // The one it had, whatever was asked for.
+        plan.video.codec = self.codec;
+        plan.video.hdr = self.deep && what != Unruly::Order;
+        // It had its second try.
+        let twice = what == Unruly::Order && self.plan.after == Some(what);
+        if self.is_software() && twice {
+            return Err(fail("no encoder keeps the pictures in their order"));
+        }
+        if !self.is_software() && !twice {
+            if let Ok(e) = Self::on_the_card(device, ctx, &plan, bell) {
+                return Ok(e);
+            }
+        }
+        Self::software(device, ctx, &plan, bell)
     }
 
     /// What the file says of its colours, for a screen with this light.
@@ -493,7 +545,11 @@ impl Encoder {
         Ok(())
     }
 
-    pub fn force_key(&self) {
+    fn force_key(&self) {
+        #[cfg(test)]
+        if tests::is_deaf() {
+            return;
+        }
         if let Some(api) = &self.api {
             // SAFETY: a live codec interface.
             unsafe {
@@ -502,8 +558,17 @@ impl Encoder {
         }
     }
 
-    /// Gives it a picture ([`Encoder::wants`] one).
-    pub fn input(&mut self, picture: &ID3D11Texture2D, time: i64, long: i64) -> Result<()> {
+    /// Gives it a picture ([`Encoder::wants`] one); `key`: it is to be one
+    /// that needs no other.
+    pub fn input(
+        &mut self,
+        picture: &ID3D11Texture2D,
+        (time, long): (i64, i64),
+        key: bool,
+    ) -> Result<()> {
+        if key {
+            self.force_key();
+        }
         let buffer = match &self.kind {
             // SAFETY: a texture of the encoder's device.
             Kind::Hardware(_) => unsafe {
@@ -523,6 +588,7 @@ impl Encoder {
             sample.SetSampleDuration(long)?;
             self.mft.ProcessInput(0, &sample, 0)?;
         }
+        self.turns.give(time, key);
         if let Kind::Hardware(heard) = &self.kind {
             heard.wants.fetch_sub(1, Ordering::AcqRel);
             return Ok(());
@@ -554,7 +620,23 @@ impl Encoder {
         Ok(())
     }
 
-    fn output(&self) -> Result<Option<Packet>> {
+    fn output(&mut self) -> Result<Option<Packet>> {
+        loop {
+            let Some((said, packet)) = self.next()? else {
+                return Ok(None);
+            };
+            if let Some(time) = self.turns.take(said, packet.key) {
+                return Ok(Some(Packet { time, ..packet }));
+            }
+            // One out of its turn is none.
+            if !self.is_software() {
+                return Ok(None);
+            }
+        }
+    }
+
+    /// The next it has, and the time it says for it.
+    fn next(&self) -> Result<Option<(Option<i64>, Packet)>> {
         // SAFETY: ProcessOutput with one buffer; the sample is taken back.
         unsafe {
             let own = if self.provides {
@@ -591,7 +673,7 @@ impl Encoder {
             let Some(sample) = sample else {
                 return Ok(None);
             };
-            let time = sample.GetSampleTime().unwrap_or(0);
+            let said = sample.GetSampleTime().ok();
             let key = sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0;
             let buffer = sample.ConvertToContiguousBuffer()?;
             let mut ptr = std::ptr::null_mut();
@@ -599,7 +681,8 @@ impl Encoder {
             buffer.Lock(&mut ptr, None, Some(&mut len))?;
             let data = std::slice::from_raw_parts(ptr, len as usize).to_vec();
             buffer.Unlock()?;
-            Ok(Some(Packet { time, key, data }))
+            let key = stream::is_key(self.codec, &data).unwrap_or(key);
+            Ok(Some((said, Packet { time: 0, key, data })))
         }
     }
 }
@@ -635,9 +718,19 @@ fn tell(api: &ICodecAPI, plan: &Plan, codec: Codec, about: u32) {
             set(&CODECAPI_AVEncCommonMaxBitRate, peak(about));
         }
     }
-    set(&CODECAPI_AVEncMPVGOPSize, plan.fps * plan.video.key_secs);
+    // It counts pictures, and a game draws fewer than there may be: one that
+    // makes no key frame when it is asked to is to make them more often.
+    let often = if plan.after == Some(Unruly::Deaf) {
+        3
+    } else {
+        1
+    };
+    let every = plan.fps * plan.video.key_secs;
+    set(&CODECAPI_AVEncMPVGOPSize, (every / often).max(1));
     set(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
     say(&CODECAPI_AVLowLatencyMode, VARIANT::from(true));
+    #[cfg(test)]
+    tests::mislead(plan, &say);
     set(&CODECAPI_AVEncCommonQualityVsSpeed, plan.video.effort);
 }
 

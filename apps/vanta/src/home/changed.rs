@@ -123,6 +123,7 @@ pub fn name(source: &str) -> Option<(&'static str, &'static str)> {
         vanta_core::ledger::migrate::TRAY_ICONS => Some(("Hidden tray icons", "Look")),
         super::desktop::QUALITY => Some(("Picture quality on the desktop", "Look")),
         vanta_shell::taskbar::SOURCE => Some(("VANTA bar", "Look")),
+        vanta_shell::taskbar::ICONS => Some(("Every tray icon on the bar", "Look")),
         crate::microphone::SOURCE => Some((super::microphone_page::SWITCH, "Microphone")),
         vanta_shell::taskbar::FILLED => Some((Extra::HideFilled.title(), "Tweak")),
         _ => None,
@@ -295,6 +296,10 @@ fn start(ui: &Weak<Ui>, job: Job, focus: Option<usize>) {
         if let Err(e) = off {
             crate::log::error("what VANTA changed", &e);
         }
+    }
+    // So are the icons put out for the bar: they stay behind its arrow.
+    if matches!(&job, Job::Undo(source) if source == vanta_shell::taskbar::ICONS) {
+        super::aesthetics::tray_behind_an_arrow(true);
     }
     // So is Windows' taskbar hidden for a full window: its option off.
     let filled = matches!(&job, Job::Undo(source) if source == vanta_shell::taskbar::FILLED);

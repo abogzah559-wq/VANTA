@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use proptest::prelude::*;
 use vanta_ui::layout::{
-    snap, Align, Axis, Direction, Grid, GridCell, Insets, Justify, Kind, Leaf, NodeId, Props, Rect,
-    ScrollAxis, Size, Stack, Track, Tree,
+    snap, Align, Axis, Columns, Direction, Grid, GridCell, Insets, Justify, Kind, Leaf, NodeId,
+    Props, Rect, ScrollAxis, Size, Stack, Track, Tree,
 };
 
 fn leaf(t: &mut Tree, w: f32, h: f32) -> NodeId {
@@ -71,6 +71,117 @@ fn a_spacer_pushes_what_follows_to_the_end_edge() {
     t.layout(Size::new(300.0, 50.0), 1.0, Direction::Rtl);
     assert_eq!(t.frame(a), Rect::new(260.0, 0.0, 40.0, 20.0));
     assert_eq!(t.frame(b), Rect::new(0.0, 0.0, 30.0, 20.0));
+}
+
+/// A settings page on a large screen: its groups beside each other, in
+/// their order, no column much longer than the others.
+#[test]
+fn columns_are_as_many_as_there_is_room_for() {
+    let mut t = Tree::new();
+    let heights = [100.0, 300.0, 200.0, 50.0, 150.0, 100.0];
+    let all: Vec<NodeId> = heights.iter().map(|h| leaf(&mut t, 80.0, *h)).collect();
+    let columns = Columns {
+        least: 400.0,
+        largest: f32::INFINITY,
+        most: 3,
+        column_gap: 20.0,
+        row_gap: 10.0,
+    };
+    let n = node(&mut t, Kind::Columns(columns), &all);
+    let page = node(&mut t, Kind::Scroll(ScrollAxis::Vertical), &[n]);
+    t.set_root(page);
+    let at = |t: &Tree| -> Vec<(f32, f32)> {
+        all.iter().map(|&n| (t.frame(n).x, t.frame(n).y)).collect()
+    };
+    // Room for one and a half.
+    ltr(&mut t, 500.0, 400.0);
+    let one = [0.0, 110.0, 420.0, 630.0, 690.0, 850.0];
+    assert_eq!(at(&t), one.map(|y| (0.0, y)));
+    assert!(all.iter().all(|&n| t.frame(n).w == 500.0));
+    // Two, 490 wide: 410 and 530 high; the other ways are higher.
+    ltr(&mut t, 1000.0, 400.0);
+    let two = [
+        (0.0, 0.0),
+        (0.0, 110.0),
+        (510.0, 0.0),
+        (510.0, 210.0),
+        (510.0, 270.0),
+        (510.0, 430.0),
+    ];
+    assert_eq!(at(&t), two);
+    assert!(all.iter().all(|&n| t.frame(n).w == 490.0));
+    assert_eq!(t.frame(n).h, 530.0);
+    // No more than three, however wide.
+    ltr(&mut t, 3040.0, 400.0);
+    let three = [
+        (0.0, 0.0),
+        (0.0, 110.0),
+        (1020.0, 0.0),
+        (1020.0, 210.0),
+        (2040.0, 0.0),
+        (2040.0, 160.0),
+    ];
+    assert_eq!(at(&t), three);
+    // Right to left the first is at the right.
+    t.layout(Size::new(1000.0, 400.0), 1.0, Direction::Rtl);
+    assert_eq!(t.frame(all[0]).x, 510.0);
+    assert_eq!(t.frame(all[5]).x, 0.0);
+}
+
+/// The Island page: its last group is higher than the rest together, and
+/// the rest still uses the other two columns.
+#[test]
+fn no_column_is_left_empty_by_a_high_group() {
+    let mut t = Tree::new();
+    let heights = [30.0, 50.0, 80.0, 400.0];
+    let all: Vec<NodeId> = heights.iter().map(|h| leaf(&mut t, 80.0, *h)).collect();
+    let columns = Columns {
+        least: 300.0,
+        largest: f32::INFINITY,
+        most: 3,
+        column_gap: 20.0,
+        row_gap: 10.0,
+    };
+    let n = node(&mut t, Kind::Columns(columns), &all);
+    let page = node(&mut t, Kind::Scroll(ScrollAxis::Vertical), &[n]);
+    t.set_root(page);
+    ltr(&mut t, 940.0, 400.0);
+    let at: Vec<(f32, f32)> = all.iter().map(|&n| (t.frame(n).x, t.frame(n).y)).collect();
+    assert_eq!(at, [(0.0, 0.0), (0.0, 40.0), (320.0, 0.0), (640.0, 0.0)]);
+}
+
+#[test]
+fn one_over_all_columns_has_the_others_begin_anew_under_it() {
+    let mut t = Tree::new();
+    let heights = [40.0, 100.0, 60.0, 30.0, 100.0];
+    let all: Vec<NodeId> = heights.iter().map(|h| leaf(&mut t, 80.0, *h)).collect();
+    for i in [0, 3] {
+        let cell = GridCell::default().span(1, 9);
+        t.set_props(
+            all[i],
+            Props {
+                cell,
+                ..Props::default()
+            },
+        );
+    }
+    let columns = Columns {
+        least: 300.0,
+        largest: f32::INFINITY,
+        most: 3,
+        column_gap: 20.0,
+        row_gap: 10.0,
+    };
+    let n = node(&mut t, Kind::Columns(columns), &all);
+    let page = node(&mut t, Kind::Scroll(ScrollAxis::Vertical), &[n]);
+    t.set_root(page);
+    ltr(&mut t, 620.0, 400.0);
+    let frames: Vec<Rect> = all.iter().map(|&n| t.frame(n)).collect();
+    assert_eq!(frames[0], Rect::new(0.0, 0.0, 620.0, 40.0));
+    assert_eq!(frames[1], Rect::new(0.0, 50.0, 300.0, 100.0));
+    assert_eq!(frames[2], Rect::new(320.0, 50.0, 300.0, 60.0));
+    assert_eq!(frames[3], Rect::new(0.0, 160.0, 620.0, 30.0));
+    assert_eq!(frames[4], Rect::new(0.0, 200.0, 300.0, 100.0));
 }
 
 #[test]
@@ -504,6 +615,7 @@ enum Spec {
     },
     Stack(Stack, Props, Vec<Spec>),
     Grid(Grid, Vec<Spec>),
+    Columns(Columns, Vec<Spec>),
     Overlay(Vec<Spec>),
     Sides(f32, Vec<Spec>),
     Padding(Insets, Vec<Spec>),
@@ -578,6 +690,21 @@ fn spec() -> impl Strategy<Value = Spec> {
                     Grid::new(columns).rows(rows).gaps(cg, rg),
                     c
                 )),
+            (
+                (20.0_f32..300.0, 1_usize..5),
+                (0.0_f32..16.0, 0.0_f32..16.0),
+                children.clone(),
+            )
+                .prop_map(|((least, most), (column_gap, row_gap), c)| {
+                    let columns = Columns {
+                        least,
+                        largest: f32::INFINITY,
+                        most,
+                        column_gap,
+                        row_gap,
+                    };
+                    Spec::Columns(columns, c)
+                }),
             children.clone().prop_map(Spec::Overlay),
             (0.0_f32..24.0, children.clone()).prop_map(|(gap, c)| Spec::Sides(gap, c)),
             (
@@ -629,6 +756,10 @@ fn build(t: &mut Tree, spec: &Spec, all: &mut Vec<NodeId>, leaves: &mut Vec<Node
         Spec::Stack(s, props, c) => (t.add(Kind::Stack(*s), *props), c.iter().collect()),
         Spec::Grid(g, c) => (
             t.add(Kind::Grid(g.clone()), Props::default()),
+            c.iter().collect(),
+        ),
+        Spec::Columns(g, c) => (
+            t.add(Kind::Columns(*g), Props::default()),
             c.iter().collect(),
         ),
         Spec::Overlay(c) => (t.add(Kind::Overlay, Props::default()), c.iter().collect()),

@@ -74,46 +74,6 @@ pub const FILES: &[File] = &[
     file(DRIVER, "build/pawnio/PawnIO_setup.exe", Part::Machine),
     file(CAPTURE, "target/release/vanta-capture.exe", Part::Capture),
     file(EFFECT, "target/release/vanta_apo.dll", Part::Microphone),
-    file(
-        "themes/ember.vantatheme",
-        "assets/themes/ember.vantatheme",
-        Part::Core,
-    ),
-    file(
-        "themes/cobalt.vantatheme",
-        "assets/themes/cobalt.vantatheme",
-        Part::Core,
-    ),
-    file(
-        "themes/eclipse.vantatheme",
-        "assets/themes/eclipse.vantatheme",
-        Part::Core,
-    ),
-    file(
-        "themes/dune.vantatheme",
-        "assets/themes/dune.vantatheme",
-        Part::Core,
-    ),
-    file(
-        "themes/aurora.vantatheme",
-        "assets/themes/aurora.vantatheme",
-        Part::Core,
-    ),
-    file(
-        "themes/graphite.vantatheme",
-        "assets/themes/graphite.vantatheme",
-        Part::Core,
-    ),
-    file(
-        "themes/orchid.vantatheme",
-        "assets/themes/orchid.vantatheme",
-        Part::Core,
-    ),
-    file(
-        "themes/signal.vantatheme",
-        "assets/themes/signal.vantatheme",
-        Part::Core,
-    ),
 ];
 
 /// Files and folders earlier versions had in VANTA's folder.
@@ -126,9 +86,18 @@ pub const GONE: &[&str] = &[
     "libMonoPosixHelper.dll",
     "pawnio",
     "lhm",
+    "themes/ember.vantatheme",
+    "themes/cobalt.vantatheme",
+    "themes/eclipse.vantatheme",
+    "themes/dune.vantatheme",
+    "themes/aurora.vantatheme",
+    "themes/graphite.vantatheme",
+    "themes/orchid.vantatheme",
+    "themes/signal.vantatheme",
 ];
 
-/// The themes' folder, in VANTA's.
+/// The folder earlier versions had their themes in, in VANTA's: it goes
+/// once nothing of the person's is in it.
 pub const THEMES: &str = "themes";
 
 /// The programs among them: what may run from VANTA's folder.
@@ -159,26 +128,6 @@ mod tests {
         for f in FILES.iter().filter(|f| !f.from.starts_with("target/")) {
             assert!(root.join(f.from).is_file(), "{}", f.from);
         }
-    }
-
-    /// The installer carries every theme in `assets/themes`, and only
-    /// those.
-    #[test]
-    fn the_installer_carries_the_bundled_themes() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/themes");
-        let mut on_disk: Vec<String> = std::fs::read_dir(root)
-            .expect("assets/themes")
-            .flatten()
-            .map(|e| format!("{THEMES}/{}", e.file_name().to_string_lossy()))
-            .collect();
-        on_disk.sort();
-        let mut carried: Vec<&str> = FILES
-            .iter()
-            .map(|f| f.name)
-            .filter(|n| n.starts_with(THEMES))
-            .collect();
-        carried.sort_unstable();
-        assert_eq!(on_disk, carried);
     }
 
     #[test]

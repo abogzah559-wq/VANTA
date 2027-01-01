@@ -21,6 +21,7 @@
 use std::{mem::size_of, path::Path};
 
 use vanta_core::debug::{append_debug_log_lvl, LogLevel};
+use vanta_core::ledger::migrate::tray_icon;
 use vanta_core::ledger::{windows::Windows, Change, Hive, Ledger, System, Target, Value};
 use windows::{
     core::{w, PCWSTR},
@@ -43,6 +44,10 @@ use windows::{
 
 /// The ledger's source of the auto-hide setting the VANTA bar turns on.
 pub const SOURCE: &str = "vanta-bar";
+
+/// The ledger's source of the notification area's icons put out on the
+/// taskbar, for the bar to show every one of them ([`icons_out`]).
+pub const ICONS: &str = "vanta-bar-icons";
 
 /// The ledger's source of the auto-hide setting turned on while a window
 /// fills its screen ([`slide_away`]).
@@ -184,6 +189,61 @@ pub fn slide_away(dir: &Path, on: bool) -> bool {
     })
 }
 
+/// Puts the notification area's icons `ids` out on Windows' taskbar, whose
+/// icons the bar shows, through the ledger in `dir`. One that was put out
+/// before and is tucked away again was so by the user: it stays. Whether
+/// they are as asked.
+pub fn icons_out(dir: &Path, ids: &[u64]) -> bool {
+    let _ledger = vanta_core::ledger::lock();
+    let done = Ledger::open(dir, &Windows)
+        .map_err(|why| format!("the ledger cannot be read: {why}"))
+        .and_then(|mut ledger| put_out(&mut ledger, &mut Windows, ids));
+    done.map_err(|why| log(dir, &format!("the icons stay behind the arrow: {why}")))
+        .is_ok()
+}
+
+fn put_out(ledger: &mut Ledger, sys: &mut dyn System, ids: &[u64]) -> Result<(), String> {
+    let out = |id: &u64| Change {
+        target: tray_icon(&id.to_string()),
+        value: Value::dword(1),
+    };
+    let known = |c: &Change| {
+        let mut entries = ledger.entries().iter();
+        entries.any(|e| e.source == ICONS && e.target == c.target)
+    };
+    let changes: Vec<Change> = ids.iter().map(out).filter(|c| !known(c)).collect();
+    if changes.is_empty() {
+        return Ok(());
+    }
+    ledger.apply(sys, ICONS, changes).map_err(|f| f.why)
+}
+
+/// Each icon [`icons_out`] put out back where it was, by the ledger in
+/// `dir`; one switched since stays as the user has it. Whether nothing is
+/// left to put back.
+pub fn icons_back(dir: &Path) -> bool {
+    let _ledger = vanta_core::ledger::lock();
+    let done = Ledger::open(dir, &Windows)
+        .map_err(|why| format!("the ledger cannot be read: {why}"))
+        .and_then(|mut ledger| tuck_back(&mut ledger, &mut Windows));
+    done.map_err(|why| log(dir, &format!("the icons were not put back: {why}")))
+        .is_ok()
+}
+
+fn tuck_back(ledger: &mut Ledger, sys: &mut dyn System) -> Result<(), String> {
+    let mut switched = Vec::new();
+    for e in ledger.entries().iter().filter(|e| e.source == ICONS) {
+        if !sys.read(&e.target)?.is(&Value::dword(1)) {
+            switched.push(e.target.clone());
+        }
+    }
+    for target in &switched {
+        ledger.forget(ICONS, target);
+    }
+    // Saves what was forgotten too.
+    ledger.undo(sys, ICONS).map_err(|f| f.why)
+}
+
 /// The user's auto-hide setting back as it was before `source`, once there
 /// is a shell to take it; without one the record stays for the next
 /// give-back. Whether nothing is left to put back.
@@ -223,7 +283,10 @@ pub fn give_back(dir: &Path) -> bool {
     // record then and report failure.
     let _ledger = vanta_core::ledger::lock();
     let put = match Ledger::open(dir, &Windows) {
-        Ok(mut ledger) => put_back(&mut ledger, &mut Windows, SOURCE, shell),
+        Ok(mut ledger) => {
+            let icons = tuck_back(&mut ledger, &mut Windows);
+            put_back(&mut ledger, &mut Windows, SOURCE, shell).and_then(|done| icons.map(|()| done))
+        }
         Err(why) => Err(format!("the ledger cannot be read: {why}")),
     };
     match put {
@@ -542,6 +605,32 @@ mod tests {
             bottom: 2160,
         };
         assert!(!is_taskbar_of(right, taskbar));
+    }
+
+    /// Every icon out for the bar, and back as each was: tucked away by
+    /// Windows, or by the user; one switched meanwhile is left alone.
+    #[test]
+    fn icons_put_out_go_back_as_they_were() {
+        let mut sys = Memory::default();
+        let mut ledger = Ledger::in_memory();
+        let icon = |id: u64| tray_icon(&id.to_string());
+        sys.state.insert(icon(2), Value::dword(0));
+        put_out(&mut ledger, &mut sys, &[1, 2, 3]).unwrap();
+        for id in 1..=3 {
+            assert_eq!(sys.get(&icon(id)), Value::dword(1));
+        }
+        // The user tucks one away: it is not put out again.
+        sys.state.insert(icon(3), Value::dword(0));
+        put_out(&mut ledger, &mut sys, &[3, 4]).unwrap();
+        assert_eq!(sys.get(&icon(3)), Value::dword(0));
+        assert_eq!(sys.get(&icon(4)), Value::dword(1));
+        tuck_back(&mut ledger, &mut sys).unwrap();
+        assert_eq!(sys.get(&icon(1)), Value::Missing);
+        assert_eq!(sys.get(&icon(2)), Value::dword(0));
+        assert_eq!(sys.get(&icon(3)), Value::dword(0));
+        assert_eq!(sys.get(&icon(4)), Value::Missing);
+        assert!(!ledger.has(ICONS));
+        tuck_back(&mut ledger, &mut sys).unwrap();
     }
 
     /// The ledger records the user's setting the first time only (a start

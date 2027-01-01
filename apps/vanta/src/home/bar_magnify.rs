@@ -4,14 +4,16 @@
 //! stretches round the pointer like an elastic band, `1 + a·f(d/R)` at a
 //! distance `d`, `f` the inverted smoothstep `1 − 3d² + 2d³`; its integral
 //! has a closed form, so each app's place follows from its own centre,
-//! without jumps or overlaps, and both ends of the row move out alike.
-//! `R` is three slots and the largest scale 77/48, Muelle's defaults; the
-//! effect comes and goes with Muelle's spring (ω 28, critically damped).
+//! without jumps or overlaps. What is under the pointer stays under it (the
+//! band is held there, not by the row's middle as Muelle's is): the row
+//! never moves sideways as the pointer comes, and the pointer is over the
+//! same app at rest and grown. How many neighbours grow and how much the
+//! app under the pointer does are the look's; the effect comes and goes
+//! with Muelle's spring (ω 28, critically damped).
 //!
 //! In the bar, unlike a dock, nothing leaves the bar's depth: an icon grows
-//! from its middle, at most to its plate (inside the depth less 4 DIPs on
-//! each side; `_dev/decisions.md`), and the row keeps the band's room at
-//! each end ([`Band::room`]) as Muelle sizes its window once with that
+//! from its middle, at most to the depth, and the row keeps the band's room
+//! at each end ([`Band::room`]) as Muelle sizes its window once with that
 //! room.
 //!
 //! It runs on the compositor ([`Live`]): the pointer's place and how far
@@ -30,12 +32,6 @@ use windows_numerics::{Matrix4x4, Vector3};
 
 use super::bar_parts::Metrics;
 
-/// The icon under the pointer at most, as Muelle's defaults have it: its
-/// magnified size over its icon size.
-pub const MAX_SCALE: f32 = 77.0 / 48.0;
-/// How far the band reaches from the pointer, in slots: Muelle's
-/// `3 × (icon + gap)`.
-pub const REACH: f32 = 3.0;
 /// Muelle's spring for the effect coming and going: ω 28, critically
 /// damped (a period of 2π/28 s).
 pub const SPRING: Spring = Spring {
@@ -52,29 +48,27 @@ pub struct Band {
 }
 
 impl Band {
-    /// The band `look` asks for: none while magnifying is off, or when an
-    /// icon fills its plate already.
+    /// The band `look` asks for: none while magnifying is off or by
+    /// nothing, or when an icon is as large as the bar is deep.
     pub fn of(look: &BarLook) -> Option<Self> {
         if !look.magnify {
             return None;
         }
         let m = Metrics::of(look);
-        let max_scale = MAX_SCALE.min(m.plate / m.icon);
+        let look = look.clamped();
+        let max_scale = (f32::from(look.magnify_by) / 100.0).min(m.depth / m.icon);
+        // The first app that does not grow is one slot past the last that
+        // does.
         (max_scale > 1.0).then_some(Self {
-            range: REACH * m.slot,
+            range: (f32::from(look.magnify_reach) + 1.0) * m.slot,
             max_scale,
         })
     }
 
-    /// How much longer the row is at most, both ends together.
-    pub fn growth(&self) -> f32 {
-        // 2·R·F(1), F(1) being 1/2.
-        (self.max_scale - 1.0) * self.range
-    }
-
-    /// The room kept at each end of the row.
+    /// The room kept at each end of the row: as far as an end moves out.
     pub fn room(&self) -> f32 {
-        (self.growth() / 2.0).ceil()
+        // R·F(1), F(1) being 1/2.
+        ((self.max_scale - 1.0) * self.range / 2.0).ceil()
     }
 }
 
@@ -90,28 +84,16 @@ fn falloff_integral(u: f32) -> f32 {
     (d - d * d * d + d * d * d * d / 2.0).copysign(u)
 }
 
-/// Each app's centre and scale, the row's resting centres being `centres`
-/// and its ends `start` and `end`, the pointer at `cursor`, the effect
-/// `amount` of the way in (0 resting, 1 whole).
-pub fn magnify(
-    centres: &[f32],
-    (start, end): (f32, f32),
-    cursor: f32,
-    amount: f32,
-    band: &Band,
-) -> Vec<(f32, f32)> {
+/// Each app's centre and scale, the row's resting centres being `centres`,
+/// the pointer at `cursor`, the effect `amount` of the way in (0 resting,
+/// 1 whole).
+pub fn magnify(centres: &[f32], cursor: f32, amount: f32, band: &Band) -> Vec<(f32, f32)> {
     let strength = (band.max_scale - 1.0) * amount;
     let range = band.range.max(f32::EPSILON);
     let shift = |x: f32| strength * range * falloff_integral((x - cursor) / range);
-    let centring = -(shift(start) + shift(end)) / 2.0;
     centres
         .iter()
-        .map(|&c| {
-            (
-                c + shift(c) + centring,
-                1.0 + strength * falloff((c - cursor) / range),
-            )
-        })
+        .map(|&c| (c + shift(c), 1.0 + strength * falloff((c - cursor) / range)))
         .collect()
 }
 
@@ -134,27 +116,15 @@ fn sign_text(x: &str) -> String {
     format!("({x} < p.x ? -1 : 1)")
 }
 
-/// How far the band moves what rests at `x`, in an expression of `p` alone
-/// (`s` the largest scale less one, `a` how far in): for the row's ends.
-fn shift_text(x: &str) -> String {
-    format!(
-        "p.s * p.a * p.r * {}",
-        integral_text(&distance_text(x), &sign_text(x))
-    )
-}
-
 /// The magnifying of one bar's apps on the compositor (see the module).
 /// The compositor takes short expressions only: each app's distance and
-/// sign from the pointer are worked out once in a set of its own, the
-/// row's centring once for all, and the app's place and size from them.
+/// sign from the pointer are worked out once in a set of its own, and the
+/// app's place and size from them.
 pub struct Live {
     cx: Rc<Context>,
     band: Band,
-    /// `x`, `a`, `s`, `r`, `k` (the largest scale), `l` and `e` (the row's
-    /// ends, resting).
+    /// `x`, `a`, `s`, `r` and `k` (the largest scale).
     props: CompositionPropertySet,
-    /// `m`: how far the band moves the whole row to keep it centred.
-    centring: CompositionPropertySet,
     /// The pointer is over an app.
     over: Cell<bool>,
 }
@@ -183,35 +153,19 @@ impl Live {
             ("s", band.max_scale - 1.0),
             ("r", band.range),
             ("k", band.max_scale),
-            ("l", 0.0),
-            ("e", 0.0),
         ] {
             props.InsertScalar(&HSTRING::from(name), v)?;
         }
-        let centring = c.CreatePropertySet()?;
-        centring.InsertScalar(&HSTRING::from("m"), 0.0)?;
-        let m = format!("-({} + {}) / 2", shift_text("p.l"), shift_text("p.e"));
-        centring.StartAnimation(
-            &HSTRING::from("m"),
-            &cx.motion().expression(&m, &[("p", &props.cast()?)])?,
-        )?;
         Ok(Self {
             cx: Rc::clone(cx),
             band,
             props,
-            centring,
             over: Cell::new(false),
         })
     }
 
     pub fn band(&self) -> Band {
         self.band
-    }
-
-    /// The row rests from `start` to `end` (DIPs, in the window).
-    pub fn set_row(&self, start: f32, end: f32) -> Result<()> {
-        self.props.InsertScalar(&HSTRING::from("l"), start)?;
-        self.props.InsertScalar(&HSTRING::from("e"), end)
     }
 
     /// An app's button and its icon follow the band: the button moves
@@ -232,11 +186,11 @@ impl Live {
                 &motion.expression(&text, &[("p", &p), ("q", &q)])?,
             )?;
         }
-        let refs = [("p", p), ("w", from.cast()?), ("m", self.centring.cast()?)];
+        let refs = [("p", p), ("w", from.cast()?)];
         let refs: Vec<(&str, &windows::UI::Composition::CompositionObject)> =
             refs.iter().map(|(n, o)| (*n, o)).collect();
         let along = format!(
-            "Matrix4x4.CreateTranslation(Vector3(p.s * p.a * p.r * {} + m.m, 0, 0))",
+            "Matrix4x4.CreateTranslation(Vector3(p.s * p.a * p.r * {}, 0, 0))",
             integral_text("w.d", "w.g")
         );
         button.StartAnimation(
@@ -307,17 +261,17 @@ mod tests {
     const GAP: f32 = 4.0;
     const PADDING: f32 = 8.0;
 
-    fn dock(icons: usize) -> (Vec<f32>, (f32, f32)) {
+    fn dock(icons: usize) -> (Vec<f32>, f32) {
         let centres = (0..icons)
             .map(|i| PADDING + i as f32 * (ICON + GAP) + ICON / 2.0)
             .collect();
         let width = 2.0 * PADDING + icons as f32 * ICON + (icons - 1) as f32 * GAP;
-        (centres, (0.0, width))
+        (centres, width)
     }
 
     fn rects(icons: usize, cursor: f32, amount: f32) -> Vec<(f32, f32)> {
-        let (centres, ends) = dock(icons);
-        magnify(&centres, ends, cursor, amount, &BAND)
+        let (centres, _) = dock(icons);
+        magnify(&centres, cursor, amount, &BAND)
             .into_iter()
             .map(|(c, k)| (c - ICON * k / 2.0, ICON * k))
             .collect()
@@ -325,8 +279,8 @@ mod tests {
 
     #[test]
     fn at_rest_nothing_moves() {
-        let (centres, ends) = dock(8);
-        let got = magnify(&centres, ends, 100.0, 0.0, &BAND);
+        let (centres, _) = dock(8);
+        let got = magnify(&centres, 100.0, 0.0, &BAND);
         assert!(got
             .iter()
             .zip(&centres)
@@ -335,21 +289,21 @@ mod tests {
 
     #[test]
     fn the_app_under_the_pointer_reaches_the_largest_scale() {
-        let (centres, ends) = dock(8);
-        let got = magnify(&centres, ends, centres[3], 1.0, &BAND);
+        let (centres, _) = dock(8);
+        let got = magnify(&centres, centres[3], 1.0, &BAND);
         assert!((got[3].1 - 1.6).abs() < 1e-3);
     }
 
     #[test]
     fn apps_out_of_reach_keep_their_size() {
-        let (centres, ends) = dock(12);
-        let got = magnify(&centres, ends, centres[0], 1.0, &BAND);
+        let (centres, _) = dock(12);
+        let got = magnify(&centres, centres[0], 1.0, &BAND);
         assert_eq!(got[11].1, 1.0);
     }
 
     #[test]
     fn neighbours_never_overlap() {
-        let (_, (_, width)) = dock(12);
+        let (_, width) = dock(12);
         let overlaps = (0..=width as usize).step_by(7).any(|cursor| {
             rects(12, cursor as f32, 1.0)
                 .windows(2)
@@ -358,36 +312,47 @@ mod tests {
         assert!(!overlaps);
     }
 
-    /// Where the row's ends go: the band moves them as it moves an app
-    /// resting there.
-    fn ends(icons: usize, cursor: f32) -> ((f32, f32), (f32, f32)) {
-        let (_, (start, end)) = dock(icons);
-        let got = magnify(&[start, end], (start, end), cursor, 1.0, &BAND);
-        ((start, end), (got[0].0, got[1].0))
+    /// What is under the pointer stays there however far the effect has
+    /// come: the row does not move sideways.
+    #[test]
+    fn what_is_under_the_pointer_stays_under_it() {
+        for cursor in [0.0, 137.0, 300.0, 620.0] {
+            for amount in [0.0, 0.3, 1.0] {
+                assert_eq!(magnify(&[cursor], cursor, amount, &BAND)[0].0, cursor);
+            }
+        }
     }
 
+    /// The row's ends never go out farther than the room kept for them.
     #[test]
-    fn both_ends_move_out_alike() {
-        let ((start, end), (left, right)) = ends(12, 137.0);
-        assert!((-(left - start) - (right - end)).abs() < 1e-3);
+    fn the_row_stays_in_its_room() {
+        let (_, width) = dock(12);
+        for cursor in (0..=width as usize).step_by(5) {
+            let got = magnify(&[0.0, width], cursor as f32, 1.0, &BAND);
+            assert!(got[0].0 <= 0.0 && got[0].0 >= -BAND.room(), "{cursor}");
+            assert!(got[1].0 >= width && got[1].0 <= width + BAND.room());
+        }
     }
 
+    /// As many neighbours as asked for grow with the app the pointer is on.
     #[test]
-    fn the_row_is_as_long_while_the_pointer_is_far_from_its_ends() {
-        let (_, (start, end)) = dock(12);
-        let long = |cursor: f32| {
-            let (_, (left, right)) = ends(12, cursor);
-            right - left
-        };
-        let middle = (start + end) / 2.0;
-        assert!((long(middle) - long(middle + 40.0)).abs() < 1e-3);
-    }
-
-    #[test]
-    fn the_row_grows_by_the_band_s_growth_with_the_pointer_in_the_middle() {
-        let (_, (start, end)) = dock(12);
-        let ((_, _), (left, right)) = ends(12, (start + end) / 2.0);
-        assert!((right - left - (end - start) - BAND.growth()).abs() < 1e-3);
+    fn the_reach_is_counted_in_neighbours() {
+        for reach in 0..=3u8 {
+            let look = BarLook {
+                magnify: true,
+                magnify_by: 180,
+                magnify_reach: reach,
+                ..BarLook::default()
+            };
+            let band = Band::of(&look).unwrap();
+            let slot = Metrics::of(&look).slot;
+            let centres: Vec<f32> = (0..9).map(|i| i as f32 * slot).collect();
+            let grown = magnify(&centres, centres[4], 1.0, &band)
+                .iter()
+                .filter(|(_, k)| *k > 1.0 + 1e-4)
+                .count();
+            assert_eq!(grown, 1 + 2 * usize::from(reach));
+        }
     }
 
     #[test]
@@ -396,25 +361,23 @@ mod tests {
             magnify: true,
             ..BarLook::default()
         };
-        // Windows' bar: 48 deep, icons of 24: Muelle's 77/48.
+        // Windows' bar: 48 deep, icons of 24.
         let band = Band::of(&look).unwrap();
-        assert!((band.max_scale - MAX_SCALE).abs() < 1e-6);
+        assert!((band.max_scale - 1.6).abs() < 1e-6);
         assert_eq!(band.range, 3.0 * 44.0);
-        // Icons of 32 in a bar 64 deep: to their plate, 48.
+        look.magnify_by = 200;
+        assert_eq!(Band::of(&look).unwrap().max_scale, 2.0);
+        // Icons of 32 there: to the bar's depth.
         look.icon = 32;
-        look.height = 64;
         let band = Band::of(&look).unwrap();
         let m = Metrics::of(&look);
-        assert_eq!(m.plate, 48.0);
         assert!((band.max_scale - 1.5).abs() < 1e-6);
-        assert!(m.icon * band.max_scale <= m.depth - 8.0);
-        // No room to grow: no band.
-        look.icon = 56;
-        look.height = 64;
+        assert!(m.icon * band.max_scale <= m.depth);
+        // By nothing, or off: no band.
+        look.magnify_by = 100;
         assert_eq!(Band::of(&look), None);
+        look.magnify_by = 160;
         look.magnify = false;
-        look.icon = 24;
-        look.height = 48;
         assert_eq!(Band::of(&look), None);
     }
 
@@ -426,9 +389,6 @@ mod tests {
             integral_text("w.d", "w.g"),
             "w.g * (w.d - Pow(w.d, 3) + Pow(w.d, 4) / 2)"
         );
-        // The longest it is given, the row's centring, stays short: the
-        // compositor refuses a long one.
-        assert!(2 * shift_text("p.l").len() < 400);
         for u in [-1.5f32, -0.4, 0.0, 0.3, 0.9, 2.0] {
             let d = u.abs().min(1.0);
             let f = 1.0 - 3.0 * d * d + 2.0 * d * d * d;
