@@ -8,7 +8,10 @@
 //! with the one it draws. Its events come with the change, a moment before
 //! the new icon can be read, so the taskbar is read once it is quiet
 //! ([`SETTLE`]), and a second time when nothing new was there yet
-//! ([`Inbox::look_again`]).
+//! ([`Inbox::look_again`]). One that comes to the hidden icons' box or goes
+//! from it changes the size of the box, a popup of the taskbar's thread,
+//! while it is closed too; where others stay in it, it may not, and whoever
+//! shows them asks again ([`super::Watch::refresh`]).
 use super::Command;
 use std::cell::Cell;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
@@ -66,12 +69,22 @@ struct Windows {
 
 impl Windows {
     /// Whether an event says that the notification area may show something
-    /// else.
-    fn tell(self, event: u32, window: isize, object: i32) -> bool {
+    /// else; `popup`: whether a window is one of the taskbar's popups.
+    fn tell(
+        self,
+        event: u32,
+        window: isize,
+        object: i32,
+        popup: impl FnOnce(isize) -> bool,
+    ) -> bool {
         window != 0
             && match event {
                 EVENT_OBJECT_REORDER => window == self.taskbar && object == OBJID_CLIENT.0,
-                EVENT_OBJECT_LOCATIONCHANGE => window == self.area && object == OBJID_WINDOW.0,
+                EVENT_OBJECT_LOCATIONCHANGE => {
+                    object == OBJID_WINDOW.0
+                        && window != self.taskbar
+                        && (window == self.area || popup(window))
+                }
                 _ => false,
             }
     }
@@ -255,7 +268,9 @@ unsafe extern "system" fn on_event(
     _thread: u32,
     _time: u32,
 ) {
-    if WINDOWS.get().tell(event, window.0 as isize, object) {
+    let popup =
+        |window: isize| crate::tracker::class_name(HWND(window as _)) == "Xaml_WindowedPopupClass";
+    if WINDOWS.get().tell(event, window.0 as isize, object, popup) {
         HEARD.set(Some(Heard::again(HEARD.get(), Instant::now())));
     }
 }
@@ -276,24 +291,27 @@ mod tests {
         assert_eq!(heard.due(), ms(1000), "but not for ever");
     }
 
-    /// What Explorer raised in Windows 11 26H2 when an icon came and went.
+    /// What Explorer raised in Windows 11 26H2 when an icon came and went, on
+    /// the taskbar and in the box (10).
     #[test]
     fn only_what_may_change_the_icons_is_listened_to() {
         let of = Windows {
             taskbar: 7,
             area: 8,
         };
-        assert!(of.tell(EVENT_OBJECT_REORDER, 7, OBJID_CLIENT.0));
-        assert!(of.tell(EVENT_OBJECT_LOCATIONCHANGE, 8, OBJID_WINDOW.0));
+        let popup = |window| window == 10;
+        assert!(of.tell(EVENT_OBJECT_REORDER, 7, OBJID_CLIENT.0, popup));
+        assert!(of.tell(EVENT_OBJECT_LOCATIONCHANGE, 8, OBJID_WINDOW.0, popup));
+        assert!(of.tell(EVENT_OBJECT_LOCATIONCHANGE, 10, OBJID_WINDOW.0, popup));
         // The taskbar as it slides in and out, and another window.
-        assert!(!of.tell(EVENT_OBJECT_LOCATIONCHANGE, 7, OBJID_WINDOW.0));
-        assert!(!of.tell(EVENT_OBJECT_LOCATIONCHANGE, 9, OBJID_WINDOW.0));
+        assert!(!of.tell(EVENT_OBJECT_LOCATIONCHANGE, 7, OBJID_WINDOW.0, popup));
+        assert!(!of.tell(EVENT_OBJECT_LOCATIONCHANGE, 9, OBJID_WINDOW.0, popup));
         // A taskbar without the older area, and an event of no window.
         let none = Windows {
             taskbar: 7,
             area: 0,
         };
-        assert!(!none.tell(EVENT_OBJECT_LOCATIONCHANGE, 0, OBJID_WINDOW.0));
+        assert!(!none.tell(EVENT_OBJECT_LOCATIONCHANGE, 0, OBJID_WINDOW.0, popup));
     }
 
     #[test]

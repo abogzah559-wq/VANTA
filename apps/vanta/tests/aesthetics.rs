@@ -232,6 +232,9 @@ impl OwnData {
         let before = std::env::var_os("VANTA_DATA_DIR");
         std::env::set_var("VANTA_DATA_DIR", &dir);
         vanta::home::widgets_panel::use_work_area(Some(common::offscreen_work()));
+        // The bar runs as an English Windows' taskbar does, whatever this
+        // PC's language is.
+        vanta::i18n::pretend_windows_reads(Some(false));
         OwnData(dir, before)
     }
 
@@ -1083,6 +1086,13 @@ fn the_widgets_panel_opens_at_the_far_edge_with_its_pieces() {
     key(&window, 0x1B);
     wait(&ui, 50);
     assert!(!panel::is_open(), "a second Escape closes it");
+    // Where Windows reads right to left the bar ends at the left, and the
+    // panel opens there, in whichever language VANTA is.
+    vanta::i18n::pretend_windows_reads(Some(true));
+    panel::toggle();
+    let (x, _) = panel::window().unwrap().position().unwrap();
+    assert_eq!(x, work.left + edge);
+    panel::toggle();
 }
 
 /// On a PC with neither Wi-Fi nor Bluetooth their card was there, with

@@ -297,7 +297,7 @@ fn open() -> Result<()> {
     let Some((work, scale)) = work_area() else {
         return Ok(());
     };
-    let rtl = crate::i18n::is_arabic();
+    let rtl = super::bar::direction() == vanta_ui::layout::Direction::Rtl;
     let rect = place(work, WIDTH, scale, rtl);
     let theme = MODE.get().unwrap_or_else(super::bar::system_theme);
     let window = Window::island(&ui, rect, theme, scale)?;

@@ -223,6 +223,30 @@ pub fn let_go() {
     STATE.with(|s| s.borrow_mut().thumbs.clear());
 }
 
+/// The screens attached, in the order every page lists them
+/// ([`crate::screens`]).
+fn attached() -> Vec<Screen> {
+    let all = crate::screens::all();
+    let mut screens = vanta_core::desktop_background::screens();
+    screens.sort_by_key(|s| all.iter().position(|a| a.is(&s.id)).unwrap_or(all.len()));
+    screens
+}
+
+/// The lines of `screens` in the list.
+fn lines(screens: &[Screen]) -> Vec<String> {
+    let all = crate::screens::all();
+    let screens = screens.iter().zip(1..);
+    screens
+        .map(|(s, n)| match crate::screens::find(&all, &s.id) {
+            Some(known) => known.line(),
+            None => {
+                let main = s.rect[0] == 0 && s.rect[1] == 0;
+                crate::screens::line(n, tr("Screen"), s.size(), main)
+            }
+        })
+        .collect()
+}
+
 /// Windows changed something: with other screens than the page shows, it is
 /// made again for them.
 pub fn screens_changed() {
@@ -236,7 +260,7 @@ pub fn screens_changed() {
     let Some(shown) = shown else {
         return;
     };
-    if shown != vanta_core::desktop_background::screens() {
+    if shown != attached() {
         STATE.with(|s| s.borrow_mut().screens = None);
         rebuild_later();
     }
@@ -360,12 +384,7 @@ fn read_windows() {
                 .read(&Target::Desktop)
                 .ok();
             let applied = data().map(|d| Ledger::sources_in(&d).iter().any(|s| s == WALLPAPER));
-            (
-                vanta_core::desktop_background::screens(),
-                shows,
-                recent_in_windows(),
-                applied,
-            )
+            (attached(), shows, recent_in_windows(), applied)
         }
     };
     STATE.with(|s| {
@@ -1554,12 +1573,8 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         rows.push(r);
         b.live(how);
         if each_now {
-            let names: Vec<String> = (1..=screens.len())
-                .map(|n| crate::i18n::trf("Screen {}", &[&n]))
-                .collect();
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
             let layer = b.layer().clone();
-            let owned: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            let owned = lines(&screens);
             let which = Select::new(
                 &cx,
                 &layer,
@@ -1577,9 +1592,9 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
                 b,
                 "Screen",
                 Some(if video {
-                    "The screen a video you choose goes on, counted from the left."
+                    "The screen a video you choose goes on."
                 } else {
-                    "The screen a picture you choose goes on, counted from the left."
+                    "The screen a picture you choose goes on."
                 }),
                 Trailing::Control(which.node()),
             )?;

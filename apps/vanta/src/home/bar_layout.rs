@@ -21,6 +21,7 @@
 use std::collections::HashSet;
 
 use vanta_core::settings::{BarZones, Settings};
+use vanta_ui::layout::Direction;
 use vanta_ui::tokens::{radius, space};
 
 // Windows 11's taskbar, DIPs (`_dev/research/S1.6-system-area.md`).
@@ -445,9 +446,54 @@ impl ClockAt {
     }
 }
 
+/// Which way the bar runs: where its leading end is. VANTA's language has
+/// no part in it, as Windows' own taskbar has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Way {
+    /// As Windows' taskbar, which its display language says.
+    #[default]
+    Windows,
+    LeftToRight,
+    RightToLeft,
+}
+
+impl Way {
+    pub const ALL: [Self; 3] = [Self::Windows, Self::LeftToRight, Self::RightToLeft];
+
+    /// Its name in the settings.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Windows => "windows",
+            Self::LeftToRight => "left",
+            Self::RightToLeft => "right",
+        }
+    }
+
+    pub fn named(name: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|w| w.name() == name)
+            .unwrap_or_default()
+    }
+
+    pub fn direction(self) -> Direction {
+        let right = match self {
+            Self::Windows => crate::i18n::windows_reads_right_to_left(),
+            Self::LeftToRight => false,
+            Self::RightToLeft => true,
+        };
+        if right {
+            Direction::Rtl
+        } else {
+            Direction::Ltr
+        }
+    }
+}
+
 /// How the bar is laid out, as the settings say.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Layout {
+    pub way: Way,
     pub preset: Preset,
     /// The custom layout.
     pub saved: BarZones,
@@ -463,6 +509,7 @@ pub struct Layout {
 impl Layout {
     pub fn from_settings(s: &Settings) -> Self {
         Self {
+            way: Way::named(&s.bar_direction),
             preset: Preset::named(&s.bar_layout),
             saved: s.bar_zones.clone(),
             floating: s.bar_floating,
@@ -870,6 +917,36 @@ mod tests {
         );
         assert_eq!(parts(&[Apps], (false, false)), [Part::Apps]);
         assert!(parts(&[], (true, true)).is_empty());
+    }
+
+    /// The bar runs as Windows' taskbar does until it is told otherwise,
+    /// whatever VANTA's language is.
+    #[test]
+    fn the_bar_runs_as_windows_does_or_as_it_is_told() {
+        let way = |name: &str| {
+            let mut s = Settings::default();
+            name.clone_into(&mut s.bar_direction);
+            Layout::from_settings(&s).way
+        };
+        assert_eq!(
+            Layout::from_settings(&Settings::default()).way,
+            Way::Windows
+        );
+        for w in Way::ALL {
+            assert_eq!(way(w.name()), w);
+        }
+        assert_eq!(way("sideways"), Way::Windows);
+        for (windows, runs) in [(false, Direction::Ltr), (true, Direction::Rtl)] {
+            crate::i18n::pretend_windows_reads(Some(windows));
+            for language in ["en", "ar"] {
+                crate::i18n::set_language(language);
+                assert_eq!(Way::Windows.direction(), runs, "{language}");
+                assert_eq!(Way::LeftToRight.direction(), Direction::Ltr);
+                assert_eq!(Way::RightToLeft.direction(), Direction::Rtl);
+            }
+        }
+        crate::i18n::set_language("en");
+        crate::i18n::pretend_windows_reads(None);
     }
 
     #[test]

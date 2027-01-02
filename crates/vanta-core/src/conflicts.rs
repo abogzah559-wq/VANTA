@@ -165,7 +165,7 @@ pub enum Screen {
     All,
     /// The main one.
     Main,
-    /// The n-th from the left (1 is the leftmost).
+    /// Another one, by Windows' number for it.
     Nth(u8),
 }
 
@@ -215,11 +215,9 @@ pub struct Now {
     /// The overlay shows at the desktop (on, and not only in games).
     pub overlay: bool,
     pub overlay_place: Place,
-    /// The overlay's screen: 0 the main one, otherwise the n-th from the
-    /// left (its setting).
+    /// The overlay's screen: 0 the main one, otherwise Windows' number for
+    /// it.
     pub overlay_screen: u8,
-    /// The main screen's number from the left (1 the leftmost; 0 unknown).
-    pub main_from_left: u8,
     /// VANTA's clock over Windows' taskbar is chosen (it shows only while
     /// the bar is off).
     pub free_clock: bool,
@@ -245,17 +243,12 @@ pub struct Now {
 }
 
 impl Now {
-    fn screen(&self, n: u8) -> Screen {
-        if n == 0 || n == self.main_from_left {
-            Screen::Main
-        } else {
-            Screen::Nth(n)
-        }
-    }
-
     /// The parts of the edges the overlay's plate stands on.
     fn overlay_areas(&self) -> Vec<Area> {
-        let screen = self.screen(self.overlay_screen);
+        let screen = match self.overlay_screen {
+            0 => Screen::Main,
+            n => Screen::Nth(n),
+        };
         let part = |v: i32| match v {
             -1 => Part::Start,
             0 => Part::Middle,

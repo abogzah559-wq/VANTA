@@ -77,6 +77,7 @@ pub struct Snapshot(Arc<State>);
 #[derive(Default)]
 struct State {
     icons: Vec<Icon>,
+    hidden: Vec<Icon>,
     parts: Vec<(Part, String, (i32, i32))>,
     tucked: Vec<u64>,
 }
@@ -99,6 +100,7 @@ impl Snapshot {
         };
         Self(Arc::new(State {
             icons: icons.iter().map(icon).collect(),
+            hidden: tucked.iter().map(icon).collect(),
             parts: parts.iter().map(|p| (*p, String::new(), (0, 1))).collect(),
             tucked: tucked.to_vec(),
         }))
@@ -115,6 +117,20 @@ impl Snapshot {
     #[must_use]
     pub fn icons(&self) -> &[Icon] {
         &self.0.icons
+    }
+
+    /// The icons in the hidden icons' box, in its order: whoever shows them
+    /// has them opened like the others ([`Watch::invoke`]).
+    #[must_use]
+    pub fn hidden(&self) -> &[Icon] {
+        &self.0.hidden
+    }
+
+    /// The icon of this number, on the taskbar or in the box.
+    #[must_use]
+    pub fn icon(&self, id: u64) -> Option<&Icon> {
+        let mut all = self.0.icons.iter().chain(&self.0.hidden);
+        all.find(|i| i.id == id)
     }
 
     /// Whether the taskbar shows `part`, and its tooltip.
@@ -144,17 +160,25 @@ impl PartialEq for Snapshot {
         Arc::ptr_eq(&self.0, &other.0)
             || (self.0.icons.is_empty()
                 && other.0.icons.is_empty()
+                && self.0.hidden.is_empty()
+                && other.0.hidden.is_empty()
                 && self.0.parts == other.0.parts)
     }
 }
 
-/// How long after a failed attachment the next one is tried: Explorer is
-/// busy for a moment when its taskbar goes, and the arrow of the hidden
-/// icons is missed on the bar until then.
-fn later(before: Option<Duration>) -> Duration {
-    before.map_or(Duration::from_millis(250), |d| {
-        (d * 2).min(Duration::from_secs(30))
-    })
+/// How long after the `missed`th failed attachment in a row the next one is
+/// tried. Explorer is busy for a moment when its taskbar goes, and for many
+/// seconds when it has just started: all it shows is missed on the bar until
+/// then, so it is asked every second for half a minute. A taskbar that
+/// answers nothing for longer is asked ever more seldom.
+fn later(missed: u32) -> Duration {
+    const SOON: u32 = 30;
+    match missed {
+        0 | 1 => Duration::from_millis(250),
+        2 => Duration::from_millis(500),
+        3..=SOON => Duration::from_secs(1),
+        _ => Duration::from_secs(1 << (missed - SOON).min(5)).min(Duration::from_secs(30)),
+    }
 }
 
 enum Command {
@@ -226,6 +250,7 @@ impl Watch {
                 if let Ok(mut client) = client {
                     let mut last_scan = Instant::now() - Duration::from_secs(1);
                     let mut retry = None;
+                    let mut missed = 0u32;
                     while !stop.load(Ordering::Acquire) {
                         let mut command = match retry {
                             Some(delay) => match receiver.wait(Some(delay)) {
@@ -276,7 +301,12 @@ impl Watch {
                         // Retry only a failed attachment (startup, Explorer
                         // restart). An attached, idle tray blocks on events
                         // without polling.
-                        retry = (!client.connected()).then(|| later(retry));
+                        missed = if client.connected() {
+                            0
+                        } else {
+                            missed.saturating_add(1)
+                        };
+                        retry = (missed > 0).then(|| later(missed));
                         let icon_rects: Vec<RECT> = buttons.iter().map(|b| b.rect).collect();
                         let language = crate::status::input_language().is_some();
                         let kinds = classify(
@@ -330,6 +360,34 @@ impl Watch {
                             native::taskbar(),
                         );
                         let tucked = behind_the_arrow(&locations, &icon_rects);
+                        // The box has them, and any other nothing is known
+                        // of but what it says.
+                        let arrow = kinds.contains(&Some(Part::HiddenIcons));
+                        let boxed = if arrow || !tucked.is_empty() {
+                            client.boxed().unwrap_or_default()
+                        } else {
+                            Vec::new()
+                        };
+                        let hidden = hidden_icons(&records, &tucked, &boxed, &old);
+                        if let Command::Invoke(id, context) = command {
+                            let found = hidden.iter().find(|(icon, _)| icon.id == id);
+                            let button = found.map(|(_, n)| n.and_then(|n| boxed.get(n)));
+                            let arrow = || {
+                                let mut all = system.iter().zip(&kinds);
+                                all.find(|(_, kind)| **kind == Some(Part::HiddenIcons))
+                            };
+                            let done = match button {
+                                Some(Some(button)) => native::Client::invoke(button, context),
+                                // In a box that cannot be read: it opens.
+                                Some(None) => arrow()
+                                    .map_or(Ok(()), |(arrow, _)| native::Client::press(arrow)),
+                                None => Ok(()),
+                            };
+                            if let Err(e) = done {
+                                crate::log(&format!("tray: an icon was not opened: {e}"));
+                            }
+                        }
+                        let hidden: Vec<Icon> = hidden.into_iter().map(|(i, _)| i).collect();
                         let mut icons = Vec::new();
                         for record in records {
                             let Some((_, rect)) = locations.iter().find(|(id, _)| *id == record.id)
@@ -362,17 +420,7 @@ impl Watch {
                                     }
                                 }
                             }
-                            let Some(png) = registry::snapshot(record.id) else {
-                                continue;
-                            };
-                            let previous = old
-                                .icons()
-                                .iter()
-                                .find(|i| i.id == record.id && i.png.as_ref() == png);
-                            let image = previous
-                                .map(|i| i.image.clone())
-                                .or_else(|| decode(&png).map(Arc::new));
-                            let Some(image) = image else {
+                            let Some((image, png)) = picture(record.id, &old) else {
                                 continue;
                             };
                             icons.push((
@@ -381,7 +429,7 @@ impl Watch {
                                     id: record.id,
                                     name: button.name.clone(),
                                     image,
-                                    png: previous.map_or_else(|| Arc::from(png), |i| i.png.clone()),
+                                    png,
                                 },
                             ));
                         }
@@ -393,10 +441,8 @@ impl Watch {
                             icons.reverse();
                         }
                         let icons: Vec<_> = icons.into_iter().map(|(_, i)| i).collect();
-                        let changed = icons.len() != old.icons().len()
-                            || icons.iter().zip(old.icons()).any(|(a, b)| {
-                                a.id != b.id || a.name != b.name || !Arc::ptr_eq(&a.image, &b.image)
-                            })
+                        let changed = !same(&icons, old.icons())
+                            || !same(&hidden, old.hidden())
                             || parts != old.0.parts
                             || tucked != old.0.tucked;
                         if !changed && matches!(command, Command::Changed) {
@@ -406,6 +452,7 @@ impl Watch {
                             if let Ok(mut state) = output.lock() {
                                 *state = Snapshot(Arc::new(State {
                                     icons,
+                                    hidden,
                                     parts,
                                     tucked,
                                 }));
@@ -474,6 +521,96 @@ impl Drop for Watch {
         // No join on UI: bounded UIA transactions and COM teardown stay on
         // the worker.
     }
+}
+
+/// Whether two lists show the same.
+fn same(a: &[Icon], b: &[Icon]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a.id == b.id && a.name == b.name && Arc::ptr_eq(&a.image, &b.image))
+}
+
+/// The picture Windows keeps of icon `id`, with its bytes: the one shown
+/// (`old`) while they are the same.
+fn picture(id: u64, old: &Snapshot) -> Option<(Arc<IconImage>, Arc<[u8]>)> {
+    let png = registry::snapshot(id)?;
+    if let Some(shown) = old.icon(id).filter(|i| i.png.as_ref() == png) {
+        return Some((shown.image.clone(), shown.png.clone()));
+    }
+    Some((Arc::new(decode(&png)?), Arc::from(png)))
+}
+
+/// The icons of the hidden icons' box (`boxed`), each with its place there:
+/// those known to be `tucked` away first of all. One without a picture has
+/// that of a program.
+fn hidden_icons(
+    records: &[registry::Record],
+    tucked: &[u64],
+    boxed: &[native::Button],
+    old: &Snapshot,
+) -> Vec<(Icon, Option<usize>)> {
+    if tucked.is_empty() && boxed.is_empty() {
+        return Vec::new();
+    }
+    let order = registry::order();
+    let mut known: Vec<(u64, &str)> = records
+        .iter()
+        .filter(|r| tucked.contains(&r.id))
+        .map(|r| (r.id, r.tip.as_str()))
+        .collect();
+    known.sort_by_key(|(id, _)| order.iter().position(|o| o == id).unwrap_or(usize::MAX));
+    let names: Vec<&str> = boxed.iter().map(|b| b.name.as_str()).collect();
+    in_the_box(&known, &names)
+        .into_iter()
+        .filter_map(|(id, button)| {
+            // Windows' numbers are never as small as a place in the box.
+            let id = id.or(button.map(|n| n as u64))?;
+            let tip = || known.iter().find(|(k, _)| *k == id).map(|(_, tip)| *tip);
+            let (image, png) = picture(id, old).or_else(|| {
+                let shown = old.icon(id).filter(|i| i.png.is_empty());
+                let image = shown
+                    .map(|i| i.image.clone())
+                    .or_else(|| crate::icons::generic_app_icon(32).map(Arc::new))?;
+                Some((image, Arc::from(Vec::new())))
+            })?;
+            let icon = Icon {
+                id,
+                name: button.map(|n| names[n]).or_else(tip)?.to_owned(),
+                image,
+                png,
+            };
+            Some((icon, button))
+        })
+        .collect()
+}
+
+/// Which icon each of the box's buttons is (their `names`, in its order), of
+/// those `known` to be behind the arrow (number and first tooltip, in the
+/// box's order too): the same tooltips tell, and the order where as many of
+/// both are left. Both are the same ones but for a moment, or where one is of
+/// a program nothing is known of: a button stays unknown then. An icon has
+/// none only where the box cannot be read.
+fn in_the_box(known: &[(u64, &str)], names: &[&str]) -> Vec<(Option<u64>, Option<usize>)> {
+    if names.is_empty() {
+        return known.iter().map(|(id, _)| (Some(*id), None)).collect();
+    }
+    let mut ids: Vec<Option<u64>> = vec![None; names.len()];
+    let mut left: Vec<(u64, &str)> = known.to_vec();
+    for (id, name) in ids.iter_mut().zip(names) {
+        let same = left
+            .iter()
+            .position(|(_, tip)| tip == name && !tip.is_empty());
+        *id = same.map(|n| left.remove(n).0);
+    }
+    if left.len() == ids.iter().filter(|id| id.is_none()).count() {
+        let mut left = left.drain(..);
+        for id in ids.iter_mut().filter(|id| id.is_none()) {
+            *id = left.next().map(|(k, _)| k);
+        }
+    }
+    let boxed = ids.into_iter().enumerate();
+    boxed.map(|(n, id)| (id, Some(n))).collect()
 }
 
 /// An icon's cached picture, premultiplied BGRA, no larger than 256 pixels.
@@ -628,13 +765,22 @@ mod tests {
 
     #[test]
     fn a_missed_reading_is_soon_tried_again_and_then_seldom() {
-        let mut waits = vec![later(None)];
-        while waits.len() < 10 {
-            waits.push(later(waits.last().copied()));
-        }
+        let waits: Vec<Duration> = (1..=40).map(later).collect();
         assert_eq!(waits[0], Duration::from_millis(250));
         assert!(waits[..3].iter().sum::<Duration>() < Duration::from_secs(2));
-        assert_eq!(waits[9], Duration::from_secs(30));
+        assert_eq!(waits[39], Duration::from_secs(30));
+        assert_eq!(later(u32::MAX), Duration::from_secs(30));
+        // Explorer that has just started answers after a few seconds, or
+        // after twenty: what it shows is on the bar a second later.
+        let mut passed = Duration::ZERO;
+        for wait in waits {
+            if passed > Duration::from_secs(25) {
+                break;
+            }
+            assert!(wait <= Duration::from_secs(1), "{wait:?} at {passed:?}");
+            passed += wait;
+        }
+        assert!(passed > Duration::from_secs(25));
     }
 
     fn rect(left: i32, width: i32) -> RECT {
@@ -795,6 +941,52 @@ mod tests {
         assert!(behind_the_arrow(&places[1..2], &[out]).is_empty());
     }
 
+    /// Each button of the hidden icons' box is an icon Windows keeps a record
+    /// of, in the same order; where the two lists differ, none is taken for
+    /// another.
+    #[test]
+    fn the_box_s_buttons_are_the_icons_behind_the_arrow() {
+        let known = [(70, "Driver"), (71, ""), (72, "Player")];
+        let of = |names: &[&str]| in_the_box(&known, names);
+        // A tooltip changes: the order tells.
+        assert_eq!(
+            of(&["Driver", "Cloud - up to date", "Player: a song"]),
+            [
+                (Some(70), Some(0)),
+                (Some(71), Some(1)),
+                (Some(72), Some(2))
+            ]
+        );
+        // One that is not in Windows' list of the order yet.
+        let late = [(71, "Cloud"), (72, "Player"), (70, "Driver")];
+        assert_eq!(
+            in_the_box(&late, &["Driver", "Cloud: busy", "Player"]),
+            [
+                (Some(70), Some(0)),
+                (Some(71), Some(1)),
+                (Some(72), Some(2))
+            ]
+        );
+        // One of a program nothing is known of among them.
+        assert_eq!(
+            of(&["Driver", "Cloud", "Who?", "Player"]),
+            [
+                (Some(70), Some(0)),
+                (None, Some(1)),
+                (None, Some(2)),
+                (Some(72), Some(3)),
+            ]
+        );
+        // One not in the box yet, or not any more.
+        assert_eq!(
+            of(&["Player", "Cloud"]),
+            [(Some(72), Some(0)), (None, Some(1))]
+        );
+        assert_eq!(in_the_box(&[], &["Who?"]), [(None, Some(0))]);
+        // A box that cannot be read.
+        assert_eq!(in_the_box(&[(70, "Driver")], &[]), [(Some(70), None)]);
+    }
+
     #[test]
     fn a_lone_arrow_after_no_icon_is_not_taken_for_the_indicator() {
         let buttons = [(NORMAL, rect(300, 40)), (DESKTOP, rect(0, 12))];
@@ -828,6 +1020,9 @@ mod tests {
                     println!("{part:?}: {:?}", snapshot.place(part));
                 }
                 println!("promoted icons: {}", snapshot.icons().len());
+                let (hidden, tucked) = (snapshot.hidden(), snapshot.tucked());
+                let known = hidden.iter().filter(|i| tucked.contains(&i.id));
+                println!("hidden: {}, known: {}", hidden.len(), known.count());
                 return;
             }
             std::thread::sleep(Duration::from_millis(100));

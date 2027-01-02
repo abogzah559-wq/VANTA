@@ -32,7 +32,7 @@ use super::capture_control::nearest;
 use super::capture_host::Gone;
 use super::capture_page::{save, saved, Spots};
 use super::health_clean::bytes as size;
-use super::weather_pop::isolated;
+use super::weather_pop::{isolated, path_text};
 use crate::file_dialog::{self, FileDialog, Owner};
 use crate::i18n::{tr, trf, trn};
 use crate::lock_ext::LockSafe;
@@ -198,7 +198,7 @@ impl Controls {
     pub fn show(&self, s: &Settings) -> Result<()> {
         let folder = folder(s);
         let drive = folder.as_deref().and_then(|f| drive_of(&self.cx, f));
-        let place = folder.map(|f| isolated(&f.display().to_string()));
+        let place = folder.map(|f| path_text(&f));
         let place = place.unwrap_or_default();
         let says = match drive {
             Some(There::Free(free)) => trf("{}, with {} free.", &[&place, &size(free)]),
@@ -348,6 +348,9 @@ fn take_off_with(files: &[PathBuf], recycle: impl Fn(&Path) -> Result<Option<Bin
                 gone.shots
                     .extend(shots.iter().find(|s| s.path == *file).cloned());
             }
+            // It was moved or deleted already: there is nothing to do, and
+            // nothing went wrong.
+            Err(_) if matches!(file.try_exists(), Ok(false)) => {}
             Err(e) => {
                 crate::log::error("capture", &e);
                 gone.left += 1;
@@ -562,7 +565,11 @@ mod tests {
     /// others with it.
     #[test]
     fn what_went_is_told_beside_what_could_not() {
-        let files = ["a.mp4", "open.mp4", "usb.mp4"].map(PathBuf::from);
+        let dir = std::env::temp_dir().join(format!("vanta-take-off-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = dir.join("open.mp4");
+        std::fs::write(&open, b"x").unwrap();
+        let files = ["a.mp4".into(), open, "usb.mp4".into()];
         let gone = take_off_with(&files, |file| match file.to_str() {
             Some("a.mp4") => Ok(Some(Binned {
                 was: file.to_path_buf(),
@@ -573,6 +580,15 @@ mod tests {
         });
         assert_eq!(gone.files.len(), 1);
         assert_eq!((gone.for_good, gone.left), (1, 1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A recording that File Explorer had deleted: deleting it from its
+    /// toast was an error in the log and "Another program may have it open".
+    #[test]
+    fn a_file_that_is_gone_already_is_no_error() {
+        let away = std::env::temp_dir().join("vanta-never-there.mp4");
+        assert_eq!(take_off(&[away]), Gone::default());
     }
 
     #[test]

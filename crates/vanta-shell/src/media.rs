@@ -1527,7 +1527,7 @@ mod tests {
                 complete(writer.StoreAsync().ok()?)?;
                 let reference = RandomAccessStreamReference::CreateFromStream(&stream).ok()?;
                 let image = read_artwork(reference.cast().ok()?)?;
-                assert!(image.width > 0 && image.width <= 128 && image.width == image.height);
+                assert!(image.width > 0 && image.width <= ARTWORK && image.width == image.height);
                 Some(())
             };
             assert!(
@@ -1562,7 +1562,7 @@ mod tests {
                 current.watch_timeline(false, &events);
                 assert!(current.timeline_event.is_none());
                 if let Some(image) = &current.item.artwork {
-                    assert!(image.width <= 128 && image.height <= 128);
+                    assert!(image.width <= ARTWORK && image.height <= ARTWORK);
                     eprintln!("Windows media artwork: {}x{}", image.width, image.height);
                 } else {
                     eprintln!("Current session provides no readable artwork");

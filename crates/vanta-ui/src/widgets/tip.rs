@@ -2,8 +2,8 @@
 //! rested on it [`TOOLTIP_DELAY`], or at once when the keyboard brings the
 //! focus to it. While one shows, moving to a neighbour that has one moves
 //! it there with `m.move` and changes its words: it does not go and come
-//! back. A press, Escape, or the pointer leaving for longer than
-//! [`TOOLTIP_LINGER`] hides it.
+//! back. A press of either button, Escape, or the pointer leaving for longer
+//! than [`TOOLTIP_LINGER`] hides it.
 //!
 //! It is a plate of the overlay's elevation (`02` §4: two shadows) in a
 //! window of its own that lets the pointer through ([`crate::popup`]),
@@ -234,7 +234,8 @@ impl Tips {
                         }
                     })?;
             }
-            Event::Press(_, true) => {
+            // A menu opens there: a name does not come over it.
+            Event::Press(_, true) | Event::ContextMenu(..) => {
                 me.next();
                 me.hide()?;
             }

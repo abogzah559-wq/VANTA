@@ -56,6 +56,8 @@ mod command_line;
 #[cfg(windows)]
 mod control_panel;
 #[cfg(windows)]
+pub mod ending;
+#[cfg(windows)]
 pub mod flyouts;
 pub mod grouping;
 #[cfg(windows)]
@@ -79,6 +81,8 @@ pub mod order;
 pub mod peek;
 #[cfg(windows)]
 pub mod pins;
+#[cfg(windows)]
+pub mod properties;
 #[cfg(windows)]
 pub mod quiet;
 #[cfg(windows)]

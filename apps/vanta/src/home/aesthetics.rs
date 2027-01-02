@@ -29,7 +29,7 @@ use vanta_ui::widgets::stage::PreviewStage;
 use vanta_ui::widgets::Widget;
 use windows::core::Result;
 
-use super::bar_layout::{Layout, Preset};
+use super::bar_layout::{Layout, Preset, Way};
 use super::options::Index;
 use super::page::Frame;
 use super::pages;
@@ -69,6 +69,10 @@ const TRAY_CAPTION: &str =
 
 /// Where Position puts the bar.
 const POSITION_CAPTION: &str = "Along the screen's bottom or top edge.";
+
+/// Its direction's.
+const DIRECTION_CAPTION: &str =
+    "Where Start and the clock stand. Windows' own taskbar follows Windows' language.";
 
 /// One of the bar's buttons with a switch of its own.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -419,11 +423,30 @@ fn taskbar(
         place.on_change(|i| {
             set_layout(|s| s.bar_edge = if i == 1 { "top" } else { "bottom" }.to_owned());
         });
+        let way = Segmented::new(
+            &cx,
+            b.tree(),
+            tr("Direction"),
+            &[
+                tr("Follow Windows"),
+                tr("Left to right"),
+                tr("Right to left"),
+            ],
+            Way::ALL
+                .into_iter()
+                .position(|w| w == layout.way)
+                .unwrap_or(0),
+        )?;
+        way.on_change(|i| {
+            let way = Way::ALL[i.min(Way::ALL.len() - 1)];
+            set_layout(|s| s.bar_direction = way.name().to_owned());
+        });
         let controls = [
             ("Layout", Some(LAYOUT_CAPTION), select.node()),
             ("Edit layout", Some(EDIT_CAPTION), edit.node()),
             ("Floating", Some(FLOATING_CAPTION), floating.node()),
             ("Position", Some(POSITION_CAPTION), place.node()),
+            ("Direction", Some(DIRECTION_CAPTION), way.node()),
         ];
         for (name, caption, control) in controls {
             let trailing = if name == "Floating" {
@@ -455,6 +478,7 @@ fn taskbar(
         b.live(select);
         b.live(edit);
         b.live(place);
+        b.live(way);
         b.live(tray);
         b.live(tray_size);
         for (name, row, control) in spots {

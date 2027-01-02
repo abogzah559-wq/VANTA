@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use vanta_capture::source::{Area, Pin};
-use vanta_capture::win::screens;
 use vanta_core::settings::Settings;
 use vanta_shell::tracker::{self, WindowTracker};
 use vanta_ui::layout::NodeId;
@@ -45,11 +44,13 @@ const LATER: Duration = Duration::from_millis(500);
 /// The window chosen, until it closes or VANTA ends.
 static WINDOW: Mutex<Option<isize>> = Mutex::new(None);
 
-/// A screen: its name in Windows, and its size.
+/// A screen: its name on the graphics card, and its line in the list
+/// ([`crate::screens`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Screen {
     pub name: String,
-    pub size: (u32, u32),
+    pub number: u32,
+    pub line: String,
 }
 
 /// What there is to capture.
@@ -67,6 +68,8 @@ thread_local! {
 
 /// Tests: this is what there is, and Windows is not asked.
 pub fn use_fake(there: Option<There>) {
+    // What is chosen is written as it is called here.
+    crate::screens::use_fake(there.as_ref().map(|_| Vec::new()));
     FAKE.with(|f| *f.borrow_mut() = there);
     *WINDOW.lock_safe() = None;
 }
@@ -87,10 +90,11 @@ fn connected() -> Vec<Screen> {
     if let Some(fake) = FAKE.with(|f| f.borrow().clone()) {
         return fake.screens;
     }
-    let all = screens::all().unwrap_or_default();
-    let screens = all.into_iter().map(|s| Screen {
-        size: s.size(),
-        name: s.name,
+    let all = crate::screens::all().into_iter();
+    let screens = all.map(|s| Screen {
+        line: s.line(),
+        number: s.number,
+        name: s.device,
     });
     screens.collect()
 }
@@ -113,8 +117,17 @@ fn windows() -> Vec<(isize, String)> {
 pub fn pin() -> Pin {
     match *WINDOW.lock_safe() {
         Some(handle) => Pin::Window(handle),
-        None => Pin::parse(&saved().capture_source),
+        None => renamed(Pin::parse(&saved().capture_source), crate::screens::device),
     }
+}
+
+/// `pin` with its screen's name through `name`: the settings have its path,
+/// what is captured goes by its name on the graphics card.
+fn renamed(mut pin: Pin, name: impl Fn(&str) -> String) -> Pin {
+    if let Pin::Screen(said) | Pin::Part { screen: said, .. } = &mut pin {
+        *said = name(said);
+    }
+    pin
 }
 
 /// A line of the list.
@@ -135,15 +148,11 @@ fn short(title: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn screen_words(i: usize) -> String {
-    trf("Screen {}", &[&(i + 1)])
-}
-
 /// A part's size and its screen.
 fn part_words(there: &There, screen: &str, area: Area) -> String {
     let size = capture_part::size_text(area.w as i32, area.h as i32);
-    match there.screens.iter().position(|s| s.name == screen) {
-        Some(i) if there.screens.len() > 1 => trf("{} on screen {}", &[&size, &(i + 1)]),
+    match there.screens.iter().find(|s| s.name == screen) {
+        Some(s) if there.screens.len() > 1 => trf("{} on screen {}", &[&size, &s.number]),
         _ => trf("{} of the screen", &[&size]),
     }
 }
@@ -153,8 +162,8 @@ fn part_words(there: &There, screen: &str, area: Area) -> String {
 pub fn lines(there: &There, pin: &Pin) -> Vec<Line> {
     let line = |label: String, pin| Line { label, pin };
     let mut lines = vec![line(tr("Automatic").to_owned(), Some(Pin::Auto))];
-    for (i, s) in there.screens.iter().enumerate() {
-        lines.push(line(screen_words(i), Some(Pin::Screen(s.name.clone()))));
+    for s in &there.screens {
+        lines.push(line(s.line.clone(), Some(Pin::Screen(s.name.clone()))));
     }
     if let Pin::Part { screen, area } = pin {
         lines.push(line(part_words(there, screen, *area), Some(pin.clone())));
@@ -199,7 +208,8 @@ pub fn set(pin: &Pin) {
         Pin::Window(handle) => Some(*handle),
         _ => None,
     };
-    save(|s| s.capture_source = pin.word());
+    let kept = renamed(pin.clone(), crate::screens::path);
+    save(|s| s.capture_source = kept.word());
     // Its screen may be another: its size, and what it shows a second.
     if let Some(ui) = Ui::current() {
         capture_video::read(&ui, || {
@@ -358,12 +368,13 @@ mod tests {
     use super::*;
 
     fn two() -> There {
-        let screen = |name: &str| Screen {
-            name: name.into(),
-            size: (1920, 1080),
+        let screen = |number: u32| Screen {
+            name: format!(r"\\.\DISPLAY{number}"),
+            number,
+            line: format!("{number}. Studio, 1920 × 1080"),
         };
         There {
-            screens: vec![screen(r"\\.\DISPLAY1"), screen(r"\\.\DISPLAY2")],
+            screens: vec![screen(1), screen(2)],
             windows: vec![(7, "Notes".into()), (8, "x".repeat(60))],
         }
     }
@@ -386,6 +397,21 @@ mod tests {
         let all = lines(&there, &part);
         assert_eq!((all.len(), chosen(&all, &part)), (7, 3));
         assert!(all[3].label.contains("640") && all[3].label.contains('2'));
+    }
+
+    /// The settings have a screen's path, the recorder its name on the
+    /// graphics card, which another screen may have the next time.
+    #[test]
+    fn a_choice_is_kept_by_its_screens_path() {
+        let path = |said: &str| said.replace(r"\\.\DISPLAY2", r"\\?\DISPLAY#AOC#1");
+        let screen = renamed(Pin::Screen(r"\\.\DISPLAY2".into()), path);
+        assert_eq!(screen.word(), r"screen:\\?\DISPLAY#AOC#1");
+        assert_eq!(Pin::parse(&screen.word()), screen);
+        let area = Area::new(0, 0, 640, 480);
+        let screen = r"\\.\DISPLAY2".to_owned();
+        let part = renamed(Pin::Part { screen, area }, path);
+        assert_eq!(part.word(), r"part:\\?\DISPLAY#AOC#1:0,0,640,480");
+        assert_eq!(renamed(Pin::Window(7), path), Pin::Window(7));
     }
 
     #[test]

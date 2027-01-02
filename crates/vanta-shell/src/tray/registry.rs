@@ -47,6 +47,8 @@ pub(super) struct Record {
     pub guid: Option<GUID>,
     pub uid: Option<u32>,
     pub executable: Option<PathBuf>,
+    /// The tooltip it came with.
+    pub tip: String,
 }
 
 struct Key(HKEY);
@@ -161,6 +163,7 @@ pub(super) fn records() -> Vec<Record> {
                     .filter(|g| *g != GUID::zeroed()),
                 uid: number(key.0, w!("UID")),
                 executable: text(key.0, w!("ExecutablePath")).and_then(executable),
+                tip: text(key.0, w!("InitialTooltip")).unwrap_or_default(),
             });
             if records.len() == 512 {
                 break;
@@ -168,6 +171,23 @@ pub(super) fn records() -> Vec<Record> {
         }
         records
     }
+}
+
+/// The numbers of the icons in the order Windows shows them in, in the
+/// taskbar and in the hidden icons' box: those of icons that are gone too.
+pub(super) fn order() -> Vec<u64> {
+    let mut root = HKEY::default();
+    // SAFETY: the key is read only, bounded, and closed by Key.
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, PATH, None, KEY_READ, &mut root).is_err() {
+            return Vec::new();
+        }
+    }
+    let root = Key(root);
+    let list = value(root.0, w!("UIOrderList"), RRF_RT_REG_BINARY, 64 * 1024);
+    let list = list.unwrap_or_default();
+    let (ids, _) = list.as_chunks::<8>();
+    ids.iter().map(|id| u64::from_le_bytes(*id)).collect()
 }
 
 /// Explorer's cached image, not a live notification-icon feed. NIM_MODIFY need
@@ -193,6 +213,33 @@ pub(super) fn snapshot(id: u64) -> Option<Vec<u8>> {
     }
     let key = Key(key);
     value(key.0, w!("IconSnapshot"), RRF_RT_REG_BINARY, 256 * 1024)
+}
+
+/// The program process `pid` runs. One that runs as Windows itself (a
+/// graphics driver's, with an icon in the tray) cannot be opened to be
+/// asked: Windows tells of it without that.
+fn program_of(pid: u32) -> Option<String> {
+    // SAFETY: Query-only process handle, closed before returning; the
+    // buffer outlives the call that fills it.
+    let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) };
+    let Ok(process) = opened else {
+        return crate::tracker::program_of(pid);
+    };
+    let mut buffer = [0u16; 32768];
+    let mut len = buffer.len() as u32;
+    // SAFETY: as above.
+    let result = unsafe {
+        let result = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut len,
+        );
+        let _ = CloseHandle(process);
+        result
+    };
+    result.ok()?;
+    Some(String::from_utf16_lossy(&buffer[..len as usize]))
 }
 
 pub(super) fn owners(records: &[Record]) -> HashMap<PathBuf, Vec<isize>> {
@@ -227,24 +274,9 @@ pub(super) fn owners(records: &[Record]) -> HashMap<PathBuf, Vec<isize>> {
         unsafe {
             GetWindowThreadProcessId(HWND(handle as _), Some(&mut pid));
         }
-        // SAFETY: Query-only process handle, closed before returning; the
-        // buffer outlives the call that fills it.
-        let path = paths.entry(pid).or_insert_with(|| unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let mut buffer = [0u16; 32768];
-            let mut len = buffer.len() as u32;
-            let result = QueryFullProcessImageNameW(
-                process,
-                PROCESS_NAME_WIN32,
-                PWSTR(buffer.as_mut_ptr()),
-                &mut len,
-            );
-            let _ = CloseHandle(process);
-            result.ok()?;
-            Some(path_key(Path::new(&String::from_utf16_lossy(
-                &buffer[..len as usize],
-            ))))
-        });
+        let path = paths
+            .entry(pid)
+            .or_insert_with(|| program_of(pid).map(|p| path_key(Path::new(&p))));
         let Some(path) = path else {
             continue;
         };
@@ -297,6 +329,31 @@ mod tests {
             Path::new(r"\\?\C:\Apps\Client.exe"),
             Path::new("c:/apps/client.EXE")
         ));
+    }
+    /// Process 4 is Windows' own, which no program may open: an icon of such
+    /// a process was nobody's, and stayed behind the arrow for good.
+    #[test]
+    fn a_program_is_known_without_opening_its_process() {
+        let here = std::process::id();
+        let mine = std::env::current_exe().unwrap();
+        assert!(same_executable(
+            Path::new(&program_of(here).unwrap()),
+            &mine
+        ));
+        assert!(same_executable(
+            Path::new(&crate::tracker::program_of(here).unwrap()),
+            &mine
+        ));
+        // The sign-in's own process runs as SYSTEM in this session.
+        let others = vanta_core::process_list::ProcessReader::default()
+            .read()
+            .unwrap();
+        let theirs = others
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case("winlogon.exe"))
+            .expect("somebody is signed in");
+        let path = program_of(theirs.pid).unwrap().to_lowercase();
+        assert!(path.ends_with(r"\system32\winlogon.exe"), "{path}");
     }
     #[test]
     fn matches_extended_unc_paths() {

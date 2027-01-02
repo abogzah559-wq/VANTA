@@ -210,6 +210,8 @@ pub enum Told {
     Deleted(Box<Gone>),
     /// They could not be moved there.
     NotDeleted,
+    /// The file was moved or deleted since.
+    Missing,
     /// They are back where they were, or could not come back.
     Back(bool),
     /// Files were copied, or another program has the clipboard.
@@ -231,6 +233,18 @@ pub struct Gone {
     pub for_good: usize,
     /// So many could not be deleted.
     pub left: usize,
+}
+
+impl Gone {
+    /// What there is to say of it: nothing of files that were not there any
+    /// more, which is what was asked for.
+    fn told(self) -> Option<Told> {
+        if !self.files.is_empty() || self.for_good > 0 {
+            Some(Told::Deleted(Box::new(self)))
+        } else {
+            (self.left > 0).then_some(Told::NotDeleted)
+        }
+    }
 }
 
 /// What waits for the app's thread.
@@ -448,7 +462,12 @@ impl Act {
 
     fn run(self) {
         match self {
-            Self::Open(path) => crate::report::open_file(&path),
+            Self::Open(path) => {
+                if still_there(&path) {
+                    crate::report::open_file(&path);
+                }
+            }
+            Self::Trim(path) if !still_there(&path) => {}
             Self::Trim(path) => {
                 if let Err(e) = capture_gallery::open(Some((&path, true))) {
                     crate::log::error("capture", &e);
@@ -492,6 +511,17 @@ fn listed_again() {
     wake();
 }
 
+/// Whether `file` is where it was saved. Says so when it was moved or
+/// deleted since, and whoever shows it drops it.
+pub(super) fn still_there(file: &Path) -> bool {
+    let is = file.is_file();
+    if !is {
+        listed_again();
+        tell(Told::Missing);
+    }
+    is
+}
+
 /// Moves these files to the Recycle Bin, each with the one beside it, and
 /// says so.
 pub(super) fn delete(files: Vec<PathBuf>) {
@@ -499,11 +529,9 @@ pub(super) fn delete(files: Vec<PathBuf>) {
         let files: Vec<PathBuf> = files.iter().flat_map(|p| both(p)).collect();
         let gone = capture_files::take_off(&files);
         listed_again();
-        tell(if gone.files.is_empty() && gone.for_good == 0 {
-            Told::NotDeleted
-        } else {
-            Told::Deleted(Box::new(gone))
-        });
+        if let Some(told) = gone.told() {
+            tell(told);
+        }
     });
 }
 
@@ -628,6 +656,11 @@ pub fn message(told: &Told, s: &Settings) -> Option<(Message, Vec<Act>)> {
             warn("Not deleted", "Another program may have it open."),
             vec![],
         )),
+        Told::Missing => plain(
+            Icon::Info,
+            "The file is gone",
+            tr("It was moved or deleted.").to_owned(),
+        ),
         Told::Back(true) => plain(
             Icon::Check,
             "Put back",
@@ -892,7 +925,7 @@ mod tests {
             for_good: 1,
             ..Gone::default()
         };
-        let mut all = vec![Told::Away, Told::NotDeleted];
+        let mut all = vec![Told::Away, Told::NotDeleted, Told::Missing];
         all.extend([gone, some, for_good].map(|gone| Told::Deleted(Box::new(gone))));
         all.extend([true, false].map(Told::Back));
         all.extend([true, false].map(Told::Copied));
@@ -987,6 +1020,7 @@ mod tests {
                     | Told::Back(_)
                     | Told::Copied(_)
                     | Told::Reported
+                    | Told::Missing
                     | Told::Trimmed(..)
             );
             done || asked.contains(t)

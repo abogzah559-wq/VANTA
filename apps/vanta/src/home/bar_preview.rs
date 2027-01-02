@@ -622,13 +622,16 @@ impl Preview {
             return Ok(());
         }
         let (look, layout) = me.shows.borrow().clone();
-        // The bar in the mode its look reads in, as the bars are.
+        // The bar in the mode its look reads in and the way it runs, as the
+        // bars are.
         let page = &me.cx;
         let theme = bar_parts::theme(&look, page.theme, None);
-        let cx = &if theme == page.theme {
+        let direction = layout.way.direction();
+        let cx = &if theme == page.theme && direction == page.direction {
             Rc::clone(page)
         } else {
-            let mut own = Context::new(&page.ui, theme, page.direction, page.scale)?;
+            let mut own = Context::new(&page.ui, theme, direction, page.scale)?;
+            own.set_reading(page.reading());
             if let Some(own) = Rc::get_mut(&mut own) {
                 own.accent = page.accent;
             }
@@ -651,7 +654,7 @@ impl Preview {
             screen_h - inset - depth
         };
 
-        let rtl = super::direction() == vanta_ui::layout::Direction::Rtl;
+        let rtl = cx.rtl();
         let reveal = REVEAL as f32 / cx.scale;
         let away = if layout.top {
             reveal - (bar_y + depth) * k

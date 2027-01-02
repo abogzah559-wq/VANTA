@@ -57,6 +57,13 @@ fn registry() -> String {
     out
 }
 
+/// [`registry`] once the microphone `guid` was in use: Windows writes what
+/// it can do there then, and forgets it when its sound starts again.
+fn registry_in_use(guid: &str) -> String {
+    let _ = live::prove(guid, Duration::from_secs(1));
+    registry()
+}
+
 /// The lines only one of them has.
 fn differences(a: &str, b: &str) -> Vec<String> {
     let only = |a: &str, b: &str, mark: &str| -> Vec<String> {
@@ -141,7 +148,7 @@ fn the_effect_in_windows_sound() {
     );
     match std::env::var("VANTA_STEP").as_deref() {
         Ok("on") => {
-            std::fs::write(&before, registry()).unwrap();
+            std::fs::write(&before, registry_in_use(&guid)).unwrap();
             let (tx, states) = std::sync::mpsc::channel();
             let _watch = audio::watch(move |s| {
                 let _ = tx.send(s.clone());
@@ -165,12 +172,13 @@ fn the_effect_in_windows_sound() {
                 microphone::turn_off(&exe, &dir).unwrap();
             }
             assert_eq!(microphone::on(&dir), None);
-            let left = differences(&std::fs::read_to_string(&before).unwrap(), &registry());
+            let now = registry_in_use(&guid);
+            let left = differences(&std::fs::read_to_string(&before).unwrap(), &now);
             assert!(left.is_empty(), "{left:#?}");
             println!("as it was");
         }
         Ok("broken") => {
-            let was = registry();
+            let was = registry_in_use(&guid);
             // Beside another copy of the program lies a library that is none.
             let other = dir.join("other");
             std::fs::create_dir_all(&other).unwrap();
@@ -179,7 +187,7 @@ fn the_effect_in_windows_sound() {
             std::fs::write(other.join(places::LIBRARY), b"not a library").unwrap();
             let made = turn_on(&copy, &dir, &guid);
             assert_eq!(made.unwrap_err(), elevated::AS_BEFORE);
-            let left = differences(&was, &registry());
+            let left = differences(&was, &registry_in_use(&guid));
             assert!(left.is_empty(), "{left:#?}");
             assert_eq!(microphone::on(&dir), None);
         }

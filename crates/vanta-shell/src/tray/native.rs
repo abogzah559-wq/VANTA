@@ -14,6 +14,9 @@
 //! The registry watch refreshes cached images when Explorer replaces them; it
 //! is not a live NIM_MODIFY image source (issue #121). More events cannot
 //! supply those pixels.
+//!
+//! The box of the hidden icons can be read and its icons pressed while it is
+//! closed, through the window inside it.
 use super::inbox::Events;
 use windows::{
     core::{w, Interface, BOOL},
@@ -23,8 +26,8 @@ use windows::{
         UI::{
             Accessibility::*,
             WindowsAndMessaging::{
-                AllowSetForegroundWindow, EnumChildWindows, FindWindowW, GetClassNameW,
-                GetWindowRect, ASFW_ANY,
+                AllowSetForegroundWindow, EnumChildWindows, FindWindowExW, FindWindowW,
+                GetClassNameW, GetWindowRect, ASFW_ANY,
             },
         },
     },
@@ -128,8 +131,37 @@ impl Client {
 
     pub fn buttons(&mut self) -> windows::core::Result<Vec<Button>> {
         let root = self.connect()?;
+        let result = self.icons_in(&root);
+        if result.is_err() {
+            self.disconnect();
+        }
+        result
+    }
+
+    /// The icons in the hidden icons' box, in its order, open or closed;
+    /// closed, they have no place.
+    pub fn boxed(&self) -> windows::core::Result<Vec<Button>> {
+        // SAFETY: read-only lookups of Explorer's windows, and of what the
+        // one inside the box provides.
+        let root = unsafe {
+            let Ok(window) = FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None) else {
+                return Ok(Vec::new());
+            };
+            let inside = FindWindowExW(
+                Some(window),
+                None,
+                w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+                None,
+            )?;
+            self.automation.ElementFromHandle(inside)?
+        };
+        self.icons_in(&root)
+    }
+
+    /// The apps' icons below `root`.
+    fn icons_in(&self, root: &IUIAutomationElement) -> windows::core::Result<Vec<Button>> {
         // SAFETY: Batched property cache avoids one cross-process call per property.
-        let result = (|| unsafe {
+        unsafe {
             let cache = self.automation.CreateCacheRequest()?;
             for property in [
                 UIA_AutomationIdPropertyId,
@@ -163,11 +195,7 @@ impl Client {
                 });
             }
             Ok(buttons)
-        })();
-        if result.is_err() {
-            self.disconnect();
         }
-        result
     }
 
     pub fn connected(&self) -> bool {

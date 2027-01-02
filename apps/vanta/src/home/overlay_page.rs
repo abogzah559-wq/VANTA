@@ -50,6 +50,7 @@ use super::pages;
 use super::settings::{Content, Making, Spot};
 use crate::file_dialog::{self, FileDialog, Owner};
 use crate::i18n::{arabic, is_arabic, tr, trf};
+use crate::screens::{self, Screen};
 
 /// The page's title, as the settings window's index has it.
 const PAGE: &str = "Overlay";
@@ -86,6 +87,8 @@ const CAPTION_HEIGHT: &str = "How high on the screen it shows. Some shapes have 
 const CAPTION_SIDE: &str = "Which side of the screen it shows at.";
 const CAPTION_SCREEN: &str = "The screen it shows on.";
 const CAPTION_ONE_SCREEN: &str = "There is one screen.";
+const CAPTION_AWAY: &str =
+    "The chosen screen isn't connected: until it is, it shows on the main screen.";
 /// Where a plate moved by the sliders is: in its place, or to one side of
 /// it and to the other.
 const MOVED: [[&str; 3]; 2] = [
@@ -153,8 +156,8 @@ struct Controls {
     picking: Cell<usize>,
     down: Segmented,
     across: Segmented,
-    screen: Select,
-    screens: usize,
+    screen: (SettingRow, Select),
+    screens: Vec<Screen>,
     shift: [(SettingRow, Slider); 2],
     material: (SettingRow, Select),
     size: (SettingRow, Slider),
@@ -214,6 +217,17 @@ pub fn shown_again() {
     };
     if let Err(e) = c.show(&saved()) {
         crate::log::error("overlay page", &e);
+    }
+}
+
+/// Windows changed something: with other screens than the page lists, it is
+/// made again for them.
+pub fn screens_changed() {
+    let listed = SHOWN.with(|s| s.borrow().upgrade().map(|c| c.screens.clone()));
+    if listed.is_some_and(|l| l != screens::all()) {
+        if let Some(window) = super::App::running().and_then(|a| a.settings()) {
+            window.again(PAGE);
+        }
     }
 }
 
@@ -312,8 +326,18 @@ impl Controls {
         }
         let at = across().into_iter().position(|(v, _)| v == x);
         self.across.select(at.unwrap_or(1))?;
-        self.screen
-            .set_chosen(Some(usize::from(o.monitor).min(self.screens - 1)))?;
+        let on = screens::overlay(&self.screens, o);
+        let (row, screen) = &self.screen;
+        screen.set_chosen(on.and_then(|on| self.screens.iter().position(|s| s == on)))?;
+        let away = !o.screen.is_empty() && screens::find(&self.screens, &o.screen).is_none();
+        let says = if away {
+            CAPTION_AWAY
+        } else if self.screens.len() > 1 {
+            CAPTION_SCREEN
+        } else {
+            CAPTION_ONE_SCREEN
+        };
+        row.set_text(tr("Screen"), Some(tr(says)))?;
         for (i, (row, slider)) in self.shift.iter().enumerate() {
             slider.set_value(f64::from(o.offset[i]))?;
             let wide = i == 0 && o.template == Template::Bar;
@@ -752,8 +776,8 @@ fn reordered(order: Option<Vec<usize>>) {
 struct Placed {
     down: Segmented,
     across: Segmented,
-    screen: Select,
-    screens: usize,
+    screen: (SettingRow, Select),
+    screens: Vec<Screen>,
     shift: [(SettingRow, Slider); 2],
 }
 
@@ -829,23 +853,30 @@ fn position(b: &mut Builder, s: &Settings, spots: &mut Spots) -> Result<Placed> 
     let node = side.node();
     rows.push(spots.row(b, "Side", tr(CAPTION_SIDE), Trailing::Control(node), node)?);
 
-    // The main screen, then every screen from the left (0.1.0's list).
-    let count = super::bar::monitors().len();
-    let mut screens = vec![tr("Main screen").to_owned()];
-    if count > 1 {
-        screens.extend((1..=count).map(|n| trf("Screen {}", &[&n])));
-    }
+    let screens = screens::all();
+    let lines: Vec<String> = screens.iter().map(Screen::line).collect();
     let layer = b.layer().clone();
-    let screen = Select::new(&cx, &layer, b.tree(), tr("Screen"), &screens, None)?;
-    screen.on_change(|i| save(|o| o.monitor = u8::try_from(i).unwrap_or(0)));
-    screen.set_enabled(count > 1)?;
+    let screen = Select::new(&cx, &layer, b.tree(), tr("Screen"), &lines, None)?;
+    let ids: Vec<String> = screens.iter().map(|s| s.id().to_owned()).collect();
+    screen.on_change(move |i| {
+        if let Some(id) = ids.get(i) {
+            save(|o| {
+                o.screen.clone_from(id);
+                o.monitor = 0;
+            });
+        }
+    });
+    screen.set_enabled(screens.len() > 1)?;
     let node = screen.node();
-    let says = if count > 1 {
-        CAPTION_SCREEN
-    } else {
-        CAPTION_ONE_SCREEN
-    };
-    rows.push(spots.row(b, "Screen", tr(says), Trailing::Control(node), node)?);
+    let row = spots.row(
+        b,
+        "Screen",
+        tr(CAPTION_SCREEN),
+        Trailing::Control(node),
+        node,
+    )?;
+    rows.push(row.clone());
+    let screen = (row, screen);
 
     let range = |v: i16| Range {
         min: f64::from(-SHIFT),
@@ -878,7 +909,7 @@ fn position(b: &mut Builder, s: &Settings, spots: &mut Spots) -> Result<Placed> 
     group(b, column, "Position", rows)?;
     b.live(down.clone());
     b.live(side.clone());
-    b.live(screen.clone());
+    b.live(screen.1.clone());
     for (_, s) in &shift {
         b.live(s.clone());
     }
@@ -888,7 +919,7 @@ fn position(b: &mut Builder, s: &Settings, spots: &mut Spots) -> Result<Placed> 
         down,
         across: side,
         screen,
-        screens: screens.len(),
+        screens,
         shift,
     })
 }

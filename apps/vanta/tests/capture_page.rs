@@ -78,7 +78,8 @@ fn drive(gb: u64) -> Drive {
 fn shown(screens: i32) -> Shown {
     let screen = |i: i32| Screen {
         name: format!(r"\\.\DISPLAY{}", i + 1),
-        size: (2560, 1440),
+        number: i as u32 + 1,
+        line: format!("{}. Studio, 2560 × 1440", i + 1),
     };
     Shown {
         screens: (0..screens).map(screen).collect(),
@@ -458,8 +459,7 @@ fn each_sound_has_its_volume_and_two_have_tracks() {
 fn files_are_named_and_put_as_one_likes() {
     let _only = common::exclusive();
     let lab = open("files", new_pc(false), |_| {});
-    let marks = "\u{200E}";
-    let folder = || caption(&lab, "Folder").replace(marks, "");
+    let folder = || caption(&lab, "Folder").replace(['\u{200E}', '\u{202A}', '\u{202C}'], "");
     assert_eq!(folder(), r"D:\Videos\VANTA, with 212 GB free.");
     // Nothing was saved yet: the nearest folder that is there is opened.
     let clips = lab.dir.join("Clips");
@@ -556,7 +556,8 @@ fn the_replay_says_what_it_takes_before_it_takes_it() {
     capture_replay::set_folder(std::path::Path::new(r"D:\Buffer"));
     assert!(!is_there(&lab, none));
     assert!(length().ends_with(" on the drive."), "{}", length());
-    let place = caption(&lab, "Folder on a drive").replace('\u{200E}', "");
+    let place =
+        caption(&lab, "Folder on a drive").replace(['\u{200E}', '\u{202A}', '\u{202C}'], "");
     assert_eq!(place, r"D:\Buffer\VANTA replay, with 212 GB free.");
 
     // In memory, whatever it comes to: a quarter of the PC's at the most.
@@ -659,7 +660,7 @@ fn what_is_captured_is_a_screen_a_part_of_one_or_a_window() {
     assert!(says().starts_with("The game in front"), "{}", says());
     let next = || lab.press(Role::ComboBox, name, VK_DOWN);
     next();
-    assert_eq!(is(), "Screen 1");
+    assert_eq!(is(), "1. Studio, 2560 × 1440");
     assert_eq!(says(), "All that is on it, games too.");
     assert_eq!(lab.stored().capture_source, r"screen:\\.\DISPLAY1");
     // A part drawn before stays in the list while it is the choice.

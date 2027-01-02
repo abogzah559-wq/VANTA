@@ -73,6 +73,7 @@ icons! {
     ArrowUpToLine = "arrow-up-to-line";
     AudioLines = "audio-lines";
     AudioWaveform = "audio-waveform";
+    Ban = "ban";
     Battery = "battery";
     BatteryCharging = "battery-charging";
     BatteryFull = "battery-full";

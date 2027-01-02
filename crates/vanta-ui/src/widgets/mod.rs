@@ -474,6 +474,8 @@ pub struct Context {
     pub text: Rc<Text>,
     pub theme: Theme,
     pub direction: Direction,
+    /// Which way its words read ([`Context::set_reading`]).
+    reading: Cell<Direction>,
     /// Physical pixels a DIP.
     pub scale: f32,
     pub accent: Color,
@@ -530,6 +532,7 @@ impl Context {
         if let Some(me) = Rc::get_mut(&mut cx) {
             me.parent = Some(Rc::clone(parent));
             me.gone = Rc::clone(&parent.gone);
+            me.reading = parent.reading.clone();
         }
         Ok(cx)
     }
@@ -544,6 +547,7 @@ impl Context {
             text: Rc::clone(&parent.text),
             theme: parent.theme,
             direction: parent.direction,
+            reading: parent.reading.clone(),
             scale: parent.scale,
             accent: parent.accent,
             themed: parent.themed,
@@ -598,6 +602,7 @@ impl Context {
             text: ui.text()?,
             theme,
             direction,
+            reading: Cell::new(direction),
             scale,
             accent,
             themed,
@@ -744,7 +749,19 @@ impl Context {
     }
 
     pub fn para(&self) -> Para {
-        Para::new(self.direction)
+        Para::new(self.reading.get())
+    }
+
+    /// The words read `reading`, whatever the way the widgets stand: the
+    /// bar stands as Windows' taskbar does, its words are in the app's
+    /// language. As the widgets stand until it is said.
+    pub fn set_reading(&self, reading: Direction) {
+        self.reading.set(reading);
+    }
+
+    /// Which way the words read ([`Context::set_reading`]).
+    pub fn reading(&self) -> Direction {
+        self.reading.get()
     }
 
     pub fn motion(&self) -> &Rc<Motion> {
@@ -1734,7 +1751,7 @@ pub fn label_line(
     room: f32,
     width: f32,
 ) -> Result<()> {
-    let para = label_para(text, cx.direction);
+    let para = label_para(text, cx.reading());
     line_set(cx, dc, text, style, para, colour, x, y, room, width)
 }
 

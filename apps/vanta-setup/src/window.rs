@@ -1165,7 +1165,7 @@ fn reason(why: &str) -> String {
     if let Some(dir) = why.strip_suffix(NOT_OURS) {
         return trf(
             "{} has other files in it. Move them somewhere else, then try again.",
-            &[&vanta::home::weather_pop::isolated(dir)],
+            &[&vanta::home::weather_pop::path_text(Path::new(dir))],
         );
     }
     if let Some(letter) = why.strip_suffix(NO_ROOM) {

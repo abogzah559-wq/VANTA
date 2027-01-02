@@ -296,6 +296,8 @@ fn luminance(c: Color) -> f32 {
 pub mod radius {
     /// Chips, key caps.
     pub const XS: f32 = 6.0;
+    /// What Windows 11 gives a program's window, where VANTA draws one.
+    pub const WINDOW: f32 = 8.0;
     /// Buttons, inputs.
     pub const SM: f32 = 10.0;
     /// Rows, small cards.

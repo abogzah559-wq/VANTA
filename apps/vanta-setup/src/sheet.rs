@@ -196,7 +196,7 @@ fn place(b: &mut Builder, made: &Rc<Made>, at: NodeId) -> Result<()> {
             });
         });
         // A path reads left to right in Arabic too.
-        let folder = vanta::home::weather_pop::isolated(&o.dir.display().to_string());
+        let folder = vanta::home::weather_pop::path_text(&o.dir);
         rows.push(
             SettingRow::new(
                 &cx,

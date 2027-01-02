@@ -10,23 +10,25 @@
 //! `apps/dock/src/flight/sharp.rs` (MIT), whose reasons hold here:
 //!
 //! Windows cannot deform another app's window, Windows 11 ignores the
-//! shell's minimise-target hint, and a minimised window can no longer be
-//! copied. So, to minimise:
+//! shell's minimise-target hint, and it tells of a minimise only once the
+//! window is gone: what is put up then comes a frame late, and what is made
+//! then (a copy, its strips) some five. So the effect is got ready while the
+//! window is still there, as the mouse goes down on what will minimise it,
+//! the window's own button ([`pressed`]) or the bar's ([`get_ready`]):
 //!
-//! 1. one live DWM thumbnail shows exactly where the window was (nothing
-//!    changes on screen);
-//! 2. at the same moment a worker copies that rectangle from the screen;
-//! 3. the copy is drawn once and shown by the effect's visuals, which start
-//!    moving at once: one that shrinks, or thin strips that follow the
+//! 1. a live DWM thumbnail is laid exactly over the window, which changes
+//!    nothing on the screen ([`StandIn`]);
+//! 2. a worker prints it: the window as it shows, without what lies over it
+//!    (8-50 ms, by its size);
+//! 3. the copy is drawn once, still, under the stand-in, by the effect's
+//!    visuals: one that will shrink, or thin strips that will follow the
 //!    genie's curves ([`vanta_core::genie`]);
-//! 4. the stand-in stays under them for two more frames: composition
-//!    commits asynchronously while DWM drops a thumbnail on the very next
-//!    frame, and removing it at once left a frame with neither. Windows'
-//!    way, the copy covers the stand-in still for one frame, and shrinks
-//!    once it has gone: together they showed the window twice.
+//! 4. the window goes: the stand-in with it, and the visuals move.
 //!
-//! Until they move, the window just sits there: the screen copy takes
-//! 30-80 ms, so nothing else waits on it.
+//! A press that minimises nothing takes it all away again. A window
+//! minimised without one (a key, its own program) gets the same from the
+//! moment Windows tells of it: it sits there until its copy is drawn, and a
+//! frame that falls in the 2-5 ms before its stand-in is up does without.
 //!
 //! The compositor runs the effect: the shrinking copy with springs
 //! (`m.move`); the strips with expression animations that read two shared
@@ -37,8 +39,9 @@
 //! To restore, the same plays backwards from a half-size copy kept while
 //! the window is minimised (a [`Snapshot`]); the real window is restored
 //! underneath once it is at full size, and a full-size copy shows over it
-//! while it repaints. A window that was not minimised with the effect has
-//! no copy: it gets Windows' transitions back and restores with them.
+//! while it repaints, then fades into it, so what changed in the window
+//! meanwhile does not jump. A window that was not minimised with the effect
+//! has no copy: it gets Windows' transitions back and restores with them.
 //!
 //! Everything lives on a transparent overlay window under the bar that
 //! exists only while the effect runs. Windows' own transitions are off for
@@ -52,17 +55,18 @@
 //! turn ([`Turn`]): the window flows "down" into its button in that frame,
 //! which the overlay shows turned. A rotation, never a mirror.
 //!
-//! `#![allow(unsafe_code)]`: the overlay's windows, the stand-in's DWM
-//! thumbnail and the windows' state are Win32 calls.
+//! `#![allow(unsafe_code)]`: the overlay's window, and the state of the
+//! windows and the mouse, are Win32 calls.
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -76,27 +80,23 @@ use vanta_ui::surface::Surface;
 use vanta_ui::tokens::motion::MOVE;
 use vanta_ui::widgets::picture::{draw_pixels, Pixels};
 use vanta_ui::Ui;
-use windows::core::{h, w, Interface, Result, HSTRING};
+use windows::core::{h, Interface, Result, HSTRING};
 use windows::Foundation::{Size, TimeSpan};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{
-    DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
-    DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY,
-    DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
-};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, IsIconic, RegisterClassW, SetWindowPos,
-    HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    DestroyWindow, GetAncestor, GetCursorPos, GetWindowLongPtrW, IsIconic, IsWindowVisible,
+    SendMessageTimeoutW, GA_ROOT, GWL_STYLE, SMTO_ABORTIFHUNG, WM_NCHITTEST, WS_MINIMIZEBOX,
 };
 use windows::UI::Composition::{
     CompositionPropertySet, CompositionStretch, Compositor, ContainerVisual,
     Desktop::DesktopWindowTarget, SpriteVisual,
 };
 use windows_numerics::{Matrix3x2, Matrix4x4, Vector2, Vector3};
+
+use super::bar_stand::{self, intersect, is_empty, Press, StandIn};
 
 /// Screen rows per strip: the edge of the funnel steps by at most a few
 /// pixels.
@@ -112,22 +112,26 @@ const OVERLAP_ROWS: f32 = 1.0;
 /// How long the genie lasts, minimising or restoring (Muelle's default
 /// speed).
 const GENIE_SECONDS: f32 = 0.35;
-/// Ticks the effect and the stand-in overlap before the stand-in goes.
-const HANDOVER_TICKS: u32 = 2;
-/// Ticks Windows' way's still copy covers the stand-in before it goes and
-/// the copy shrinks: one, as Windows' own starts about a tenth of a second
-/// after the click (a tick is up to 31 ms with Windows' timers).
-const STILL_TICKS: u32 = 1;
+/// What was got ready goes once the button has been up this long with the
+/// window still there (a busy program takes its time; the stand-in over it
+/// is live); a window the bar was clicked to minimise has this long to go.
+const LET_GO: Duration = Duration::from_millis(600);
+const TO_GO: Duration = Duration::from_secs(1);
+/// The bar minimises the window this long after the click at the latest,
+/// its effect ready or not.
+const READY_BY: Duration = Duration::from_millis(200);
+/// How long a program is waited for to say what is under the mouse, ms.
+const ANSWER: u32 = 30;
 /// How often a running effect is looked at: about a frame.
 const TICK: Duration = Duration::from_millis(16);
 /// How long the last frame of a restore stays up, so the real window has
 /// certainly appeared and painted underneath it (a maximised File Explorer
 /// shows blank for some 150 ms after its restore, Muelle measured).
 const SETTLE: Duration = Duration::from_millis(250);
-/// A stalled screen copy is given up, and so is a stalled effect.
+/// A stalled copy is given up, and so is a stalled effect.
 const CAPTURE_TIMEOUT: Duration = Duration::from_millis(750);
 const FLIGHT_TIMEOUT: Duration = Duration::from_secs(2);
-/// One screen copy at a time: a stalled GDI call cannot be cancelled.
+/// One copy at a time: a stalled GDI call cannot be cancelled.
 static CAPTURE_BUSY: AtomicBool = AtomicBool::new(false);
 
 struct CapturePermit;
@@ -246,21 +250,28 @@ struct Piece {
     rows: f32,
 }
 
-struct Captured {
-    image: Rc<Pixels>,
-    restore: Pixels,
+/// What the worker hands over: the copy (turned for a genie at the top),
+/// or none when it could not be made.
+type Shot = Option<Arc<Pixels>>;
+
+/// The effect's first frame, under the stand-in.
+struct Drawn {
+    /// The genie's strips read it.
+    drive: Option<CompositionPropertySet>,
+    /// The copy that will shrink, Windows' way.
+    still: Option<SpriteVisual>,
 }
 
-/// What the worker hands over: the copy (turned for a genie at the top),
-/// and its half-size copy.
-type Shot = Option<(Arc<Pixels>, Pixels)>;
-
 enum Phase {
-    /// The stand-in thumbnail shows while a worker copies the screen.
+    /// The stand-in shows. A worker copies it and the effect's first frame
+    /// is drawn under it; the effect starts once that is up and the window
+    /// is gone.
     Standing {
-        thumbnail: isize,
-        ticks: u32,
-        shot: Receiver<Shot>,
+        /// None once the copy is here.
+        shot: Option<Receiver<Shot>>,
+        drawn: Option<Drawn>,
+        /// The first frame is on the screen.
+        up: Rc<Cell<bool>>,
     },
     Flying {
         /// The compositor's animations have ended.
@@ -268,15 +279,56 @@ enum Phase {
         /// Kept alive: the strips' animations read it.
         _drive: Option<CompositionPropertySet>,
         _moving: Option<Animated>,
-        /// A minimise's stand-in and the ticks it has overlapped the
-        /// effect, until that is certainly on screen.
-        stand_in: Option<(isize, u32)>,
-        /// Windows' way: the copy standing over the stand-in, which starts
-        /// to shrink once that has gone, so the two never show together.
-        waiting: Option<SpriteVisual>,
     },
     /// A restore is at full size and waits for the real window.
     Settling { until: Instant },
+    /// The real window is there, and the copy over it fades into it.
+    Fading {
+        done: Rc<Cell<bool>>,
+        _fade: Animated,
+    },
+}
+
+/// A window that is still there, its effect got ready.
+struct Coming {
+    /// Its whole rectangle: when that changes, it is not being minimised.
+    place: RECT,
+    /// When a button of the mouse was last seen down.
+    held: Instant,
+    /// The bar was clicked to minimise it, then; and whether Windows has
+    /// been asked to.
+    clicked: Option<(Instant, bool)>,
+}
+
+impl Coming {
+    /// Whether it is still waited for at `now`, `place` its rectangle now
+    /// (none: it is minimised, which Windows is about to tell).
+    fn goes_on(&self, place: Option<RECT>, now: Instant) -> bool {
+        let time = match self.clicked {
+            Some((at, _)) => now.saturating_duration_since(at) < TO_GO,
+            None => now.saturating_duration_since(self.held) < LET_GO,
+        };
+        time && place.is_none_or(|place| place == self.place)
+    }
+
+    /// Whether Windows is to be asked to minimise it now: the bar was
+    /// clicked, and the effect is `ready` or has been waited for enough.
+    fn is_due(&self, ready: bool, now: Instant) -> bool {
+        matches!(self.clicked, Some((at, false))
+            if ready || now.saturating_duration_since(at) >= READY_BY)
+    }
+}
+
+/// The window the effect is drawn on.
+struct Overlay(HWND);
+
+impl Drop for Overlay {
+    fn drop(&mut self) {
+        // SAFETY: our own window, destroyed once.
+        unsafe {
+            let _ = DestroyWindow(self.0);
+        }
+    }
 }
 
 /// One window going into its button or coming out of it.
@@ -285,11 +337,15 @@ pub struct Flight {
     pub hwnd: isize,
     ui: Rc<Ui>,
     shape: Minimise,
+    /// When it started: to be made ready, then to move.
     created_at: Instant,
     foreground: isize,
-    overlay: HWND,
-    /// The window under the overlay that holds a minimise's stand-in.
-    stand: Option<HWND>,
+    /// None once the window is gone.
+    coming: Option<Coming>,
+    /// A minimise's stand-in, out of sight once the effect moves.
+    stand: Option<StandIn>,
+    phase: Phase,
+    overlay: Overlay,
     /// Kept alive: it owns the overlay's visual tree.
     _target: DesktopWindowTarget,
     root: ContainerVisual,
@@ -297,13 +353,14 @@ pub struct Flight {
     turn: Turn,
     source: RECT,
     genie: Genie,
-    phase: Phase,
     /// Out of the button instead of into it.
     restoring: bool,
     /// The real window is still to be restored (restores only).
     restore_pending: bool,
-    /// The half-size copy made on the worker, and where the window was.
-    captured: Option<(Rc<Pixels>, RECT)>,
+    /// A minimise's half-size copy, made on the worker once the effect has
+    /// its own, and the one that came.
+    halving: Option<Receiver<Option<Pixels>>>,
+    half: Option<Pixels>,
     /// A minimise's full-size copy, compressed on the worker after the
     /// half-size one.
     packing: Option<Receiver<Option<Arc<[u8]>>>>,
@@ -311,46 +368,6 @@ pub struct Flight {
     unpacking: Option<Receiver<Option<Pixels>>>,
     /// The copies drawn, kept while they show.
     pictures: Vec<Surface>,
-}
-
-unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    // SAFETY: Standard forwarding; the overlay handles no messages itself.
-    unsafe { DefWindowProcW(hwnd, msg, w, l) }
-}
-
-fn intersect(a: RECT, b: RECT) -> RECT {
-    RECT {
-        left: a.left.max(b.left),
-        top: a.top.max(b.top),
-        right: a.right.min(b.right),
-        bottom: a.bottom.min(b.bottom),
-    }
-}
-
-fn is_empty(rect: RECT) -> bool {
-    rect.right <= rect.left || rect.bottom <= rect.top
-}
-
-/// The part of `whole` (a window's rectangle, invisible resize borders
-/// included) that its DWM thumbnail shows: `source`, its size. The
-/// thumbnail leaves the invisible borders out, so drawn over `whole` it
-/// came out larger and a border's width off. The borders are on the sides
-/// and the bottom, of equal width; a maximised window can have one at the
-/// top too, off the work area.
-fn thumbnail_rect(whole: RECT, source: (i32, i32)) -> RECT {
-    let (width, height) = (whole.right - whole.left, whole.bottom - whole.top);
-    let (shown_width, shown_height) = source;
-    if shown_width <= 0 || shown_height <= 0 || shown_width > width || shown_height > height {
-        return whole;
-    }
-    let side = (width - shown_width) / 2;
-    let top = (height - shown_height - side).max(0);
-    RECT {
-        left: whole.left + side,
-        top: whole.top + top,
-        right: whole.left + side + shown_width,
-        bottom: whole.top + top + shown_height,
-    }
 }
 
 /// Averages each 2×2 block of pixels into one.
@@ -426,98 +443,30 @@ fn unpack_later(bytes: Arc<[u8]>) -> Option<Receiver<Option<Pixels>>> {
     Some(receiver)
 }
 
-/// A transparent window that takes no clicks, over `screen`, while an
-/// effect runs.
-fn create_window(screen: RECT) -> Option<HWND> {
-    static CLASS: OnceLock<bool> = OnceLock::new();
-    let class = w!("VantaBarFlight");
-    // SAFETY: Standard class registration and window creation on the UI
-    // thread; the window is destroyed here on failure, or by `Flight`'s
-    // drop.
-    unsafe {
-        let instance = GetModuleHandleW(None).ok()?;
-        CLASS.get_or_init(|| {
-            RegisterClassW(&WNDCLASSW {
-                lpfnWndProc: Some(overlay_proc),
-                hInstance: instance.into(),
-                lpszClassName: class,
-                ..Default::default()
-            }) != 0
-        });
-        CreateWindowExW(
-            WS_EX_LAYERED
-                | WS_EX_TRANSPARENT
-                | WS_EX_NOREDIRECTIONBITMAP
-                | WS_EX_TOPMOST
-                | WS_EX_TOOLWINDOW
-                | WS_EX_NOACTIVATE,
-            class,
-            w!(""),
-            WS_POPUP,
-            screen.left,
-            screen.top,
-            screen.right - screen.left,
-            screen.bottom - screen.top,
-            None,
-            None,
-            Some(instance.into()),
-            None,
-        )
-        .ok()
-    }
-}
-
 /// The window the effect is drawn on, with the root of its visuals.
 fn create_overlay(
     compositor: &Compositor,
     screen: RECT,
-) -> Option<(HWND, DesktopWindowTarget, ContainerVisual)> {
-    let overlay = create_window(screen)?;
+) -> Option<(Overlay, DesktopWindowTarget, ContainerVisual)> {
+    let overlay = Overlay(bar_stand::create_window(screen)?);
     let tree = || -> Result<(DesktopWindowTarget, ContainerVisual)> {
         // SAFETY: `overlay` is the live window made above.
         let target = unsafe {
             compositor
                 .cast::<ICompositorDesktopInterop>()?
-                .CreateDesktopWindowTarget(overlay, true)?
+                .CreateDesktopWindowTarget(overlay.0, true)?
         };
         let root = compositor.CreateContainerVisual()?;
         root.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
         target.SetRoot(&root)?;
         Ok((target, root))
     };
-    match tree() {
-        Ok((target, root)) => Some((overlay, target, root)),
-        Err(_) => {
-            // SAFETY: Our own window, destroyed once.
-            unsafe {
-                let _ = DestroyWindow(overlay);
-            }
-            None
-        }
-    }
-}
-
-/// Shows `overlay` right under the bar (`behind`), never over it: the
-/// window goes behind the bar's glass into its button.
-fn show_overlay(overlay: HWND, behind: Option<HWND>) -> Result<()> {
-    // SAFETY: Our own overlay. Showing and stacking are one call: shown at
-    // the top first, a copy of the window could show over the bar for a
-    // frame.
-    unsafe {
-        SetWindowPos(
-            overlay,
-            Some(behind.unwrap_or(HWND_TOPMOST)),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        )
-    }
+    let (target, root) = tree().ok()?;
+    Some((overlay, target, root))
 }
 
 /// `image` drawn once on a surface of its size, pixel for pixel.
-fn picture(ui: &Ui, image: Rc<Pixels>) -> Result<Surface> {
+fn picture(ui: &Ui, image: impl Deref<Target = Pixels> + 'static) -> Result<Surface> {
     let size = Size {
         Width: image.width as f32,
         Height: image.height as f32,
@@ -760,142 +709,89 @@ fn local(rect: RECT, screen: RECT) -> Edges {
 }
 
 impl Flight {
-    /// Puts up the stand-in of a window that is being minimised, where it
-    /// was (`from`, the whole window, invisible borders included; its live
-    /// thumbnail goes where the window showed in it), right under the bar
-    /// in `slot`, and starts copying it; the effect goes into the button
-    /// once the copy is made. `frame` bounds what is copied (the work area
-    /// for a maximised window).
+    /// Lays the stand-in of a window that is being minimised where it is
+    /// (`whole`, the whole window, invisible borders included), or where it
+    /// was when it is gone already (`coming` none), and starts copying it;
+    /// the effect goes into the button in `slot` once both the copy is
+    /// drawn and the window is gone. `frame` bounds what shows of it (the
+    /// work area for a maximised window).
     fn start(
         ui: &Rc<Ui>,
         hwnd: isize,
-        (from, frame): (RECT, RECT),
+        (whole, frame): (RECT, RECT),
         slot: Slot,
         shape: Minimise,
+        coming: Option<Coming>,
     ) -> Option<Self> {
         let screen = slot.screen;
         let turn = Turn::new(slot.top && shape == Minimise::Genie, screen);
         let capture_permit = CapturePermit::acquire()?;
-        // Only what is on screen can be copied from it.
-        let visible = intersect(frame, screen);
-        if is_empty(visible) {
-            return None;
-        }
-        // The stand-in has a window of its own, under the effect: DWM draws
-        // a thumbnail over everything else in its window.
-        let stand = create_window(screen)?;
-        let Some((overlay, target, root)) = create_overlay(ui.compositor(), screen) else {
-            // SAFETY: Our own window, destroyed once.
-            unsafe {
-                let _ = DestroyWindow(stand);
-            }
-            return None;
-        };
-        let bar = HWND(slot.bar as *mut _);
-        // SAFETY: Both are the live windows made above; destroyed here on
-        // failure, or by `Drop`.
-        let made = unsafe {
-            match DwmRegisterThumbnail(stand, HWND(hwnd as *mut _)) {
-                Ok(thumbnail) => {
-                    // The stand-in: the window exactly where it showed.
-                    let shown = DwmQueryThumbnailSourceSize(thumbnail)
-                        .map_or(from, |size| thumbnail_rect(from, (size.cx, size.cy)));
-                    let properties = DWM_THUMBNAIL_PROPERTIES {
-                        dwFlags: DWM_TNP_RECTDESTINATION
-                            | DWM_TNP_VISIBLE
-                            | DWM_TNP_OPACITY
-                            | DWM_TNP_SOURCECLIENTAREAONLY,
-                        rcDestination: RECT {
-                            left: shown.left - screen.left,
-                            top: shown.top - screen.top,
-                            right: shown.right - screen.left,
-                            bottom: shown.bottom - screen.top,
-                        },
-                        opacity: 255,
-                        fVisible: true.into(),
-                        fSourceClientAreaOnly: false.into(),
-                        ..Default::default()
-                    };
-                    let _ = DwmUpdateThumbnailProperties(thumbnail, &properties);
-                    let _ = show_overlay(overlay, Some(bar));
-                    let _ = SetWindowPos(
-                        stand,
-                        Some(overlay),
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    );
-                    Some((thumbnail, shown))
-                }
-                Err(_) => None,
-            }
-        };
-        let Some((thumbnail, shown)) = made.filter(|_| turn.apply(&root).is_ok()) else {
-            // SAFETY: Our own windows, destroyed once.
-            unsafe {
-                let _ = DestroyWindow(stand);
-                let _ = DestroyWindow(overlay);
-            }
-            return None;
-        };
-        // The window is copied, not the desktop round its borders.
-        let visible = intersect(visible, shown);
-        // Copying the screen takes 30-80 ms however small the rectangle:
-        // on a worker from the first moment. GDI reads what DWM composes
-        // next, the stand-in with it.
+        let poster = ui.poster().ok()?;
+        // The effect runs on the bar's screen only.
+        let stand = StandIn::lay(hwnd, whole, intersect(frame, screen), coming.is_none())?;
+        let source = stand.shown();
+        let (overlay, target, root) = create_overlay(ui.compositor(), screen)?;
+        turn.apply(&root).ok()?;
+        // SAFETY: a plain query; 0 for a window that is gone.
+        let dpi = unsafe { GetDpiForWindow(HWND(hwnd as *mut _)) };
+        let scale = dpi.max(96) as f32 / 96.0;
+        // A window in its own size has round corners; maximised, it has not.
+        let round = frame == whole;
+        let window = stand.window().0 as isize;
+        let size = (source.right - source.left, source.bottom - source.top);
         let (sender, shot) = channel::<Shot>();
+        let (halve, halving) = channel();
         let (packed, packing) = channel();
-        let capture = thread::Builder::new()
+        thread::Builder::new()
             .name("vanta-bar-capture".into())
             .spawn(move || {
-                let image = screen::capture(visible).map(|i| {
-                    Arc::new(turn.image(Pixels {
-                        width: i.width,
-                        height: i.height,
-                        bgra: i.bgra,
-                    }))
-                });
+                let image = screen::print(window, size)
+                    .or_else(|| screen::capture(source))
+                    .map(|i| {
+                        let mut image = Pixels {
+                            width: i.width,
+                            height: i.height,
+                            bgra: i.bgra,
+                        };
+                        if round {
+                            bar_stand::clear_corners(&mut image, scale);
+                        }
+                        Arc::new(turn.image(image))
+                    });
                 drop(capture_permit);
-                let _ = sender.send(image.as_ref().map(|i| (Arc::clone(i), halved(i))));
+                let _ = sender.send(image.clone());
+                poster.post_quiet(look);
                 // After the effect has its copy, so it does not wait.
+                let _ = halve.send(image.as_deref().map(halved));
                 let _ = packed.send(image.and_then(|i| pack(&i)));
-            });
-        if capture.is_err() {
-            // SAFETY: Made for this effect, released once.
-            unsafe {
-                let _ = DwmUnregisterThumbnail(thumbnail);
-                let _ = DestroyWindow(stand);
-                let _ = DestroyWindow(overlay);
-            }
-            return None;
-        }
-        let window = turn.edges(local(visible, screen));
+            })
+            .ok()?;
         let flight = Self {
             hwnd,
             ui: Rc::clone(ui),
             shape,
             created_at: Instant::now(),
             foreground: tracker::foreground_window(),
-            overlay,
+            coming,
             stand: Some(stand),
+            phase: Phase::Standing {
+                shot: Some(shot),
+                drawn: None,
+                up: Rc::default(),
+            },
+            overlay,
             _target: target,
             root,
             turn,
-            source: visible,
+            source,
             genie: Genie {
-                window,
+                window: turn.edges(local(source, screen)),
                 slot: turn.edges(local(slot.icon, screen)),
-            },
-            phase: Phase::Standing {
-                thumbnail,
-                ticks: 0,
-                shot,
             },
             restoring: false,
             restore_pending: false,
-            captured: None,
+            halving: Some(halving),
+            half: None,
             packing: Some(packing),
             unpacking: None,
             pictures: Vec::new(),
@@ -974,122 +870,58 @@ impl Flight {
             )?;
             Ok((surface, drive, moving))
         })();
-        let Ok((surface, drive, moving)) = flying else {
-            // SAFETY: Our own window, destroyed once.
-            unsafe {
-                let _ = DestroyWindow(overlay);
-            }
-            return None;
-        };
+        let (surface, drive, moving) = flying.ok()?;
         let flight = Self {
             hwnd,
             ui: Rc::clone(ui),
             shape,
             created_at: Instant::now(),
             foreground: tracker::foreground_window(),
-            overlay,
+            coming: None,
             stand: None,
+            phase: Phase::Flying {
+                done,
+                _drive: drive,
+                _moving: moving,
+            },
+            overlay,
             _target: target,
             root,
             turn,
             source,
             genie,
-            phase: Phase::Flying {
-                done,
-                _drive: drive,
-                _moving: moving,
-                stand_in: None,
-                waiting: None,
-            },
             restoring: true,
             restore_pending: true,
-            captured: None,
+            halving: None,
+            half: None,
             packing: None,
             unpacking: snapshot.sharp.clone().and_then(unpack_later),
             pictures: vec![surface],
         };
-        show_overlay(flight.overlay, Some(HWND(slot.bar as *mut _))).ok()?;
+        bar_stand::show_under(flight.overlay.0, HWND(slot.bar as *mut _)).ok()?;
         Some(flight)
     }
 
     /// Moves the effect on; `false` once it has ended (or cannot go on).
     fn step(&mut self, now: Instant) -> bool {
-        let elapsed = now.saturating_duration_since(self.created_at);
-        if elapsed >= FLIGHT_TIMEOUT
-            || (matches!(self.phase, Phase::Standing { .. }) && elapsed >= CAPTURE_TIMEOUT)
-        {
-            // A window that was to come back does so without the effect.
-            return false;
-        }
-        match &mut self.phase {
-            Phase::Standing {
-                thumbnail,
-                ticks,
-                shot,
-            } => {
-                *ticks += 1;
-                let (image, restore) = match shot.try_recv() {
-                    Ok(Some(shot)) => shot,
-                    Err(TryRecvError::Empty) => return true,
-                    Ok(None) | Err(TryRecvError::Disconnected) => return false,
-                };
-                let thumbnail = *thumbnail;
-                let image = Rc::new(Arc::unwrap_or_clone(image));
-                let Ok(phase) = self.take_off(Captured { image, restore }, thumbnail) else {
-                    return false;
-                };
-                self.phase = phase;
-                true
+        if self.coming.is_none() {
+            let elapsed = now.saturating_duration_since(self.created_at);
+            let standing = matches!(self.phase, Phase::Standing { .. });
+            if elapsed >= FLIGHT_TIMEOUT || (standing && elapsed >= CAPTURE_TIMEOUT) {
+                // A window that was to come back does so without the effect.
+                return false;
             }
+        }
+        match &self.phase {
+            Phase::Standing { .. } => self.stand(now),
             // The compositor runs the effect; only its end is ours.
-            Phase::Flying {
-                done,
-                stand_in,
-                waiting,
-                _moving: kept,
-                ..
-            } => {
-                if let Some((thumbnail, ticks)) = stand_in {
-                    *ticks += 1;
-                    let handover = if waiting.is_some() {
-                        STILL_TICKS
-                    } else {
-                        HANDOVER_TICKS + 1
-                    };
-                    if *ticks >= handover {
-                        // The effect is on screen by now: the stand-in can
-                        // go.
-                        // SAFETY: From DwmRegisterThumbnail, released once.
-                        unsafe {
-                            let _ = DwmUnregisterThumbnail(*thumbnail);
-                        }
-                        *stand_in = None;
-                    }
-                }
-                if stand_in.is_none() {
-                    if let Some(visual) = waiting.take() {
-                        let small = genie::shrunk(self.genie.window, self.genie.slot);
-                        let finished = Rc::clone(done);
-                        let mut moving = None;
-                        let started = self.ui.motion().batch(
-                            || {
-                                moving =
-                                    Some(fly(&self.ui, &visual, self.genie.window, small, 0.0)?);
-                                Ok(())
-                            },
-                            move || finished.set(true),
-                        );
-                        if started.is_err() {
-                            return false;
-                        }
-                        *kept = moving;
-                    }
-                }
+            Phase::Flying { done, .. } => {
                 if !done.get() {
                     return true;
                 }
                 if !self.restoring {
-                    return false;
+                    // Its half-size copy may still be on its way.
+                    return !self.has_half();
                 }
                 self.phase = Phase::Settling {
                     until: now + SETTLE,
@@ -1101,22 +933,63 @@ impl Flight {
                 let settling = now < *until;
                 // A copy still being unpacked replaces the reduced one late.
                 self.show_sharp();
-                settling
+                settling || self.fade().is_ok()
             }
+            Phase::Fading { done, .. } => !done.get(),
         }
     }
 
-    /// Puts the flight right under `bar` in the z-order, the stand-in just
-    /// under the effect.
-    fn tuck_under(&self, bar: isize) {
-        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-        // SAFETY: Reorders our own live windows; nothing else changes.
-        unsafe {
-            let _ = SetWindowPos(self.overlay, Some(HWND(bar as *mut _)), 0, 0, 0, 0, flags);
-            if let Some(stand) = self.stand {
-                let _ = SetWindowPos(stand, Some(self.overlay), 0, 0, 0, 0, flags);
+    /// The stand-in is up: what comes next, once it can.
+    fn stand(&mut self, now: Instant) -> bool {
+        let Phase::Standing { shot, up, .. } = &mut self.phase else {
+            return true;
+        };
+        let up = up.get();
+        match shot.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => {}
+            Some(Ok(Some(image))) => {
+                *shot = None;
+                if self.draw(image).is_err() {
+                    return false;
+                }
             }
+            Some(_) => return false,
         }
+        match &mut self.coming {
+            Some(coming) => {
+                if mouse_held() {
+                    coming.held = now;
+                }
+                coming.goes_on(place_of(self.hwnd), now)
+            }
+            None => !up || self.take_off().is_ok(),
+        }
+    }
+
+    /// The window is gone: the effect starts when it is ready.
+    fn gone(&mut self) {
+        if self.coming.take().is_some() {
+            self.created_at = Instant::now();
+        }
+    }
+
+    /// Whether its first frame is up and its window still there.
+    fn is_ready(&self) -> bool {
+        self.coming.is_some() && matches!(&self.phase, Phase::Standing { up, .. } if up.get())
+    }
+
+    /// `true`, once, when Windows is to be asked to minimise the window the
+    /// bar was clicked for: the effect is ready, or will not be.
+    fn take_minimise(&mut self, finished: bool, now: Instant) -> bool {
+        let ready = finished || self.is_ready();
+        let Some(coming) = &mut self.coming else {
+            return false;
+        };
+        let due = coming.is_due(ready, now);
+        if let (true, Some((_, asked))) = (due, &mut coming.clicked) {
+            *asked = true;
+        }
+        due
     }
 
     /// A restore that waits belongs to the click that asked for it: once
@@ -1132,6 +1005,17 @@ impl Flight {
         due && std::mem::take(&mut self.restore_pending)
     }
 
+    /// Whether the worker is through with the half-size copy.
+    fn has_half(&mut self) -> bool {
+        match self.halving.as_ref().map(Receiver::try_recv) {
+            Some(Err(TryRecvError::Empty)) => return false,
+            Some(Ok(half)) => self.half = half,
+            None | Some(Err(TryRecvError::Disconnected)) => {}
+        }
+        self.halving = None;
+        true
+    }
+
     /// The copy of a window just minimised, to restore it with the effect.
     fn take_snapshot(&mut self) -> Option<Snapshot> {
         let turned = self.turn.top;
@@ -1139,9 +1023,9 @@ impl Flight {
             .packing
             .take()
             .and_then(|packing| packing.try_recv().ok().flatten());
-        self.captured.take().map(|(image, window)| Snapshot {
-            image,
-            window,
+        self.half.take().map(|image| Snapshot {
+            image: Rc::new(image),
+            window: self.source,
             turned,
             sharp,
         })
@@ -1189,56 +1073,117 @@ impl Flight {
         }
     }
 
-    /// Shows the copy of the window going into its button, and starts it.
-    fn take_off(&mut self, captured: Captured, thumbnail: isize) -> Result<Phase> {
-        let Captured { image, restore } = captured;
-        let window = self.source;
+    /// Draws the effect's first frame, the window where it is, under the
+    /// stand-in.
+    fn draw(&mut self, image: Arc<Pixels>) -> Result<()> {
         let size = (image.width, image.height);
         let surface = picture(&self.ui, image)?;
-        let compositor = self.ui.compositor();
-        let done = Rc::new(Cell::new(false));
-        let finished = Rc::clone(&done);
-        let (genie, root) = (self.genie, self.root.clone());
-        let mut drive = None;
-        let mut waiting = None;
-        if self.shape == Minimise::Genie {
-            self.ui.motion().batch(
-                || {
-                    let pieces = cut(compositor, &root, &surface, size, size.1)?;
-                    let d = bind(
-                        compositor,
-                        &genie,
-                        &pieces,
-                        (size.0 as f32, size.1 as f32),
-                        false,
-                    )?;
-                    launch(compositor, &genie, &d, false)?;
-                    drive = Some(d);
-                    Ok(())
-                },
-                move || finished.set(true),
-            )?;
+        let window = self.genie.window;
+        let first = if self.shape == Minimise::Genie {
+            let compositor = self.ui.compositor();
+            let pieces = cut(compositor, &self.root, &surface, size, size.1)?;
+            let size = (size.0 as f32, size.1 as f32);
+            Drawn {
+                drive: Some(bind(compositor, &self.genie, &pieces, size, false)?),
+                still: None,
+            }
         } else {
-            // Over the stand-in, where the window was, until that goes.
-            waiting = Some(copy(
-                &self.ui,
-                &root,
-                &surface,
-                genie.window,
-                genie.window,
-                1.0,
-            )?);
-        }
+            let still = copy(&self.ui, &self.root, &surface, window, window, 1.0)?;
+            Drawn {
+                drive: None,
+                still: Some(still),
+            }
+        };
         self.pictures.push(surface);
-        self.captured = Some((Rc::new(restore), window));
-        Ok(Phase::Flying {
-            done,
-            _drive: drive,
-            _moving: None,
-            stand_in: Some((thumbnail, 0)),
-            waiting,
+        let (Phase::Standing { drawn, up, .. }, Some(stand)) = (&mut self.phase, &self.stand)
+        else {
+            return Ok(());
+        };
+        *drawn = Some(first);
+        bar_stand::show_under(self.overlay.0, stand.window())?;
+        let up = Rc::clone(up);
+        self.ui.when_shown(move || {
+            up.set(true);
+            look();
         })
     }
+
+    /// The window is gone and its copy is up: the stand-in goes, and the
+    /// copy into the button. (Out of sight only: taking it apart costs a
+    /// third of a frame, which the motion would wait for.)
+    fn take_off(&mut self) -> Result<()> {
+        if let Some(stand) = &self.stand {
+            stand.hide();
+        }
+        let Phase::Standing { drawn, .. } = &mut self.phase else {
+            return Ok(());
+        };
+        let Some(Drawn { drive, still }) = drawn.take() else {
+            return Ok(());
+        };
+        let done = Rc::new(Cell::new(false));
+        let finished = Rc::clone(&done);
+        let (ui, genie) = (&self.ui, &self.genie);
+        let mut moving = None;
+        ui.motion().batch(
+            || {
+                if let Some(drive) = &drive {
+                    launch(ui.compositor(), genie, drive, false)?;
+                }
+                if let Some(still) = &still {
+                    let small = genie::shrunk(genie.window, genie.slot);
+                    moving = Some(fly(ui, still, genie.window, small, 0.0)?);
+                }
+                Ok(())
+            },
+            move || finished.set(true),
+        )?;
+        self.created_at = Instant::now();
+        self.phase = Phase::Flying {
+            done,
+            _drive: drive,
+            _moving: moving,
+        };
+        Ok(())
+    }
+
+    /// The copy over the restored window fades into it.
+    fn fade(&mut self) -> Result<()> {
+        let done = Rc::new(Cell::new(false));
+        let finished = Rc::clone(&done);
+        let fade = Animated::new(self.ui.motion(), &self.root.cast()?)?;
+        self.ui
+            .motion()
+            .batch(|| fade.opacity(0.0, Some(MOVE)), move || finished.set(true))?;
+        self.phase = Phase::Fading { done, _fade: fade };
+        Ok(())
+    }
+}
+
+/// Where `hwnd` is, the whole window; none once it is minimised. A window
+/// that has gone or is hidden is nowhere it was.
+fn place_of(hwnd: isize) -> Option<RECT> {
+    let window = HWND(hwnd as *mut _);
+    // SAFETY: plain queries.
+    let (iconic, seen) = unsafe {
+        (
+            IsIconic(window).as_bool(),
+            IsWindowVisible(window).as_bool(),
+        )
+    };
+    if iconic {
+        return None;
+    }
+    let there = tracker::screen_rect(hwnd).filter(|_| seen);
+    Some(there.map_or_else(RECT::default, |(place, _)| place))
+}
+
+/// Whether a button of the mouse is down.
+fn mouse_held() -> bool {
+    // SAFETY: plain queries.
+    [VK_LBUTTON, VK_RBUTTON]
+        .iter()
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
 }
 
 fn activation_is_current(
@@ -1250,26 +1195,6 @@ fn activation_is_current(
     // Minimising hands the focus to the next app. Only a restore that
     // waits could take it back, and is given up on that switch.
     !restoring || foreground == 0 || foreground == requested_from || foreground == target
-}
-
-impl Drop for Flight {
-    fn drop(&mut self) {
-        // SAFETY: Made in `start` or `restore`, released once.
-        unsafe {
-            if let Phase::Standing { thumbnail, .. }
-            | Phase::Flying {
-                stand_in: Some((thumbnail, _)),
-                ..
-            } = &self.phase
-            {
-                let _ = DwmUnregisterThumbnail(*thumbnail);
-            }
-            if let Some(stand) = self.stand {
-                let _ = DestroyWindow(stand);
-            }
-            let _ = DestroyWindow(self.overlay);
-        }
-    }
 }
 
 /// The effect's state on the bar's thread.
@@ -1399,38 +1324,152 @@ pub fn stop() {
     drop(flight);
 }
 
-/// `hwnd` starts minimising: its copy goes into its button.
-pub fn minimizing(hwnd: isize) {
+/// Starts `hwnd`'s effect, its window still there (`coming`) or gone.
+fn start(s: &mut State, hwnd: isize, coming: bool) -> bool {
     let (Some(shape), Some(ui)) = (effect(), Ui::current()) else {
-        return;
+        return false;
     };
-    let started = STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        // One at a time (minimising every window at once would copy the
-        // screen for each); only windows whose transitions are off.
-        if s.flight.is_some() || !s.calmed.contains(&hwnd) {
-            return false;
-        }
+    // One at a time (minimising every window at once would copy each); what
+    // was only got ready makes room. Only windows whose transitions are off.
+    if s.flight.as_ref().is_some_and(|f| f.coming.is_some()) {
+        s.flight = None;
+    }
+    if s.flight.is_some() || !s.calmed.contains(&hwnd) {
+        return false;
+    }
+    let (place, coming) = if coming {
+        let place = tracker::rect_now(hwnd);
+        let coming = place.map(|(place, _)| Coming {
+            place,
+            held: Instant::now(),
+            clicked: None,
+        });
+        (place, coming)
+    } else {
         let last = s.last_rects.get(&hwnd).copied();
-        let Some((from, frame)) = tracker::rect_before_minimize(hwnd, last) else {
-            return false;
-        };
-        let Some(slot) = super::bar_apps::slot_of(hwnd, frame) else {
-            return false;
-        };
-        if tracker::foreground_is_fullscreen(slot.screen) {
-            return false;
+        (tracker::rect_before_minimize(hwnd, last), None)
+    };
+    let Some((whole, frame)) = place else {
+        return false;
+    };
+    let Some(slot) = super::bar_apps::slot_of(hwnd, frame) else {
+        return false;
+    };
+    if tracker::foreground_is_fullscreen(slot.screen) {
+        return false;
+    }
+    s.flight = Flight::start(&ui, hwnd, (whole, frame), slot, shape, coming);
+    s.flight.is_some()
+}
+
+/// `hwnd`, in front, may be minimised in a moment: its effect is got ready.
+/// Whether it is.
+pub fn get_ready(hwnd: isize) -> bool {
+    let (ready, started) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(f) = s.flight.as_ref().filter(|f| f.hwnd == hwnd) {
+            return (f.coming.is_some(), false);
         }
-        let Some(flight) = Flight::start(&ui, hwnd, (from, frame), slot, shape) else {
-            return false;
-        };
-        flight.tuck_under(slot.bar);
-        s.flight = Some(flight);
-        true
+        let started = start(&mut s, hwnd, true);
+        (started, started)
     });
     if started {
-        tick_soon(&ui);
+        tick_soon();
     }
+    ready
+}
+
+/// A button of the mouse went down in `hwnd`, a window or a part of one:
+/// where that may minimise it, its effect is got ready.
+pub fn pressed(hwnd: isize) {
+    if effect().is_none() {
+        return;
+    }
+    let mut at = POINT::default();
+    // SAFETY: plain queries.
+    let window = unsafe {
+        let _ = GetCursorPos(&mut at);
+        GetAncestor(HWND(hwnd as *mut _), GA_ROOT)
+    };
+    let root = window.0 as isize;
+    if root != tracker::foreground_window() || !STATE.with(|s| s.borrow().calmed.contains(&root)) {
+        return;
+    }
+    let Some(shows) = tracker::visible_rect(root) else {
+        return;
+    };
+    let position = ((at.y as u32 & 0xFFFF) << 16 | (at.x as u32 & 0xFFFF)) as isize;
+    let mut hit = 0usize;
+    // SAFETY: a question every window answers, given up after a moment.
+    let (answered, dpi, style) = unsafe {
+        let answered = SendMessageTimeoutW(
+            window,
+            WM_NCHITTEST,
+            WPARAM(0),
+            LPARAM(position),
+            SMTO_ABORTIFHUNG,
+            ANSWER,
+            Some(&mut hit),
+        );
+        (
+            answered.0 != 0,
+            GetDpiForWindow(window),
+            GetWindowLongPtrW(window, GWL_STYLE) as u32,
+        )
+    };
+    let press = Press {
+        at,
+        window: shows,
+        scale: dpi.max(96) as f32 / 96.0,
+        has_button: style & WS_MINIMIZEBOX.0 != 0,
+    };
+    if press.could_minimise(answered.then_some(hit as u32)) {
+        get_ready(root);
+    }
+}
+
+/// The user begins to move or size `hwnd`: it is not being minimised, and
+/// what stands over it would stay behind.
+pub fn moving(hwnd: isize) {
+    let flight = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let ready = |f: &Flight| f.hwnd == hwnd && f.coming.is_some();
+        s.flight.take_if(|f| ready(f))
+    });
+    drop(flight);
+}
+
+/// The bar was clicked to minimise `hwnd`: Windows is asked to once its
+/// effect is ready (most often it is, since the press).
+pub fn minimize(hwnd: isize) {
+    note(hwnd);
+    if !get_ready(hwnd) {
+        launcher::minimize(&[hwnd]);
+        return;
+    }
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(coming) = s.flight.as_mut().and_then(|f| f.coming.as_mut()) {
+            coming.clicked = Some((Instant::now(), false));
+        }
+    });
+    look();
+}
+
+/// `hwnd` was minimised: its copy goes into its button.
+pub fn minimizing(hwnd: isize) {
+    let started = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(f) = s.flight.as_mut().filter(|f| f.hwnd == hwnd) {
+            f.gone();
+            return false;
+        }
+        start(&mut s, hwnd, false)
+    });
+    if started {
+        tick_soon();
+    }
+    look();
 }
 
 /// The bar brings `hwnd` forward: a window minimised with the effect comes
@@ -1455,6 +1494,9 @@ pub fn restore(hwnd: isize) -> bool {
         let (Some(shape), Some(ui)) = (shape, ui.as_ref()) else {
             return false;
         };
+        if s.flight.as_ref().is_some_and(|f| f.coming.is_some()) {
+            s.flight = None;
+        }
         if s.flight.is_some() {
             return false;
         }
@@ -1469,58 +1511,72 @@ pub fn restore(hwnd: isize) -> bool {
         s.flight = Some(flight);
         true
     });
-    if let (true, Some(ui)) = (started, Ui::current()) {
-        tick_soon(&ui);
+    if started {
+        tick_soon();
     }
     started
 }
 
 /// The effect is looked at about every frame while it runs.
-fn tick_soon(ui: &Ui) {
+fn tick_soon() {
     let first = STATE.with(|s| !std::mem::replace(&mut s.borrow_mut().ticking, true));
-    if first && ui.after(TICK, tick).is_err() {
+    if first {
+        tick_again();
+    }
+}
+
+fn tick_again() {
+    if Ui::current().is_none_or(|ui| ui.after(TICK, tick).is_err()) {
         STATE.with(|s| s.borrow_mut().ticking = false);
     }
 }
 
 fn tick() {
+    look();
+    let going = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.ticking = s.flight.is_some();
+        s.ticking
+    });
+    if going {
+        tick_again();
+    }
+}
+
+/// Moves the effect on, if one runs: every tick, and whenever something it
+/// waits for has happened.
+fn look() {
     let foreground = tracker::foreground_window();
-    let (going, restore, ended) = STATE.with(|s| {
+    let now = Instant::now();
+    let (minimise, restore, ended) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let Some(flight) = s.flight.as_mut() else {
-            s.ticking = false;
-            return (false, None, None);
+            return (None, None, None);
         };
+        let hwnd = flight.hwnd;
         // Another app came forward meanwhile: the restore is given up.
         let stale = !flight.is_current(foreground);
-        let going = !stale && flight.step(Instant::now());
-        let restore = (!stale && flight.take_restore(!going)).then_some(flight.hwnd);
+        let going = !stale && flight.step(now);
+        let minimise = flight.take_minimise(!going, now).then_some(hwnd);
+        let restore = (!stale && flight.take_restore(!going)).then_some(hwnd);
         if going {
-            return (true, restore, None);
+            return (minimise, restore, None);
         }
-        s.ticking = false;
         let mut flight = s.flight.take();
-        if let Some(f) = flight.as_mut() {
-            if let Some(snapshot) = f.take_snapshot() {
-                let hwnd = f.hwnd;
-                s.snapshots.retain(|(h, _)| *h != hwnd);
-                s.snapshots.push((hwnd, snapshot));
-            }
+        if let Some(snapshot) = flight.as_mut().and_then(Flight::take_snapshot) {
+            s.snapshots.retain(|(h, _)| *h != hwnd);
+            s.snapshots.push((hwnd, snapshot));
         }
-        (false, restore, flight)
+        (minimise, restore, flight)
     });
+    if let Some(hwnd) = minimise {
+        launcher::minimize(&[hwnd]);
+    }
     if let Some(hwnd) = restore {
         launcher::activate(&[hwnd]);
     }
     // Its windows go once the state is let go.
     drop(ended);
-    if going {
-        if let Some(ui) = Ui::current() {
-            if ui.after(TICK, tick).is_err() {
-                STATE.with(|s| s.borrow_mut().ticking = false);
-            }
-        }
-    }
 }
 
 /// Whether an effect runs now, and how many windows have a copy (tests).
@@ -1528,6 +1584,14 @@ pub fn running() -> (bool, usize) {
     STATE.with(|s| {
         let s = s.borrow();
         (s.flight.is_some(), s.snapshots.len())
+    })
+}
+
+/// The window whose effect is ready before it is minimised (tests).
+pub fn readied() -> Option<isize> {
+    STATE.with(|s| {
+        let s = s.borrow();
+        s.flight.as_ref().filter(|f| f.is_ready()).map(|f| f.hwnd)
     })
 }
 
@@ -1539,6 +1603,36 @@ pub fn calmed() -> Vec<isize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What was got ready waits for its window only while it can still be
+    /// minimised, and the bar's click asks for it once.
+    #[test]
+    fn a_window_got_ready_is_waited_for_while_it_can_still_go() {
+        let at = Instant::now();
+        let ms = Duration::from_millis;
+        let place = rect(0, 0, 800, 600);
+        let coming = |clicked| Coming {
+            place,
+            held: at,
+            clicked,
+        };
+        let pressed = coming(None);
+        assert!(pressed.goes_on(Some(place), at + ms(100)));
+        // Gone, and about to be told so.
+        assert!(pressed.goes_on(None, at + ms(100)));
+        // Moved, maximised, closed, or let go of without going.
+        assert!(!pressed.goes_on(Some(rect(0, 0, 1920, 1080)), at + ms(100)));
+        assert!(!pressed.goes_on(Some(place), at + LET_GO));
+        assert!(!pressed.is_due(true, at + ms(100)), "nobody asked");
+
+        let clicked = coming(Some((at, false)));
+        assert!(clicked.goes_on(Some(place), at + LET_GO));
+        assert!(!clicked.goes_on(Some(place), at + TO_GO));
+        assert!(clicked.is_due(true, at));
+        assert!(!clicked.is_due(false, at + ms(50)));
+        assert!(clicked.is_due(false, at + READY_BY));
+        assert!(!coming(Some((at, true))).is_due(true, at + READY_BY));
+    }
 
     fn edges(left: f32, top: f32, right: f32, bottom: f32) -> Edges {
         Edges {
@@ -1555,37 +1649,6 @@ mod tests {
             top,
             right,
             bottom,
-        }
-    }
-
-    /// Measured at 125 % (Muelle): the thumbnail leaves the invisible
-    /// borders out.
-    #[test]
-    fn the_stand_in_covers_exactly_what_showed_of_the_window() {
-        let cases = [
-            // A window in its normal size: borders at the sides and bottom.
-            (
-                rect(200, 150, 1118, 757),
-                (902, 599),
-                rect(208, 150, 1110, 749),
-            ),
-            // Maximised: one more border at the top.
-            (
-                rect(-9, 26, 1929, 1089),
-                (1920, 1045),
-                rect(0, 35, 1920, 1080),
-            ),
-            // A maximised File Explorer draws up to its top edge.
-            (
-                rect(-9, 26, 1929, 1089),
-                (1920, 1054),
-                rect(0, 26, 1920, 1080),
-            ),
-            // A thumbnail size that does not fit leaves it as it is.
-            (rect(0, 0, 100, 100), (120, 90), rect(0, 0, 100, 100)),
-        ];
-        for (whole, source, shown) in cases {
-            assert_eq!(thumbnail_rect(whole, source), shown);
         }
     }
 

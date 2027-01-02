@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use vanta_core::ledger::{self, Change, Edit, Ledger, System, Target, Value};
-use vanta_core::tweaks::{catalog, Part};
+use vanta_core::tweaks::{catalog, Part, Tweak};
 
 use crate::microphone::places;
 
@@ -877,8 +877,9 @@ fn care_in(
 
 /// Turns tweaks on or off (`(id, on)` pairs) through the ledger (`01`
 /// §7), in one step: one prompt for every place that needs rights. On
-/// makes the tweak's values; off takes back what VANTA changed for it, or
-/// makes its own "off" when VANTA changed nothing. A tweak that does not
+/// makes the tweak's values, or takes back what VANTA changed when it was
+/// on before; off takes back what VANTA changed for it, or makes its own
+/// "off" when VANTA changed nothing. A tweak that does not
 /// read back as asked is put back as it was. Returns what failed, as
 /// "id: why". Blocks: call it off the UI thread.
 pub fn set_tweaks(dir: &Path, changes: &[(String, bool)]) -> Vec<String> {
@@ -903,21 +904,37 @@ pub fn set_tweaks_with(exe: &Path, dir: &Path, changes: &[(String, bool)]) -> Ve
             failed.push(format!("{id}: unknown"));
             continue;
         };
-        let source = ledger::tweak_source(id);
-        edits.push(if !on && ledger.has(&source) {
-            Edit::Undo { source }
-        } else {
-            Edit::Apply {
-                source,
-                changes: ledger::tweak_changes(&t, *on),
-            }
-        });
+        edits.push(tweak_edit(&ledger, &t, *on));
     }
     for f in ledger.edit(&mut sys, &edits) {
         let id = f.source.strip_prefix("tweak:").unwrap_or(&f.source);
         failed.push(format!("{id}: {}", f.why));
     }
     failed
+}
+
+/// What turns `t` on or off in `ledger` (see [`set_tweaks`]).
+fn tweak_edit(ledger: &Ledger, t: &Tweak, on: bool) -> Edit {
+    let source = ledger::tweak_source(t.id);
+    let changes = ledger::tweak_changes(t, on);
+    // What each place VANTA changed held before is what on makes of it, or
+    // nothing where Windows has the tweak on by itself (Game Mode).
+    let was_on = || {
+        changes.iter().all(|c| {
+            ledger
+                .entries()
+                .iter()
+                .find(|e| e.source == source && e.target == c.target)
+                .is_none_or(|e| {
+                    e.before.is(&c.value) || e.before == Value::Missing && (t.by_itself)()
+                })
+        })
+    };
+    if ledger.has(&source) && (!on || was_on()) {
+        Edit::Undo { source }
+    } else {
+        Edit::Apply { source, changes }
+    }
 }
 
 /// A switch through the ledger (`01` §7): takes back what VANTA changed
@@ -1237,6 +1254,44 @@ mod tests {
         assert!(!windows.0, "off, as asked");
         assert_eq!(ask(&mut windows, true), 0, "as it was: nothing is VANTA's");
         assert!(windows.0);
+    }
+
+    /// Turned off and on again, a tweak Windows has on by itself (Game
+    /// Mode) leaves nothing behind: no value, and no record of a change.
+    #[test]
+    fn a_tweak_that_was_on_comes_back_as_it_was() {
+        let dir = std::env::temp_dir().join(format!("vanta-was-on-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut windows = ledger::Memory::default();
+        let t = catalog::find("game_mode_on").unwrap();
+        let place = ledger::tweak_changes(&t, true)[0].target.clone();
+        let other = catalog::find("game_dvr_off").unwrap();
+        let turn = |windows: &mut ledger::Memory, t: &Tweak, on: bool| {
+            let mut ledger = Ledger::open(&dir, windows).unwrap();
+            let edit = tweak_edit(&ledger, t, on);
+            assert!(ledger.edit(windows, &[edit]).is_empty());
+            ledger.entries().len()
+        };
+        for before in [Value::Missing, Value::dword(1)] {
+            windows.state.insert(place.clone(), before.clone());
+            assert!(turn(&mut windows, &t, false) > 0);
+            assert_eq!(windows.get(&place), Value::dword(0));
+            assert_eq!(turn(&mut windows, &t, true), 0, "nothing of VANTA's");
+            assert_eq!(windows.get(&place), before);
+        }
+        // Off before: on is VANTA's doing, and stays so when asked twice.
+        windows.state.insert(place.clone(), Value::dword(0));
+        assert!(turn(&mut windows, &t, true) > 0);
+        assert!(turn(&mut windows, &t, true) > 0);
+        assert_eq!(windows.get(&place), Value::dword(1));
+        assert_eq!(turn(&mut windows, &t, false), 0);
+        assert_eq!(windows.get(&place), Value::dword(0));
+        // One that Windows does not have on by itself.
+        assert!(turn(&mut windows, &other, true) > 0);
+        assert!(turn(&mut windows, &other, true) > 0);
+        assert_eq!(turn(&mut windows, &other, false), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn bytes(r: &Request) -> (Vec<u8>, String) {

@@ -184,40 +184,16 @@ pub fn can_set(screen: &Screen) -> &'static str {
     }
 }
 
-/// Where the screen at `rect` stands from the main one at `main`: beside it
-/// before over or under it.
-fn side(rect: [i32; 4], main: [i32; 4]) -> &'static str {
-    if rect[2] <= main[0] {
-        "{} (left of the main screen)"
-    } else if rect[0] >= main[2] {
-        "{} (right of the main screen)"
-    } else if rect[1] < main[1] {
-        "{} (above the main screen)"
-    } else {
-        "{} (below the main screen)"
-    }
-}
-
-/// What each of `screens` is called: its name. Of those that share one, each
-/// says where it stands from the main screen too, and is counted when that
-/// is not enough.
-fn names(screens: &[Screen]) -> Vec<String> {
-    let main = screens.iter().find(|s| s.primary).map(|s| s.rect);
-    let mut names: Vec<String> = Vec::new();
-    for screen in screens {
-        let shared = screens.iter().filter(|s| s.name == screen.name).count() > 1;
-        let name = match main {
-            Some(_) if shared && screen.primary => trf("{} (main screen)", &[&screen.name]),
-            Some(main) if shared => trf(side(screen.rect, main), &[&screen.name]),
-            _ => screen.name.clone(),
-        };
-        let counted = (2..).map(|n| format!("{name} {n}"));
-        let free = std::iter::once(name.clone())
-            .chain(counted)
-            .find(|n| !names.contains(n));
-        names.push(free.unwrap_or(name));
-    }
-    names
+/// What `screen` is called: its line, as every list has it
+/// ([`crate::screens`]).
+fn called(screen: &Screen) -> String {
+    let [left, top, right, bottom] = screen.rect;
+    crate::screens::line(
+        screen.number,
+        crate::screens::called(&screen.name, screen.built_in),
+        (right - left, bottom - top),
+        screen.primary,
+    )
 }
 
 fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -> Result<()> {
@@ -266,8 +242,8 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         return Ok(());
     };
     let outcomes = crate::screen_results::load();
-    let called = names(&screens);
-    for (n, (screen, called)) in screens.iter().zip(&called).enumerate() {
+    for (n, screen) in screens.iter().enumerate() {
+        let called = called(screen);
         let mut rows = Vec::new();
 
         // What the PC can set, and HDR on.
@@ -315,7 +291,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
         ] {
             let start = Button::new(&cx, b.tree(), tr("Begin"), Variant::Secondary)?
                 .describe(tr(caption))
-                .named(&trf("{}: {}", &[&tr(title), called]));
+                .named(&trf("{}: {}", &[&tr(title), &called]));
             let go = {
                 let (screen, called) = (screen.clone(), called.clone());
                 move || {
@@ -383,7 +359,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
                 let compare = Segmented::new(
                     &cx,
                     b.tree(),
-                    &trf("Compare: {}", &[called]),
+                    &trf("Compare: {}", &[&called]),
                     &[tr("Before"), tr("After")],
                     usize::from(after),
                 )?;
@@ -394,7 +370,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
             }
             let undo = Button::new(&cx, b.tree(), tr("Undo"), Variant::Secondary)?
                 .icon(Icon::RotateCcw)
-                .named(&trf("Undo: {}", &[called]));
+                .named(&trf("Undo: {}", &[&called]));
             {
                 let (screen, before) = (screen.clone(), o.before);
                 undo.on_invoke(move || {
@@ -423,11 +399,7 @@ fn build(b: &mut Builder, frame: &Frame, page: usize, index: &mut Index<Spot>) -
             )?);
         }
 
-        let name = if screen.primary {
-            trf("{} (main screen)", &[&screen.name])
-        } else {
-            called.clone()
-        };
+        let name = called.clone();
         // Its name over its card, as the General page's groups.
         let holder = b.tree().add(
             LayoutKind::Stack(Stack::column().gap(space::SCALE[3])),
@@ -476,42 +448,28 @@ mod tests {
 
     /// Two screens of one model had the same name over their cards, on their
     /// buttons and in the wizard.
+    /// Each has its line in the lists: two of one name are told apart by
+    /// their numbers.
     #[test]
-    fn screens_of_one_name_say_where_they_stand() {
+    fn screens_of_one_name_have_their_numbers() {
         crate::i18n::set_language("en");
-        let screen = |n: usize, name: &str, x: i32, y: i32| {
-            device::fake_screen(n, name, [x, y, x + 1920, y + 1080], Can::default())
+        let screen = |n: usize, name: &str, x: i32| {
+            device::fake_screen(n, name, [x, 0, x + 1920, 1080], Can::default())
         };
-        let mut all = vec![
-            screen(0, "Studio", 0, 0),
-            screen(1, "Studio", -1920, 200),
-            screen(2, "Projector", 1920, -300),
+        let mut all = [
+            screen(0, "Studio", 0),
+            screen(1, "Studio", -1920),
+            screen(2, "DISPLAY3", 1920),
         ];
+        all[2].built_in = true;
+        let lines: Vec<String> = all.iter().map(called).collect();
         assert_eq!(
-            names(&all),
+            lines,
             [
-                "Studio (main screen)",
-                "Studio (left of the main screen)",
-                "Projector",
+                "1. Studio, 1920 × 1080 (main)",
+                "2. Studio, 1920 × 1080",
+                "3. Built-in screen, 1920 × 1080",
             ]
         );
-        // One on each side, over and under, and two on the same side.
-        all[2].name = "Studio".into();
-        all.push(screen(3, "Studio", 100, -1080));
-        all.push(screen(4, "Studio", -100, 1080));
-        all.push(screen(5, "Studio", 3840, 0));
-        assert_eq!(
-            names(&all)[2..],
-            [
-                "Studio (right of the main screen)",
-                "Studio (above the main screen)",
-                "Studio (below the main screen)",
-                "Studio (right of the main screen) 2",
-            ]
-        );
-        // One alone needs only its name.
-        assert_eq!(names(&all[..1]), ["Studio"]);
-        // Windows named no main one: counted.
-        assert_eq!(names(&all[1..3]), ["Studio", "Studio 2"]);
     }
 }

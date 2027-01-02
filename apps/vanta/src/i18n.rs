@@ -1,6 +1,6 @@
 //! The UI language (`01` §6): the settings' choice, `auto`, `ar` or `en`;
 //! `auto` is Arabic when Windows' first preferred display language is
-//! Arabic, English otherwise. Arabic by default.
+//! Arabic, English otherwise. `auto` by default.
 //!
 //! Text is written in English in the code. `locales/en.ftl` and
 //! `locales/ar.ftl` hold it under the same keys (`count-fans = { $count }
@@ -25,15 +25,23 @@
 //! `i18n-check` finds one without an entry.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 
 const EN: &str = include_str!("../../../locales/en.ftl");
 const AR: &str = include_str!("../../../locales/ar.ftl");
 
-/// Arabic until the settings say otherwise; the unit tests lay out in
-/// English, as the layout tests were written for it.
-static ARABIC: AtomicBool = AtomicBool::new(!cfg!(test));
+/// The language in use: [`UNSAID`] until the settings say one (Windows'
+/// display language then), [`ENGLISH`] or [`ARABIC`]. The unit tests lay out
+/// in English, as the layout tests were written for it.
+static LANGUAGE: AtomicU8 = AtomicU8::new(if cfg!(test) { ENGLISH } else { UNSAID });
+const UNSAID: u8 = 0;
+const ENGLISH: u8 = 1;
+const ARABIC: u8 = 2;
+
+/// How Windows' display language reads, as a test says instead: 0 when none
+/// does, else one more than [`windows_reads_right_to_left`]'s answer.
+static PRETENDED: AtomicU8 = AtomicU8::new(0);
 
 #[cfg(test)]
 thread_local! {
@@ -43,22 +51,26 @@ thread_local! {
 }
 
 /// Sets the language from its settings value (`"auto"`, `"ar"` or `"en"`;
-/// anything else is Arabic, as 0.1.0 read it).
+/// anything else is Windows' display language, as `"auto"`).
 pub fn set_language(code: &str) {
     #[cfg(test)]
     ARABIC_HERE.set(Some(arabic_for(code)));
     #[cfg(not(test))]
-    ARABIC.store(arabic_for(code), Ordering::Relaxed);
+    keep(arabic_for(code));
+}
+
+fn keep(arabic: bool) {
+    LANGUAGE.store(if arabic { ARABIC } else { ENGLISH }, Ordering::Relaxed);
 }
 
 /// Whether choice `code` means Arabic now.
 pub fn arabic_for(code: &str) -> bool {
     if code.eq_ignore_ascii_case("en") {
         false
-    } else if code.eq_ignore_ascii_case("auto") {
-        first_is_arabic(&windows_languages())
-    } else {
+    } else if code.eq_ignore_ascii_case("ar") {
         true
+    } else {
+        first_is_arabic(&windows_languages())
     }
 }
 
@@ -77,6 +89,54 @@ pub fn first_is_arabic(languages: &[String]) -> bool {
     languages
         .first()
         .is_some_and(|l| l.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("ar")))
+}
+
+/// Whether Windows' display language reads right to left: its taskbar
+/// stands the other way round then, whatever VANTA's language is.
+pub fn windows_reads_right_to_left() -> bool {
+    match PRETENDED.load(Ordering::Relaxed) {
+        0 => windows_languages()
+            .first()
+            .is_some_and(|l| reads_right_to_left(l)),
+        said => said == 2,
+    }
+}
+
+/// For the tests: Windows' display language reads right to left, or not,
+/// whatever this PC's does; `None`: this PC's again.
+#[doc(hidden)]
+pub fn pretend_windows_reads(right_to_left: Option<bool>) {
+    PRETENDED.store(
+        right_to_left.map_or(0, |r| 1 + u8::from(r)),
+        Ordering::Relaxed,
+    );
+}
+
+/// Whether the language `name` (`ar-SA`, `he-IL`) reads right to left, as
+/// Windows has it.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn reads_right_to_left(name: &str) -> bool {
+    use windows::core::HSTRING;
+    use windows::Win32::Globalization::{
+        GetLocaleInfoEx, LOCALE_IREADINGLAYOUT, LOCALE_RETURN_NUMBER,
+    };
+    // A number comes as two UTF-16 units.
+    let mut layout = [0u16; 2];
+    // SAFETY: writes the one number into `layout`, two units long.
+    let got = unsafe {
+        GetLocaleInfoEx(
+            &HSTRING::from(name),
+            LOCALE_IREADINGLAYOUT | LOCALE_RETURN_NUMBER,
+            Some(&mut layout),
+        )
+    };
+    got == 2 && layout == [1, 0]
+}
+
+#[cfg(not(windows))]
+pub fn reads_right_to_left(_name: &str) -> bool {
+    false
 }
 
 /// The user's preferred display languages, first the one Windows shows.
@@ -121,7 +181,13 @@ pub fn is_arabic() -> bool {
     if let Some(arabic) = ARABIC_HERE.get() {
         return arabic;
     }
-    ARABIC.load(Ordering::Relaxed)
+    match LANGUAGE.load(Ordering::Relaxed) {
+        UNSAID => {
+            keep(arabic_for("auto"));
+            LANGUAGE.load(Ordering::Relaxed) == ARABIC
+        }
+        now => now == ARABIC,
+    }
 }
 
 fn table() -> &'static HashMap<String, String> {
@@ -477,7 +543,27 @@ mod tests {
         assert!(!first_is_arabic(&[]));
         // Windows always names at least one.
         assert!(!windows_languages().is_empty());
-        assert_eq!(arabic_for("auto"), first_is_arabic(&windows_languages()));
+        let auto = first_is_arabic(&windows_languages());
+        // A value nobody knows is no language either.
+        for code in ["auto", "", "fr"] {
+            assert_eq!(arabic_for(code), auto, "{code:?}");
+        }
+        assert!(arabic_for("ar") && !arabic_for("en"));
+    }
+
+    #[test]
+    fn windows_says_which_languages_read_right_to_left() {
+        for (name, yes) in [
+            ("ar-SA", true),
+            ("he-IL", true),
+            ("fa-IR", true),
+            ("en-US", false),
+            ("ja-JP", false),
+            ("", false),
+            ("no such", false),
+        ] {
+            assert_eq!(reads_right_to_left(name), yes, "{name}");
+        }
     }
 
     /// The string literals passed to `tr(`/`trf(` in one source file.

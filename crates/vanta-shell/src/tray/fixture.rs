@@ -16,6 +16,7 @@ static MENU_PROBE: AtomicBool = AtomicBool::new(false);
 static MENU_DONE: AtomicBool = AtomicBool::new(false);
 static MENU_STATUS: AtomicU32 = AtomicU32::new(0);
 static MENU_CLICKED: AtomicBool = AtomicBool::new(false);
+const TIP: &str = "VANTA temporary integration probe";
 const CALLBACK: u32 = WM_APP + 113;
 const REGISTRY_CALLBACK: u32 = WM_APP + 114;
 const MENU_QUERY: u32 = WM_APP + 115;
@@ -166,22 +167,12 @@ fn set_visibility(path: &[u16], visible: bool) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-fn run_fixture(with_guid: bool) -> Result<(), Box<dyn std::error::Error>> {
-    println!(
-        "native fixture identity: {}",
-        if with_guid { "GUID" } else { "HWND + UID" }
-    );
-    CLICKS.store(0, Ordering::Relaxed);
+/// The icon of a window of the test's own, its number in the registry and the
+/// key Windows keeps it under.
+fn add_icon(with_guid: bool) -> Result<Fixture, Box<dyn std::error::Error>> {
     // SAFETY: The test's own window, icon, menu and registry key, on this
     // thread; a call on a gone window fails without effect.
-    let native_taskbar = unsafe { FindWindowW(w!("Shell_TrayWnd"), None)? };
-    let native_visibility =
-        // SAFETY: The test's own window, icon, menu and registry key, on this
-        // thread; a call on a gone window fails without effect.
-        unsafe { GetWindowLongPtrW(native_taskbar, GWL_STYLE) } & WS_VISIBLE.0 as isize;
-    // SAFETY: The test's own window, icon, menu and registry key, on this
-    // thread; a call on a gone window fails without effect.
-    let mut fixture = unsafe {
+    unsafe {
         let instance = GetModuleHandleW(None)?;
         let class = WNDCLASSW {
             hInstance: instance.into(),
@@ -225,15 +216,149 @@ fn run_fixture(with_guid: bool) -> Result<(), Box<dyn std::error::Error>> {
         if !with_guid {
             data.guidItem = GUID::zeroed();
         }
-        let tip: Vec<_> = "VANTA temporary integration probe".encode_utf16().collect();
+        let tip: Vec<_> = TIP.encode_utf16().collect();
         data.szTip[..tip.len()].copy_from_slice(&tip);
         if !Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
             return Err("NIM_ADD failed".into());
         }
         data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
         let _ = Shell_NotifyIconW(NIM_SETVERSION, &data);
-        Fixture { data, key: None }
+        Ok(Fixture { data, key: None })
+    }
+}
+
+/// The number Windows keeps the icon of `fixture` under, which goes with it.
+fn recorded(fixture: &mut Fixture) -> Result<(u64, Vec<u16>), Box<dyn std::error::Error>> {
+    let guid = fixture.data.guidItem;
+    let mut id = None;
+    assert!(
+        pump_until(|| {
+            let records = registry::records();
+            id = records.iter().find(|r| r.guid == Some(guid)).map(|r| r.id);
+            id.is_some()
+        }),
+        "Windows did not cache the fixture icon"
+    );
+    let id = id.ok_or_else(|| Box::<dyn std::error::Error>::from("fixture identity missing"))?;
+    let path: Vec<_> = format!("Control Panel\\NotifyIconSettings\\{id}\0")
+        .encode_utf16()
+        .collect();
+    fixture.key = Some(path.clone());
+    Ok((id, path))
+}
+
+/// Whether the hidden icons' box is open; `None` where Windows has not made
+/// it yet, as long as nobody opened it since Explorer started.
+fn box_open() -> Option<bool> {
+    // SAFETY: questions about a window of Explorer's.
+    unsafe {
+        let window = FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None).ok()?;
+        Some(IsWindowVisible(window).as_bool())
+    }
+}
+
+/// An icon Windows keeps in the hidden icons' box is shown, and its program
+/// told of a click and of a right click, without the box opening; the same
+/// where Windows keeps no record of whose it is. Before the box was ever
+/// opened there is nothing to read: a click opens it then.
+#[test]
+#[ignore = "creates and removes its own temporary native tray icon on the desktop"]
+fn native_hidden_icon_opens_from_the_closed_box() -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = add_icon(true)?;
+    let (id, path) = recorded(&mut fixture)?;
+    set_visibility(&path, false)?;
+    let watch = Watch::new(0, 0)
+        .ok_or_else(|| Box::<dyn std::error::Error>::from("worker could not start"))?;
+    let mut registry_watch = crate::watch::RegistryWatch::new(
+        registry::PATH,
+        true,
+        fixture.data.hWnd.0 as isize,
+        REGISTRY_CALLBACK,
+    )
+    .ok_or_else(|| Box::<dyn std::error::Error>::from("registry watch could not start"))?;
+    if box_open().is_none() {
+        let known = pump_registry_until(&watch, &mut registry_watch, || {
+            watch.snapshot().hidden().iter().any(|i| i.id == id)
+        });
+        assert!(
+            known,
+            "an icon in the box Windows has not made is not told of"
+        );
+        watch.invoke(id, false);
+        assert!(
+            pump_until(|| box_open() == Some(true)),
+            "the box stayed shut"
+        );
+        watch.press(Part::HiddenIcons);
+        assert!(
+            pump_until(|| box_open() == Some(false)),
+            "the box stayed open"
+        );
+        watch.refresh();
+    }
+    // The number the icon in the box has, once it is as `wanted`.
+    let mut told = |wanted: &dyn Fn(Option<u64>) -> bool| {
+        let mut shown = None;
+        let so = pump_registry_until(&watch, &mut registry_watch, || {
+            let now = watch.snapshot();
+            let mut hidden = now.hidden().iter();
+            shown = hidden.find(|i| i.name == TIP).map(|i| i.id);
+            wanted(shown)
+        });
+        assert!(so, "what is in the box is not told of: {shown:?}");
+        shown
     };
+    let opens = |shown: Option<u64>| {
+        for (context, bit) in [(false, 1), (true, 2)] {
+            CLICKS.store(0, Ordering::Relaxed);
+            watch.invoke(shown.unwrap(), context);
+            assert!(
+                pump_until(|| CLICKS.load(Ordering::Relaxed) & bit != 0),
+                "nothing was delivered (menu: {context})"
+            );
+            assert_ne!(box_open(), Some(true), "the box opened");
+        }
+    };
+    opens(told(&|shown| shown == Some(id)));
+    // Its program ends, and comes back: Windows knows it already.
+    // SAFETY: the fixture's own icon.
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_DELETE, &fixture.data);
+    }
+    // With another icon in the box Windows tells nobody: whoever shows them
+    // asks again.
+    std::thread::sleep(Duration::from_secs(2));
+    watch.refresh();
+    told(&|shown| shown.is_none());
+    std::thread::sleep(Duration::from_secs(2));
+    // SAFETY: as above.
+    unsafe {
+        assert!(Shell_NotifyIconW(NIM_ADD, &fixture.data).as_bool());
+        let _ = Shell_NotifyIconW(NIM_SETVERSION, &fixture.data);
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    watch.refresh();
+    opens(told(&|shown| shown == Some(id)));
+    // SAFETY: the fixture's own key.
+    unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(path.as_ptr())) }.ok()?;
+    opens(told(&|shown| shown.is_some_and(|shown| shown != id)));
+    Ok(())
+}
+
+fn run_fixture(with_guid: bool) -> Result<(), Box<dyn std::error::Error>> {
+    println!(
+        "native fixture identity: {}",
+        if with_guid { "GUID" } else { "HWND + UID" }
+    );
+    CLICKS.store(0, Ordering::Relaxed);
+    // SAFETY: The test's own window, icon, menu and registry key, on this
+    // thread; a call on a gone window fails without effect.
+    let native_taskbar = unsafe { FindWindowW(w!("Shell_TrayWnd"), None)? };
+    let native_visibility =
+        // SAFETY: The test's own window, icon, menu and registry key, on this
+        // thread; a call on a gone window fails without effect.
+        unsafe { GetWindowLongPtrW(native_taskbar, GWL_STYLE) } & WS_VISIBLE.0 as isize;
+    let mut fixture = add_icon(with_guid)?;
     if !with_guid {
         // Windows need not publish metadata for a newly registered legacy
         // icon. Exercise its documented live identity, not a fabricated cache.
@@ -242,6 +367,7 @@ fn run_fixture(with_guid: bool) -> Result<(), Box<dyn std::error::Error>> {
             guid: None,
             uid: Some(fixture.data.uID),
             executable: Some(std::env::current_exe()?),
+            tip: String::new(),
         };
         let owners = registry::owners(std::slice::from_ref(&record));
         assert!(
@@ -257,33 +383,7 @@ fn run_fixture(with_guid: bool) -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
-    let mut record_id = None;
-    assert!(
-        pump_until(|| {
-            record_id = registry::records()
-                .iter()
-                .find(|r| {
-                    if with_guid {
-                        r.guid == Some(fixture.data.guidItem)
-                    } else {
-                        r.uid == Some(fixture.data.uID)
-                            && r.executable.as_ref().is_some_and(|p| {
-                                std::env::current_exe()
-                                    .is_ok_and(|own| registry::same_executable(&own, p))
-                            })
-                    }
-                })
-                .map(|r| r.id);
-            record_id.is_some()
-        }),
-        "Windows did not cache the fixture icon (GUID mode: {with_guid})"
-    );
-    let id =
-        record_id.ok_or_else(|| Box::<dyn std::error::Error>::from("fixture identity missing"))?;
-    let path: Vec<_> = format!("Control Panel\\NotifyIconSettings\\{id}\0")
-        .encode_utf16()
-        .collect();
-    fixture.key = Some(path.clone());
+    let (id, path) = recorded(&mut fixture)?;
     set_visibility(&path, true)?;
     if let Some(ready) = std::env::var_os("VANTA_TRAY_MENU_OWNER") {
         // A separate process, as with Discord, must acquire foreground rights

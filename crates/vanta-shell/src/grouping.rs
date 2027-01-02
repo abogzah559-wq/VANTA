@@ -78,6 +78,16 @@ pub fn pin_of<'a>(id: &str, app: Option<&str>, pins: &'a [Pin]) -> Option<&'a st
         .map(|pin| pin.id.as_str())
 }
 
+/// Whether the program `launcher` is the same app as `id`, which it opens
+/// (both as [`tracker::normalize_id`] writes them).
+pub(crate) fn starts(launcher: &str, id: &str) -> bool {
+    let launcher = Pin {
+        id: launcher.to_owned(),
+        ..Pin::default()
+    };
+    opens(&launcher, id)
+}
+
 /// Whether the pin's program is what opens the program `id`.
 fn opens(pin: &Pin, id: &str) -> bool {
     if !tracker::is_program(&pin.id) || !tracker::is_program(id) {

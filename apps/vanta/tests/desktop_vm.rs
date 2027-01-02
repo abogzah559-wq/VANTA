@@ -361,17 +361,22 @@ fn quality(dir: &Path) {
 
     // Each screen's frames of a 1080p video, blurred: as large as the
     // screen, then 720 lines, scaled to the screen.
+    let [left, top, right, bottom] = screens()[0].rect;
+    let (w, h) = (right - left, bottom - top);
+    let on = format!("on a {w}x{h} screen");
+    let native = format!("frames {w}x{h} {on}");
+    let lines = format!("frames {}x720 {on}", w * 720 / h);
     let from = text().len();
     video_settings(dir, |s| {
         s.desktop.video = Some(choice(&full));
         s.desktop.blur = 20.0;
     });
-    after(from, "frames 1024x768 on a 1024x768 screen", 30).expect("the screen's size");
+    after(from, &native, 30).expect("the screen's size");
     std::thread::sleep(Duration::from_secs(4));
     shot("blur-native");
     let from = text().len();
     video_settings(dir, |s| s.desktop.quality.lines = 720);
-    after(from, "frames 960x720 on a 1024x768 screen", 30).expect("720 lines");
+    after(from, &lines, 30).expect("720 lines");
     std::thread::sleep(Duration::from_secs(2));
     shot("blur-720");
     let from = text().len();
@@ -379,14 +384,14 @@ fn quality(dir: &Path) {
         s.desktop.quality.lines = 0;
         s.desktop.blur = 0.0;
     });
-    after(from, "frames 1024x768 on a 1024x768 screen", 30).expect("the screen's size");
+    after(from, &native, 30).expect("the screen's size");
 
     // The HDR video: in HDR frames, then (the switch off) mapped to SDR
     // by a player started again.
     let from = text().len();
     video_settings(dir, |s| s.desktop.video = Some(choice(&hdr)));
     after(from, "frames in HDR", 30).expect("HDR frames");
-    after(from, "on a 1024x768 screen", 30).expect("a window");
+    after(from, &on, 30).expect("a window");
     assert!(
         !text()[from..].contains("can't") && !text()[from..].contains("couldn't"),
         "{}",
@@ -397,7 +402,7 @@ fn quality(dir: &Path) {
     let from = text().len();
     video_settings(dir, |s| s.desktop.quality.hdr = false);
     after(from, "started again for its new quality", 30).expect("started again");
-    after(from, "on a 1024x768 screen", 30).expect("a window");
+    after(from, &on, 30).expect("a window");
     assert!(!text()[from..].contains("frames in HDR"), "{}", text());
     std::thread::sleep(Duration::from_secs(3));
     shot("sdr");

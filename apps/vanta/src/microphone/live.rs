@@ -124,6 +124,19 @@ pub fn prove(guid: &str, most: Duration) -> Result<Beat, Silence> {
     found.ok_or(why)
 }
 
+/// Whether Windows opens the microphone `guid`, within `most`. Blocks.
+pub fn opens(guid: &str, most: Duration) -> bool {
+    let end = Instant::now() + most;
+    let com = Com::begin();
+    let mut open = Capture::of(guid).is_ok();
+    while !open && Instant::now() < end {
+        std::thread::sleep(AGAIN);
+        open = Capture::of(guid).is_ok();
+    }
+    drop(com);
+    open
+}
+
 /// Until the effect handles what `capture` hears; what comes is thrown away.
 fn until_handled(capture: &Capture, guid: &str, end: Instant) -> Option<Beat> {
     let mut before = None;

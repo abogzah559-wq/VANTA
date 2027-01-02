@@ -253,7 +253,7 @@ pub struct Process {
     pub exe: Option<PathBuf>,
     /// Share of all the processors, %.
     pub cpu: f64,
-    /// Its working set, bytes.
+    /// What it alone holds in RAM, bytes: Task Manager's figure.
     pub memory: u64,
 }
 
@@ -1030,7 +1030,7 @@ fn group(
             row.name = u.name;
         }
         row.cpu += f64::from(u.cpu_pct);
-        row.memory += u.working_set;
+        row.memory += u.memory;
     }
     rows.into_values().collect()
 }
@@ -1611,7 +1611,7 @@ mod tests {
             pid,
             name: name.into(),
             cpu_pct: cpu,
-            working_set: memory,
+            memory,
             read_bytes: 0,
             write_bytes: 0,
         }

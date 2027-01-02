@@ -6,7 +6,11 @@
 //! A third argument makes it fill the main screen (`04` S1.10): `full`, a
 //! borderless window as a game or a video in full screen shows; `exclusive`,
 //! the same in DXGI's exclusive full screen once it is in front (its title
-//! then ends in " exclusive").
+//! then ends in " exclusive"); `own`, an ordinary window in the screen's own
+//! pixels.
+//!
+//! [`FILL_WITH`] gives it another colour, painted when it next shows;
+//! [`HANG`] stops it answering.
 #![allow(unsafe_code)]
 
 use windows::core::{w, HSTRING};
@@ -24,7 +28,7 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, EndPaint, FillRect, PAINTSTRUCT,
+    BeginPaint, CreateSolidBrush, EndPaint, FillRect, InvalidateRect, PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
@@ -34,11 +38,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetForegroundWindow,
     GetMessageW, GetSystemMetrics, LoadCursorW, PeekMessageW, PostQuitMessage, RegisterClassW,
     SetWindowTextW, TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN,
-    SM_CYSCREEN, WINDOW_EX_STYLE, WM_DESTROY, WM_PAINT, WM_QUIT, WNDCLASSW, WS_OVERLAPPEDWINDOW,
-    WS_POPUP, WS_VISIBLE,
+    SM_CYSCREEN, WINDOW_EX_STYLE, WM_APP, WM_DESTROY, WM_PAINT, WM_QUIT, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 static mut FILL: u32 = 0x00_80_80_80;
+/// Its fill from now on: the message's first number, in GDI's order.
+const FILL_WITH: u32 = WM_APP + 1;
+/// It does not answer from now on, as a program that hangs.
+const HANG: u32 = WM_APP + 2;
 
 extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // SAFETY: this thread's own window; the paint structure lives through
@@ -56,6 +64,14 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 let _ = EndPaint(hwnd, &ps);
                 LRESULT(0)
             }
+            FILL_WITH => {
+                FILL = wparam.0 as u32;
+                let _ = InvalidateRect(Some(hwnd), None, true);
+                LRESULT(0)
+            }
+            HANG => loop {
+                std::thread::park();
+            },
             WM_DESTROY => {
                 PostQuitMessage(0);
                 LRESULT(0)
@@ -78,7 +94,7 @@ fn main() -> windows::core::Result<()> {
     let full = how == "full" || how == "exclusive";
     // SAFETY: the class lives for the process; the window is this thread's.
     unsafe {
-        if full {
+        if full || how == "own" {
             // The screen in its own pixels, as a game sees it.
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }

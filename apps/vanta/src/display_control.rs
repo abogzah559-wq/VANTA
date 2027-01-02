@@ -184,8 +184,15 @@ pub struct Monitor {
     /// The monitor's device ID (`MONITOR\…\{…}\0001`), what colour
     /// profiles are tied to.
     pub monitor_id: String,
+    /// Its device path (`\\?\DISPLAY#…`), its own wherever it is plugged
+    /// in; empty when Windows gives none.
+    pub path: String,
+    /// Windows' number for it, as Settings > Display shows it.
+    pub number: u32,
     /// The name the screen gives itself.
     pub name: String,
+    /// It is part of the PC: it gives itself no name then.
+    pub built_in: bool,
     pub primary: bool,
     /// Left, top, right, bottom in desktop pixels.
     pub rect: [i32; 4],
@@ -248,8 +255,11 @@ mod win {
         DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
         DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
         DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO,
-        DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
-        DISPLAYCONFIG_TARGET_DEVICE_NAME, PHYSICAL_MONITOR, QDC_ONLY_ACTIVE_PATHS,
+        DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
+        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS,
+        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, DISPLAYCONFIG_PATH_INFO,
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, PHYSICAL_MONITOR,
+        QDC_ONLY_ACTIVE_PATHS,
     };
     use windows::Win32::Foundation::{HANDLE, LPARAM, LUID, RECT};
     use windows::Win32::Graphics::Gdi::{
@@ -276,6 +286,7 @@ mod win {
         name: String,
         /// The screen's device interface (`\\?\DISPLAY#…`).
         interface: String,
+        built_in: bool,
         adapter: LUID,
         target: u32,
         source: u32,
@@ -337,6 +348,13 @@ mod win {
                 device: from_wide(&src.viewGdiDeviceName),
                 name: from_wide(&tgt.monitorFriendlyDeviceName),
                 interface: from_wide(&tgt.monitorDevicePath),
+                built_in: [
+                    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
+                    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS,
+                    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
+                    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED,
+                ]
+                .contains(&tgt.outputTechnology),
                 adapter: p.targetInfo.adapterId,
                 target: p.targetInfo.id,
                 source: p.sourceInfo.id,
@@ -537,6 +555,9 @@ mod win {
             let hdr = path.and_then(|p| hdr_of(p.adapter, p.target, p.source));
             out.push(Monitor {
                 monitor_id: monitor_id(&device, path.map(|p| p.interface.as_str())),
+                path: path.map(|p| p.interface.clone()).unwrap_or_default(),
+                number: number_of(&device),
+                built_in: path.is_some_and(|p| p.built_in),
                 device,
                 name,
                 primary,
@@ -547,8 +568,14 @@ mod win {
                 hdr,
             });
         }
-        out.sort_by_key(|m| (!m.primary, m.rect[0], m.rect[1]));
+        out.sort_by_key(|m| (!m.primary, m.number));
         out
+    }
+
+    /// Windows' number for the screen on `device`: the one in that name.
+    fn number_of(device: &str) -> u32 {
+        let digits = device.trim_start_matches(|c: char| !c.is_ascii_digit());
+        digits.parse().unwrap_or(0)
     }
 
     /// Puts `ramp` on the screen now.

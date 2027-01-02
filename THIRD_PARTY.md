@@ -289,7 +289,7 @@ The sounds its tests listen to are in the public domain
 The UI toolkit's icons are Lucide 1.90.0 (https://lucide.dev,
 https://github.com/lucide-icons/lucide), under the ISC licence; some of
 Lucide's icons derive from Feather (https://github.com/feathericons/feather)
-by Cole Bemis, under the MIT licence. The 96 icons VANTA uses are kept
+by Cole Bemis, under the MIT licence. The 97 icons VANTA uses are kept
 unmodified as SVG files in `crates/vanta-ui/icons/lucide/`, with Lucide's
 licence file beside them; their path data is built into the programs, and
 the notices the installer ships carry the licence

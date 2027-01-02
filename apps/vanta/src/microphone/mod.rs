@@ -119,8 +119,20 @@ pub fn write(changes: &[Change], prove: Option<&str>) -> Exit {
         was.reverse();
         make(&was);
         let _ = service::restart();
+        end = told(end, || prove.is_some_and(|guid| live::opens(guid, PROOF)));
     }
     end
+}
+
+/// Why it did not work, once everything is as it was. A microphone whose
+/// effect Windows cannot load is one it does not open at all: when it
+/// `opens` without the effect it was never gone.
+fn told(end: Exit, opens: impl FnOnce() -> bool) -> Exit {
+    if end == Exit::MicrophoneGone && opens() {
+        Exit::MicrophoneAsBefore
+    } else {
+        end
+    }
 }
 
 fn failed(failures: Vec<vanta_core::ledger::Failure>) -> Result<(), String> {
@@ -296,6 +308,24 @@ mod tests {
         assert!(!left, "nothing of the first one is remembered");
         ledger.undo(&mut sys, SOURCE).unwrap();
         assert!(sys.state.values().all(|v| *v == Value::Missing));
+    }
+
+    /// Windows opens no microphone whose effect it cannot load: the person is
+    /// told of the effect, not of a microphone that went.
+    #[test]
+    fn a_microphone_that_opens_again_was_not_gone() {
+        let asked = std::cell::Cell::new(0);
+        let opens = |yes: bool| {
+            asked.set(asked.get() + 1);
+            yes
+        };
+        let gone = Exit::MicrophoneGone;
+        assert_eq!(told(gone, || opens(true)), Exit::MicrophoneAsBefore);
+        assert_eq!(told(gone, || opens(false)), gone);
+        for other in [Exit::Failed, Exit::MicrophoneTaken] {
+            assert_eq!(told(other, || opens(true)), other);
+        }
+        assert_eq!(asked.get(), 2, "nothing is waited for without need");
     }
 
     /// A driver's update writes the microphone's effects anew: turned off

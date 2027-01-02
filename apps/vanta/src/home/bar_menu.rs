@@ -3,8 +3,9 @@
 //! the app's jump list ([`vanta_shell::jumplist`]: its pinned items, its
 //! own groups, its recent or frequent items and its tasks, each group under
 //! its heading), then the app's name (a new instance), Pin to taskbar or
-//! Unpin from taskbar, and Close window or Close all windows. When this
-//! Windows lacks what the jump lists are read through, the list hides
+//! Unpin from taskbar, Properties (Windows has it one menu further), End
+//! task for an app that may be ended ([`vanta_shell::ending`]), and Close
+//! window or Close all windows. When this Windows lacks what the jump lists are read through, the list hides
 //! itself and the rest stays. The keys start on its first item.
 //!
 //! It opens over the app's button in its middle, its foot `ABOVE_BAR` over
@@ -58,6 +59,8 @@ pub const MENU_WIDTH: f32 = 296.0;
 pub const OPEN: u32 = 1;
 pub const PIN: u32 = 2;
 pub const CLOSE: u32 = 3;
+pub const PROPERTIES: u32 = 4;
+pub const END: u32 = 5;
 /// A jump list item: this plus its place in the list.
 pub const JUMP: u32 = 1000;
 
@@ -69,6 +72,8 @@ pub struct App<'a> {
     pub pinned: bool,
     /// How many windows it has.
     pub windows: usize,
+    /// Its programs may be ended: File Explorer's is Windows' desktop too.
+    pub ends: bool,
 }
 
 /// The items of `app`'s menu, its jump list `groups` first; and what each
@@ -119,6 +124,10 @@ pub fn items(app: &App, groups: Vec<Group>) -> (Vec<Item>, Vec<Target>) {
     } else {
         Item::action(PIN, tr("Pin to taskbar")).icon(Icon::Pin)
     });
+    items.push(Item::action(PROPERTIES, tr("Properties")).icon(Icon::Wrench));
+    if app.ends {
+        items.push(Item::action(END, tr("End task")).icon(Icon::Ban));
+    }
     match app.windows {
         0 => {}
         1 => items.push(Item::action(CLOSE, tr("Close window")).icon(Icon::X)),
@@ -415,7 +424,8 @@ mod tests {
     }
 
     /// Rows 7–9 and 26: with no jump list, the app's name, Pin or Unpin,
-    /// and Close window(s) by how many it has.
+    /// Properties, End task while it runs, and Close window(s) by how many
+    /// it has.
     #[test]
     fn an_app_s_own_items_follow_windows_11() {
         let app = |pinned, windows| App {
@@ -423,6 +433,7 @@ mod tests {
             icon: None,
             pinned,
             windows,
+            ends: windows == 1,
         };
         let (items, jump) = items(&app(false, 0), Vec::new());
         assert!(jump.is_empty());
@@ -431,16 +442,24 @@ mod tests {
             [
                 (What::Action, "Character Map".to_owned()),
                 (What::Action, "Pin to taskbar".to_owned()),
+                (What::Action, "Properties".to_owned()),
             ]
         );
         assert_eq!(items[1].icon, Some(Icon::Pin));
         let (items, _) = super::items(&app(true, 1), Vec::new());
         assert_eq!(items[1].label, "Unpin from taskbar");
         assert_eq!(items[1].icon, Some(Icon::PinOff));
-        assert_eq!(items[2].label, "Close window");
-        assert_eq!(items[2].id, CLOSE);
+        assert_eq!(
+            (items[2].id, items[2].icon),
+            (PROPERTIES, Some(Icon::Wrench))
+        );
+        assert_eq!(items[3].label, "End task");
+        assert_eq!((items[3].id, items[3].icon), (END, Some(Icon::Ban)));
+        assert_eq!(items[4].label, "Close window");
+        assert_eq!(items[4].id, CLOSE);
+        // One that may not be ended has no End task.
         let (items, _) = super::items(&app(true, 3), Vec::new());
-        assert_eq!(items[2].label, "Close all windows");
+        assert_eq!(items[3].label, "Close all windows");
     }
 
     /// An app's own "Recent" is in VANTA's language as Windows' is; what
@@ -457,6 +476,7 @@ mod tests {
             icon: None,
             pinned: true,
             windows: 0,
+            ends: false,
         };
         let groups = ["Recent", "recent ", "Most visited"].map(group).to_vec();
         let (items, _) = items(&app, groups);
@@ -505,6 +525,7 @@ mod tests {
             icon: None,
             pinned: true,
             windows: 2,
+            ends: true,
         };
         let (items, jump) = items(&app, groups);
         assert_eq!(jump.len(), 4);
@@ -526,6 +547,8 @@ mod tests {
                 (What::Separator, ""),
                 (What::Action, "Browser"),
                 (What::Action, "Unpin from taskbar"),
+                (What::Action, "Properties"),
+                (What::Action, "End task"),
                 (What::Action, "Close all windows"),
             ]
         );

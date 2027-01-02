@@ -284,14 +284,10 @@ pub fn now(running: Vec<String>) -> Now {
         .map(|d| vanta_core::settings::load_settings(&d))
         .unwrap_or_default();
     let layout = super::bar_layout::Layout::from_settings(&saved);
-    let screens = super::bar::monitors();
-    let mut lefts: Vec<i32> = screens.iter().map(|(_, r)| r.left).collect();
-    lefts.sort_unstable();
-    // The main one is the first.
-    let main_from_left = screens
-        .first()
-        .and_then(|(_, main)| lefts.iter().position(|&l| l == main.left))
-        .map_or(0, |i| u8::try_from(i + 1).unwrap_or(0));
+    let screens = crate::screens::all();
+    let overlay_screen = crate::screens::overlay(&screens, &saved.overlay)
+        .filter(|s| !s.main)
+        .map_or(0, |s| u8::try_from(s.number).unwrap_or(u8::MAX));
     let explorer = crate::shell_mods::explorer_offered().is_ok()
         && crate::shell_mods::explorer_only(&crate::shell_mods::load()).experimental;
     let tweaks = vanta_core::paths::data_dir()
@@ -309,17 +305,18 @@ pub fn now(running: Vec<String>) -> Now {
         bar_edge: Some(if layout.top { Edge::Top } else { Edge::Bottom }),
         overlay: saved.overlay_enabled && !saved.overlay.in_games_only,
         overlay_place: saved.overlay.placed(),
-        overlay_screen: saved.overlay.monitor,
-        main_from_left,
+        overlay_screen,
         free_clock,
         // Only the clock there asks for it.
         tray: (free_clock && !bar).then(tray).flatten(),
         panel: crate::widgets::current().on,
-        panel_side: Some(if crate::i18n::is_arabic() {
-            Edge::Left
-        } else {
-            Edge::Right
-        }),
+        panel_side: Some(
+            if layout.way.direction() == vanta_ui::layout::Direction::Rtl {
+                Edge::Left
+            } else {
+                Edge::Right
+            },
+        ),
         explorer_styling: explorer,
         taskbar_for_full: saved.tweak_hide_filled,
         see_through: saved.tweak_wheel_opacity,

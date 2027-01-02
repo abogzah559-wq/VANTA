@@ -236,7 +236,8 @@ impl Lab {
         capture_sources::use_fake(Some(There {
             screens: vec![Screen {
                 name: r"\\.\DISPLAY1".into(),
-                size: (2560, 1440),
+                number: 1,
+                line: "1. Studio, 2560 × 1440 (main)".into(),
             }],
             windows: vec![(0x51, "Ride".into()), (0x52, "Letters".into())],
         }));

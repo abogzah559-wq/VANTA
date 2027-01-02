@@ -52,13 +52,11 @@ use vanta_shell::icons::{self, IconImage};
 use vanta_shell::jumplist::{self, Target};
 use vanta_shell::order::{self, Click, Order};
 use vanta_shell::tasks::{App, Model};
-use vanta_shell::{launcher, pins, tracker};
+use vanta_shell::{ending, launcher, pins, properties, tracker};
 use vanta_ui::glass::{Backdrop, Plate as GlassPlate};
 use vanta_ui::icon::{self, Icon, LUCIDE_BOX};
 use vanta_ui::input::{By, Event, Interactive};
-use vanta_ui::layout::{
-    Align, Axis, Direction, Justify, Kind, NodeId, Props, Rect, Size, Stack, Tree,
-};
+use vanta_ui::layout::{Align, Axis, Justify, Kind, NodeId, Props, Rect, Size, Stack, Tree};
 use vanta_ui::motion::{Animated, Prop};
 use vanta_ui::scene::Scene;
 use vanta_ui::surface::ui_color;
@@ -657,6 +655,59 @@ fn launch(id: &str) {
             if let Err(e) = launcher::open(&target) {
                 crate::log::error("bar", &e);
             }
+        });
+    if let Err(e) = started {
+        crate::log::error("bar", &e);
+    }
+}
+
+/// Shows the properties of the app `id` with `windows`, as Windows does.
+fn show_properties(id: &str, windows: &[isize]) {
+    let (id, windows) = (id.to_owned(), windows.to_vec());
+    // The click was the bar's: their window may come to the front.
+    launcher::allow_foreground();
+    let started = std::thread::Builder::new()
+        .name("vanta-bar-properties".into())
+        .spawn(move || {
+            let _com = super::overview::icons::Com::new();
+            let running = windows.iter().find_map(|w| ending::program_of(*w));
+            let shown = match properties::file_of(&id, running) {
+                Some(file) => properties::show(&file),
+                None => Err(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.into()),
+            };
+            if let Err(e) = shown {
+                crate::log::error("bar", &e);
+                super::toasts::say(tr("It could not be opened"), &e.message());
+            }
+        });
+    if let Err(e) = started {
+        crate::log::error("bar", &e);
+    }
+}
+
+/// Ends the app with `windows` at once ([`ending`]). Windows asks for an
+/// administrator when one started it.
+fn end_app(windows: &[isize]) {
+    let windows = windows.to_vec();
+    let started = std::thread::Builder::new()
+        .name("vanta-bar-end".into())
+        .spawn(move || {
+            let _com = super::overview::icons::Com::new();
+            let left = ending::end(&ending::of(&windows));
+            if left.is_empty() {
+                return;
+            }
+            match ending::end_as_administrator(&left) {
+                // Ended, or the user said no.
+                Ok(None) => return,
+                Ok(Some(left)) if left.is_empty() => return,
+                Ok(Some(_)) => {}
+                Err(e) => crate::log::error("bar", &e),
+            }
+            super::toasts::say(
+                tr("It could not be ended"),
+                tr("Windows does not let this app be ended."),
+            );
         });
     if let Err(e) = started {
         crate::log::error("bar", &e);
@@ -2086,6 +2137,7 @@ impl Inner {
         match *event {
             Event::Down(_, p, _) => {
                 self.down.set(Some((b.base.node, p)));
+                b.pressed();
                 Ok(true)
             }
             Event::Invoke(_, by) => {
@@ -2149,10 +2201,12 @@ impl Inner {
         if shift {
             // As Windows: the window in front last, also of several.
             if let Some(&target) = launcher::front_to_back(&hwnds).first() {
-                let direction = super::direction();
                 let theme = super::bar::system_theme();
-                if let Some(menu) = super::bar_menu::shared(&self.cx.ui, theme, direction) {
-                    menu.window_menu(target, (at.x, at.y), direction == Direction::Rtl);
+                let menu = super::bar_menu::shared(&self.cx.ui, theme, super::direction());
+                if let Some(menu) = menu {
+                    // Windows' own menu, in its own language.
+                    let rtl = crate::i18n::windows_reads_right_to_left();
+                    menu.window_menu(target, (at.x, at.y), rtl);
                 }
                 return Ok(());
             }
@@ -2183,6 +2237,7 @@ impl Inner {
             icon,
             pinned,
             windows: hwnds.len(),
+            ends: ending::can_end(&hwnds),
         };
         let groups = super::bar_menu::jump_list(id, &hwnds);
         let (items, jump) = super::bar_menu::items(&app, groups);
@@ -2201,6 +2256,8 @@ impl Inner {
                         tracker::request_close_window(hwnd);
                     }
                 }
+                super::bar_menu::PROPERTIES => show_properties(&id, &hwnds),
+                super::bar_menu::END => end_app(&hwnds),
                 n if n >= super::bar_menu::JUMP => {
                     if let Some(target) = jump.get((n - super::bar_menu::JUMP) as usize) {
                         open_jump(target.clone(), id.clone());
@@ -2430,6 +2487,18 @@ impl Button {
         self.asking.set(want.asking);
     }
 
+    /// The mouse is down on it: a click that will minimise its window has
+    /// its effect ready by the time the button comes up.
+    fn pressed(&self) {
+        let windows = self.windows.borrow();
+        let foreground = launcher::foreground();
+        if let [(hwnd, ..)] = windows[..] {
+            if hwnd == foreground {
+                super::bar_flight::get_ready(hwnd);
+            }
+        }
+    }
+
     /// What a click does, with `keys` held (`wParam`'s).
     fn click(self: &Rc<Self>, keys: usize) {
         let windows = self.windows.borrow().clone();
@@ -2455,11 +2524,7 @@ impl Button {
         match order::click(&front_to_back, foreground) {
             Click::Open => self.open(),
             Click::Front(hwnd) => bring(hwnd),
-            Click::Minimize(hwnd) => {
-                // Where it is, for the bar's effect to start from.
-                super::bar_flight::note(hwnd);
-                launcher::minimize(&[hwnd]);
-            }
+            Click::Minimize(hwnd) => super::bar_flight::minimize(hwnd),
         }
     }
 

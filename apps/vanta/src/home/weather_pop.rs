@@ -601,6 +601,16 @@ pub fn isolated(s: &str) -> String {
     format!("\u{200E}{s}\u{200E}")
 }
 
+/// The path `path` for a line of either direction: it reads from the drive
+/// at the left to the file at the right, whatever its folders are called. It
+/// is a left-to-right piece of its own, and a mark after every separator
+/// keeps two Arabic names beside each other from changing places.
+pub fn path_text(path: &std::path::Path) -> String {
+    let path = path.display().to_string();
+    let path = path.replace('\\', "\\\u{200E}");
+    isolated(&format!("\u{202A}{path}\u{202C}"))
+}
+
 /// The temperature without its unit, as the lists show it.
 fn degrees(celsius: f32) -> String {
     model::short_temperature(celsius, weather::fahrenheit())
@@ -906,4 +916,41 @@ fn paint_link(
     let colour = cx.colour(if over { TEXT_PRIMARY } else { TEXT_SECONDARY });
     l.draw(dc, x, y, colour)?;
     rounded(dc, x, y + l.baseline() + 2.0, l.size().w, 1.0, 0.0, colour)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vanta_ui::layout::Direction;
+    use vanta_ui::text::Text;
+
+    #[test]
+    fn a_path_reads_from_its_drive_to_its_file_in_every_direction() {
+        let text = Text::new().unwrap();
+        for path in [
+            r"D:\Clips\2026\Game.mp4",
+            r"D:\مقاطع\ألعاب\يوم 12\الأول.mp4",
+            r"C:\Users\x\Videos\لقطات\VANTA",
+        ] {
+            let shown = path_text(std::path::Path::new(path));
+            for (line, direction) in [
+                (shown.clone(), Direction::Rtl),
+                (shown.clone(), Direction::Ltr),
+                (format!("في {shown} الآن"), Direction::Rtl),
+            ] {
+                let laid = text
+                    .layout(&line, Style::BODY, Para::new(direction), 900.0)
+                    .unwrap();
+                // Every separator right of the one before it.
+                let places: Vec<f32> = line
+                    .match_indices('\\')
+                    .map(|(i, _)| f32::midpoint(laid.caret(i, false).x, laid.caret(i, true).x))
+                    .collect();
+                assert!(
+                    places.len() > 2 && places.windows(2).all(|w| w[1] > w[0]),
+                    "{direction:?} {line:?}: {places:?}"
+                );
+            }
+        }
+    }
 }

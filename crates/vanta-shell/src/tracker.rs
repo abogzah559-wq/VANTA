@@ -466,6 +466,29 @@ pub fn rect_before_minimize(hwnd: isize, last_seen: Option<RECT>) -> Option<(REC
     }
 }
 
+/// The same of a window that is still there: the whole window, and the
+/// most of it that can show.
+#[must_use]
+pub fn rect_now(hwnd: isize) -> Option<(RECT, RECT)> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    let (whole, zoomed) = screen_rect(hwnd)?;
+    if !zoomed {
+        return Some((whole, whole));
+    }
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: Read-only monitor queries; `info` has its size set.
+    let known = unsafe {
+        let monitor = MonitorFromWindow(HWND(hwnd as *mut _), MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info).as_bool()
+    };
+    known.then_some((whole, info.rcWork))
+}
+
 #[must_use]
 pub fn foreground_window() -> isize {
     // SAFETY: Read-only query.
@@ -1058,7 +1081,7 @@ fn app_id(hwnd: HWND) -> Option<String> {
 }
 
 /// The program process `pid` runs, asked without opening it.
-fn program_of(pid: u32) -> Option<String> {
+pub(crate) fn program_of(pid: u32) -> Option<String> {
     /// `SYSTEM_PROCESS_ID_INFORMATION`.
     #[repr(C)]
     struct Asked {
@@ -1184,7 +1207,7 @@ pub(crate) fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buffer[..len.max(0) as usize])
 }
 
-fn window_aumid(hwnd: HWND) -> Option<String> {
+pub(crate) fn window_aumid(hwnd: HWND) -> Option<String> {
     // SAFETY: COM calls use pointers that remain valid for the duration of each call.
     let value = unsafe {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;

@@ -173,6 +173,13 @@ pub mod windows {
     pub const GAP: u8 = 4;
 }
 
+/// How much of an app's plate shows by itself (0.1.0's), and of its line.
+pub const PLATE: u8 = 15;
+
+/// Clear's strength by itself before a clear bar was clear: 2 DIP of blur
+/// of the 6 it may have.
+const CLEAR_WAS: u8 = 33;
+
 /// The bar's parts. The default is Windows 11's taskbar.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -184,7 +191,8 @@ pub struct BarLook {
     pub back_colour2: Rgb,
     /// How strong the back is, 0–100: glass, where its own knob (`02` §3)
     /// lies in the range the user may move it; a colour, how much of it
-    /// shows. `None`: the glass's own; a colour shows whole.
+    /// shows. `None`: the glass's own, which for Clear is none; a colour
+    /// shows whole.
     pub back_strength: Option<u8>,
     /// How much the bar is darkened, 0–100.
     pub back_dim: u8,
@@ -201,8 +209,13 @@ pub struct BarLook {
     pub plate_radius: u8,
     /// Its line, DIP (an outline's, or round a plate).
     pub plate_border: u8,
-    /// How much of the plate (or the outline) shows, 0–100.
+    /// How much of the plate shows, 0–100: nothing of a Clear one unless
+    /// more is asked for.
     pub plate_opacity: u8,
+    /// How much of its line (or the outline) shows, 0–100. `None`: written
+    /// before the line had its own ([`BarLook::bring_up`]).
+    #[serde(default)]
+    pub plate_line: Option<u8>,
     /// Its colour; `None`: white.
     pub plate_colour: Option<Rgb>,
     pub mark: Mark,
@@ -253,7 +266,8 @@ impl Default for BarLook {
             plate_glass: Glass::Clear,
             plate_radius: 8,
             plate_border: 1,
-            plate_opacity: 15,
+            plate_opacity: 0,
+            plate_line: Some(PLATE),
             plate_colour: None,
             mark: Mark::Line,
             mark_side: MarkSide::Edge,
@@ -276,15 +290,60 @@ impl Default for BarLook {
 }
 
 impl BarLook {
+    /// A look written before Clear painted nothing: a Clear bar as strong as
+    /// it was by itself, or less, starts at none; so does a Clear plate as
+    /// strong as it was by itself, its line staying as it was.
+    pub fn bring_up(&mut self) {
+        if self.plate_line.is_some() {
+            return;
+        }
+        self.plate_line = Some(self.plate_opacity);
+        if self.back == Back::Glass(Glass::Clear) {
+            self.back_strength = self.back_strength.filter(|s| *s > CLEAR_WAS);
+        }
+        if self.plate_glass == Glass::Clear && self.plate_opacity == PLATE {
+            self.plate_opacity = 0;
+        }
+    }
+
+    /// The bar laid on `back`: Clear starts at none, and what it was given
+    /// does not go to another glass.
+    pub fn lay_on(&mut self, back: Back) {
+        let clear = Back::Glass(Glass::Clear);
+        if back != self.back && (back == clear || self.back == clear) {
+            self.back_strength = None;
+        }
+        self.back = back;
+    }
+
+    /// The apps' plates made of `glass`: a Clear one starts at none, and
+    /// another shows when Clear's was none.
+    pub fn make_plates_of(&mut self, glass: Glass) {
+        match (self.plate_glass, glass) {
+            (Glass::Clear, Glass::Clear) => {}
+            (_, Glass::Clear) => self.plate_opacity = 0,
+            (Glass::Clear, _) if self.plate_opacity == 0 => self.plate_opacity = PLATE,
+            _ => {}
+        }
+        self.plate_glass = glass;
+    }
+
     /// The same parts with every number in its range.
     pub fn clamped(&self) -> BarLook {
         let fit = |v: u8, r: &std::ops::RangeInclusive<u8>| v.clamp(*r.start(), *r.end());
+        let mut look = self.clone();
+        look.bring_up();
+        look.fitted(fit)
+    }
+
+    fn fitted(&self, fit: impl Fn(u8, &std::ops::RangeInclusive<u8>) -> u8) -> BarLook {
         BarLook {
             back_strength: self.back_strength.map(|s| fit(s, &range::PERCENT)),
             back_dim: fit(self.back_dim, &range::PERCENT),
             plate_radius: fit(self.plate_radius, &range::PLATE_RADIUS),
             plate_border: fit(self.plate_border, &range::BORDER),
             plate_opacity: fit(self.plate_opacity, &range::PERCENT),
+            plate_line: self.plate_line.map(|l| fit(l, &range::PERCENT)),
             icon: fit(self.icon, &range::ICON),
             height: fit(self.height, &range::HEIGHT),
             gap: fit(self.gap, &range::GAP),
@@ -372,14 +431,71 @@ mod tests {
         assert_eq!(json["bounce"], false);
         assert_eq!(json["outline"], false);
         // A file from before a part existed takes its default.
-        let old: BarLook = serde_json::from_str(r#"{ "icon": 32 }"#).unwrap();
+        let old: BarLook = serde_json::from_str(r#"{ "icon": 32, "plate_opacity": 15 }"#).unwrap();
         assert_eq!(
-            old,
+            old.clamped(),
             BarLook {
                 icon: 32,
                 ..BarLook::default()
             }
         );
+    }
+
+    /// What was Clear by default before it painted nothing is none now; what
+    /// was asked for stays, and is not taken for the old one again.
+    #[test]
+    fn a_clear_look_of_before_starts_at_none() {
+        let old = |strength: &str, glass: &str, opacity: u8| -> BarLook {
+            serde_json::from_str(&format!(
+                r#"{{"back":{{"glass":"clear"}},"back_strength":{strength},"plate":"square",
+                "plate_glass":"{glass}","plate_opacity":{opacity}}}"#
+            ))
+            .unwrap()
+        };
+        for strength in ["null", "0", "20", "33"] {
+            let look = old(strength, "clear", 15).clamped();
+            assert_eq!(look.back_strength, None, "{strength}");
+            assert_eq!((look.plate_opacity, look.plate_line), (0, Some(15)));
+        }
+        let asked = old("60", "clear", 40).clamped();
+        assert_eq!(asked.back_strength, Some(60));
+        assert_eq!((asked.plate_opacity, asked.plate_line), (40, Some(40)));
+        let frosted = old("null", "frosted", 15).clamped();
+        assert_eq!((frosted.plate_opacity, frosted.plate_line), (15, Some(15)));
+        // A strength given since is the user's.
+        let mut now = old("20", "clear", 15).clamped();
+        now.back_strength = Some(20);
+        now.plate_opacity = 15;
+        assert_eq!(now.clamped(), now);
+    }
+
+    #[test]
+    fn clear_starts_at_none_each_time_it_is_chosen() {
+        let mut look = BarLook {
+            back_strength: Some(70),
+            ..BarLook::default()
+        };
+        look.lay_on(Back::Glass(Glass::Satin));
+        assert_eq!(look.back_strength, Some(70), "from one glass to another");
+        look.lay_on(Back::Glass(Glass::Clear));
+        assert_eq!(look.back_strength, None);
+        look.back_strength = Some(10);
+        look.lay_on(Back::Glass(Glass::Clear));
+        assert_eq!(look.back_strength, Some(10), "chosen again");
+        look.lay_on(Back::Glass(Glass::Frosted));
+        assert_eq!(look.back_strength, None);
+        // The apps' plates: nothing of Clear, something of the others.
+        assert_eq!(
+            (look.plate_glass, look.plate_opacity, look.plate_line),
+            (Glass::Clear, 0, Some(PLATE))
+        );
+        look.make_plates_of(Glass::Solid);
+        assert_eq!(look.plate_opacity, PLATE);
+        look.plate_opacity = 60;
+        look.make_plates_of(Glass::Satin);
+        assert_eq!(look.plate_opacity, 60);
+        look.make_plates_of(Glass::Clear);
+        assert_eq!((look.plate_opacity, look.plate_line), (0, Some(PLATE)));
     }
 
     fn any_look() -> impl Strategy<Value = BarLook> {
@@ -443,6 +559,7 @@ mod tests {
                     plate_radius: b.4,
                     plate_border: b.5,
                     plate_opacity: c.0,
+                    plate_line: d.2,
                     mark: MARKS[c.1],
                     highlight: c.2,
                     icon: c.3,

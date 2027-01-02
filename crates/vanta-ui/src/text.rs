@@ -1210,8 +1210,9 @@ fn indic(c: char) -> char {
     }
 }
 
-/// Zero-width bidi controls: right-to-left mark, left-to-right embedding,
-/// pop directional formatting.
+/// Zero-width bidi controls: left-to-right and right-to-left mark,
+/// left-to-right embedding, pop directional formatting.
+const LRM: char = '\u{200E}';
 const RLM: char = '\u{200F}';
 const LRE: char = '\u{202A}';
 const PDF: char = '\u{202C}';
@@ -1236,6 +1237,13 @@ const PDF: char = '\u{202C}';
 /// the letter before it, so a number after an LRM that follows right-to-left
 /// letters is written `LRE number PDF`: Latin digits, the rest as it was.
 /// Arabic-Indic digits are written as such.
+///
+/// Numbers that say one thing together read from the left in every
+/// direction: a size ("1920 × 1080"), a part of a whole ("12 / 32"), a
+/// range ("1–50"), a number with hyphens ("12-31"). Right to left the bidi
+/// algorithm puts them the other way round, and 1920 × 1080 says 1080 ×
+/// 1920: such a group is one number here ([`number_end`]), in Arabic-Indic
+/// digits too.
 struct Shown {
     text: String,
     /// Per UTF-16 unit of `text`, then one past the end: the byte offset
@@ -1290,8 +1298,11 @@ impl Shown {
             // the paragraph is). In or after Latin text they stay Latin:
             // "MX250", "Windows 11".
             let native = digits == Digits::ArabicIndic && letter != Context::Ltr;
-            if !native && (context != Context::Ltr || letter != Context::Ltr) {
-                if let Some(end) = number_end(&chars, i, context == Context::Rtl) {
+            if native || context != Context::Ltr || letter != Context::Ltr {
+                // Arabic-Indic digits need nothing around a number alone.
+                let end = number_end(&chars, i, context == Context::Rtl && !native)
+                    .filter(|&end| !native || (i..end).any(|k| joint(&chars, k).is_some()));
+                if let Some(end) = end {
                     let after = chars.get(end).map_or(given.len(), |&(b, _)| b);
                     // After an LRM the number is left to right already:
                     // the embedding alone, no marks.
@@ -1300,8 +1311,21 @@ impl Shown {
                         shown.control(RLM, at);
                     }
                     shown.control(LRE, at);
-                    for &(b, d) in &chars[i..end] {
-                        shown.char(b, d);
+                    // Between Arabic-Indic digits what joins them would
+                    // still turn them round: it is made left to right.
+                    let mut joined = None;
+                    for (k, &(b, d)) in chars.iter().enumerate().take(end).skip(i) {
+                        if native && joined.is_none() {
+                            joined = joint(&chars, k);
+                            if joined.is_some() {
+                                shown.control(LRM, b);
+                            }
+                        }
+                        if joined == Some(k) {
+                            shown.control(LRM, b);
+                            joined = None;
+                        }
+                        shown.char(b, if native { indic(d) } else { d });
                     }
                     shown.control(PDF, after);
                     // A letter right after the number joins it as it is
@@ -1364,10 +1388,34 @@ impl Shown {
     }
 }
 
+/// Where what joins the number before `chars[k]` to one after it ends: the
+/// "×" of a size or the "/" of a part of a whole, close to both or with a
+/// space at either side, and the dash of a range, close to both (with
+/// spaces it parts two sayings).
+fn joint(chars: &[(usize, char)], k: usize) -> Option<usize> {
+    let at = |k: usize| chars.get(k).map(|&(_, c)| c);
+    let digit = |k: usize| at(k).is_some_and(|c| c.is_ascii_digit());
+    let space = |k: usize| matches!(at(k), Some(' ' | '\u{A0}' | '\u{202F}'));
+    if k == 0 || !digit(k - 1) {
+        return None;
+    }
+    let (sign, end) = if space(k) && space(k + 2) {
+        (k + 1, k + 3)
+    } else {
+        (k, k + 1)
+    };
+    let joins = match at(sign)? {
+        '×' | '/' => true,
+        '-' | '\u{2010}'..='\u{2014}' | '\u{2212}' => sign == k,
+        _ => false,
+    };
+    (joins && digit(end)).then_some(end)
+}
+
 /// Where the number starting at `chars[start]` ends (exclusive), if one
-/// starts there: digits, with single separators between them, and when
-/// `european`, terminators such as `%` at either end (Unicode bidi rules
-/// W4 and W5).
+/// starts there: digits, with single separators between them, more of them
+/// that it is one saying with ([`joint`]), and when `european`, terminators
+/// such as `%` at either end (Unicode bidi rules W4 and W5).
 fn number_end(chars: &[(usize, char)], start: usize, european: bool) -> Option<usize> {
     let n = chars.len();
     let digit = |k: usize| k < n && chars[k].1.is_ascii_digit();
@@ -1387,6 +1435,8 @@ fn number_end(chars: &[(usize, char)], start: usize, european: bool) -> Option<u
         }
         if k < n && is_separator(chars[k].1, european) && digit(k + 1) {
             k += 1;
+        } else if let Some(next) = joint(chars, k) {
+            k = next;
         } else {
             break;
         }
@@ -2075,11 +2125,10 @@ mod tests {
             .collect()
     }
 
-    const MIXED: [&str; 29] = [
+    const MIXED: [&str; 28] = [
         "نسخة 25%",
         "25% VANTA",
         "VANTA 25%",
-        "من 1-2 إلى 3",
         "1-2",
         "(25)",
         "[نسخة 2]",
@@ -2157,6 +2206,65 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn numbers_that_belong_together_read_from_the_left_in_every_direction() {
+        let text = Text::new().unwrap();
+        // What the line says, and the group in it.
+        let lines = [
+            ("1920 × 1080", "1920 × 1080"),
+            ("الحجم 1920 × 1080", "1920 × 1080"),
+            ("606×1080", "606×1080"),
+            ("المقاس 606×1080 بكسل", "606×1080"),
+            ("12 / 32 غيغابايت", "12 / 32"),
+            ("استُخدم 12.4 / 31.8 غيغابايت", "12.4 / 31.8"),
+            ("1–50 من 200", "1–50"),
+            ("الصفحات 1–50 من 200", "1–50"),
+            ("من 1-2 إلى 3", "1-2"),
+            ("الرقم 050-123-4567 هنا", "050-123-4567"),
+            ("الإصدار 0.3.1", "0.3.1"),
+            ("البنية 26300.10253.1000", "26300.10253.1000"),
+            ("الساعة 10:30:05 صباحاً", "10:30:05"),
+            ("1:02 / 3:45", "1:02 / 3:45"),
+            ("\u{200E}1920 × 1080\u{200E}", "1920 × 1080"),
+            ("الحجم \u{200E}1920 × 1080\u{200E}، الآن", "1920 × 1080"),
+            ("شاشة VANTA 1920 × 1080 جديدة", "1920 × 1080"),
+        ];
+        for direction in [Direction::Ltr, Direction::Rtl] {
+            for digits in [Digits::Latin, Digits::ArabicIndic] {
+                let para = Para::new(direction).digits(digits);
+                for (line, group) in lines {
+                    let laid = text.layout(line, Style::BODY, para, 600.0).unwrap();
+                    let from = line.find(group).unwrap();
+                    // Each character by the middle of its two edges.
+                    let middles: Vec<f32> = group
+                        .char_indices()
+                        .map(|(i, _)| {
+                            let edge = |after| laid.caret(from + i, after).x;
+                            f32::midpoint(edge(false), edge(true))
+                        })
+                        .collect();
+                    assert!(
+                        middles.windows(2).all(|w| w[1] > w[0]),
+                        "{direction:?} {digits:?} {line:?}: {middles:?}"
+                    );
+                }
+            }
+        }
+        // Not one saying: each number keeps its own place in the line.
+        for line in ["النطاق 3: 120 هرتز", "الجزء 2 - 3 دقائق", "3، 5", "1 2"]
+        {
+            let para = Para::new(Direction::Rtl);
+            let laid = text.layout(line, Style::BODY, para, 600.0).unwrap();
+            let digits: Vec<usize> = line
+                .char_indices()
+                .filter(|(_, c)| c.is_ascii_digit())
+                .map(|(i, _)| i)
+                .collect();
+            let x = |i: usize| f32::midpoint(laid.caret(i, false).x, laid.caret(i, true).x);
+            assert!(x(digits[0]) > x(digits[1]), "{line:?}");
         }
     }
 

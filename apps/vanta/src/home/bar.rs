@@ -760,8 +760,8 @@ fn run(job: Job) {
         Job::IconsOut(poster, ids) => {
             // Given back meanwhile: they are not wanted out any more.
             if WANTED.load(Ordering::Relaxed) && !ENDING.load(Ordering::Relaxed) {
-                let out = taskbar::icons_out(&dir, &ids);
-                poster.post(move || super::bar_system::icons_out(out));
+                taskbar::icons_out(&dir, &ids);
+                poster.post(super::bar_system::icons_out);
             }
         }
         Job::IconsBack => {
@@ -863,7 +863,9 @@ fn told(taken: bool, asked: Option<u64>, at: Instant, pins: Pins) {
             });
             tasks.on_language(super::bar_system::language_changed);
             // Its minimise effect (`04` S1.9).
+            tasks.on_pressed(super::bar_flight::pressed);
             tasks.on_minimizing(super::bar_flight::minimizing);
+            tasks.on_moving(super::bar_flight::moving);
             tasks.on_moved(super::bar_flight::note);
             Some(tasks)
         }
@@ -981,6 +983,16 @@ pub fn system_theme() -> Theme {
     } else {
         Theme::Dark
     }
+}
+
+/// Which way the bars run: the saved one's answer while there are none.
+/// Not the language's, as the windows of VANTA itself ([`super::direction`]).
+pub fn direction() -> vanta_ui::layout::Direction {
+    let way = STATE.with(|s| {
+        let s = s.try_borrow().ok()?;
+        (!s.screens.is_empty()).then_some(s.layout.way)
+    });
+    way.unwrap_or_else(|| saved_layout().way).direction()
 }
 
 /// How the bar is laid out, as saved (Aesthetics → Taskbar).
@@ -1228,6 +1240,8 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
                 );
                 b.tree().append(page, glass);
                 let cx = Rc::clone(b.cx());
+                // Its words are VANTA's, and read as they do.
+                cx.set_reading(super::direction());
                 let apps = super::bar_apps::Apps::new(&cx, b.tree(), &window)?;
                 let layer = b.layer().clone();
                 let previews = super::bar_previews::Previews::new(&cx, &layer, b.tree(), &window)?;
@@ -1385,7 +1399,7 @@ fn make_screens(ui: &Rc<Ui>, places: &[Place]) -> windows::core::Result<Vec<Scre
             ui,
             &window,
             theme,
-            super::direction(),
+            layout.way.direction(),
             super::menu::words(),
             build,
             theme_accent(&pieces),
@@ -1546,7 +1560,7 @@ fn dress(
     plate.show_edge(ui, look.outline)?;
     plate.show_glass(ui, super::bar_parts::glass_shown(look) && !themed)?;
     plate.show_shadow(super::bar_parts::shadow_shown(look, island) || themed && !island)?;
-    let rtl = super::direction() == vanta_ui::layout::Direction::Rtl;
+    let rtl = direction() == vanta_ui::layout::Direction::Rtl;
     let layers = if themed {
         Vec::new()
     } else {
@@ -1642,7 +1656,7 @@ pub fn restyle() {
         let done = view
             .set_themed(theme_accent(&pieces))
             .and_then(|()| view.window().set_title(crate::i18n::tr("VANTA bar")))
-            .and_then(|()| view.restyle(theme, super::direction(), super::menu::words()))
+            .and_then(|()| view.restyle(theme, direction(), super::menu::words()))
             .and_then(|()| {
                 pieces.iter().try_for_each(|p| {
                     p.plate.set_theme(&ui, theme)?;

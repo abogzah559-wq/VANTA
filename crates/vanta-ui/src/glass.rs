@@ -143,6 +143,13 @@ pub struct Overrides {
     pub saturation: Option<f32>,
     /// The opacity of the edge's strongest stroke; the others follow.
     pub edge: Option<f32>,
+    /// Another material's edge in place of its own.
+    pub edge_of: Option<Edge>,
+    /// Another light on it than its own.
+    pub highlight: Option<Highlight>,
+    /// How much of it there is with no backdrop, 0–1, in place of
+    /// `FALLBACK_OPACITY`: for what has nothing to be read on it.
+    pub solid: Option<f32>,
     /// 0–1.
     pub noise: Option<f32>,
 }
@@ -188,6 +195,9 @@ impl Material {
                 tint_colour: None,
                 saturation: None,
                 edge: None,
+                edge_of: None,
+                highlight: None,
+                solid: None,
                 noise: None,
             },
         }
@@ -209,15 +219,17 @@ impl Material {
             blur: o.blur.unwrap_or(r.blur).clamp(blur_range.0, blur_range.1),
             tint: colour.with_alpha(strength.clamp(tint_range.0, tint_range.1)),
             saturation: o.saturation.unwrap_or(r.saturation).clamp(0.0, 2.0),
-            edge: o
-                .edge
-                .map_or(r.edge, |e| edge_at(r.edge, e.clamp(0.0, 1.0))),
-            highlight: r.highlight,
+            edge: {
+                let edge = o.edge_of.unwrap_or(r.edge);
+                o.edge.map_or(edge, |e| edge_at(edge, e.clamp(0.0, 1.0)))
+            },
+            highlight: o.highlight.unwrap_or(r.highlight),
             noise: o.noise.unwrap_or(r.noise).clamp(0.0, 1.0),
         })
     }
 
-    /// What a plate shows with no backdrop: the tint at 92 %. A tint that
+    /// What a plate shows with no backdrop: the tint at 92 %, or as solid
+    /// as [`Overrides::solid`] says. A tint that
     /// is light in the dark theme (Clear's and Liquid's white) is taken as
     /// it shows over the window's background, so the dark theme's light
     /// text stays readable on it. Solid shows `bg.overlay`.
@@ -230,7 +242,8 @@ impl Material {
                 } else {
                     p.tint
                 };
-                tint.with_alpha(FALLBACK_OPACITY)
+                let opacity = self.overrides.solid.unwrap_or(FALLBACK_OPACITY);
+                tint.with_alpha(opacity.clamp(0.0, 1.0))
             }
         }
     }

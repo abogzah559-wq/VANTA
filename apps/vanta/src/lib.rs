@@ -75,6 +75,7 @@ pub mod recycle;
 #[cfg(windows)]
 pub mod report;
 pub mod screen_results;
+pub mod screens;
 /// What the computer is doing, read once a second while something shows it.
 #[cfg(windows)]
 pub mod sensors;

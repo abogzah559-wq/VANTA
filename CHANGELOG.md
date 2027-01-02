@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.3.1](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.3.1)
+
+### New
+
+* Right-click an app on the VANTA bar for Properties and End task, as on
+  Windows' taskbar. End task also ends an app that does not answer.
+* Every page lists your screens the same way: Windows' own number, the name,
+  the size, and which one is the main screen.
+* Aesthetics > Direction: the bar follows Windows, or runs from the left or
+  from the right.
+* The app buttons' outline has its own opacity.
+
+### Fixed
+
+* A new install speaks Windows' language. Choosing a language in VANTA no
+  longer moves Start and the clock to the other side of the bar.
+* The bar's "Clear" material is clear: no tint, no shade, no edge, in every
+  layout.
+* Tray icons "Side by side" shows every one of them and no arrow, also the
+  icon of a program that runs as Windows itself.
+* A window no longer flashes when it is minimised.
+* An app's name no longer stays over its menu.
+* In Arabic, a part of a whole ("12 / 32 GB"), a range and a path read from
+  the left, as a size does.
+* Deleting a recording that is gone already is no error, and a notice says
+  when a file you open was moved or deleted.
+* The overview counts an app's memory as Task Manager does.
+* Tray icons come back within a second or so after Explorer starts again.
+* The input language stays on the bar after Windows asks for permission.
+* Game Mode and "shake to minimise" turned off and on again are no longer
+  listed as changed.
+* When the microphone does not start because of its effect, the page says so.
+
 ## [0.3.0](https://github.com/abogzah559-wq/VANTA/releases/tag/v0.3.0)
 
 ### New

@@ -217,6 +217,8 @@ pub struct Tweak {
     /// Reads the state of a tweak whose ops are commands, or whose value
     /// means on or off while it is missing too.
     pub check: Option<fn() -> Option<bool>>,
+    /// Whether Windows has it on by itself, while its values are missing.
+    pub by_itself: fn() -> bool,
     pub risk: Risk,
     /// The capability it needs to show (`None`: every supported Windows).
     pub needs: Option<crate::os::caps::Feature>,

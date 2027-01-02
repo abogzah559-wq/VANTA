@@ -64,6 +64,8 @@ pub mod bar_preview;
 #[cfg(windows)]
 pub mod bar_previews;
 #[cfg(windows)]
+mod bar_stand;
+#[cfg(windows)]
 pub mod bar_system;
 #[cfg(windows)]
 pub mod calibrate;
@@ -455,6 +457,8 @@ mod run {
         if let Err(e) = settled {
             crate::log::error("start with Windows", &e);
         }
+        // Screens an older version named by their place in a list.
+        crate::screens::adopt_saved();
         App::start(super::content(), RELEASE_AFTER)?;
         super::overview::provide(
             super::overview::Slot::Bar,
@@ -686,6 +690,9 @@ mod run {
                     super::clock_free::look_changed();
                     // The Desktop page shows the screens there are.
                     super::desktop::screens_changed();
+                    // A screen a setting names by an old name is there now.
+                    crate::screens::adopt_saved();
+                    super::overlay_page::screens_changed();
                     // A border in Windows' accent follows it.
                     crate::window_look::start();
                     // The screens may have changed: the plate goes where

@@ -40,10 +40,11 @@ use windows::{
                 CopyIcon, CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyIcon,
                 DestroyWindow, GetForegroundWindow, IsIconic, KillTimer, PostMessageW,
                 RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SetTimer,
-                EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-                EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
-                HICON, OBJID_WINDOW, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_TIMER,
-                WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+                EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_CAPTURESTART,
+                EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+                EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, HICON, OBJID_WINDOW,
+                WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_TIMER, WNDCLASSW,
+                WS_EX_TOOLWINDOW, WS_POPUP,
             },
         },
     },
@@ -248,9 +249,11 @@ struct Shared {
     /// Called when the keyboard's input language changes.
     on_language: RefCell<Option<Rc<dyn Fn()>>>,
     /// Called at once when a window starts minimising, and when the user
-    /// has moved or sized one.
+    /// begins to move or size one and has done so.
     on_minimizing: OnWindow,
+    on_moving: OnWindow,
     on_moved: OnWindow,
+    on_pressed: OnWindow,
     syncing: Cell<bool>,
     /// A read was asked for while one was going on.
     again: Cell<bool>,
@@ -307,7 +310,8 @@ impl Watcher {
             hook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
             hook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
             hook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
-            hook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
+            hook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND),
+            hook(EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTURESTART),
         ];
         if hooks.iter().any(|h| h.is_invalid()) {
             crate::log("tasks: an event of the windows is not heard");
@@ -348,6 +352,18 @@ impl Watcher {
     /// model is read again (the bar's minimise effect, `04` S1.9).
     pub fn on_minimizing(&self, f: impl Fn(isize) + 'static) {
         SHARED.with(|s| *s.on_minimizing.borrow_mut() = Some(Rc::new(f)));
+    }
+
+    /// Calls `f` with the window (or the part of one) in which a mouse
+    /// button has just gone down: most take the mouse then, so as to hear
+    /// of the button coming up (the bar's minimise effect, `04` S1.9).
+    pub fn on_pressed(&self, f: impl Fn(isize) + 'static) {
+        SHARED.with(|s| *s.on_pressed.borrow_mut() = Some(Rc::new(f)));
+    }
+
+    /// Calls `f` with a window the user begins to move or size.
+    pub fn on_moving(&self, f: impl Fn(isize) + 'static) {
+        SHARED.with(|s| *s.on_moving.borrow_mut() = Some(Rc::new(f)));
     }
 
     /// Calls `f` with a window the user has just moved or sized.
@@ -417,7 +433,9 @@ impl Drop for Watcher {
             s.on_change.take();
             s.on_language.take();
             s.on_minimizing.take();
+            s.on_moving.take();
             s.on_moved.take();
+            s.on_pressed.take();
             s.reads.set(0);
         });
     }
@@ -683,6 +701,16 @@ fn told(event: u32, hwnd: isize) {
     if event == EVENT_SYSTEM_FOREGROUND {
         acknowledge(hwnd);
         came_forward(hwnd);
+    } else if event == EVENT_SYSTEM_CAPTURESTART {
+        let pressed = SHARED.with(|s| s.on_pressed.borrow().clone());
+        if let Some(f) = pressed {
+            f(hwnd);
+        }
+    } else if event == EVENT_SYSTEM_MOVESIZESTART {
+        let moving = SHARED.with(|s| s.on_moving.borrow().clone());
+        if let Some(f) = moving {
+            f(hwnd);
+        }
     } else if event == EVENT_SYSTEM_MOVESIZEEND {
         let moved = SHARED.with(|s| s.on_moved.borrow().clone());
         if let Some(f) = moved {

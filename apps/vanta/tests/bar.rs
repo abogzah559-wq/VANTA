@@ -13,6 +13,8 @@
 
 #[path = "../../../crates/vanta-ui/tests/common/mod.rs"]
 mod common;
+#[path = "support/frames.rs"]
+mod frames;
 #[path = "support/samples.rs"]
 mod samples;
 
@@ -187,6 +189,13 @@ fn scratch(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// VANTA in `language`, on a Windows in it: the bar runs as Windows' own
+/// taskbar does there.
+fn speak(language: &str) {
+    vanta::i18n::set_language(language);
+    vanta::i18n::pretend_windows_reads(Some(language == "ar"));
+}
+
 /// The bar's data folder: one for the whole program, as the guard's link
 /// keeps the first it is given.
 fn data() -> PathBuf {
@@ -200,7 +209,9 @@ fn data() -> PathBuf {
     let mut s = vanta_core::settings::load_settings(&dir);
     let themes = vanta_core::theme::Themes::default();
     let clock = vanta_core::clock::Clock::default();
-    if s.clock != clock || s.themes != themes || !s.bar_tray_arrow {
+    let runs_as_windows = s.bar_direction == "windows";
+    if s.clock != clock || s.themes != themes || !s.bar_tray_arrow || !runs_as_windows {
+        s.bar_direction = "windows".to_owned();
         s.clock = clock;
         s.themes = themes;
         s.bar_tray_arrow = true;
@@ -212,6 +223,7 @@ fn data() -> PathBuf {
 /// `vanta-guard.exe` beside this test program, where the app looks for it:
 /// copied from where the workspace builds it.
 fn guard_beside() {
+    lift_foreground_lock();
     let exe = std::env::current_exe().unwrap();
     let built = exe
         .parent()
@@ -230,6 +242,53 @@ fn guard_beside() {
     }
 }
 
+/// What this session's foreground lock was, until a test ends ([`Back`]).
+static FOREGROUND_LOCK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// Windows gives the foreground to a click a person makes; to what a test
+/// sends only while the session's lock on it is over, which another program
+/// may have made endless. None while the test runs.
+fn lift_foreground_lock() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETFOREGROUNDLOCKTIMEOUT, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    FOREGROUND_LOCK.get_or_init(|| {
+        let mut was = 0u32;
+        // SAFETY: the number asked for, in one of ours.
+        let read = unsafe {
+            SystemParametersInfoW(
+                SPI_GETFOREGROUNDLOCKTIMEOUT,
+                0,
+                Some((&raw mut was).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
+        lock_foreground(0);
+        // None: a test that was ended left it so. Windows' own is 200 s.
+        if read.is_err() || was == 0 {
+            200_000
+        } else {
+            was
+        }
+    });
+}
+
+fn lock_foreground(ms: u32) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_SETFOREGROUNDLOCKTIMEOUT, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    // SAFETY: this session's only, not saved; the number goes as the
+    // pointer itself.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_SETFOREGROUNDLOCKTIMEOUT,
+            0,
+            Some(ms as usize as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+}
+
 /// What the ledger in `dir` holds for the bar.
 fn recorded(dir: &Path) -> bool {
     let _ledger = vanta_core::ledger::lock();
@@ -245,6 +304,9 @@ impl Drop for Back {
             bar::end();
         }
         taskbar::give_back(&self.0);
+        if let Some(&was) = FOREGROUND_LOCK.get() {
+            lock_foreground(was);
+        }
     }
 }
 
@@ -289,7 +351,7 @@ fn on_and_off(times: usize) -> Option<Measured> {
         r.bottom - r.top
     });
     let band = taskband();
-    vanta::i18n::set_language("en");
+    speak("en");
     let before = private_bytes();
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
@@ -633,7 +695,7 @@ fn the_switch_on_the_aesthetics_page_turns_the_bar_on_and_follows_it() {
         return;
     }
     let user = auto_hide();
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(vanta::home::content(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     app.set_settings_position(common::offscreen());
@@ -708,7 +770,7 @@ fn vanta_s_own_window_has_its_button_on_the_bar() {
         eprintln!("no Windows taskbar here: nothing to take over");
         return;
     }
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(vanta::home::content(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     app.set_bar(true).unwrap();
@@ -793,7 +855,7 @@ fn an_app_opened_later_is_seen_on_the_bar() {
         eprintln!("no Windows taskbar here: nothing to take over");
         return;
     }
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     app.set_bar(true).unwrap();
@@ -900,7 +962,7 @@ fn write_page(ui: &std::rc::Rc<vanta_ui::ui::Ui>, look: (bool, &str), dir: &str,
     use vanta_ui::tokens::Theme;
     use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETFOCUS};
     let (arabic, name) = look;
-    vanta::i18n::set_language(if arabic { "ar" } else { "en" });
+    speak(if arabic { "ar" } else { "en" });
     let theme = if name.ends_with("light") {
         Theme::Light
     } else {
@@ -1040,7 +1102,7 @@ fn bar_shots() {
         write_page(&ui, (arabic, look), &out, "off");
     }
     drop(ui);
-    vanta::i18n::set_language("en");
+    speak("en");
     app.quit();
     app.end();
     assert_eq!(auto_hide(), user);
@@ -1357,7 +1419,7 @@ fn the_bar_s_apps_do_what_windows_11_s_taskbar_does() {
     let pins_file = dir.join("bar-pins.json");
     // VANTA's own pins: System Information alone.
     order::save(&pins_file, &[MSINFO.to_owned()]).unwrap();
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     let on = |app: &std::rc::Rc<App>| {
@@ -1395,6 +1457,15 @@ fn the_bar_s_apps_do_what_windows_11_s_taskbar_does() {
     );
     let name = app_of(&w, MSINFO).unwrap().name;
     assert_eq!(named(), Some((MSINFO.to_owned(), name)));
+    // Its menu opens: the name does not stay over it.
+    context_at(&w, middle_of(&w, MSINFO));
+    let menu = || vanta::home::bar_menu::current().filter(|m| m.is_open());
+    assert!(turn_for(&app, Duration::from_secs(3), || menu().is_some()).is_some());
+    assert!(turn_for(&app, Duration::from_secs(1), || named().is_none()).is_some());
+    rest(&app, 1000);
+    assert_eq!(named(), None, "its name over its menu");
+    menu().unwrap().close().unwrap();
+    rest(&app, 400);
     pointer.away();
     assert!(turn_for(&app, Duration::from_secs(3), || named().is_none()).is_some());
     drop(pointer);
@@ -1854,7 +1925,7 @@ fn every_icon_on_the_bar_is_its_app_s_own_and_a_look_stays_while_it_is_open() {
     shortcut_with_look(&dir.join("pins").join("Character Map.lnk"), CHARMAP, &look);
     let pins_file = dir.join("bar-pins.json");
     order::save(&pins_file, &[MSINFO.to_owned()]).unwrap();
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     app.set_bar(true).unwrap();
@@ -2026,7 +2097,7 @@ fn bar_apps_shots() {
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         app.set_bar(true).unwrap();
         assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
             && bar::screens() == screens()));
@@ -2040,8 +2111,9 @@ fn bar_apps_shots() {
         assert!(turn_until(&app, Duration::from_secs(10), || apps_of(&w)
             .iter()
             .all(|s| s.icon)));
+        // Its two windows would show over it after a plain click.
         if !app_of(&w, CHARMAP).is_some_and(|s| s.front) {
-            click_at(&w, middle_of(&w, CHARMAP), 0);
+            click_at(&w, middle_of(&w, CHARMAP), MK_CONTROL);
         }
         assert!(turn_until(&app, Duration::from_secs(5), || app_of(
             &w, CHARMAP
@@ -2092,7 +2164,7 @@ fn bar_apps_shots() {
         assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
             && bar::screens() == 0));
     }
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -2187,7 +2259,7 @@ fn bar_icon_shots() {
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         app.set_bar(true).unwrap();
         assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
             && bar::screens() == screens()));
@@ -2211,7 +2283,7 @@ fn bar_icon_shots() {
         assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
             && bar::screens() == 0));
     }
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -2268,27 +2340,50 @@ struct Windowed {
 }
 
 impl Windowed {
-    /// `apps`: each one's name and how many windows it opens.
-    fn open(apps: &[(&str, usize)]) -> Self {
+    /// `apps`: each one's name and the fill of its one window, which is as
+    /// `how` says (the window program's third argument).
+    fn open_as(apps: &[(&str, &str)], how: &str) -> Self {
+        let mut all = Self {
+            children: Vec::new(),
+            ids: Vec::new(),
+        };
+        for &(name, fill) in apps {
+            let (exe, id) = Self::program(name);
+            let child = Command::new(&exe).args([name, fill, how]).spawn().unwrap();
+            all.children.push(child);
+            all.ids.push(id);
+        }
+        all
+    }
+
+    /// The window program as `<name>.exe`, and its app's id.
+    fn program(name: &str) -> (PathBuf, String) {
         let program = window_program();
         let dir = scratch("bar-previews");
         std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join(format!("{name}.exe"));
+        assert!(
+            listed_program(&exe).is_empty(),
+            "{} runs: end it first",
+            exe.display()
+        );
+        // An antivirus may still have the last test's in its hands.
+        let at = Instant::now();
+        while let Err(e) = std::fs::copy(&program, &exe) {
+            assert!(at.elapsed() < Duration::from_secs(10), "{e}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let id = vanta_shell::tracker::normalize_id(&exe.to_string_lossy());
+        (exe, id)
+    }
+
+    /// `apps`: each one's name and how many windows it opens.
+    fn open(apps: &[(&str, usize)]) -> Self {
         let mut children = Vec::new();
         let mut ids = Vec::new();
         for (i, &(name, windows)) in apps.iter().enumerate() {
-            let exe = dir.join(format!("{name}.exe"));
-            assert!(
-                listed_program(&exe).is_empty(),
-                "{} runs: end it first",
-                exe.display()
-            );
-            // An antivirus may still have the last test's in its hands.
-            let at = Instant::now();
-            while let Err(e) = std::fs::copy(&program, &exe) {
-                assert!(at.elapsed() < Duration::from_secs(10), "{e}");
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            ids.push(vanta_shell::tracker::normalize_id(&exe.to_string_lossy()));
+            let (exe, id) = Self::program(name);
+            ids.push(id);
             for n in 0..windows {
                 let fill = FILLS[(i + n) % FILLS.len()];
                 let child = Command::new(&exe)
@@ -2449,7 +2544,7 @@ fn an_app_s_windows_show_over_its_button_and_follow_the_pointer() {
     pointer.away();
     let pins_file = dir.join("bar-pins.json");
     vanta_shell::order::save(&pins_file, &[]).unwrap();
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     let w = bar_with(&app, &apps, &counts);
@@ -2658,9 +2753,9 @@ fn menu_key(menu: &vanta::home::bar_menu::AppMenu, vk: u16) {
 /// `04` S1.5 and `_dev/research/taskbar-parity.md` rows 7–9, 26 and 27: a
 /// right-click on an app opens its menu over its button, in its middle,
 /// its foot 13 DIP over the bar, the keys on its first item: the app's
-/// name, Pin to taskbar or Unpin from taskbar, and Close window or Close
-/// all windows. Escape closes it; its items pin and unpin the app and
-/// close its windows.
+/// name, Pin to taskbar or Unpin from taskbar, Properties, End task, and
+/// Close window or Close all windows. Escape closes it; its items pin and
+/// unpin the app and close its windows.
 #[test]
 fn an_app_s_menu_opens_over_its_button() {
     use vanta::home::bar_menu::{self, ABOVE_BAR};
@@ -2681,7 +2776,7 @@ fn an_app_s_menu_opens_over_its_button() {
     pointer.away();
     let pins_file = dir.join("bar-pins.json");
     vanta_shell::order::save(&pins_file, &[]).unwrap();
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     let w = bar_with(&app, &apps, &[2, 1]);
@@ -2707,10 +2802,15 @@ fn an_app_s_menu_opens_over_its_button() {
     // 26: over the button, in its middle, its foot 13 DIP over the bar.
     let m = open(&a);
     let items = labels(&m);
-    assert!(items.len() >= 3, "{items:?}");
+    assert!(items.len() >= 5, "{items:?}");
     assert_eq!(
-        items[items.len() - 2..],
-        ["Pin to taskbar", "Close all windows"],
+        items[items.len() - 4..],
+        [
+            "Pin to taskbar",
+            "Properties",
+            "End task",
+            "Close all windows"
+        ],
         "{items:?}"
     );
     let menu = m.menu().unwrap();
@@ -2741,7 +2841,9 @@ fn an_app_s_menu_opens_over_its_button() {
     // 7, 8: Pin to taskbar pins the app; its menu then unpins it.
     let m = open(&a);
     menu_key(&m, VK_END.0);
-    menu_key(&m, 0x26); // up: Pin to taskbar
+    for _ in 0..3 {
+        menu_key(&m, 0x26); // up: Pin to taskbar
+    }
     menu_key(&m, VK_RETURN.0);
     assert!(closed(&m));
     assert!(
@@ -2752,9 +2854,11 @@ fn an_app_s_menu_opens_over_its_button() {
     );
     let m = open(&a);
     let items = labels(&m);
-    assert_eq!(items[items.len() - 2], "Unpin from taskbar", "{items:?}");
+    assert_eq!(items[items.len() - 4], "Unpin from taskbar", "{items:?}");
     menu_key(&m, VK_END.0);
-    menu_key(&m, 0x26);
+    for _ in 0..3 {
+        menu_key(&m, 0x26);
+    }
     menu_key(&m, VK_RETURN.0);
     assert!(closed(&m));
     assert!(
@@ -2809,6 +2913,62 @@ fn an_app_s_menu_opens_over_its_button() {
     let _ = std::fs::remove_file(&pins_file);
 }
 
+/// End task in an app's menu ends the app at once: one that answers, and one
+/// that does not, for which Windows shows a window of its own in its place.
+/// The app beside it goes on. File Explorer's menu has no End task: its
+/// program is the desktop.
+#[test]
+fn end_task_ends_an_app_that_does_not_answer() {
+    use vanta::home::bar_menu;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_END, VK_RETURN, VK_UP};
+    use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, PostMessageW, WM_APP};
+    speak("en");
+    let apps = [
+        ("Ends answering", "2F6FDE"),
+        ("Ends hanging", "D8452B"),
+        ("Ends beside", "3FA34D"),
+    ];
+    with_the_bar(&apps, |app, apps| {
+        let bar = primary_bar();
+        let hung = windows_of(&apps.ids[1])[0];
+        // SAFETY: the test window's own message.
+        unsafe { PostMessageW(Some(HWND(hung as *mut _)), WM_APP + 2, WPARAM(0), LPARAM(0)) }
+            .unwrap();
+        // Windows puts its own window in its place after five seconds, once
+        // it is asked for something.
+        rest(app, 7000);
+        for id in &apps.ids[..2] {
+            context_at(&bar, middle_of(&bar, id));
+            assert!(
+                turn_until(app, Duration::from_secs(2), || bar_menu::current()
+                    .is_some_and(|m| m.is_open())),
+                "no menu for {id}"
+            );
+            rest(app, 400);
+            let m = bar_menu::current().unwrap();
+            let menu = m.menu().unwrap();
+            assert_eq!(menu.label(menu.len() - 2), "End task");
+            for key in [VK_END, VK_UP, VK_RETURN] {
+                menu_key(&m, key.0);
+            }
+            assert!(
+                turn_until(app, Duration::from_secs(5), || listed(id).is_empty()
+                    && !vanta_shell::tracker::is_running(id)),
+                "{id} still runs"
+            );
+            rest(app, 300);
+        }
+        let beside = &apps.ids[2];
+        assert!(vanta_shell::tracker::is_running(beside));
+        assert_eq!(windows_of(beside).len(), 1);
+        // SAFETY: a plain query.
+        let desktop = unsafe { GetShellWindow() }.0 as isize;
+        assert!(!vanta_shell::ending::can_end(&[desktop]));
+        Vec::new()
+    });
+}
+
 /// While a screen reader listens, a window that goes lets Windows tell VANTA
 /// of other apps' windows before it is gone: the bar holds nothing of its own
 /// then. Turned off, given back and at VANTA's end, each with an app's menu
@@ -2835,7 +2995,7 @@ fn windows_may_tell_of_other_windows_while_the_bar_goes() {
     pointer.away();
     let pins_file = dir.join("bar-pins.json");
     vanta_shell::order::save(&pins_file, &[]).unwrap();
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     // What the bar does when Windows tells it that another window came in
@@ -2969,7 +3129,7 @@ fn apps_without_room_go_behind_a_button() {
         assert!(frames[0].x >= -0.01 && last.x + last.w <= w.size().0 + 0.01);
     };
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         App::start(no_options(), Duration::from_millis(200)).unwrap();
         let app = App::running().unwrap();
         // Far too many: as many as there is room for, and the others
@@ -3141,7 +3301,7 @@ fn apps_without_room_go_behind_a_button() {
         app.quit();
         app.end();
     }
-    vanta::i18n::set_language("en");
+    speak("en");
     drop(pointer);
     drop(back);
     assert!(!ghosted());
@@ -3199,7 +3359,7 @@ fn bar_previews_shots() {
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         app.set_bar(true).unwrap();
         assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
             && bar::screens() == screens()));
@@ -3297,7 +3457,7 @@ fn bar_previews_shots() {
         assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
             && bar::screens() == 0));
     }
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -3349,7 +3509,7 @@ fn hovering_across_ten_apps_keeps_the_frames() {
     pointer.away();
     let pins_file = dir.join("bar-pins.json");
     vanta_shell::order::save(&pins_file, &[]).unwrap();
-    vanta::i18n::set_language("en");
+    speak("en");
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     let w = bar_with(&app, &apps, &[1; 10]);
@@ -3499,7 +3659,7 @@ fn bar_system_shots() {
     // SAFETY: a plain read of the pointer, put back below.
     unsafe { GetCursorPos(&mut was).unwrap() };
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         app.set_bar(true).unwrap();
         assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
             && bar::screens() == screens()));
@@ -3554,7 +3714,7 @@ fn bar_system_shots() {
     }
     // SAFETY: the pointer back where it was.
     unsafe { SetCursorPos(was.x, was.y).unwrap() };
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -3586,7 +3746,7 @@ fn bar_system_page_shots() {
     for look in LOOKS {
         write_page(&ui, look, &out, "page");
     }
-    vanta::i18n::set_language("en");
+    speak("en");
 }
 
 // ------------------------------------------------------ the layouts (S1.7)
@@ -3701,7 +3861,7 @@ fn each_layout_places_the_bar_and_its_elements() {
         ("windows", false, true),
     ];
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         let rtl = lang == "ar";
         for (preset, floating, top) in layouts {
             let what = format!("{lang} {preset} floating {floating} top {top}");
@@ -3877,7 +4037,7 @@ fn each_layout_places_the_bar_and_its_elements() {
     app.set_bar(false).unwrap();
     assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
         && bar::screens() == 0));
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -3913,7 +4073,7 @@ fn in_the_edit_mode_an_element_is_dragged_to_another_zone() {
     let app = App::running().unwrap();
     let saved = || vanta_core::settings::load_settings(&dir).bar_zones;
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         let rtl = lang == "ar";
         set_layout(&dir, "custom", false, false);
         app.set_bar(true).unwrap();
@@ -4001,7 +4161,7 @@ fn in_the_edit_mode_an_element_is_dragged_to_another_zone() {
             && bar::screens() == 0));
     }
     set_layout(&dir, "windows", false, false);
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -4037,7 +4197,7 @@ fn at_the_top_an_app_s_windows_and_menu_open_under_the_bar() {
     pointer.away();
     let pins_file = dir.join("bar-pins.json");
     vanta_shell::order::save(&pins_file, &[]).unwrap();
-    vanta::i18n::set_language("en");
+    speak("en");
     set_layout(&dir, "windows", false, true);
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
@@ -4194,7 +4354,7 @@ fn bar_layout_shots() {
     let attempt = std::env::var_os("VANTA_ATTEMPT").is_some();
     let layouts: &[(&str, bool, bool)] = if attempt { &[] } else { &layouts };
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         for &(preset, floating, top) in layouts {
             set_layout(&dir, preset, floating, top);
             if bar::on() {
@@ -4295,7 +4455,7 @@ fn bar_layout_shots() {
             && bar::screens() == 0));
     }
     set_layout(&dir, "windows", false, false);
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -4500,12 +4660,34 @@ fn looks_to_show() -> Vec<(String, vanta_core::bar_look::BarLook, bool)> {
     out
 }
 
-/// A picture of bright (or dark) stripes, colours and fine lines in a window
-/// under the bar while it lives: what shows through a bar is told by it.
+/// What lies under a bar while the tests look at it.
+#[derive(Clone, Copy, Debug)]
+enum Under {
+    /// Bright stripes, colours and fine lines.
+    Bright,
+    /// The same, dark.
+    Dark,
+    /// One grey.
+    Plain(u8),
+}
+
+impl Under {
+    /// The colour a bar over it takes its words' colour from.
+    fn middle(self) -> [u8; 3] {
+        match self {
+            Under::Bright => [235; 3],
+            Under::Dark => [36; 3],
+            Under::Plain(v) => [v; 3],
+        }
+    }
+}
+
+/// A picture of `Under` in a window under the bar while it lives: what shows
+/// through a bar is told by it.
 struct Ground(windows::Win32::Foundation::HWND);
 
 impl Ground {
-    fn lay(dir: &Path, strip: RECT, bright: bool) -> Self {
+    fn lay(dir: &Path, strip: RECT, under: Under) -> Self {
         use windows::core::HSTRING;
         use windows::Win32::Foundation::{LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -4514,9 +4696,13 @@ impl Ground {
             WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
         };
         let (w, h) = (strip.right - strip.left, strip.bottom - strip.top);
-        let file = dir.join(if bright { "bright.bmp" } else { "dark.bmp" });
+        let file = dir.join("under.bmp");
         image::RgbImage::from_fn(w as u32, h as u32, |x, y| {
-            let (low, high) = if bright { (205, 250) } else { (12, 60) };
+            let (low, high) = match under {
+                Under::Bright => (205, 250),
+                Under::Dark => (12, 60),
+                Under::Plain(v) => (v, v),
+            };
             let line = (x / 3 + y / 3) % 8 == 0;
             let band = (x / 60) % 4;
             let v = |on: bool| if on != line { high } else { low };
@@ -4574,14 +4760,129 @@ impl Drop for Ground {
     }
 }
 
-/// What each material lets through, on a bright and on a dark picture, at
-/// the bar's whole width and in the middle (`<ground>-<layout>-<material>`).
+/// A Clear bar paints nothing of its own, in one piece or in groups: over a
+/// black, a white and a busy picture it shows as one of no material does. A
+/// colour chosen for it is there. The same for the apps' plates.
+#[test]
+fn a_clear_bar_paints_nothing_of_its_own() {
+    use vanta_core::bar_look::{Back as On, BarLook, Glass, Plate};
+    use windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN;
+    let _only = common::exclusive();
+    // SAFETY: this thread's own awareness, for physical pixels.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let dir = data();
+    guard_beside();
+    let back = Back(dir.clone());
+    taskbar::give_back(&dir);
+    let taskbar = rect_of(shell().expect("a Windows taskbar"));
+    let pointer = Pointer::keep();
+    pointer.away();
+    // SAFETY: a plain query.
+    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let strip = RECT {
+        left: 0,
+        right: sw,
+        ..taskbar
+    };
+    App::start(no_options(), Duration::from_millis(200)).unwrap();
+    let app = App::running().unwrap();
+    let shown = |look: &BarLook| {
+        set_look(&dir, look);
+        if bar::on() {
+            bar::relayout();
+            bar::relook();
+        } else {
+            app.set_bar(true).unwrap();
+        }
+        assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
+            && main_bar().is_some_and(|w| frame_of(&w, "Status").is_some())
+            && !vanta::home::bar_apps::loading()));
+        settle(&app);
+        rest(&app, 300);
+        grab(strip)
+    };
+    let (w, h) = (strip.right - strip.left, strip.bottom - strip.top);
+    let apart = |a: &common::Image, b: &common::Image| {
+        (0..w * h)
+            .filter(|i| {
+                let (a, b) = (a.rgb(i % w, i / w), b.rgb(i % w, i / w));
+                a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > 2)
+            })
+            .count()
+    };
+    let none = BarLook {
+        back: On::None,
+        ..BarLook::default()
+    };
+    let clear = BarLook {
+        back: On::Glass(Glass::Clear),
+        ..BarLook::default()
+    };
+    let plates = |glass: Option<Glass>| BarLook {
+        plate: if glass.is_some() {
+            Plate::Square
+        } else {
+            Plate::None
+        },
+        plate_glass: glass.unwrap_or_default(),
+        plate_border: 0,
+        plate_opacity: if glass == Some(Glass::Clear) { 0 } else { 30 },
+        highlight: false,
+        ..none.clone()
+    };
+    let tinted = BarLook {
+        back_tint: Some([255, 122, 168]),
+        ..clear.clone()
+    };
+    for ground in [Under::Plain(0), Under::Plain(255), Under::Bright] {
+        vanta::home::bar_ground::use_fake(Some(ground.middle()));
+        let laid = Ground::lay(&dir, strip, ground);
+        for layout in ["windows", "split"] {
+            set_layout(&dir, layout, false, false);
+            let same = |a: &BarLook, b: &BarLook| {
+                // The clock's figures may stand a part of a pixel off (some
+                // 700 of their edges'); once more when it went on.
+                (0..2).any(|_| {
+                    let (a, b) = (shown(a), shown(b));
+                    let apart = apart(&a, &b);
+                    if let Ok(out) = std::env::var("VANTA_SHOTS") {
+                        std::fs::write(format!("{out}/{layout}-a.bmp"), a.bmp()).unwrap();
+                        std::fs::write(format!("{out}/{layout}-b.bmp"), b.bmp()).unwrap();
+                    }
+                    eprintln!("{layout} over {ground:?}: {apart} pixels apart");
+                    apart < 1500
+                })
+            };
+            assert!(same(&none, &clear), "the bar, {layout} over {ground:?}");
+            assert!(
+                same(&plates(None), &plates(Some(Glass::Clear))),
+                "its plates, {layout} over {ground:?}"
+            );
+            let pink = apart(&shown(&clear), &shown(&tinted));
+            assert!(pink > 2000, "{pink} pixels of the tint, {layout}");
+        }
+        drop(laid);
+    }
+    vanta::home::bar_ground::use_fake(None);
+    set_look(&dir, &BarLook::default());
+    set_layout(&dir, "windows", false, false);
+    app.set_bar(false).unwrap();
+    assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
+        && bar::screens() == 0));
+    app.quit();
+    app.end();
+    drop(back);
+}
+
+/// What each material lets through, on a bright, a dark, a black and a white
+/// picture, at the bar's whole width, in the middle and in groups
+/// (`<ground>-<layout>-<material>`).
 /// `VANTA_SHOTS=<folder> cargo test -p vanta --test bar bar_material_shots
 /// -- --ignored`.
 #[test]
 #[ignore = "takes the taskbar and writes pictures; run by hand"]
 fn bar_material_shots() {
-    use vanta_core::bar_look::{Back as Under, Glass};
+    use vanta_core::bar_look::{Back as On, Glass};
     use windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN;
     let out = std::env::var("VANTA_SHOTS").expect("VANTA_SHOTS names a folder");
     std::fs::create_dir_all(&out).unwrap();
@@ -4606,24 +4907,30 @@ fn bar_material_shots() {
     };
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
-    vanta::i18n::set_language("ar");
+    speak("ar");
     let backs = [
-        ("none", Under::None, false),
-        ("none-outline", Under::None, true),
-        ("clear", Under::Glass(Glass::Clear), false),
-        ("frosted", Under::Glass(Glass::Frosted), false),
-        ("liquid", Under::Glass(Glass::Liquid), false),
-        ("smoked", Under::Glass(Glass::Smoked), false),
+        ("none", On::None, false),
+        ("none-outline", On::None, true),
+        ("clear", On::Glass(Glass::Clear), false),
+        ("clear-outline", On::Glass(Glass::Clear), true),
+        ("frosted", On::Glass(Glass::Frosted), false),
+        ("liquid", On::Glass(Glass::Liquid), false),
+        ("smoked", On::Glass(Glass::Smoked), false),
     ];
-    for bright in [true, false] {
-        let ground = if bright { [235; 3] } else { [36; 3] };
-        vanta::home::bar_ground::use_fake(Some(ground));
-        let laid = Ground::lay(&dir, strip, bright);
-        for layout in ["windows", "centred"] {
+    let grounds = [
+        ("bright", Under::Bright),
+        ("dark", Under::Dark),
+        ("black", Under::Plain(0)),
+        ("white", Under::Plain(255)),
+    ];
+    for (on, ground) in grounds {
+        vanta::home::bar_ground::use_fake(Some(ground.middle()));
+        let laid = Ground::lay(&dir, strip, ground);
+        for layout in ["windows", "centred", "split"] {
             set_layout(&dir, layout, layout == "centred", false);
-            for (name, under, outline) in backs {
+            for (name, back, outline) in backs {
                 let mut s = vanta_core::settings::load_settings(&dir);
-                s.bar_look.back = under;
+                s.bar_look.lay_on(back);
                 s.bar_look.outline = outline;
                 vanta_core::settings::persist_settings(&dir, &s).unwrap();
                 if bar::on() {
@@ -4635,7 +4942,6 @@ fn bar_material_shots() {
                 assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
                     && main_bar().is_some_and(|w| frame_of(&w, "Status").is_some())));
                 settle(&app);
-                let on = if bright { "bright" } else { "dark" };
                 write_screen(strip, &out, &format!("{on}-{layout}-{name}"));
             }
         }
@@ -4646,7 +4952,7 @@ fn bar_material_shots() {
     s.bar_look = Default::default();
     vanta_core::settings::persist_settings(&dir, &s).unwrap();
     set_layout(&dir, "windows", false, false);
-    vanta::i18n::set_language("en");
+    speak("en");
     app.set_bar(false).unwrap();
     assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
         && bar::screens() == 0));
@@ -4720,7 +5026,7 @@ fn bar_look_shots() {
     let attempt = std::env::var_os("VANTA_ATTEMPT").is_some();
     let langs: &[&str] = if attempt { &["en"] } else { &["en", "ar"] };
     for &lang in langs {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         set_look(&dir, &vanta_core::bar_look::BarLook::default());
         set_layout(&dir, "windows", false, false);
         app.set_bar(true).unwrap();
@@ -4767,7 +5073,7 @@ fn bar_look_shots() {
     }
     set_look(&dir, &vanta_core::bar_look::BarLook::default());
     set_layout(&dir, "windows", false, false);
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -4828,7 +5134,7 @@ fn bar_look_page_shots() {
     }
     let ui = vanta_ui::ui::Ui::new().unwrap();
     for (arabic, name) in LOOKS {
-        vanta::i18n::set_language(if arabic { "ar" } else { "en" });
+        speak(if arabic { "ar" } else { "en" });
         let theme = if name.ends_with("light") {
             Theme::Light
         } else {
@@ -4874,7 +5180,7 @@ fn bar_look_page_shots() {
     if names {
         set_look(&dir, &vanta_core::bar_look::BarLook::default());
     }
-    vanta::i18n::set_language("en");
+    speak("en");
 }
 
 /// S1.8's magnifying (`02` §12): the bar with the apps of
@@ -4966,7 +5272,7 @@ fn bar_magnify_shots() {
     let attempt = std::env::var_os("VANTA_ATTEMPT").is_some();
     let langs: &[&str] = if attempt { &["en"] } else { &["en", "ar"] };
     for &lang in langs {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         for (name, look) in &looks {
             set_look(
                 &dir,
@@ -5019,7 +5325,7 @@ fn bar_magnify_shots() {
         }
     }
     set_look(&dir, &vanta_core::bar_look::BarLook::default());
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -5837,7 +6143,7 @@ fn the_page_s_look_reaches_the_bar_and_its_preview_at_once() {
     pointer.away();
     set_layout(&dir, "windows", false, false);
     set_look(&dir, &BarLook::default());
-    vanta::i18n::set_language("en");
+    speak("en");
     let apps = Windowed::open(&[("look", 1)]);
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
@@ -6014,7 +6320,7 @@ fn a_page_s_select_takes_the_arrows_before_its_scroll() {
     let _only = common::exclusive();
     let dir = data();
     set_look(&dir, &BarLook::default());
-    vanta::i18n::set_language("en");
+    speak("en");
     let ui = vanta_ui::ui::Ui::new().unwrap();
     let s = SettingsWindow::new(
         &ui,
@@ -6109,7 +6415,7 @@ fn the_page_s_preview_hides_and_magnifies_as_the_bars_do() {
             ..BarLook::default()
         },
     );
-    vanta::i18n::set_language("en");
+    speak("en");
     let ui = vanta_ui::ui::Ui::new().unwrap();
     let s = SettingsWindow::new(
         &ui,
@@ -6444,6 +6750,690 @@ fn the_bar_s_apps_move_as_windows_11_s_taskbar_does() {
     drop(back);
 }
 
+/// The screen of `w` without its bars, screen pixels.
+fn room_of(w: &vanta_ui::Window) -> RECT {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` has its size set and lives for the call.
+    unsafe {
+        let screen = MonitorFromWindow(w.hwnd().unwrap(), MONITOR_DEFAULTTONEAREST);
+        assert!(GetMonitorInfoW(screen, &mut info).as_bool());
+    }
+    info.rcWork
+}
+
+/// A window of the test's in the way of a minimise.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum By {
+    /// Its own button: pressed, and let go of a moment later.
+    ItsButton,
+    /// Its button on the bar, the same.
+    TheBar,
+    /// A real click there, screen pixels (in a VM only).
+    AHand(i32, i32),
+}
+
+/// A picture the screen showed: when, ms from what was done, and how much of
+/// it is the window, 0 to 1.
+struct Seen {
+    at: f64,
+    share: f64,
+    frame: frames::Frame,
+}
+
+/// Minimises windows on the screen of a bar and brings them back, and looks
+/// at every picture that screen shows meanwhile.
+struct Pictures<'a> {
+    app: &'a App,
+    /// A processor draws this PC's screen: fewer pictures, later.
+    slow: bool,
+    bar: vanta_ui::Window,
+    hwnd: isize,
+    id: &'a str,
+    /// Black behind the window: what is not black is the window.
+    ground: isize,
+    /// The part of the window looked at.
+    part: RECT,
+}
+
+impl Pictures<'_> {
+    /// Between the button going down and coming up, ms: a real click's.
+    fn press_time(&self) -> u64 {
+        if self.slow {
+            400
+        } else {
+            90
+        }
+    }
+
+    /// What is not black in `part` and its colour, in each picture shown
+    /// from `before` on, until `ms` after `act`; the times are from `act`.
+    fn of(&self, before: impl FnOnce(), ms: u64, act: impl FnOnce()) -> Vec<Seen> {
+        let watch = frames::Frames::of(self.part);
+        before();
+        let start = frames::now_ms();
+        act();
+        rest(self.app, ms);
+        let seen = |p: [u8; 4]| p[..3].iter().map(|c| u32::from(*c)).sum::<u32>() > 40;
+        watch
+            .end()
+            .into_iter()
+            .map(|frame| Seen {
+                at: frame.at - start,
+                share: frame.share(seen),
+                frame,
+            })
+            .collect()
+    }
+
+    /// The first picture with more of the window than the one before it, or
+    /// less when it only `grows`; both are kept to look at.
+    fn first_bad(what: &str, seen: &[Seen], grows: bool) -> Option<String> {
+        let bad = |a: &Seen, b: &Seen| {
+            let by = if grows {
+                a.share - b.share
+            } else {
+                b.share - a.share
+            };
+            // Now and then Windows puts a picture together twice within one
+            // refresh of the screen, the second time for a moment earlier.
+            by > if b.at - a.at < 16.0 { 0.15 } else { 0.01 }
+        };
+        let pair = seen.windows(2).find(|s| bad(&s[0], &s[1]))?;
+        let (a, b) = (&pair[0], &pair[1]);
+        let dir = scratch("minimise-pictures");
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = what.replace([',', ' '], "-");
+        for s in [a, b] {
+            s.frame.write(&dir.join(format!("{name}-{:.0}.png", s.at)));
+        }
+        Some(format!(
+            "{what}: {:.1} % at {:.0} ms, then {:.1} % at {:.0} ms ({})",
+            a.share * 100.0,
+            a.at,
+            b.share * 100.0,
+            b.at,
+            dir.display()
+        ))
+    }
+
+    /// The button goes down on its minimise button, or on the bar's.
+    fn press(&self, by: By) {
+        use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_MOUSEMOVE};
+        match by {
+            By::TheBar => {
+                let at = middle_of(&self.bar, self.id);
+                mouse(&self.bar, WM_MOUSEMOVE, 0, at);
+                mouse(&self.bar, WM_LBUTTONDOWN, MK_LBUTTON, at);
+            }
+            By::ItsButton => self.press_its_button(),
+            By::AHand(x, y) => {
+                // It comes there as a hand does: some buttons hear of a
+                // press only once the pointer has moved over them.
+                for d in [60, 30, 12, 4, 1, 0] {
+                    Pointer::screen(x, y + d);
+                    rest(self.app, 40);
+                }
+                real_button(true);
+            }
+        }
+        rest(self.app, self.press_time());
+    }
+
+    fn let_go(&self, by: By) {
+        use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP;
+        match by {
+            By::TheBar => mouse(&self.bar, WM_LBUTTONUP, 0, middle_of(&self.bar, self.id)),
+            // What Windows does then: it reads the mouse itself to see the
+            // button come up, which nothing but a hand can do. Until the
+            // mouse moves the window hears of nothing else.
+            By::ItsButton => {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    GetCursorPos, ShowWindowAsync, SW_MINIMIZE,
+                };
+                let mut at = windows::Win32::Foundation::POINT::default();
+                // SAFETY: a window of the test's own app; a plain query.
+                unsafe {
+                    let _ = ShowWindowAsync(HWND(self.hwnd as *mut _), SW_MINIMIZE);
+                    GetCursorPos(&mut at).unwrap();
+                }
+                Pointer::screen(at.x + 1, at.y);
+            }
+            By::AHand(..) => real_button(false),
+        }
+    }
+
+    /// The mouse goes down on its own minimise button, the pointer there.
+    fn press_its_button(&self) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            PostMessageW, SendMessageW, HTMINBUTTON, WM_NCHITTEST, WM_NCLBUTTONDOWN,
+        };
+        let window = HWND(self.hwnd as *mut _);
+        let r = vanta_shell::tracker::visible_rect(self.hwnd).unwrap();
+        let pack = |x: i32, y: i32| LPARAM((((y & 0xFFFF) << 16) | (x & 0xFFFF)) as isize);
+        let y = r.top + 12;
+        // SAFETY: messages to a window of the test's own app.
+        unsafe {
+            let hit = |x: i32| SendMessageW(window, WM_NCHITTEST, None, Some(pack(x, y))).0 as u32;
+            let of: Vec<i32> = (r.right - 300..r.right)
+                .filter(|x| hit(*x) == HTMINBUTTON)
+                .collect();
+            let x = of[of.len() / 2];
+            Pointer::screen(x, y);
+            let hit = WPARAM(HTMINBUTTON as usize);
+            PostMessageW(Some(window), WM_NCLBUTTONDOWN, hit, pack(x, y)).unwrap();
+        }
+    }
+
+    fn fill(&self, bgr: usize) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+        let window = Some(HWND(self.hwnd as *mut _));
+        // SAFETY: the test window's own message.
+        unsafe { PostMessageW(window, WM_APP + 1, WPARAM(bgr), LPARAM(0)) }.unwrap();
+    }
+
+    /// Down into its button: what is wrong with any picture.
+    fn look_down(&self, what: &str, by: By) -> Vec<String> {
+        use vanta::home::bar_flight;
+        let app = self.app;
+        let mut wrong = Vec::new();
+        // The ground is next behind it: it comes forward when this goes.
+        for hwnd in [self.ground, self.hwnd] {
+            // Windows may say no while another has just come forward.
+            let comes = (0..6).any(|_| {
+                vanta_shell::launcher::activate(&[hwnd]);
+                turn_until(app, Duration::from_millis(700), || foreground() == hwnd)
+            });
+            assert!(comes, "{what}: {hwnd:x} does not come forward");
+        }
+        rest(app, 400);
+        if !bar_flight::calmed().contains(&self.hwnd) {
+            return vec![format!("{what}: the bar does not have it")];
+        }
+
+        let mut ready = false;
+        let press = || {
+            self.press(by);
+            ready = bar_flight::readied() == Some(self.hwnd);
+        };
+        let mut gone = f64::MAX;
+        let down = self.of(press, 700, || {
+            self.let_go(by);
+            let at = frames::now_ms();
+            if turn_until(app, Duration::from_secs(1), || iconic(self.hwnd)) {
+                gone = frames::now_ms() - at;
+            }
+        });
+        if !iconic(self.hwnd) {
+            return vec![format!("{what}: not minimised, ready {ready}")];
+        }
+        if !ready {
+            wrong.push(format!("{what}: not ready at the release"));
+        }
+        // (The stand-in may be a pixel narrower at the window's border.)
+        let held = down.iter().rfind(|f| f.at <= 0.0).map_or(1.0, |f| f.share);
+        let most = down.first().map_or(1.0, |f| f.share);
+        if held < most - 0.01 {
+            wrong.push(format!("{what}: {:.1} % of it pressed", held * 100.0));
+        }
+        let moves = down
+            .iter()
+            .find(|f| f.at > 0.0 && f.share < held - 0.002)
+            .map_or(f64::MAX, |f| f.at);
+        println!(
+            "{what}: gone after {gone:.0} ms, moves after {moves:.0} ms: {}",
+            told(&down)
+        );
+        // Its picture moves as soon as it is gone.
+        if moves > gone + if self.slow { 400.0 } else { 75.0 } {
+            wrong.push(format!("{what}: stands still for {:.0} ms", moves - gone));
+        }
+        // ...and every picture has as much of it as the one before, or less.
+        wrong.extend(Self::first_bad(&format!("{what}, down"), &down, false));
+        if down.last().is_none_or(|f| f.share > 0.0) {
+            wrong.push(format!("{what}: some of it stays"));
+        }
+        wrong
+    }
+
+    /// Down and back once: what is wrong with any picture.
+    fn look(&self, what: &str, by: By) -> Vec<String> {
+        const BLUE: usize = 0xDE6F2F;
+        const RED: usize = 0x2B45D8;
+        use vanta::home::bar_flight;
+        let app = self.app;
+        self.fill(BLUE);
+        let mut wrong = self.look_down(what, by);
+
+        // It changes meanwhile, as an app that goes on working does.
+        self.fill(RED);
+        if !turn_until(app, Duration::from_secs(1), || {
+            bar_flight::running() == (false, 1)
+        }) {
+            wrong.push(format!("{what}: then {:?}", bar_flight::running()));
+        }
+        let back = self.of(
+            || {},
+            1300,
+            || click_at(&self.bar, middle_of(&self.bar, self.id), 0),
+        );
+        println!("{what}: back: {}", told(&back));
+        wrong.extend(Self::first_bad(&format!("{what}, back"), &back, true));
+        // All there, its old picture turns into what it is now by degrees,
+        // told for a sixtieth of a second: a slow computer leaves pictures
+        // out.
+        let whole: Vec<(f64, f64)> = back
+            .iter()
+            .filter(|f| f.share > 0.99)
+            .map(|f| (f.at * 0.06, f.frame.warmth()))
+            .collect();
+        let (first, last) = (whole[0].1, whole[whole.len() - 1].1);
+        let step = whole
+            .windows(2)
+            .map(|f| (f[1].1 - f[0].1).abs() / (f[1].0 - f[0].0).max(1.0))
+            .fold(0.0, f64::max);
+        println!("{what}: turns from {first:.0} to {last:.0}, by {step:.0} at most");
+        let most = if self.slow { 0.7 } else { 0.4 };
+        if last - first < 100.0 || step > (last - first) * most {
+            wrong.push(format!(
+                "{what}: jumps from {first:.0} to {last:.0} by {step:.0}"
+            ));
+        }
+        wrong
+    }
+}
+
+/// The left button of the mouse goes down or comes up where the pointer is.
+fn real_button(down: bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+        MOUSEINPUT,
+    };
+    assert_eq!(std::env::var("VANTA_VM").as_deref(), Ok("1"), "VM only");
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: if down {
+                    MOUSEEVENTF_LEFTDOWN
+                } else {
+                    MOUSEEVENTF_LEFTUP
+                },
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: one input event that lives through the call.
+    unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
+}
+
+/// The middle of `hwnd`'s minimise button, screen pixels: the third from
+/// the window's end, each 46 DIPs wide, on the left in a mirrored window.
+fn minimise_button(hwnd: isize) -> (i32, i32) {
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SendMessageTimeoutW, GWL_EXSTYLE, HTCLIENT, HTMINBUTTON,
+        SMTO_ABORTIFHUNG, WM_NCHITTEST, WS_EX_LAYOUTRTL,
+    };
+    /// What `window` says is at a point of the screen.
+    fn says(window: HWND, x: i32, y: i32) -> u32 {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        let at = LPARAM((((y & 0xFFFF) << 16) | (x & 0xFFFF)) as isize);
+        let (mut hit, wait) = (0usize, 200);
+        // SAFETY: a question every window answers.
+        unsafe {
+            SendMessageTimeoutW(
+                window,
+                WM_NCHITTEST,
+                WPARAM(0),
+                at,
+                SMTO_ABORTIFHUNG,
+                wait,
+                Some(&mut hit),
+            );
+        }
+        hit as u32
+    }
+    let window = HWND(hwnd as *mut _);
+    let r = vanta_shell::tracker::visible_rect(hwnd).unwrap();
+    // SAFETY: plain queries.
+    let (mirrored, scale) = unsafe {
+        (
+            GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL.0 != 0,
+            GetDpiForWindow(window) as f32 / 96.0,
+        )
+    };
+    let far = (115.0 * scale) as i32;
+    let x = if mirrored {
+        r.left + far
+    } else {
+        r.right - far
+    };
+    let y = r.top + (16.0 * scale) as i32;
+    // A browser draws its title itself, and at the left without being
+    // mirrored: it says where it is.
+    if says(window, x, y) != HTCLIENT {
+        return (x, y);
+    }
+    let is = |x: &i32| says(window, *x, y) == HTMINBUTTON;
+    let said: Vec<i32> = (r.left..r.right).step_by(3).filter(is).collect();
+    (said.get(said.len() / 2).copied().unwrap_or(x), y)
+}
+
+/// `seen` in a line: when, how much of the window, %.
+fn told(seen: &[Seen]) -> String {
+    let all: Vec<String> = seen
+        .iter()
+        .map(|f| format!("{:.0}:{:.0}", f.at, f.share * 100.0))
+        .collect();
+    all.join(" ")
+}
+
+/// Looks at every picture while windows are minimised and brought back on
+/// each of `on` (bars), in both effects, and says what is wrong with any.
+fn every_picture(app: &App, apps: &Windowed, on: Vec<vanta_ui::Window>, slow: bool) -> Vec<String> {
+    use vanta::home::bar_parts;
+    use vanta_core::bar_look::{BarLook, Minimise};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SW_SHOWNOACTIVATE,
+    };
+    let (id, ground_id) = (&apps.ids[0], &apps.ids[1]);
+    let (hwnd, ground) = (windows_of(id)[0], windows_of(ground_id)[0]);
+    let place = |hwnd: isize, r: RECT| {
+        // SAFETY: windows of the test's own apps.
+        unsafe {
+            SetWindowPos(
+                HWND(hwnd as *mut _),
+                None,
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+        }
+        .unwrap();
+    };
+    let mut wrong = Vec::new();
+    for (n, bar) in on.into_iter().enumerate() {
+        let room = room_of(&bar);
+        let (w, h) = (room.right - room.left, room.bottom - room.top);
+        for (maximised, how, by) in [
+            (false, Minimise::Windows, By::ItsButton),
+            (false, Minimise::Windows, By::TheBar),
+            (false, Minimise::Genie, By::ItsButton),
+            (false, Minimise::Genie, By::TheBar),
+            (true, Minimise::Windows, By::TheBar),
+            (true, Minimise::Genie, By::ItsButton),
+        ] {
+            bar_parts::set_current(BarLook {
+                minimise: how,
+                ..BarLook::default()
+            });
+            bar::restyle();
+            // Less than half the screen. What is looked at has the window's
+            // edges in it, which move first: of a maximised one, the corner
+            // away from its button, which shows a preview in time.
+            let button = on_screen(&bar, middle_of(&bar, id)).0;
+            let left = if button < room.left + w / 2 {
+                room.left + w / 2
+            } else {
+                room.left
+            };
+            let at = if maximised {
+                RECT {
+                    left,
+                    top: room.top + h / 3,
+                    right: left + w / 2,
+                    // A Windows that is not activated says so below, over
+                    // everything.
+                    bottom: room.top + h * 5 / 6,
+                }
+            } else {
+                RECT {
+                    left: room.left + w / 4 + 40,
+                    top: room.top + h / 6,
+                    right: room.left + w * 3 / 4 - 40,
+                    bottom: room.top + h * 3 / 4,
+                }
+            };
+            place(
+                ground,
+                RECT {
+                    left: at.left - 20,
+                    // Its title is above it.
+                    top: at.top - h / 10,
+                    right: at.right + 20,
+                    bottom: at.bottom,
+                },
+            );
+            place(hwnd, at);
+            let shown = if maximised {
+                SW_SHOWMAXIMIZED
+            } else {
+                SW_SHOWNOACTIVATE
+            };
+            // SAFETY: a window of the test's own app.
+            unsafe {
+                let _ = ShowWindow(HWND(hwnd as *mut _), shown);
+            }
+            rest(app, 200);
+            let pictures = Pictures {
+                app,
+                slow,
+                bar: bar.clone(),
+                hwnd,
+                id,
+                ground,
+                part: RECT {
+                    left: at.left + 12,
+                    top: at.top + 4,
+                    right: at.right - 12,
+                    bottom: at.bottom - 12,
+                },
+            };
+            let size = if maximised { "maximised" } else { "a window" };
+            wrong.extend(pictures.look(&format!("screen {n}, {how:?}, {size}, {by:?}"), by));
+            // SAFETY: as above.
+            unsafe {
+                let _ = ShowWindow(HWND(hwnd as *mut _), SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+    bar_parts::set_current(BarLook::default());
+    wrong
+}
+
+/// The bar, a window and black behind it, for [`every_picture`] on the
+/// primary screen or, `everywhere`, on each.
+fn minimise_in_every_picture(everywhere: bool) {
+    with_effects(
+        &[("fly", "2F6FDE"), ("fly-ground", "000000")],
+        |app, apps| {
+            let on = if everywhere {
+                bar::windows()
+            } else {
+                vec![primary_bar()]
+            };
+            every_picture(app, apps, on, everywhere)
+        },
+    );
+}
+
+/// [`with_the_bar`], where the bar's effects are on.
+fn with_effects(apps: &[(&str, &str)], looks: impl FnOnce(&App, &Windowed) -> Vec<String>) {
+    with_the_bar(apps, |app, apps| {
+        if vanta_ui::Ui::current().is_some_and(|ui| ui.motion().reduced()) {
+            eprintln!("animation effects are off here: no minimise effect to see");
+            return Vec::new();
+        }
+        looks(app, apps)
+    });
+}
+
+/// The bar with its effects on and `apps` open; what `looks` finds wrong
+/// is none.
+fn with_the_bar(apps: &[(&str, &str)], looks: impl FnOnce(&App, &Windowed) -> Vec<String>) {
+    use vanta_core::bar_look::BarLook;
+    let _only = common::exclusive();
+    // SAFETY: this thread's own awareness, for physical pixels.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let dir = data();
+    guard_beside();
+    let back = Back(dir.clone());
+    taskbar::give_back(&dir);
+    if shell().is_none() {
+        eprintln!("no Windows taskbar here: nothing to take over");
+        return;
+    }
+    set_layout(&dir, "windows", false, false);
+    set_look(&dir, &BarLook::default());
+    let animate = MinAnimate::set(true);
+    let pointer = Pointer::keep();
+    let apps = Windowed::open_as(apps, "own");
+    App::start(no_options(), Duration::from_millis(200)).unwrap();
+    let app = App::running().unwrap();
+    app.set_bar(true).unwrap();
+    assert!(turn_until(&app, Duration::from_secs(10), || bar::taken()
+        && bar::screens() == screens()
+        && apps.ids.iter().all(|id| windows_of(id).len() == 1)));
+    let wrong = looks(&app, &apps);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    drop(pointer);
+    app.set_bar(false).unwrap();
+    assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()));
+    drop(apps);
+    drop(animate);
+    drop(back);
+}
+
+/// A window minimised is never gone from the screen before it is in its
+/// button, and goes as soon as it is asked to; brought back, it only grows,
+/// and what changed in it meanwhile comes by degrees. In every picture the
+/// screen shows, in both effects, a window of any size, by its own button
+/// and the bar's.
+#[test]
+fn a_minimised_window_is_in_every_picture_until_it_is_in_its_button() {
+    minimise_in_every_picture(false);
+}
+
+/// Windows' own programs, their minimise button pressed by a real click: an
+/// old one, File Explorer, Notepad and a browser. (Settings takes no click
+/// from a test in this way; from a hand it does, beside the running bar.)
+/// In the lab VM (`VANTA_VM=1`): `cargo test -p vanta --test bar
+/// vm_a_real_click_minimises -- --ignored`.
+#[test]
+#[ignore = "opens Windows' programs and clicks for real; run by hand in a VM"]
+fn vm_a_real_click_minimises_without_a_picture_missing() {
+    use vanta::home::bar_parts;
+    use vanta_core::bar_look::{BarLook, Minimise};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_RESTORE,
+    };
+    assert_eq!(std::env::var("VANTA_VM").as_deref(), Ok("1"), "VM only");
+    let programs: &[(&str, &[&str])] = &[
+        ("old", &["charmap.exe"]),
+        ("files", &["explorer.exe", r"C:\Windows\Web"]),
+        ("notes", &["notepad.exe"]),
+        (
+            "browser",
+            &["cmd.exe", "/c", "start", "msedge.exe", "about:blank"],
+        ),
+    ];
+    with_effects(&[("fly-ground", "000000")], |app, apps| {
+        let bar = primary_bar();
+        let room = room_of(&bar);
+        let (w, h) = (room.right - room.left, room.bottom - room.top);
+        let ground = windows_of(&apps.ids[0])[0];
+        let at = RECT {
+            left: room.left + w / 5,
+            top: room.top + h / 8,
+            right: room.left + w * 4 / 5,
+            bottom: room.top + h * 3 / 4,
+        };
+        let place = |hwnd: isize, r: RECT| {
+            // SAFETY: a window on the lab's screen.
+            unsafe {
+                let window = HWND(hwnd as *mut _);
+                let _ = ShowWindow(window, SW_RESTORE);
+                let (w, h) = (r.right - r.left, r.bottom - r.top);
+                let how = SWP_NOACTIVATE | SWP_NOZORDER;
+                let _ = SetWindowPos(window, None, r.left, r.top, w, h, how);
+            }
+        };
+        let (mut wrong, mut started) = (Vec::new(), Vec::new());
+        for how in [Minimise::Windows, Minimise::Genie] {
+            bar_parts::set_current(BarLook {
+                minimise: how,
+                ..BarLook::default()
+            });
+            bar::restyle();
+            for (name, line) in programs {
+                let was = foreground();
+                started.push(Command::new(line[0]).args(&line[1..]).spawn().unwrap());
+                let came = turn_until(app, Duration::from_secs(20), || {
+                    let now = foreground();
+                    now != was && now != 0 && rect_of(HWND(now as *mut _)).right > 300
+                });
+                let hwnd = foreground();
+                if !came {
+                    wrong.push(format!("{name}: no window of it came"));
+                    continue;
+                }
+                rest(app, 2500);
+                place(
+                    ground,
+                    RECT {
+                        top: at.top - 60,
+                        left: at.left - 30,
+                        right: at.right + 30,
+                        bottom: room.bottom,
+                    },
+                );
+                place(hwnd, at);
+                rest(app, 800);
+                let pictures = Pictures {
+                    app,
+                    slow: true,
+                    bar: bar.clone(),
+                    hwnd,
+                    id: "",
+                    ground,
+                    part: RECT {
+                        left: at.left + 20,
+                        top: at.top + 4,
+                        right: at.right - 20,
+                        bottom: at.bottom - 20,
+                    },
+                };
+                let button = minimise_button(hwnd);
+                let what = format!("{name}, {how:?}, {}", title(hwnd));
+                wrong.extend(pictures.look_down(&what, By::AHand(button.0, button.1)));
+                vanta_shell::tracker::request_close_window(hwnd);
+                rest(app, 800);
+            }
+        }
+        bar_parts::set_current(BarLook::default());
+        wrong
+    });
+}
+
+/// The same on each of several screens, where a PC without a graphics card
+/// may take its time: `cargo test -p vanta --test bar
+/// in_every_picture_of_each_screen -- --ignored`.
+#[test]
+#[ignore = "takes the taskbar and opens windows on every screen; run by hand in a VM"]
+fn a_minimised_window_is_in_every_picture_of_each_screen() {
+    minimise_in_every_picture(true);
+}
+
 /// The screen's `r` about every frame, from another thread, while this one
 /// runs `act` and then turns the app for `ms`: each picture with its time
 /// from the start, ms.
@@ -6611,7 +7601,7 @@ fn bar_motion_shots() {
     };
     let langs: &[&str] = if attempt { &["en"] } else { &["en", "ar"] };
     for &lang in langs {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         let shots = out.join(lang);
         bar_parts::set_current(BarLook::default());
         ready(&app);
@@ -6686,7 +7676,7 @@ fn bar_motion_shots() {
     if !attempt {
         // A bar along the top: apps come in from the top, and windows go
         // up into their buttons.
-        vanta::i18n::set_language("en");
+        speak("en");
         let shots = out.join("en");
         set_layout(&dir, "windows", false, true);
         bar_parts::set_current(BarLook::default());
@@ -6766,7 +7756,7 @@ fn bar_motion_shots() {
         assert!(turn_until(&app, Duration::from_secs(10), || !bar::taken()
             && bar::screens() == 0));
     }
-    vanta::i18n::set_language("en");
+    speak("en");
     drop(apps);
     drop(pointer);
     drop(animate);
@@ -6783,7 +7773,7 @@ fn every_option_of_the_bar_s_look_shows_its_control() {
     use vanta_ui::tokens::Theme;
     use vanta_ui::widgets::Role;
     let _only = common::exclusive();
-    vanta::i18n::set_language("en");
+    speak("en");
     let ui = vanta_ui::ui::Ui::new().unwrap();
     let page = vanta::home::pages::aesthetics();
     let s = SettingsWindow::new(
@@ -7091,7 +8081,7 @@ fn the_bar_follows_what_windows_changes_under_it() {
     let back = Back(data());
     let pointer = Pointer::keep();
     pointer.away();
-    vanta::i18n::set_language("en");
+    speak("en");
     let bar = Followed::start();
     bar.follows("on", Duration::from_secs(5));
 
@@ -7141,9 +8131,23 @@ fn the_bar_follows_what_windows_changes_under_it() {
     bar.app.set_language("ar").unwrap();
     settle(&bar.app);
     assert!(bar::built() > built);
-    assert!(start() > left, "it reads from the right: {:?}", start());
+    // VANTA's language is its words': the bar stands as Windows' does, or
+    // as it is told.
+    assert_eq!(start(), left, "the language turned the bar");
+    let run = |way: &str| {
+        let dir = vanta_core::paths::data_dir().unwrap();
+        let mut s = vanta_core::settings::load_settings(&dir);
+        s.bar_direction = way.to_owned();
+        vanta_core::settings::persist_settings(&dir, &s).unwrap();
+        bar::relayout();
+        settle(&bar.app);
+    };
+    run("right");
+    assert!(start() > left, "it runs from the right: {:?}", start());
     bar.app.set_language("en").unwrap();
     settle(&bar.app);
+    assert!(start() > left, "the language turned the bar: {:?}", start());
+    run("windows");
     assert_eq!(start(), left);
 
     bar.end();
@@ -7205,8 +8209,12 @@ fn restart_explorer(app: &App) -> Duration {
         let _ = CloseHandle(p);
     }
     let at = Instant::now();
-    let new =
-        |app: &App, limit| turn_until(app, limit, || shell().is_some_and(|s| pid_of(s) != old));
+    // The old taskbar, gone between being found and asked, has no process.
+    let new = |app: &App, limit| {
+        turn_until(app, limit, || {
+            shell().is_some_and(|s| ![0, old].contains(&pid_of(s)))
+        })
+    };
     if !new(app, Duration::from_secs(10)) {
         println!("Windows did not start Explorer again: the test does");
         start_explorer();
@@ -7381,7 +8389,7 @@ fn the_clock_stands_where_its_placement_says() {
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         let rtl = lang == "ar";
         set_layout(&dir, "windows", false, false);
         clock::set(|c| *c = Clock::default());
@@ -7482,7 +8490,7 @@ fn the_clock_stands_where_its_placement_says() {
             && bar::screens() == 0));
     }
     clock::set(|c| *c = Clock::default());
-    vanta::i18n::set_language("en");
+    speak("en");
     assert!(turn_until(
         &app,
         Duration::from_secs(10),
@@ -7519,7 +8527,7 @@ fn the_clock_stands_on_the_taskbar_without_the_bar() {
     App::start(no_options(), Duration::from_millis(200)).unwrap();
     let app = App::running().unwrap();
     for lang in ["en", "ar"] {
-        vanta::i18n::set_language(lang);
+        speak(lang);
         clock::set(|c| {
             *c = Clock {
                 free: true,
@@ -7551,7 +8559,7 @@ fn the_clock_stands_on_the_taskbar_without_the_bar() {
     assert!(turn_until(&app, Duration::from_secs(5), || {
         clock_free::standing().is_empty() && !clock_free::holds_ui()
     }));
-    vanta::i18n::set_language("en");
+    speak("en");
     app.quit();
     app.end();
     drop(back);

@@ -162,9 +162,10 @@ pub fn interface_scale(saved: f64) -> f32 {
     }
 }
 
-/// Arabic, for new installs and settings files from before the choice.
+/// Windows' display language, for new installs and settings files from
+/// before the choice.
 pub fn default_language() -> String {
-    "ar".to_owned()
+    "auto".to_owned()
 }
 
 /// Latin digits (`02` §2).
@@ -286,7 +287,7 @@ pub struct Settings {
     /// goes there (`08` §5).
     #[serde(default = "default_true")]
     pub icon_library: bool,
-    /// The UI language: "auto" (Windows' display language), "ar" (default)
+    /// The UI language: "auto" (Windows' display language, default), "ar"
     /// or "en".
     #[serde(default = "default_language")]
     pub language: String,
@@ -643,6 +644,10 @@ pub struct Settings {
     /// The screen edge the bar is on: "bottom" or "top".
     #[serde(default = "default_bar_edge")]
     pub bar_edge: String,
+    /// Which way the bar runs: "windows" (as Windows' taskbar does, which
+    /// its display language says), "left" or "right" (from there).
+    #[serde(default = "default_bar_direction")]
+    pub bar_direction: String,
     /// The bar's look by parts (`04` S1.8).
     #[serde(default)]
     pub bar_look: crate::bar_look::BarLook,
@@ -1047,6 +1052,10 @@ fn default_bar_layout() -> String {
     "windows".to_string()
 }
 
+fn default_bar_direction() -> String {
+    "windows".to_owned()
+}
+
 fn default_bar_edge() -> String {
     "bottom".to_string()
 }
@@ -1314,6 +1323,7 @@ impl Default for Settings {
             bar_zones: BarZones::default(),
             bar_floating: false,
             bar_edge: default_bar_edge(),
+            bar_direction: default_bar_direction(),
             bar_look: crate::bar_look::BarLook::default(),
             app_look: crate::app_look::AppLook::default(),
             app_look_drawn: None,
@@ -1698,6 +1708,7 @@ pub fn load_settings(dir: &Path) -> Settings {
 
     migrate_overlay_layout(&mut settings);
     migrate_overlay(&mut settings);
+    settings.bar_look.bring_up();
     drop_unread_thresholds(&mut settings);
 
     // One-time migration from schema version 0 (flat threshold fields) to
@@ -1745,7 +1756,7 @@ pub struct Chosen {
     pub driver: bool,
     /// VANTA's taskbar in place of Windows'.
     pub taskbar: bool,
-    /// The language it was shown in (`01` §6).
+    /// The language picked in it; "auto" when none was.
     pub language: Option<String>,
 }
 
@@ -2274,7 +2285,12 @@ mod tests {
         assert!(!super::Settings::default().cpu_driver);
         let old: super::Settings = serde_json::from_str("{}").unwrap();
         assert!(old.cpu_driver);
-        assert_eq!(first(false, None).language, "ar");
+        // Nobody chose a language: Windows' display language.
+        assert_eq!(first(false, None).language, "auto");
+        assert_eq!(
+            (old.language.as_str(), old.bar_direction.as_str()),
+            ("auto", "windows")
+        );
         assert_eq!(first(false, Some("en")).language, "en");
     }
 

@@ -38,7 +38,7 @@ pub struct Options {
     pub capture: bool,
     /// VANTA's taskbar in place of Windows' from the first start on.
     pub taskbar: bool,
-    /// The language it was shown in.
+    /// The language picked in its window; "auto" when none was.
     pub language: String,
 }
 
@@ -118,7 +118,7 @@ impl Options {
     /// What the window starts from: as it was chosen before, or the
     /// defaults of a first install.
     pub fn first(found: Option<&Found>) -> Options {
-        let language = vanta::i18n::code().to_owned();
+        let language = vanta_core::settings::default_language();
         match found {
             Some(f) => Options {
                 dir: f.dir.clone(),
@@ -332,6 +332,11 @@ mod tests {
     fn a_vanta_for_one_person_leaves_out_what_needs_rights() {
         let mut o = Options::first(None);
         assert!(o.everyone && !o.driver && !o.taskbar);
+        // Shown in Windows' language, it says so, not the one it was.
+        for shown in ["ar", "en"] {
+            vanta::i18n::set_language(shown);
+            assert_eq!(Options::first(None).language, "auto", "{shown}");
+        }
         let names = |o: &Options| o.files().map(|f| f.name).collect::<Vec<_>>();
         assert_eq!(names(&o).len(), FILES.len());
         o.set_everyone(false);

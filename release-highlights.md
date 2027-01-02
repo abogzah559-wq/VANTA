@@ -11,6 +11,12 @@ Only the list for the version being released is used. Everything inside this
 comment is ignored.
 -->
 
+# 0.3.1
+- **Properties and End task** — right-click an app on the VANTA bar. End task works on an app that hangs too.
+- **Windows' language, Windows' direction** — VANTA speaks what Windows speaks until you choose, and the bar keeps its sides.
+- **Your screens, one list** — the same number, name and size on every page.
+- **A bar that does what it says** — "Clear" is clear, every tray icon stands beside the clock, and a minimised window no longer flashes.
+
 # 0.3.0
 - **A new island** — a slim glass pill at the top of the screen that works without the overlay and opens into pages.
 - **Music** — cover, title, artist, controls and a seek bar.

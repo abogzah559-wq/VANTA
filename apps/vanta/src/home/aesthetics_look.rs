@@ -113,7 +113,8 @@ const BAR_COLOURS: [(Rgb, &str); 3] = [
 ];
 
 const CAPTION_BACK: &str = "What the bar is laid on. A theme on the bar covers it.";
-const CAPTION_STRENGTH: &str = "How strong the glass is, or how much of the colour shows.";
+const CAPTION_STRENGTH: &str =
+    "How strong the glass is, or how much of the colour shows. At 0, Clear shows the wallpaper as it is.";
 const CAPTION_DARKEN: &str = "Keeps words readable over a bright desktop.";
 const CAPTION_SHAPE: &str = "What lies behind each app.";
 const CAPTION_MARK: &str = "The mark of an app with windows open.";
@@ -127,7 +128,7 @@ const CAPTION_MINIMISE: &str = "Windows: it shrinks toward its app, while Window
 const CAPTION_BOUNCE: &str = "An app hops while it opens and when it asks for attention, while VANTA's motion is on (General).";
 const CAPTION_FLOATING_ONLY: &str = "While the bar floats.";
 const CAPTION_ROUND: &str = "While the bar floats, or with Centred or Split.";
-const CAPTION_LINE: &str = "On a bar as wide as the screen.";
+const CAPTION_LINE: &str = "On a bar as wide as the screen. Not with None or Clear.";
 const CAPTION_HIDE: &str = "Smart hides it only while a window reaches under it.";
 // What a row needs to be live, said under it as for the floating bar's.
 const CAPTION_COLOURED: &str = "With Colour or Gradient.";
@@ -135,6 +136,8 @@ const CAPTION_GRADIENT: &str = "With Gradient.";
 const CAPTION_GLASS: &str = "Not with Solid, Colour or Gradient.";
 const CAPTION_OUTLINE: &str = "A thin light line round each part of the bar.";
 const CAPTION_FILLED: &str = "With Square or Pill.";
+const CAPTION_OPACITY: &str =
+    "How much of the plate shows, with Square or Pill. Clear starts at 0.";
 const CAPTION_CORNERED: &str = "With Square or Outline.";
 const CAPTION_DRESSED: &str = "With Square, Pill or Outline.";
 const CAPTION_MARKED: &str = "While a mark shows.";
@@ -155,6 +158,7 @@ struct Controls {
     glass: Select,
     radius: Slider,
     border: Slider,
+    plate_line: Slider,
     opacity: Slider,
     plate_colour: ColorSwatchRow,
     mark: Select,
@@ -377,7 +381,7 @@ impl Controls {
         self.line.set_on(look.line)?;
         // What is round has no straight side for it.
         self.line
-            .set_enabled(!layout.floating && !layout.islands())?;
+            .set_enabled(!layout.floating && !layout.islands() && !bar_parts::bare(look))?;
         self.outline.set_on(look.outline)?;
         self.plate.set_chosen(Some(index_of(&PLATES, look.plate)))?;
         let dressed = matches!(look.plate, Plate::Square | Plate::Pill | Plate::Outline);
@@ -390,8 +394,12 @@ impl Controls {
             .set_enabled(matches!(look.plate, Plate::Square | Plate::Outline))?;
         self.border.set_value(f64::from(look.plate_border))?;
         self.border.set_enabled(dressed)?;
+        self.plate_line
+            .set_value(f64::from(look.plate_line.unwrap_or(look.plate_opacity)))?;
+        self.plate_line
+            .set_enabled(dressed && look.plate_border > 0)?;
         self.opacity.set_value(f64::from(look.plate_opacity))?;
-        self.opacity.set_enabled(dressed)?;
+        self.opacity.set_enabled(filled)?;
         self.plate_colour.select(swatch_at(
             &COLOURS[1..],
             look.plate_colour.filter(|c| *c != COLOURS[0].0),
@@ -448,7 +456,7 @@ pub fn build(
     let preview = Preview::new(&cx, stage, look.clone(), layout())?;
 
     let back = Select::new(&cx, &layer, b.tree(), tr("Material"), &names(&BACKS), None)?;
-    back.on_change(|i| save(|l| l.back = BACKS[i.min(BACKS.len() - 1)].0));
+    back.on_change(|i| save(|l| l.lay_on(BACKS[i.min(BACKS.len() - 1)].0)));
     let strength = slider(b, "Strength", &range::PERCENT, 5.0)?;
     strength.on_change(|v| preview_only(|l| l.back_strength = Some(number(v))));
     strength.on_settle(|v| save(|l| l.back_strength = Some(number(v))));
@@ -505,13 +513,16 @@ pub fn build(
     )?;
     plate.on_change(|i| save(|l| l.plate = PLATES[i.min(PLATES.len() - 1)].0));
     let glass = Select::new(&cx, &layer, b.tree(), tr("Made of"), &names(&GLASSES), None)?;
-    glass.on_change(|i| save(|l| l.plate_glass = GLASSES[i.min(GLASSES.len() - 1)].0));
+    glass.on_change(|i| save(|l| l.make_plates_of(GLASSES[i.min(GLASSES.len() - 1)].0)));
     let radius = slider(b, "Corners", &range::PLATE_RADIUS, 1.0)?;
     radius.on_change(|v| preview_only(|l| l.plate_radius = number(v)));
     radius.on_settle(|v| save(|l| l.plate_radius = number(v)));
     let border = slider(b, "Line round it", &range::BORDER, 1.0)?;
     border.on_change(|v| preview_only(|l| l.plate_border = number(v)));
     border.on_settle(|v| save(|l| l.plate_border = number(v)));
+    let plate_line = slider(b, "The line's opacity", &range::PERCENT, 5.0)?;
+    plate_line.on_change(|v| preview_only(|l| l.plate_line = Some(number(v))));
+    plate_line.on_settle(|v| save(|l| l.plate_line = Some(number(v))));
     let opacity = slider(b, "Opacity", &range::PERCENT, 5.0)?;
     opacity.on_change(|v| preview_only(|l| l.plate_opacity = number(v)));
     opacity.on_settle(|v| save(|l| l.plate_opacity = number(v)));
@@ -598,6 +609,7 @@ pub fn build(
         glass: glass.clone(),
         radius: radius.clone(),
         border: border.clone(),
+        plate_line: plate_line.clone(),
         opacity: opacity.clone(),
         plate_colour: plate_colour.clone(),
         mark: mark.clone(),
@@ -685,8 +697,13 @@ pub fn build(
                     Trailing::Control(border.node()),
                 ),
                 (
-                    "Opacity",
+                    "The line's opacity",
                     Some(CAPTION_DRESSED),
+                    Trailing::Control(plate_line.node()),
+                ),
+                (
+                    "Opacity",
+                    Some(CAPTION_OPACITY),
                     Trailing::Control(opacity.node()),
                 ),
                 (
@@ -816,6 +833,7 @@ pub fn build(
     b.live(glass);
     b.live(radius);
     b.live(border);
+    b.live(plate_line);
     b.live(opacity);
     b.live(plate_colour);
     b.live(mark);

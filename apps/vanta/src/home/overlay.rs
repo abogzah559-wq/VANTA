@@ -868,17 +868,23 @@ fn layout(text: &Text, s: &str, kind: Kind, rtl: bool) -> Result<Rc<vanta_ui::te
 
 /// Where the plate goes now; none without a screen.
 fn spot_for(o: &Overlay) -> Option<Spot> {
-    let mut screens = super::bar::monitors();
-    if screens.is_empty() {
-        return None;
-    }
-    let (monitor, screen) = if o.monitor == 0 {
+    let (monitor, screen) = if o.screen.is_empty() && o.monitor == 0 {
         // The main one.
-        screens[0]
+        *super::bar::monitors().first()?
     } else {
-        // One under another starts as far left as it: the upper first.
-        screens.sort_by_key(|(_, r)| (r.left, r.top));
-        screens[(usize::from(o.monitor) - 1).min(screens.len() - 1)]
+        let all = crate::screens::all();
+        let on = crate::screens::overlay(&all, o)?;
+        let [left, top, right, bottom] = on.rect;
+        let rect = RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        (
+            windows::Win32::Graphics::Gdi::HMONITOR(on.monitor as *mut _),
+            rect,
+        )
     };
     Some(Spot {
         template: o.template,

@@ -262,7 +262,7 @@ pub fn reload() {
 
 /// Where the clock stands on the bars.
 pub fn at() -> ClockAt {
-    ClockAt::of(&settings(), super::direction() == Direction::Rtl)
+    ClockAt::of(&settings(), super::bar::direction() == Direction::Rtl)
 }
 
 /// The clock's words in the UI's language.

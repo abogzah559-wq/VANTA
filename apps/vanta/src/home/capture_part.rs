@@ -130,6 +130,8 @@ thread_local! {
 /// The screens are `screens` from now on, and no window is brought to the
 /// front (tests); none: the real ones again.
 pub fn use_fake(screens: Option<Vec<Screen>>) {
+    // A part is kept with its screen as it is called here.
+    crate::screens::use_fake(screens.as_ref().map(|_| Vec::new()));
     FAKE.with(|f| *f.borrow_mut() = screens);
 }
 
@@ -159,9 +161,10 @@ fn screens() -> Result<(Vec<Screen>, usize)> {
 /// The part kept for `app` (its file name; empty: the desktop).
 pub fn remembered(app: &str) -> Option<ScreenPart> {
     let dir = vanta_core::paths::data_dir()?;
-    vanta_core::settings::load_settings(&dir)
-        .capture_parts
-        .remove(&app.to_lowercase())
+    let mut s = vanta_core::settings::load_settings(&dir);
+    let mut part = s.capture_parts.remove(&app.to_lowercase())?;
+    part.screen = crate::screens::device(&part.screen);
+    Some(part)
 }
 
 fn remember(app: &str, part: &ScreenPart) {
@@ -169,7 +172,9 @@ fn remember(app: &str, part: &ScreenPart) {
         return;
     };
     let mut s = vanta_core::settings::load_settings(&dir);
-    s.capture_parts.insert(app.to_lowercase(), part.clone());
+    let mut part = part.clone();
+    part.screen = crate::screens::path(&part.screen);
+    s.capture_parts.insert(app.to_lowercase(), part);
     if let Err(e) = vanta_core::settings::persist_settings(&dir, &s) {
         super::toasts::unsaved("capture", &e);
     }
@@ -273,7 +278,7 @@ fn region_of(p: &ScreenPart) -> Region {
 
 /// `w` × `h`, which reads from the left in Arabic too, as Windows writes
 /// it.
-pub(super) fn size_text(w: i32, h: i32) -> String {
+pub(crate) fn size_text(w: i32, h: i32) -> String {
     if is_arabic() {
         format!("\u{200E}{w} × {h}\u{200E}")
     } else {

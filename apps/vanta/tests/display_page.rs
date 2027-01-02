@@ -37,6 +37,11 @@ fn settle(ui: &Rc<Ui>) {
 
 const PAGE: &str = "Screen light and colour";
 
+/// The screens' lines, as every list has them.
+const STUDIO: &str = "1. Studio Display, 1920 × 1080 (main)";
+const LAPTOP: &str = "2. Built-in screen, 1920 × 1080";
+const PROJECTOR: &str = "3. Projector, 1920 × 1080";
+
 /// Three screens off the screen: one over DDC/CI (the main one, HDR it
 /// has turned off), a built-in one and one that answers nothing.
 fn screens() -> Vec<Screen> {
@@ -314,17 +319,19 @@ fn the_page_says_what_each_screen_lets_the_pc_set() {
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
     let shown = names(&s);
+    let quick = format!("Quick check: {STUDIO}");
+    let full = format!("Full calibration: {PROJECTOR}");
     for text in [
-        "Studio Display (main screen)",
+        STUDIO,
         "Its brightness and contrast over DDC/CI, and the colour curve",
-        "Built-in screen",
+        LAPTOP,
         "Windows' brightness, and the colour curve",
-        "Projector",
+        PROJECTOR,
         "Only the colour curve: it doesn't answer DDC/CI",
         "Turn it on in Windows to calibrate HDR",
         "Three tests, about a minute",
-        "Quick check: Studio Display",
-        "Full calibration: Projector",
+        &quick,
+        &full,
     ] {
         assert!(shown.iter().any(|n| n == text), "{text} in {shown:?}");
     }
@@ -339,7 +346,7 @@ fn the_quick_check_changes_the_screen_live_then_keeps_and_proves_it() {
     let lab = Lab::new("quick", false);
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
-    start(&ui, &s, "Quick check", "Studio Display");
+    start(&ui, &s, "Quick check", STUDIO);
     assert_eq!(calibrate::step(), Some(0));
     // The black squares fill the screen beside the card, in exact pixels.
     let p = calibrate::pattern().expect("the pattern shows");
@@ -420,7 +427,7 @@ fn the_quick_check_changes_the_screen_live_then_keeps_and_proves_it() {
     assert_eq!(outcome.after.brightness, Some(62));
     assert_eq!(outcome.before.brightness, Some(50));
     assert_eq!(outcome.profile, profile);
-    assert!(names(&s).iter().any(|n| n == "Undo: Studio Display"));
+    assert!(names(&s).iter().any(|n| *n == format!("Undo: {STUDIO}")));
 }
 
 #[test]
@@ -430,7 +437,7 @@ fn closed_before_the_end_everything_goes_back() {
     let lab = Lab::new("close", false);
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
-    start(&ui, &s, "Full calibration", "Studio Display");
+    start(&ui, &s, "Full calibration", STUDIO);
     slide(&ui, "Brightness", VK_RIGHT, 5);
     assert_eq!(lab.log().last().map(String::as_str), Some("brightness 55"));
     escape(&ui);
@@ -477,7 +484,7 @@ fn closed_after_a_step_back_nothing_new_is_kept() {
     let profile = || device::with_fake(|f| f.profiles.get(&screen.id).cloned()).flatten();
     let outcome = || vanta::screen_results::load().remove(&screen.id);
     let to_the_result = |more: usize| {
-        start(&ui, &s, "Quick check", "Studio Display");
+        start(&ui, &s, "Quick check", STUDIO);
         slide(&ui, "Brightness", VK_RIGHT, more);
         press(&ui, Some(Role::Button), "It looks right");
         press(&ui, Some(Role::Button), "It looks right");
@@ -520,7 +527,7 @@ fn what_the_pc_cannot_change_is_said_and_a_deaf_screen_found_out() {
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
     // The projector answers nothing: its black is the colour curve's.
-    start(&ui, &s, "Quick check", "Projector");
+    start(&ui, &s, "Quick check", PROJECTOR);
     assert!(card()
         .iter()
         .any(|(r, n)| *r == Role::Slider && n == "Black level"));
@@ -564,7 +571,7 @@ fn the_built_in_screen_uses_windows_brightness() {
     let lab = Lab::new("panel", false);
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
-    start(&ui, &s, "Quick check", "Built-in screen");
+    start(&ui, &s, "Quick check", LAPTOP);
     slide(&ui, "Brightness (Windows)", VK_RIGHT, 3);
     assert_eq!(lab.log().last().map(String::as_str), Some("panel 73"));
     assert!(card_says("Brightness (Windows): 70 → 73"));
@@ -740,7 +747,7 @@ fn an_hdr_calibration_is_what_the_next_one_begins_on() {
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
     let light = || device::with_fake(|f| f.lights.get(&screen.id).copied()).flatten();
-    start(&ui, &s, "Full calibration", "Studio Display");
+    start(&ui, &s, "Full calibration", STUDIO);
     press(&ui, Some(Role::Button), "It looks right");
     slide(&ui, "Peak brightness", VK_RIGHT, 10);
     press(&ui, Some(Role::Button), "It looks right");
@@ -771,7 +778,7 @@ fn an_hdr_calibration_is_what_the_next_one_begins_on() {
     // The next one begins there; with nothing moved the profile stays as
     // it is.
     let before = kept_times(&lab);
-    start(&ui, &s, "Quick check", "Studio Display");
+    start(&ui, &s, "Quick check", STUDIO);
     let (begun, _) = calibrate::values().unwrap();
     assert_eq!(
         (begun.get(Control::HdrPeak), begun.get(Control::HdrFull)),
@@ -800,7 +807,7 @@ fn an_hdr_calibration_that_moves_nothing_keeps_no_profile() {
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
     let profile = || device::with_fake(|f| f.profiles.get(&screen.id).cloned()).flatten();
-    start(&ui, &s, "Quick check", "Studio Display");
+    start(&ui, &s, "Quick check", STUDIO);
     for _ in 0..3 {
         press(&ui, Some(Role::Button), "It looks right");
     }
@@ -844,8 +851,11 @@ fn another_screens_calibration_is_taken_back() {
     let left: Vec<String> = vanta::screen_results::load().into_keys().collect();
     assert_eq!(left, [own.id.as_str()]);
     let shown = names(&s);
-    assert!(shown.iter().any(|n| n == "Undo: Built-in screen"));
-    assert!(!shown.iter().any(|n| n == "Undo: Projector"), "{shown:?}");
+    assert!(shown.iter().any(|n| *n == format!("Undo: {LAPTOP}")));
+    assert!(
+        !shown.iter().any(|n| *n == format!("Undo: {PROJECTOR}")),
+        "{shown:?}"
+    );
 }
 
 /// Two screens of one model could not be told apart, on the page or in the
@@ -862,8 +872,9 @@ fn screens_of_one_name_are_told_apart() {
     wait(&ui, 300);
     settle(&ui);
     let shown = names(&s);
-    let twin = "Studio Display (left of the main screen)";
-    for text in [twin, "Quick check: Studio Display (main screen)"] {
+    let twin = PROJECTOR.replace("Projector", "Studio Display");
+    let twin = twin.as_str();
+    for text in [twin, &format!("Quick check: {STUDIO}")] {
         assert!(shown.iter().any(|n| n == text), "{text} in {shown:?}");
     }
     start(&ui, &s, "Quick check", twin);
@@ -879,7 +890,7 @@ fn the_wizard_closes_when_its_screen_is_another() {
     let lab = Lab::new("moved", false);
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
-    start(&ui, &s, "Quick check", "Studio Display");
+    start(&ui, &s, "Quick check", STUDIO);
     slide(&ui, "Brightness", VK_RIGHT, 5);
     // Another screen gone is none of its business.
     device::with_fake(|f| f.screens.truncate(2));
@@ -896,7 +907,7 @@ fn the_wizard_closes_when_its_screen_is_another() {
     let read = display::screens().expect("read again");
     assert_eq!((read.len(), read[0].hmonitor), (2, 9));
     // Its own gone: closed, and nothing sent after it.
-    start(&ui, &s, "Quick check", "Built-in screen");
+    start(&ui, &s, "Quick check", LAPTOP);
     slide(&ui, "Brightness (Windows)", VK_RIGHT, 3);
     device::with_fake(|f| f.screens.truncate(1));
     display::follow();
@@ -913,7 +924,7 @@ fn what_is_refused_is_said_in_the_wizard_and_on_the_page() {
     let ui = Ui::new().unwrap();
     let s = page(&ui, Theme::Dark, Direction::Ltr);
     device::with_fake(|f| f.refuses = true);
-    start(&ui, &s, "Quick check", "Studio Display");
+    start(&ui, &s, "Quick check", STUDIO);
     let level = "Brightness: the screen didn't answer.";
     let curve = "Colour curve: the graphics card didn't take it.";
     slide(&ui, "Brightness", VK_RIGHT, 3);
@@ -936,7 +947,7 @@ fn what_is_refused_is_said_in_the_wizard_and_on_the_page() {
     assert!(shown.contains(&both), "{shown:?}");
     // A calibration of it that is taken: nothing to say any more.
     device::with_fake(|f| f.refuses = false);
-    start(&ui, &s, "Quick check", "Studio Display");
+    start(&ui, &s, "Quick check", STUDIO);
     escape(&ui);
     wait(&ui, 300);
     settle(&ui);
@@ -972,7 +983,7 @@ fn display_shots() {
             }
             // The wizard: each step of the full calibration, then the
             // result.
-            start(&ui, &s, "Full calibration", "Studio Display");
+            start(&ui, &s, "Full calibration", STUDIO);
             let shot = |name: &str| {
                 wait(&ui, 300);
                 settle(&ui);

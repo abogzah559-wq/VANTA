@@ -33,7 +33,7 @@ use super::capture_files::{drive_of, pick_folder, warn, There};
 use super::capture_page::{save, saved, Spots};
 use super::capture_video::Pc;
 use super::health_clean::bytes as size;
-use super::weather_pop::isolated;
+use super::weather_pop::path_text;
 use super::{capture_sound, capture_video};
 use crate::i18n::{tr, trf, trn};
 use crate::recorder::State;
@@ -246,7 +246,7 @@ impl Controls {
             )
         };
         row.set_text(tr("Memory for it"), Some(&says))?;
-        let place = folder.map(|f| isolated(&f.display().to_string()));
+        let place = folder.map(|f| path_text(&f));
         let says = match (place, drive) {
             (Some(place), Some(There::Free(free))) => {
                 trf("{}, with {} free.", &[&place, &size(free)])

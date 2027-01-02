@@ -67,25 +67,18 @@ fn the_overlay_on_the_panels_side_warns_and_only_on_its_screen() {
     let panel = |side| Now {
         panel: true,
         panel_side: Some(side),
-        main_from_left: 2,
         ..Now::default()
     };
     let right = overlay_at(panel(Edge::Right), Place::TopRight);
     assert!(joined(&found(&right), OVERLAY, PANEL));
     let left = overlay_at(panel(Edge::Left), Place::TopRight);
     assert!(!joined(&found(&left), OVERLAY, PANEL));
-    // On another screen than the main one: apart; on the main one named
-    // by its number from the left: together.
+    // On another screen than the main one: apart.
     let other = Now {
         overlay_screen: 1,
-        ..right.clone()
-    };
-    assert!(!joined(&found(&other), OVERLAY, PANEL));
-    let main = Now {
-        overlay_screen: 2,
         ..right
     };
-    assert!(joined(&found(&main), OVERLAY, PANEL));
+    assert!(!joined(&found(&other), OVERLAY, PANEL));
 }
 
 #[test]
@@ -320,12 +313,7 @@ fn any_now() -> impl Strategy<Value = Now> {
         .prop_map(|v| v.into_iter().map(str::to_owned).collect::<Vec<_>>());
     (
         (any::<bool>(), prop::option::of(edge.clone())),
-        (
-            any::<bool>(),
-            prop::sample::select(PLACES.to_vec()),
-            0u8..4,
-            0u8..4,
-        ),
+        (any::<bool>(), prop::sample::select(PLACES.to_vec()), 0u8..4),
         (any::<bool>(), prop::option::of((edge.clone(), part))),
         (any::<bool>(), prop::option::of(edge), any::<bool>()),
         (any::<bool>(), any::<bool>()),
@@ -336,7 +324,7 @@ fn any_now() -> impl Strategy<Value = Now> {
         .prop_map(
             |(
                 (bar, bar_edge),
-                (overlay, overlay_place, overlay_screen, main_from_left),
+                (overlay, overlay_place, overlay_screen),
                 (free_clock, tray),
                 (panel, panel_side, explorer_styling),
                 (taskbar_for_full, see_through),
@@ -349,7 +337,6 @@ fn any_now() -> impl Strategy<Value = Now> {
                 overlay,
                 overlay_place,
                 overlay_screen,
-                main_from_left,
                 free_clock,
                 tray,
                 panel,

@@ -190,15 +190,14 @@ pub fn slide_away(dir: &Path, on: bool) -> bool {
 }
 
 /// Puts the notification area's icons `ids` out on Windows' taskbar, whose
-/// icons the bar shows, through the ledger in `dir`. One that was put out
-/// before and is tucked away again was so by the user: it stays. Whether
-/// they are as asked.
+/// icons the bar shows, through the ledger in `dir`, also one that was tucked
+/// away again since. Whether they are as asked.
 pub fn icons_out(dir: &Path, ids: &[u64]) -> bool {
     let _ledger = vanta_core::ledger::lock();
     let done = Ledger::open(dir, &Windows)
         .map_err(|why| format!("the ledger cannot be read: {why}"))
         .and_then(|mut ledger| put_out(&mut ledger, &mut Windows, ids));
-    done.map_err(|why| log(dir, &format!("the icons stay behind the arrow: {why}")))
+    done.map_err(|why| log(dir, &format!("Windows did not put the icons out: {why}")))
         .is_ok()
 }
 
@@ -207,11 +206,12 @@ fn put_out(ledger: &mut Ledger, sys: &mut dyn System, ids: &[u64]) -> Result<(),
         target: tray_icon(&id.to_string()),
         value: Value::dword(1),
     };
-    let known = |c: &Change| {
-        let mut entries = ledger.entries().iter();
-        entries.any(|e| e.source == ICONS && e.target == c.target)
-    };
-    let changes: Vec<Change> = ids.iter().map(out).filter(|c| !known(c)).collect();
+    let mut changes = Vec::new();
+    for change in ids.iter().map(out) {
+        if !sys.read(&change.target)?.is(&change.value) {
+            changes.push(change);
+        }
+    }
     if changes.is_empty() {
         return Ok(());
     }
@@ -619,11 +619,13 @@ mod tests {
         for id in 1..=3 {
             assert_eq!(sys.get(&icon(id)), Value::dword(1));
         }
-        // The user tucks one away: it is not put out again.
+        // One is tucked away meanwhile: all of them on the bar means this
+        // one too.
         sys.state.insert(icon(3), Value::dword(0));
         put_out(&mut ledger, &mut sys, &[3, 4]).unwrap();
-        assert_eq!(sys.get(&icon(3)), Value::dword(0));
+        assert_eq!(sys.get(&icon(3)), Value::dword(1));
         assert_eq!(sys.get(&icon(4)), Value::dword(1));
+        sys.state.insert(icon(3), Value::dword(0));
         tuck_back(&mut ledger, &mut sys).unwrap();
         assert_eq!(sys.get(&icon(1)), Value::Missing);
         assert_eq!(sys.get(&icon(2)), Value::dword(0));

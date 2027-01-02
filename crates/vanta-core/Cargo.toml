@@ -19,13 +19,11 @@ windows = { version = "0.62", features = ["Foundation", "Win32_Foundation", "Win
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile = "3"
-# The process list's own check. No `multithread`: rayon's pool is not needed.
-sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 
 # The Win32 tests' own checks, on the windows crate already, so they don't
 # change when the code under test moves off winapi (#702).
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.62", features = ["Win32_System_RemoteDesktop", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_System_ProcessStatus", "Win32_System_RemoteDesktop", "Win32_UI_WindowsAndMessaging"] }
 
 # Its own set, stricter than the workspace's (root Cargo.toml).
 [lints.rust]

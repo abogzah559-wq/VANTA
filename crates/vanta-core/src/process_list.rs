@@ -2,7 +2,7 @@
 //! call per tick (#463).
 //!
 //! `NtQuerySystemInformation(SystemProcessInformation)` returns every
-//! process in one buffer: its CPU times, working set and I/O byte counts
+//! process in one buffer: its CPU times, memory and I/O byte counts
 //! included. sysinfo asks the same call for the list, then opens every
 //! process and asks five more calls each (start time, CPU times, system
 //! times, I/O counters, memory) — ~1 300 calls a second with ~265
@@ -41,7 +41,10 @@ pub struct RawProcess {
     pub create_time: i64,
     /// User + kernel time, 100 ns units.
     pub cpu_time: u64,
-    pub working_set: u64,
+    /// What it alone holds in RAM (its private working set), bytes: Task
+    /// Manager's figure. The whole working set counts Windows' own files
+    /// once more for every process that has them open.
+    pub memory: u64,
     pub read_bytes: u64,
     pub write_bytes: u64,
 }
@@ -53,7 +56,8 @@ pub struct ProcessUsage {
     pub name: String,
     /// Share of the whole machine (all logical CPUs), 0–100.
     pub cpu_pct: f32,
-    pub working_set: u64,
+    /// [`RawProcess::memory`].
+    pub memory: u64,
     /// Bytes read / written since the last tick; 0 on a process's first tick.
     pub read_bytes: u64,
     pub write_bytes: u64,
@@ -61,6 +65,7 @@ pub struct ProcessUsage {
 
 // SYSTEM_PROCESS_INFORMATION (64-bit): the offsets read and its size.
 const NEXT_ENTRY_OFFSET: usize = 0;
+const PRIVATE_WORKING_SET: usize = 8;
 const CREATE_TIME: usize = 32;
 const USER_TIME: usize = 40;
 const KERNEL_TIME: usize = 48;
@@ -68,7 +73,6 @@ const IMAGE_NAME_LENGTH: usize = 56;
 const IMAGE_NAME_BUFFER: usize = 64;
 const UNIQUE_PROCESS_ID: usize = 80;
 const INHERITED_FROM_UNIQUE_PROCESS_ID: usize = 88;
-const WORKING_SET_SIZE: usize = 144;
 const READ_TRANSFER_COUNT: usize = 232;
 const WRITE_TRANSFER_COUNT: usize = 240;
 const ENTRY_SIZE: usize = 256;
@@ -121,7 +125,7 @@ pub fn parse(buf: &[u8], base: usize) -> Result<Vec<RawProcess>, ParseError> {
             name: image_name(buf, base, entry),
             create_time: u64e(CREATE_TIME) as i64,
             cpu_time: u64e(USER_TIME).saturating_add(u64e(KERNEL_TIME)),
-            working_set: u64e(WORKING_SET_SIZE),
+            memory: u64e(PRIVATE_WORKING_SET),
             read_bytes: u64e(READ_TRANSFER_COUNT),
             write_bytes: u64e(WRITE_TRANSFER_COUNT),
         });
@@ -230,7 +234,7 @@ impl UsageTracker {
                     pid: p.pid,
                     name: p.name.clone(),
                     cpu_pct,
-                    working_set: p.working_set,
+                    memory: p.memory,
                     read_bytes: read,
                     write_bytes: write,
                 }
@@ -352,7 +356,7 @@ mod tests {
                 INHERITED_FROM_UNIQUE_PROCESS_ID,
                 &u64::from(parent).to_le_bytes(),
             );
-            put(&mut buf, WORKING_SET_SIZE, &ws.to_le_bytes());
+            put(&mut buf, PRIVATE_WORKING_SET, &ws.to_le_bytes());
             put(&mut buf, READ_TRANSFER_COUNT, &io.to_le_bytes());
             put(&mut buf, WRITE_TRANSFER_COUNT, &(io * 2).to_le_bytes());
             let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
@@ -380,7 +384,7 @@ mod tests {
             name: format!("p{pid}.exe"),
             create_time,
             cpu_time: cpu,
-            working_set: 4096,
+            memory: 4096,
             read_bytes: io,
             write_bytes: io,
         }
@@ -405,7 +409,7 @@ mod tests {
                 name: "chrome.exe".into(),
                 create_time: 2234,
                 cpu_time: 300,
-                working_set: 4096,
+                memory: 4096,
                 read_bytes: 10,
                 write_bytes: 20,
             }
@@ -601,6 +605,29 @@ mod tests {
         assert_eq!(t.last.len(), 1);
     }
 
+    /// What Windows says this process holds.
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn own_memory() -> windows::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS_EX2 {
+        use windows::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2,
+        };
+        let mut m = PROCESS_MEMORY_COUNTERS_EX2 {
+            cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: this process; the structure and its size match.
+        let ok = unsafe {
+            K32GetProcessMemoryInfo(
+                windows::Win32::System::Threading::GetCurrentProcess(),
+                std::ptr::from_mut(&mut m).cast(),
+                m.cb,
+            )
+        };
+        assert!(ok.as_bool());
+        m
+    }
+
     /// The real call on this machine: the test's own process and System are
     /// there, with plausible numbers, and they agree with what Windows'
     /// other API says.
@@ -621,11 +648,7 @@ mod tests {
             "{} vs {exe_name}",
             me.name
         );
-        assert!(
-            me.working_set > 1024 * 1024,
-            "working set {}",
-            me.working_set
-        );
+        assert!(me.memory > 1024 * 1024, "memory {}", me.memory);
         assert!(me.cpu_time > 0);
         // Started a moment ago: the create time is a FILETIME (100 ns since
         // 1601) within the last hour.
@@ -637,24 +660,18 @@ mod tests {
             + 116_444_736_000_000_000;
         let age = now_ft - me.create_time;
         assert!((0..36_000_000_000).contains(&age), "age {age}");
-        // The working set agrees with sysinfo's own (separate API) reading.
-        let mut sys = sysinfo::System::new();
-        sys.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::All,
-            true,
-            sysinfo::ProcessRefreshKind::nothing().with_memory(),
-        );
-        let theirs = sys
-            .process(sysinfo::Pid::from_u32(std::process::id()))
-            .unwrap()
-            .memory() as f64;
+        // The memory is the private part of the working set, as Windows
+        // says it of this process, and not the whole of it.
+        let held = own_memory();
         // Loose: tests running in parallel (one loads the NVIDIA driver's
         // library) grow this process between the two reads.
-        let ratio = me.working_set as f64 / theirs;
+        let near = |a: usize, b: u64| (a as f64 - b as f64).abs() / b as f64;
         assert!(
-            (0.2..5.0).contains(&ratio),
-            "{} vs {theirs}",
-            me.working_set
+            near(held.PrivateWorkingSetSize, me.memory) < near(held.WorkingSetSize, me.memory),
+            "{}: private {}, all {}",
+            me.memory,
+            held.PrivateWorkingSetSize,
+            held.WorkingSetSize
         );
         assert!(list.iter().any(|p| p.pid == 4 && p.name == "System"));
         // A second read reuses the buffer and still works.

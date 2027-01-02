@@ -1,7 +1,7 @@
 # Every test runs in a process of its own, several at once. What opens real
 # windows or uses the screen, VANTA's own key in the registry, hooks for the
-# whole desktop, the tray, sound devices or the recorder runs one at a time:
-# two of them would see each other.
+# whole desktop, the tray, sound devices, the recorder or the guard runs one
+# at a time: two of them would see each other.
 [test-groups]
 screen = { max-threads = 1 }
 
@@ -19,7 +19,7 @@ filter = '''
 | (package(vanta-capture) & (kind(test) | test(/^win::/)))
 | (package(vanta-shell) & kind(test))
 | package(vanta-setup) | package(vanta-hook) | package(vanta-guard) | package(vanta-fps)
-| (package(vanta) & kind(lib) & test(/^(home::tests|recorder|ui_gallery)::/))
+| (package(vanta) & kind(lib) & test(/^(guarded|home::tests|recorder|ui_gallery)::/))
 | test(lock_waits_for_release_then_succeeds)
 '''
 test-group = 'screen'

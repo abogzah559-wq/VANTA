@@ -779,6 +779,9 @@ fn open_menu(file: &Path, at: Option<(f32, f32)>, keyboard: bool) {
 /// What was chosen in the menu.
 fn chosen(open: &Rc<Open>, id: u32, shot: Shot) {
     let file = shot.path.clone();
+    if matches!(id, OPEN_IT | TRIM | COPY | FOLDER) && !capture_host::still_there(&file) {
+        return;
+    }
     match id {
         OPEN_IT => play(open, shot, false),
         TRIM => play(open, shot, true),
@@ -814,6 +817,10 @@ fn wished(wish: Wish) {
             return;
         };
         let file = shot.path.clone();
+        let asks = matches!(wish, Wish::Copy | Wish::Folder | Wish::Open);
+        if asks && !capture_host::still_there(&file) {
+            return;
+        }
         match wish {
             Wish::Back => back(open),
             Wish::Favourite(on) => {

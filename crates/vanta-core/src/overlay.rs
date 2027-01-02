@@ -254,8 +254,11 @@ pub struct Overlay {
     pub offset: [i16; 2],
     /// Its size, percent: 75 to 150.
     pub scale: u8,
-    /// The screen it is on: 0 the main one, otherwise the n-th from the
-    /// left (0.1.0's).
+    /// The screen it is on, by its device path (`\\?\DISPLAY#…`); empty: the
+    /// main one.
+    pub screen: String,
+    /// As it was said until 0.3.0: 0 the main one, otherwise the n-th from
+    /// the left. It counts until that screen's path is known, then it is 0.
     pub monitor: u8,
     /// The readings, in order.
     pub metrics: Vec<Metric>,
@@ -294,6 +297,7 @@ impl Default for Overlay {
             place: Place::default(),
             offset: [0, 0],
             scale: 100,
+            screen: String::new(),
             monitor: 0,
             metrics: DEFAULT_METRICS.to_vec(),
             colours: Vec::new(),

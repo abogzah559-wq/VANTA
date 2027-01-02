@@ -59,6 +59,7 @@ fn t(
         restart,
         ops,
         check: None,
+        by_itself: || false,
         risk: Risk::Safe,
         needs: None,
         until: None,
@@ -229,6 +230,7 @@ pub fn all() -> Vec<Tweak> {
         // ── Games and performance ───────────────────────────────────────
         Tweak {
             check: Some(game_mode_on),
+            by_itself: || game_mode(&Val::Missing),
             ..t(
                 "game_mode_on",
                 Gaming,
@@ -712,6 +714,7 @@ pub fn all() -> Vec<Tweak> {
         ),
         Tweak {
             check: Some(aero_shake_off),
+            by_itself: || no_shaking(&Val::Missing, Windows::this().is_11()),
             ..t(
                 "aero_shake_off",
                 Files,

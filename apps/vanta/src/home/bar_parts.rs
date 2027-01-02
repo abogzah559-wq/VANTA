@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use vanta_core::bar_look::{Back, BarLook, Glass, Mark, Plate, Rgb};
 use vanta_ui::glass::{Backdrop, Kind, Material, Plate as GlassPlate};
 use vanta_ui::surface::ui_color;
-use vanta_ui::tokens::glass::Knob;
+use vanta_ui::tokens::glass::{Highlight, Knob, FALLBACK_OPACITY, LIQUID};
 use vanta_ui::tokens::{contrast, radius, Color, Theme, FILL_SUBTLE, LINE_SUBTLE, TEXT_PRIMARY};
 use vanta_ui::ui::Ui;
 use vanta_ui::widgets::{muted, neutral, Context, Look};
@@ -105,7 +105,9 @@ pub fn kind(glass: Glass) -> Kind {
 /// the tint takes the user's colour. A bar of colours is drawn over no
 /// glass ([`layers`]), its plate keeping Frosted's shadow and edge. A bar
 /// of nothing shows no more than its outline, when it has one: Liquid's, a
-/// light line in a dark one, which is seen on any wallpaper.
+/// light line in a dark one, which is seen on any wallpaper. So does a
+/// Clear one: what lies on it is what the user adds, the strength (that
+/// much of Windows' blurred picture of what is behind) and the tint.
 pub fn material(look: &BarLook) -> Material {
     let glass = match look.back {
         Back::Glass(glass) => glass,
@@ -121,7 +123,27 @@ pub fn material(look: &BarLook) -> Material {
         }
     }
     m.overrides.tint_colour = look.back_tint.map(|t| colour(t, 1.0));
+    if glass == Glass::Clear {
+        let k = f32::from(look.back_strength.unwrap_or(0).min(100)) / 100.0;
+        let tint = match look.back_tint {
+            Some(_) => CLEAR_TINT.0 + k * (CLEAR_TINT.1 - CLEAR_TINT.0),
+            None => 0.0,
+        };
+        m.overrides.tint_strength = Some(tint);
+        m.overrides.solid = Some(tint.max(k * FALLBACK_OPACITY));
+        m.overrides.edge_of = Some(LIQUID.edge);
+        m.overrides.highlight = Some(Highlight::None);
+    }
     m
+}
+
+/// How much of a colour chosen for a Clear bar shows, at no strength and at
+/// the whole.
+const CLEAR_TINT: (f32, f32) = (0.12, 0.4);
+
+/// Whether the bar paints nothing of its own round what the user adds.
+pub fn bare(look: &BarLook) -> bool {
+    matches!(look.back, Back::None | Back::Glass(Glass::Clear))
 }
 
 /// The mode a bar's content is drawn in: the one whose text reads better
@@ -201,13 +223,13 @@ pub fn glass_shown(look: &BarLook) -> bool {
 /// Whether the bar's plate casts its shadow: an island (`island`) has
 /// nothing round it, as its window ends where it does.
 pub fn shadow_shown(look: &BarLook, island: bool) -> bool {
-    look.back != Back::None && !island
+    !bare(look) && !island
 }
 
 /// Whether the hairline along the bar's inner side shows: a bar of nothing
-/// has it as its outline.
+/// (or a Clear one) has it as its outline.
 pub fn line_shown(look: &BarLook) -> bool {
-    if look.back == Back::None {
+    if bare(look) {
         look.outline
     } else {
         look.line
@@ -304,8 +326,8 @@ pub fn plate_radius(look: &BarLook, plate: f32) -> f32 {
 
 /// Lays into `dress` what lies behind every app as `look` says (`04`
 /// S1.8): for a square or a pill, a plate of its glass (its opacity the
-/// glass's tint) or of its colour; a line round it `plate_border` wide;
-/// for an outline, the line alone. Windows' and none: nothing. Returns
+/// glass's tint) or of its colour; a line round it `plate_border` wide, as
+/// strong as `plate_line` says; for an outline, the line alone. Windows' and none: nothing. Returns
 /// the glass plate laid in, to be kept while it shows. `size`: the plate's
 /// width (wider with the app's name) and height; `backdrop`: the bar's host
 /// backdrop, or the window's own in the preview.
@@ -347,6 +369,10 @@ pub fn dress_plate(
             material.overrides.tint_strength = Some(alpha);
             material.overrides.tint_colour = look.plate_colour.map(|c| colour(c, 1.0));
             material.overrides.edge = Some(0.0);
+            if look.plate_glass == Glass::Clear {
+                material.overrides.highlight = Some(Highlight::None);
+                material.overrides.solid = Some(alpha);
+            }
             let glass = GlassPlate::new(&cx.ui, material, backdrop, corners, cx.theme, cx.scale)?;
             glass.show_shadow(false)?;
             glass.set_size(&cx.ui, w, plate)?;
@@ -371,7 +397,8 @@ pub fn dress_plate(
         let inner = (corners - border / 2.0).max(0.0);
         outline.SetCornerRadius(Vector2 { X: inner, Y: inner })?;
         let line = c.CreateSpriteShapeWithGeometry(&outline)?;
-        line.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(colour(rgb, alpha)))?)?;
+        let strong = f32::from(look.plate_line.unwrap_or(look.plate_opacity).min(100)) / 100.0;
+        line.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(colour(rgb, strong)))?)?;
         line.SetStrokeThickness(border)?;
         shape.Shapes()?.Append(&line)?;
         dress.Children()?.InsertAtTop(&shape)?;
@@ -513,8 +540,10 @@ mod tests {
             back: Back::Glass(Glass::Clear),
             ..BarLook::default()
         };
-        assert!(glass_shown(&clear) && shadow_shown(&clear, false) && line_shown(&clear));
-        assert!(!shadow_shown(&clear, true));
+        assert!(glass_shown(&clear) && !shadow_shown(&clear, false) && !line_shown(&clear));
+        let frosted = BarLook::default();
+        assert!(shadow_shown(&frosted, false) && !shadow_shown(&frosted, true));
+        assert!(line_shown(&frosted));
         for system in [Theme::Dark, Theme::Light] {
             assert_eq!(theme(&none, system, None), system);
             assert_eq!(theme(&clear, system, None), system);
@@ -523,6 +552,29 @@ mod tests {
                 assert_eq!(theme(look, system, Some([14, 30, 26])), Theme::Dark);
             }
         }
+    }
+
+    /// Clear's own is nothing: no tint, no light on it, nothing when Windows
+    /// shows no glass either. What is added is there, and as much of it.
+    #[test]
+    fn a_clear_bar_is_made_of_what_is_added_to_it() {
+        let of = |strength: Option<u8>, tint: Option<Rgb>| {
+            let m = material(&BarLook {
+                back: Back::Glass(Glass::Clear),
+                back_strength: strength,
+                back_tint: tint,
+                ..BarLook::default()
+            });
+            let p = m.params(Theme::Dark).unwrap();
+            assert_eq!((p.highlight, p.edge), (Highlight::None, LIQUID.edge));
+            (p.blur, p.tint.a, m.fallback(Theme::Dark).a)
+        };
+        assert_eq!(of(None, None), (0.0, 0.0, 0.0));
+        assert_eq!(of(Some(0), None), (0.0, 0.0, 0.0));
+        assert_eq!(of(Some(50), None), (3.0, 0.0, 0.46));
+        assert_eq!(of(None, Some([255, 0, 0])), (0.0, 0.12, 0.12));
+        assert_eq!(of(Some(100), Some([255, 0, 0])), (6.0, 0.4, 0.92));
+        assert_eq!(own_strength(Glass::Clear, Theme::Dark), Some(0));
     }
 
     #[test]

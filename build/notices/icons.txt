@@ -5,7 +5,7 @@ ICONS (inside VANTA's programs)
   Feather (some Lucide icons derive from it) - Copyright (c) 2013-present
     Cole Bemis - https://github.com/feathericons/feather
 
-VANTA includes the path data of 96 Lucide icons unmodified. Lucide is
+VANTA includes the path data of 97 Lucide icons unmodified. Lucide is
 licensed under the ISC License; the icons it took from Feather under the
 MIT License:
 

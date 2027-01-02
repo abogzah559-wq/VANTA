@@ -416,15 +416,18 @@ fn step_mouse() {
 
 fn step_front() {
     let map = CharMap::open();
+    // VANTA does not wait for the window's program to do it.
+    let on_top = |on: bool| until(1000, || (ex_style(map.0) & WS_EX_TOPMOST.0 != 0) == on);
     assert_eq!(vanta::tweaks::title_in_front(), map.title());
     assert_eq!(vanta::tweaks::toggle_on_top(), Some(true));
-    assert_ne!(ex_style(map.0) & WS_EX_TOPMOST.0, 0);
+    assert!(on_top(true));
     assert_eq!(vanta::tweaks::toggle_on_top(), Some(false));
-    assert_eq!(ex_style(map.0) & WS_EX_TOPMOST.0, 0);
+    assert!(on_top(false));
     // Pinned again, then VANTA quits.
     assert_eq!(vanta::tweaks::toggle_on_top(), Some(true));
+    assert!(on_top(true));
     extras::end();
-    assert_eq!(ex_style(map.0) & WS_EX_TOPMOST.0, 0, "let go at the end");
+    assert!(on_top(false), "let go at the end");
     for shell in [w!("Progman"), w!("Shell_TrayWnd")] {
         let h = class(shell).unwrap();
         let was = ex_style(h);

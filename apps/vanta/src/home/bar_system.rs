@@ -30,7 +30,7 @@
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -168,8 +168,6 @@ struct Status {
     windows: status::TaskbarButtons,
     /// The bar's own switches.
     mine: Mine,
-    /// Windows did not put the icons out: they stay behind the arrow.
-    kept: bool,
     tray: tray::Snapshot,
     language: Option<String>,
     network: Option<Network>,
@@ -210,9 +208,21 @@ struct Shared {
     /// The press under way is on the arrow of the hidden icons' box, open:
     /// the click that ends it closes the box.
     closes_box: bool,
-    /// The icons Windows was asked to put out.
-    asked_out: HashSet<u64>,
+    /// The icons Windows was asked to put out: when last, and how often.
+    asked_out: HashMap<u64, (Instant, u32)>,
+    /// When the icons in the hidden icons' box were read again last.
+    box_read: Option<Instant>,
 }
+
+/// How often the icons the bar shows out of the box are read again, at the
+/// clock's tick.
+const BOX_READ: Duration = Duration::from_secs(30);
+
+/// Windows has an icon out in less than this.
+const PUTS_OUT: Duration = Duration::from_secs(5);
+/// How often Windows is asked to put out an icon that is tucked away again
+/// each time; the bar shows it all the same.
+const ASKS: u32 = 5;
 
 /// The menu of an app's icon was asked for on a bar: when, and where on the
 /// screen it belongs. The bar has a thread of its own.
@@ -287,35 +297,59 @@ pub fn switched() {
 }
 
 /// Has Windows put out the icons it keeps behind its arrow, unless the
-/// bar's stay there too: the bar shows what the taskbar does.
+/// bar's stay there too: an icon on its taskbar is told of as it changes.
+/// The bar shows them from the start, and one Windows does not put out too
+/// ([`tray::Snapshot::hidden`]).
 fn ask_out() {
     let ids: Vec<u64> = SHARED.with(|s| {
         let s = &mut *s.borrow_mut();
         if s.status.mine.arrow || s.watches.is_none() {
             return Vec::new();
         }
-        let tucked = s.status.tray.tucked().iter().copied();
-        tucked.filter(|id| s.asked_out.insert(*id)).collect()
+        let mut ids = Vec::new();
+        for &id in s.status.tray.tucked() {
+            let (at, times) = s.asked_out.get(&id).copied().unzip();
+            let times = times.unwrap_or(0);
+            if times < ASKS && at.is_none_or(|at: Instant| at.elapsed() > PUTS_OUT) {
+                s.asked_out.insert(id, (Instant::now(), times + 1));
+                ids.push(id);
+            }
+        }
+        ids
     });
     if !ids.is_empty() {
         super::bar::show_icons(Some(ids));
     }
 }
 
-/// Windows put the icons out that [`ask_out`] asked for, or did not (`out`):
-/// then the arrow is what they are reached by.
-pub(super) fn icons_out(out: bool) {
-    let watching = SHARED.with(|s| {
-        let mut s = s.borrow_mut();
-        s.status.kept = !out;
-        if let Some(t) = s.watches.as_ref().and_then(|w| w.tray.as_ref()) {
+/// Windows was asked to put out what [`ask_out`] found: what it shows is
+/// read again.
+pub(super) fn icons_out() {
+    SHARED.with(|s| {
+        if let Some(t) = s.borrow().watches.as_ref().and_then(|w| w.tray.as_ref()) {
             t.refresh();
         }
-        s.watches.is_some()
     });
-    if watching {
-        refresh();
-    }
+}
+
+/// Windows tells of an icon that leaves the closed box only when it was the
+/// last one there: while the bar shows any that stays in it, the box is read
+/// again now and then (`since`: the last time).
+fn reads_the_box(status: &Status, since: Option<Duration>) -> bool {
+    let shows = !status.mine.arrow && !status.tray.hidden().is_empty();
+    shows && since.is_none_or(|s| s >= BOX_READ)
+}
+
+fn read_the_box() {
+    SHARED.with(|s| {
+        let s = &mut *s.borrow_mut();
+        if reads_the_box(&s.status, s.box_read.map(|at| at.elapsed())) {
+            s.box_read = Some(Instant::now());
+            if let Some(t) = s.watches.as_ref().and_then(|w| w.tray.as_ref()) {
+                t.refresh();
+            }
+        }
+    });
 }
 
 /// The notification area's icons are drawn again, at their new size.
@@ -436,7 +470,6 @@ pub fn stop() {
         s.rows.clear();
         s.status.clock = None;
         s.status.weather = None;
-        s.status.kept = false;
         s.asked_out.clear();
         (s.watches.take(), s.ticks.take(), s.weather.take())
     });
@@ -458,6 +491,7 @@ fn clock_ticked(turned: Option<&[String]>) -> bool {
     let Some(first) = rows.first() else {
         return SHARED.with(|s| s.borrow().ticks.is_some());
     };
+    read_the_box();
     let depth = super::bar_parts::Metrics::of(&super::bar_parts::current()).depth;
     let width = super::clock::width(&first.cx, depth);
     let moved = SHARED.with(|s| {
@@ -578,9 +612,9 @@ fn read_all() {
     let read = Status {
         windows: status::taskbar_buttons(),
         mine: SHARED.with(|s| s.borrow().status.mine),
-        kept: SHARED.with(|s| s.borrow().status.kept),
         tray: tray.unwrap_or_default(),
-        language: status::input_language(),
+        language: status::input_language()
+            .or_else(|| SHARED.with(|s| s.borrow().status.language.clone())),
         network: Some(status::network()),
         volume,
         battery: status::battery(),
@@ -721,15 +755,21 @@ fn turn_arrow() {
 /// (each app has its own).
 pub fn language_changed() {
     let language = status::input_language();
-    let changed = SHARED.with(|s| {
-        let mut s = s.borrow_mut();
-        let changed = s.status.language != language;
-        s.status.language = language;
-        changed
-    });
+    let changed = SHARED.with(|s| typed_in(&mut s.borrow_mut().status.language, language));
     if changed {
         refresh();
     }
+}
+
+/// The language shown (`last`) once `now` was asked for; whether it changed.
+/// Nobody is in front for a moment when Windows' administrator prompt goes:
+/// the last one stands until somebody is.
+fn typed_in(last: &mut Option<String>, now: Option<String>) -> bool {
+    let changed = now.is_some() && *last != now;
+    if changed {
+        *last = now;
+    }
+    changed
 }
 
 /// The apps changed: the input language may be another app's, and a
@@ -799,15 +839,16 @@ fn buttons_of(element: Element, status: &Status, main: bool) -> Vec<(Key, f32)> 
             .unwrap_or_default(),
         _ if !main => Vec::new(),
         Element::Tray => {
+            let wide = tray_icon(&status.mine).1;
+            let icon = |i: &tray::Icon| (Key::Icon(i.id), wide);
             let mut out = Vec::new();
-            // With every icon out Windows has no arrow: one with nothing
-            // known behind it holds an icon only it leads to.
-            let needed = status.mine.arrow || status.kept || tray.tucked().is_empty();
-            if tray.part(Part::HiddenIcons).is_some() && needed {
+            // All of them on the bar: those Windows keeps in its box too.
+            if !status.mine.arrow {
+                out.extend(tray.hidden().iter().map(icon));
+            } else if tray.part(Part::HiddenIcons).is_some() {
                 out.push((Key::Arrow, NARROW));
             }
-            let wide = tray_icon(&status.mine).1;
-            out.extend(tray.icons().iter().map(|i| (Key::Icon(i.id), wide)));
+            out.extend(tray.icons().iter().map(icon));
             out
         }
         Element::Language if tray.part(Part::Language).is_some() => {
@@ -952,12 +993,7 @@ fn words(key: Key, status: &Status) -> String {
         Key::Arrow => tr("Show hidden icons").to_owned(),
         Key::Language => windows(Part::Language),
         Key::Desktop => windows(Part::Desktop),
-        Key::Icon(id) => tray
-            .icons()
-            .iter()
-            .find(|i| i.id == id)
-            .map(|i| i.name.clone())
-            .unwrap_or_default(),
+        Key::Icon(id) => tray.icon(id).map(|i| i.name.clone()).unwrap_or_default(),
         Key::Status => [Part::Network, Part::Volume, Part::Battery]
             .into_iter()
             .filter_map(|p| tray.part(p))
@@ -1513,7 +1549,7 @@ fn paint(cx: &Context, dc: &ID2D1DeviceContext, key: Key, w: f32, h: f32) -> Res
                 Some(label) => centred(cx, dc, label, Style::CAPTION, colour, (w / 2.0, h / 2.0)),
                 None => Ok(()),
             },
-            Key::Icon(id) => match status.tray.icons().iter().find(|i| i.id == id) {
+            Key::Icon(id) => match status.tray.icon(id) {
                 Some(icon) => {
                     let pixels = Pixels {
                         width: icon.image.width,
@@ -1930,6 +1966,19 @@ mod tests {
         assert!(all(&runs(true, Zone::Trailing), &s, false).is_empty());
     }
 
+    /// The bar's language was blank after an administrator prompt, until
+    /// another window came in front.
+    #[test]
+    fn the_language_stands_while_nobody_is_in_front() {
+        let mut last = None;
+        assert!(typed_in(&mut last, Some("AR".into())));
+        assert!(!typed_in(&mut last, None));
+        assert_eq!(last.as_deref(), Some("AR"));
+        assert!(!typed_in(&mut last, Some("AR".into())));
+        assert!(typed_in(&mut last, Some("EN".into())));
+        assert_eq!(last.as_deref(), Some("EN"));
+    }
+
     #[test]
     fn every_icon_stands_on_the_bar_unless_the_arrow_is_asked_for() {
         let mut s = status();
@@ -1941,22 +1990,35 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let small = |id| Entry::Button(Key::Icon(id), 28.0);
-        assert_eq!(icons(&s), [small(7), small(8)]);
-        // Windows did not put the others out: the arrow leads to them.
-        s.kept = true;
-        let arrow = Entry::Button(Key::Arrow, NARROW);
-        assert_eq!(icons(&s), [arrow, small(7), small(8)]);
-        s.kept = false;
-        // Nor is it known what is there: the same.
-        s.tray = tray::Snapshot::of(&[Part::HiddenIcons], &[7, 8], &[]);
-        assert_eq!(icons(&s), [arrow, small(7), small(8)]);
-        s.tray = tray::Snapshot::of(&[], &[7, 8], &[]);
-        assert_eq!(icons(&s), [small(7), small(8)]);
+        // Whether Windows puts the third one out or not.
+        assert_eq!(icons(&s), [small(9), small(7), small(8)]);
+        assert_eq!(words(Key::Icon(9), &s), "9");
+        // There is no arrow, whatever Windows' taskbar has.
+        for parts in [&[Part::HiddenIcons][..], &[]] {
+            s.tray = tray::Snapshot::of(parts, &[7, 8], &[]);
+            assert_eq!(icons(&s), [small(7), small(8)]);
+        }
         s.tray = tray::Snapshot::of(&[Part::HiddenIcons], &[7, 8], &[9]);
         s.mine.arrow = true;
         s.mine.large = true;
         let large = |id| Entry::Button(Key::Icon(id), 36.0);
+        let arrow = Entry::Button(Key::Arrow, NARROW);
         assert_eq!(icons(&s), [arrow, large(7), large(8)]);
+    }
+
+    /// A program in the box ended, and its icon stayed on the bar as long as
+    /// another one was in the box.
+    #[test]
+    fn what_stays_in_the_box_is_read_again_now_and_then() {
+        let mut s = status();
+        let (long, short) = (Some(BOX_READ), Some(BOX_READ / 2));
+        s.tray = tray::Snapshot::of(&[], &[7], &[]);
+        assert!(!reads_the_box(&s, None), "nothing in it");
+        s.tray = tray::Snapshot::of(&[], &[7], &[8, 9]);
+        assert!(reads_the_box(&s, None) && reads_the_box(&s, long));
+        assert!(!reads_the_box(&s, short));
+        s.mine.arrow = true;
+        assert!(!reads_the_box(&s, long), "the arrow shows none of them");
     }
 
     #[test]

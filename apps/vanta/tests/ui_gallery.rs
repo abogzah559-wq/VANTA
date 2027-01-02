@@ -1715,7 +1715,7 @@ fn the_long_lists_make_only_what_shows() {
     ui.motion().force_reduced(None);
 }
 
-/// The F1 budget's scroll (`03`): the Long lists page's 300 clips turned by
+/// The F1 budget's scroll (`03`): the Long lists page's clips turned by
 /// the wheel without a pause, down and back, while `cargo xtask measure
 /// --frames --run` counts the compositor's frames between the lines
 /// `frames: start` and `frames: stop`. It says how long the UI thread took
@@ -1726,8 +1726,8 @@ fn the_long_lists_make_only_what_shows() {
 /// the area that must change at every refresh (`frames: area`).
 /// The control: `VANTA_FRAMES_PAUSE=<ms>` waits that long between notches
 /// instead of 50 ms and `VANTA_FRAMES_NOTCHES=<n>` turns n each way instead
-/// of 160; with the list at rest between notches, the count must find
-/// drops.
+/// of 40 (many more, and the desktop guard ends the test);
+/// with the list at rest between notches, the count must find drops.
 /// The numbers in what assistive technology reads, in order.
 fn numbers(text: &str) -> Vec<f32> {
     text.split(|c: char| !c.is_ascii_digit() && c != '.')
@@ -3178,7 +3178,7 @@ fn the_long_list_scrolls_for_the_frame_count() {
             .unwrap_or(or)
     };
     let pause = knob("VANTA_FRAMES_PAUSE", 50);
-    let notches = knob("VANTA_FRAMES_NOTCHES", 160);
+    let notches = knob("VANTA_FRAMES_NOTCHES", 40);
     let _only = common::exclusive();
     let ui = Ui::new().unwrap();
     ui.motion().force_reduced(Some(false));

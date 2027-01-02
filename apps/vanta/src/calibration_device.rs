@@ -32,7 +32,10 @@ pub struct Screen {
     pub id: String,
     /// Its GDI name (`\\.\DISPLAY1`): what its curve goes to.
     pub device: String,
+    /// Windows' number for it.
+    pub number: u32,
     pub name: String,
+    pub built_in: bool,
     pub primary: bool,
     /// Left, top, right, bottom in desktop pixels.
     pub rect: [i32; 4],
@@ -153,7 +156,9 @@ pub fn screens() -> Vec<Screen> {
                 panel: panel.map(|p| p.0.clone()),
                 id: m.monitor_id,
                 device: m.device,
+                number: m.number,
                 name: m.name,
+                built_in: m.built_in,
                 primary: m.primary,
                 rect: m.rect,
                 hmonitor: m.hmonitor,
@@ -182,6 +187,7 @@ pub fn now(screen: &Screen) -> Option<Screen> {
         .find(|m| m.monitor_id == screen.id)?;
     Some(Screen {
         device: m.device,
+        number: m.number,
         primary: m.primary,
         rect: m.rect,
         hmonitor: m.hmonitor,
@@ -986,7 +992,9 @@ pub fn fake_screen(n: usize, name: &str, rect: [i32; 4], can: Can) -> Screen {
     Screen {
         id: format!(r"MONITOR\TST{n:04}\{{4d36e96e-e325-11ce-bfc1-08002be10318}}\{n:04}"),
         device: format!(r"\\.\DISPLAY{}", n + 1),
+        number: u32::try_from(n).unwrap_or(0) + 1,
         name: name.to_owned(),
+        built_in: false,
         primary: n == 0,
         rect,
         hmonitor: n as isize + 1,
