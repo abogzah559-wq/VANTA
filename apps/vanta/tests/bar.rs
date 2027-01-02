@@ -7253,9 +7253,11 @@ fn every_picture(app: &App, apps: &Windowed, on: Vec<vanta_ui::Window>, slow: bo
 
 /// The bar, a window and black behind it, for [`every_picture`] on the
 /// primary screen or, `everywhere`, on each. A PC without a graphics card
-/// may take its time.
+/// may take its time; GitHub's names its virtual one as if it were any.
 fn minimise_in_every_picture(everywhere: bool) {
-    let slow = everywhere || vanta::gpu_process::adapter_luid_map_ordered().is_empty();
+    let slow = everywhere
+        || std::env::var_os("CI").is_some()
+        || vanta::gpu_process::adapter_luid_map_ordered().is_empty();
     with_effects(
         &[("fly", "2F6FDE"), ("fly-ground", "000000")],
         |app, apps| {
