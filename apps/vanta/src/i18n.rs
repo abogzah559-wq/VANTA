@@ -485,13 +485,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_choice_reads_as_0_1_0_read_it() {
+    fn a_choice_that_is_no_language_follows_windows() {
         assert!(arabic_for("ar"));
         assert!(!arabic_for("en"));
         assert!(!arabic_for("EN"));
-        // Anything else was Arabic.
-        assert!(arabic_for("de"));
-        assert!(arabic_for(""));
+        let windows = first_is_arabic(&windows_languages());
+        assert_eq!(arabic_for("de"), windows);
+        assert_eq!(arabic_for(""), windows);
     }
 
     #[test]
